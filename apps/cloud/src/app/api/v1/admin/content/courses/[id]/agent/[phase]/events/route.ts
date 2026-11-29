@@ -11,6 +11,9 @@ export const dynamic = 'force-dynamic'
  * SSE 事件流（arch/08 §3 主通道）：帧复用 agentStreamResponse，变化才出帧。
  * 节奏与心跳等业务逻辑在 service.agentEventsStream——本层只鉴权与转发。
  * 鉴权在建立流之前完成（流内抛错无法回传 HTTP 状态码）。
+ *
+ * 续传游标只有一个口径：消息 seq。查询串 cursor 优先，缺省时取 SSE 规范的
+ * Last-Event-ID 头（前端重连走这条）——两者带的值相同。
  */
 export async function GET(
   req: Request,

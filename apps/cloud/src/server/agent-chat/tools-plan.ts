@@ -1,12 +1,12 @@
 import 'server-only'
 import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
-import { tweakPlanRequest } from '@trend-suite/contracts'
+import { AGENT_TOOL, tweakPlanRequest } from '@trend-suite/contracts'
 import { findJobByCourse } from '@/server/pipeline/jobs/repo'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { listAssetsByCourse } from '@/server/pipeline/repo'
 import { listUnitCountsByAssets } from '@/server/pipeline/processing/repo'
 import {
-  CURRICULUM_JOB_KIND,
   rejectPlanInternal,
   savePlanInputInternal,
   tweakPlanInternal,
@@ -51,7 +51,7 @@ export function planTools(thread: AgentThreadRow) {
   const courseId = thread.course_id
 
   const getPlan = new DynamicStructuredTool({
-    name: 'get_plan',
+    name: AGENT_TOOL.getPlan,
     description: '读取课程当前方案：目录树、骨架匹配度、课时、术语、违规项与状态。',
     schema: z.object({}) as never,
     func: async () =>
@@ -106,7 +106,7 @@ export function planTools(thread: AgentThreadRow) {
   })
 
   const getMaterials = new DynamicStructuredTool({
-    name: 'get_materials',
+    name: AGENT_TOOL.getMaterials,
     description:
       '列出课程可选的素材（id、文件名、就绪状态、要点数）。教师要求只用部分素材起草时，用它把素材名对应到 assetIds。',
     schema: z.object({}) as never,
@@ -135,13 +135,13 @@ export function planTools(thread: AgentThreadRow) {
     assetIds: z.array(z.string().min(1)).optional().describe('参与规划的素材 id（缺省 = 全部素材）'),
   })
   const draftPlan = new DynamicStructuredTool({
-    name: 'draft_plan',
+    name: AGENT_TOOL.draftPlan,
     description:
-      '落库起草输入并提交方案起草任务（素材理解 → 生成方案草案）。起草前先把对话里收集到的 goal / outlineText / mode / assetIds 原样带上——没问过的字段不要编；未提供的字段沿用课程已保存的值。目标从未提交过时先在对话里收集。',
+      '落库起草输入并提交方案起草任务（素材理解 → 生成方案草案）。起草前先把对话里收集到的 goal / outlineText / mode / assetIds 原样带上——没问过的字段不要编；没带的字段沿用课程已保存的值（目标取课程目标，模式沿用课程当前选择，素材取课程已勾选的那几份）。目标从未提交过时先在对话里收集。',
     schema: draftPlanSchema as never,
     func: async (input: { goal?: string; outlineText?: string; mode?: 'smart' | 'follow_manual'; assetIds?: string[] }) =>
       guard(async () => {
-        const inflight = await findJobByCourse({ courseId, kind: CURRICULUM_JOB_KIND })
+        const inflight = await findJobByCourse({ courseId, kind: JOB_KIND.curriculumDraft })
         if (inflight && (inflight.status === 'queued' || inflight.status === 'running')) {
           return '起草任务已在进行中，完成后会在对话里通知，无需重复提交。'
         }
@@ -157,12 +157,12 @@ export function planTools(thread: AgentThreadRow) {
           ...(input.mode != null ? { mode: input.mode } : {}),
           ...(input.assetIds != null ? { assetIds: input.assetIds } : {}),
         })
-        return '已提交起草任务。完成后系统会在对话里通知，期间教师可以在右栏查看素材与目录。'
+        return '已提交起草任务。起草进度与结果会在对话里出现；完成后系统会通知你，你可以接着汇报要点或微调方案。'
       }),
   })
 
   const revisePlan = new DynamicStructuredTool({
-    name: 'revise_plan',
+    name: AGENT_TOOL.revisePlan,
     description: '带着教师意见打回当前草案并重新起草（旧草案作废，生成新版本）。',
     schema: z.object({ feedback: z.string().min(1).max(2000).describe('教师的修订意见') }) as never,
     func: async (input: { feedback: string }) =>
@@ -173,7 +173,7 @@ export function planTools(thread: AgentThreadRow) {
   })
 
   const applyTweak = new DynamicStructuredTool({
-    name: 'apply_tweak',
+    name: AGENT_TOOL.applyTweak,
     description:
       '对方案做结构化微调，右栏即时生效。op 取值：rename_chapter(nodeId,title) / merge_chapters(nodeIds,title) / remove_chapter(nodeId) / add_chapter(parentId,title) / move_node(nodeId,newParentId,position) / reorder_lessons(lessonIds) / set_granularity(lessonId,subLessonCount) / add_alias(conceptId,alias)。nodeId/lessonId/conceptId 必须来自 get_plan 返回的真实 id。',
     schema: z.object({ op: z.record(z.string(), z.unknown()).describe('微调操作对象，见描述里的 8 个操作') }) as never,

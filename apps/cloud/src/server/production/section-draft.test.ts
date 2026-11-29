@@ -15,7 +15,7 @@ import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { getSectionContent } from '@/server/content/textbook/section-content'
 import * as textbookRepo from '@/server/content/textbook/repo'
-import { retryProductionSection } from './service'
+import { retryProductionSectionInternal } from './service'
 import { listSections, listTasks } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
@@ -130,8 +130,7 @@ async function seedApprovedCourse(name: string): Promise<{ teacherId: string; us
 }
 
 test('验收④ 概念表外术语被拦：拒绝原因可读、回灌追平后正文落库', { skip }, async () => {
-  const { teacherId, username, courseId, sectionIds } = await seedApprovedCourse('正文复检课')
-  const teacher = { id: teacherId, username, role: 'producer' } as never
+  const { courseId, sectionIds } = await seedApprovedCourse('正文复检课')
   const unitId = mockUnitIdFor(courseId)
 
   mock.step6Product = {
@@ -163,7 +162,7 @@ test('验收④ 概念表外术语被拦：拒绝原因可读、回灌追平后�
   }
 
   // 修正（finally 已换回默认合规草稿）→ 重试追平
-  await retryProductionSection(teacher, courseId, sectionIds[0] ?? '')
+  await retryProductionSectionInternal(courseId, sectionIds[0] ?? '')
   assert.equal(await runWorkerOnce(workerId()), true)
   // step6Product 对全部节生效——只重试第一节，追平断言也只看本节任务
   const afterTasks = (await listTasks(courseId)).filter((t) => t.section_id === sectionIds[0])

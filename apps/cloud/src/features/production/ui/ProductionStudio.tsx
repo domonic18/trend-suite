@@ -1,10 +1,11 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type {
-  ProductionBoardView,
-  SectionContentView,
-  SectionQuotesView,
+import {
+  PRODUCTION_STEP_COUNT,
+  type ProductionBoardView,
+  type SectionContentView,
+  type SectionQuotesView,
 } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
 import { usePolling } from '@/features/lib/usePolling'
@@ -13,9 +14,10 @@ import { listAssets } from '@/features/pipeline/api'
 import { AgentChat } from '@/features/agent-chat/AgentChat'
 import { useAgentStream } from '@/features/agent-chat/useAgentStream'
 import { WorkbenchSplit } from '@/features/shell/WorkbenchSplit'
-import { getProductionBoard, resyncSectionQuotes, retryProductionSection } from '../api'
+import { getProductionBoard } from '../api'
 import { getSectionContent, getSectionQuotes } from '@/features/courseware/api'
 import { ProductionWorkspace } from './ProductionWorkspace'
+import { resyncQuotesMessage, retrySectionMessage } from './productionActions'
 
 /**
  * 课件制作台（arch/08 chat-center，教师端需求 T21）：与方案页同一形态——
@@ -38,9 +40,7 @@ export function ProductionStudio({
   const [pinned, setPinned] = useState<string | null>(null)
   const [content, setContent] = useState<SectionContentView | null>(null)
   const [quotes, setQuotes] = useState<SectionQuotesView | null>(null)
-  const [syncing, setSyncing] = useState(false)
   const [assetNames, setAssetNames] = useState<Map<string, string>>(new Map())
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const stream = useAgentStream(courseId, 'production')
 
@@ -111,19 +111,14 @@ export function ProductionStudio({
     }
   }, [courseId, currentId, contentSig])
 
+  // 生产控制动作只有一个入口：对话流（右栏按钮只是把动作说给 Agent）。
   const retry = useCallback(
-    async (sectionId: string) => {
-      setBusy(true)
-      try {
-        await retryProductionSection(courseId, sectionId)
-        await refreshBoard()
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : '重试失败，请稍后再试')
-      } finally {
-        setBusy(false)
-      }
+    (sectionId: string) => {
+      const section = sections.find((item) => item.sectionId === sectionId)
+      if (!section) return
+      void stream.send(retrySectionMessage(section))
     },
-    [courseId, refreshBoard],
+    [sections, stream],
   )
 
   // 行情随节切换重取：K线页签直接画案例股的 K 线（不等课件步产出）。
@@ -143,30 +138,14 @@ export function ProductionStudio({
     }
   }, [courseId, currentId])
 
-  /** 同步行情：重置该节行情步重投，然后轮询补数（bars 到齐或 60 秒超时即停）。 */
-  const syncQuotes = useCallback(async () => {
-    if (!currentId || syncing) return
-    setSyncing(true)
-    setError(null)
-    try {
-      await resyncSectionQuotes(courseId, currentId)
-      const deadline = Date.now() + 60_000
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, 5_000))
-        const value = await getSectionQuotes(courseId, currentId)
-        setQuotes(value)
-        if (value.stocks.length > 0 && value.stocks.every((stock) => stock.bars.length > 0)) break
-        if (Date.now() >= deadline) break
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '同步行情失败，请稍后再试')
-    } finally {
-      setSyncing(false)
-    }
-  }, [courseId, currentId, syncing])
+  /** 同步行情：同样走对话——Agent 重置该节行情步重投，行情到齐后回话留痕。 */
+  const syncQuotes = useCallback(() => {
+    if (!current) return
+    void stream.send(resyncQuotesMessage(current))
+  }, [current, stream])
 
   const doneSteps = sections.reduce((sum, section) => sum + section.products, 0)
-  const totalSteps = sections.length * 9
+  const totalSteps = sections.length * PRODUCTION_STEP_COUNT
   const boardReady = board != null && sections.length > 0
 
   return (
@@ -191,11 +170,9 @@ export function ProductionStudio({
           quotes={quotes}
           assetNames={assetNames}
           error={error}
-          busy={busy}
-          syncing={syncing}
           onSelectSection={setPinned}
-          onRetry={(sectionId) => void retry(sectionId)}
-          onSyncQuotes={() => void syncQuotes()}
+          onRetry={retry}
+          onSyncQuotes={syncQuotes}
         />
       }
     />

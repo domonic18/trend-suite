@@ -8,7 +8,9 @@ import { createAccount } from '@/server/accounts/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { insertAsset } from '@/server/pipeline/repo'
 import { runWorkerOnce } from '@/server/pipeline/jobs/worker'
-import { approvePlan, savePlanInput } from './service'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
+import { ensureOpenThread, insertMessage, listMessagesFrom } from '@/server/agent-chat/repo'
+import { approvePlan, savePlanInputInternal } from './service'
 import * as repo from './repo'
 
 /**
@@ -119,10 +121,11 @@ test('worker 认领课程任务并回写草案四件套，目录外章节与重�
     [newId('transcriptSegment'), assetId],
   )
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: OUTLINE_TEXT,
     allowPartial: false,
+    mode: 'follow_manual',
   })
   assert.equal(job.status, 'queued')
 
@@ -186,6 +189,85 @@ test('worker 认领课程任务并回写草案四件套，目录外章节与重�
 })
 
 /**
+ * 起草闭环（arch/08）：起草在队列里跑，但每一步都要回灌方案期对话流，
+ * 完成/终态失败还要唤醒 Agent——只有事件不唤醒等于没做。
+ */
+test('起草完成回灌对话流并唤醒 Agent：事件落线程，agent_chat 任务带线程 id', { skip }, async (t) => {
+  const entry = await createModelEntry({
+    name: '起草模型-回灌',
+    purposes: ['llm'],
+    provider: 'Test',
+    protocol: 'openai',
+    model: 'test-model',
+    baseUrl: 'https://llm.example.com',
+    apiKey: 'sk-test-key',
+  })
+  await updateTaskBinding({ task: 'content.curriculum', primaryModelId: entry.id, backupModelId: null })
+
+  const teacher = await createAccount({
+    username: 'laoshi-draft-feedback',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourseFor(teacher.id)
+
+  const assetId = newId('mediaAsset')
+  await insertAsset({ id: assetId, courseId: course.id, createdBy: teacher.id, fileName: 'a.mp4', expectedByteSize: 10 })
+  await query(
+    `UPDATE media_assets SET status = 'ready', source_path = '/tmp/a.mp4' WHERE id = $1`,
+    [assetId],
+  )
+  await query(
+    `INSERT INTO transcript_segments (id, asset_id, seq, start_ms, end_ms, text, partial)
+     VALUES ($1, $2, 0, 0, 5000, '趋势是价格运行的方向', false)`,
+    [newId('transcriptSegment'), assetId],
+  )
+
+  // 方案期 Agent 线程：教师先跟 Agent 对话，Agent 触发起草。
+  // 教师的那句话是唤醒的前提——空壳线程叫醒 Agent 只会得到一句无来由的回复。
+  const thread = await ensureOpenThread(teacher.id, course.id, 'plan')
+  await insertMessage(thread.id, 'user', { text: '帮我按这段素材起草一版方案' })
+
+  const job = await savePlanInputInternal(course.id, teacher.id, {
+    goal: '学会看盘',
+    outlineText: OUTLINE_TEXT,
+    allowPartial: false,
+    mode: 'follow_manual',
+  })
+  assert.equal(job.status, 'queued')
+
+  const restore = stubFetch()
+  try {
+    const handled = await runWorkerOnce('test-worker')
+    assert.equal(handled, true)
+  } finally {
+    restore()
+  }
+
+  const messages = await listMessagesFrom(thread.id, 0)
+  const events = messages.filter((row) => row.role === 'event')
+  const kinds = events.map((row) => (row.payload as { kind?: string }).kind)
+  assert.ok(kinds.includes('plan_drafting'), `起草进度应回灌到对话流：${kinds.join(',')}`)
+  assert.ok(kinds.includes('plan_drafted'), `起草完成应回灌到对话流：${kinds.join(',')}`)
+
+  // 唤醒：入队一条 agent_chat 任务，线程归属走 thread_id 列（arch/08 §2）。
+  const chatJobs = await query<{ status: string; thread_id: string | null }>(
+    `SELECT status, thread_id FROM pipeline_jobs WHERE kind = $1 AND course_id = $2`,
+    [JOB_KIND.agentChat, course.id],
+  )
+  assert.equal(chatJobs.length, 1)
+  assert.equal(chatJobs[0]?.status, 'queued')
+  assert.equal(chatJobs[0]?.thread_id, thread.id)
+
+  // 收尾：这条唤醒任务别留给后面的用例认领（会串场）。
+  // 用 t.after 而非测试末尾的语句——断言失败时清理也得跑，否则残留任务
+  // 会被后续用例的 worker 抢先认领，把它们的断言一起带崩。
+  t.after(() =>
+    query(`DELETE FROM pipeline_jobs WHERE kind = $1 AND course_id = $2`, [JOB_KIND.agentChat, course.id]),
+  )
+})
+
+/**
  * 迭代 9 回归：沿用人工目录 + 素材有理解结果。
  *
  * 旧口径把「素材有理解结果」当成「智能规划」，提示词与代码走岔：
@@ -240,10 +322,11 @@ test('沿用人工目录：匹配度由出处推导、课时标题取教师原�
     ['su_m2', course.id, assetId, JSON.stringify({ teachingPoints: ['股票是周期加趋势'] })],
   )
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: MANUAL_OUTLINE,
     allowPartial: false,
+    mode: 'follow_manual',
   })
 
   // 模型给了匹配度、也改了小节标题——都不能盖过教师原文与出处
@@ -358,10 +441,11 @@ test('模型漏写 matchScore：不算结构错误，草案照常落库（缺省
     [newId('transcriptSegment'), assetId],
   )
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: OUTLINE_TEXT,
     allowPartial: false,
+    mode: 'follow_manual',
   })
 
   // matches 里只有 nodeId，matchScore 整个键漏掉。
@@ -484,7 +568,7 @@ test('智能规划：自检不通过自动重规划，第二版通过才落库',
 
   const course = await courseWithUnits('laoshi-selfcheck-retry', 'su_r1_')
 
-  const job = await savePlanInput(course.teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, course.teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
@@ -560,7 +644,7 @@ test('智能规划：连续 3 次自检不通过转人工，坏方案一行都�
 
   const course = await courseWithUnits('laoshi-selfcheck-manual', 'su_m1_')
 
-  const job = await savePlanInput(course.teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, course.teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
@@ -695,7 +779,7 @@ test('智能规划：目录按要点重排、教师原文保留，出处绑进�
     ],
   )
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: '第一篇 总论\n第一章 什么是趋势',
     allowPartial: false,
@@ -819,7 +903,7 @@ test('智能规划：课时数超出素材推导的上限时裁掉并留痕', { 
     )
   }) as typeof fetch
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
@@ -873,7 +957,7 @@ test('智能规划：所选素材没有理解结果时任务明确失败，让�
     assetId,
   ])
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
@@ -926,10 +1010,11 @@ test('教师留空目录时 Agent 代拟一版目录先验并回写，随后按�
   )
 
   // 只交目标：目录留空 → 走 Agent 代拟路径
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
+    mode: 'follow_manual',
   })
   assert.equal(job.status, 'queued')
 
@@ -1007,10 +1092,11 @@ test('目录代拟被 max_tokens 截断：任务回到队列可重试，失败�
     assetId,
   ])
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
+    mode: 'follow_manual',
   })
 
   const original = globalThis.fetch

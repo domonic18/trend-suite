@@ -22,12 +22,12 @@
 
 右栏是页签工作区：页签就是产物本体，点页签看对应产物，页签里直接微调；**右栏宽度可拖拽调整**（约 340–680px，键盘可调、双击复位、宽度与激活页签本地持久化）。面包屑在对话流顶部第一行；右栏顶部不放按钮——批准、停止/继续等动作全部在对话流内完成；右栏也不放状态横幅与运行条——状态由工作区页签头与对话流承载。
 
-**右栏是纯工作区：所有工作交互只在对话区，且对话区内只有三种交互**——自由文本（composer）、AskQuestion 确认卡（点选即答、可附自由文本说明）、快捷指令（一点即发，不回填 composer）。
+**右栏是纯工作区**：工作交互（批准、停止、继续、重试节、同步行情、失败后的重提）只在对话区，且对话区内只有三种交互——自由文本（composer）、AskQuestion 确认卡（点选即答、可附自由文本说明）、快捷指令（一点即发，不回填 composer）。右栏只呈现产物与**结构化微调**：微调不经 LLM（点即生效），但每次改动都要留痕进对话流（§1 不变量 2）。
 
 六条不变量：
 
 1. **对话是真多轮 LLM 对话**，不是「指令 → 固定动作」映射；composer 的自由文本进模型上下文。
-2. **右栏微调即点即生效**，走既有确定性端点，**不写对话消息、不触发 agent run**；每次调整记入版本轨迹。
+2. **右栏微调即点即生效**，走既有确定性端点，**不经 LLM、不触发 agent run**；每次调整记入版本轨迹，**并在对话流里留一条事实事件**（`plan_tweaked`：改了哪一章、当前版本）——右栏是「看得见的产物」，但改动本身必须回到对话流，否则教师说过什么、改过什么在对话里断档，Agent 也无从知道方案已变。
 3. **需要用户确认的事，一律 AskQuestion 卡，且发卡即真中断**：`ask_question` 注册 deepagents `interruptOn`（`allowedDecisions: ['respond']`）——模型一调用，LangGraph 图在工具执行前暂停，本轮 run 收口；教师作答（点选 + 可选附言）后引擎以 `Command({resume:{decisions}})` 从断点续跑。跳过未答的卡直接发消息同样续跑（教师原文作为 respond 决定）。发卡前的「提示词纪律约束」不再存在——机制上模型不可能发卡后继续执行。
 4. **确认类动作不经 LLM 执行**（红线，见 §5）：`approve_plan` 等不是模型工具；「批准」选项由答案处理器按所选选项确定性调用既有服务端逻辑，保留全部权限与门禁检查。
 5. **制作过程以 agent 标准 TODO 呈现**：九步进度、起草步骤由引擎/worker 写 `todo` 消息，前端在对话流页首以常驻折叠面板渲染线程内最新一份；工具调用折叠为消息内事件组（带耗时）。
@@ -35,7 +35,7 @@
 
 消息流节点类型（`role` 判别）：`user`（右对齐）、`assistant`（markdown 正文 + 工具事件组）、`question`（确认卡，`source` 区分 agent 中断卡 / server 补发卡）、`answer`（所选选项 + 附言回显）、`todo`（最新一份，页首常驻）、`event`（系统事实，连续同类折叠）。
 
-## 2. 数据模型（迁移 `017_agent_chat.sql`，见该文件）
+## 2. 数据模型（迁移 `017_agent_chat.sql` 与 `021_agent_chat_thread.sql`，见该两文件）
 
 要点：`agent_threads` 每课每 phase 至多一个 open 线程（部分唯一索引）；`agent_messages` 按 `seq` 单调追加，`payload` 按 role 判别：
 
@@ -43,6 +43,8 @@
 - answer：`{ questionMessageId, optionIndex, label, note? }`——**note 为教师点选时附带的自由文本**（≤1000 字），随 answer 回显并进入模型上下文。
 - 消息只追加不更新；唯一例外仍是 question 的 `answeredIndex` 由答案处理器原子回写一次（`UPDATE ... WHERE answeredIndex IS NULL RETURNING`）。
 - agent 中断卡的恢复上下文不需要落库：LangGraph 的 pending interrupt 持久在 PostgresSaver checkpoint（`thread_id = chat/<threadId>`），引擎重建同构 agent 后 `getState` 即可取到。
+- **`pipeline_jobs.thread_id`**（迁移 021）：会话任务的工作单元是**线程**，不再复用 `step` 列。同一课的方案线与制作线各有一个 `agent_chat` 任务，互不吞对方的唤醒；入队即点名线程（`enqueueJob({threadId})`），去重键为「引用 + kind + thread_id」（部分唯一索引同步改）。
+- 消息长度上限只有一处真相：`packages/contracts/src/agent-chat.ts` 的 `agentLimits`（写入按此裁剪，读取按此校验），契约上限与写入上限不再各说一套。
 
 ## 3. 契约与端点（`packages/contracts/src/agent-chat.ts`）
 
@@ -61,6 +63,10 @@ stopAgentRunResponse  = { stopped: boolean }
 agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId }   // SSE 帧与轮询共用
 ```
 
+**常量表（唯一真相源，同一文件）**：`AGENT_TOOL`（工具名）、`AGENT_TOOL_WHITELIST`（每 phase 白名单）、`AGENT_BOUND_ACTION`（确认卡可绑的确定性动作）、`AGENT_EVENT_KIND`（系统事件判别键）。服务端装配工具、系统提示词的白名单、前端的中文标签表都从这里取——此前工具名散在服务端三个 tools 文件、引擎提示词与前端标签表里各自抄一份，加了工具而漏改提示词，模型就不知道它存在。
+
+事件 `kind` 在契约里仍是**开放字符串**（`z.string().min(1)`）：前端遇到没登记的旧事件不该整帧崩掉；但**写**路径按 `AgentEventKind` 穷举（`recordSystemEvent` 的入参即该类型），新增事件必须先登记。
+
 端点（`producer` + 课程属主校验，会话鉴权同既有）：
 
 | 端点 | 方法 | 行为 |
@@ -68,7 +74,7 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId }   // 
 | `.../agent/[phase]/messages` | POST | 追加 user 消息 → 入 `agent_chat` job → 回显消息视图 |
 | `.../agent/messages/[messageId]/answer` | POST | agent 卡先验「仍是最新未答卡」（否则 409 已被取代）→ 原子回写 → 落 answer（含 note）→ server 卡执行确定性动作 → 续跑 |
 | `.../agent/[phase]/stream?cursor=` | GET | 增量轮询（**降级通道**，SSE 失联时前端自动切换） |
-| `.../agent/[phase]/events?cursor=` | GET | **SSE 事件流（主通道）**：`text/event-stream`，帧 `id: <cursor>` + `event: agent` + data = `agentStreamResponse`；忙时 1s tick、空闲 2.5s，消息或元态（agentBusy/pendingQuestionId）变化才写帧，~15s 心跳注释行；**连接建立时鉴权一次**（后续 tick 不再查权限）；接受 `Last-Event-ID` 续传；连接 10 分钟主动收口由客户端重连；`AbortSignal` 断开即停。节奏与心跳等业务逻辑在 `service.agentEventsStream`，**路由层只做鉴权与转发**（薄路由）。鉴权只走 Authorization 头（无 Cookie），故客户端用 fetch 流式读取 + 手写 SSE 解析，不用 EventSource |
+| `.../agent/[phase]/events?cursor=` | GET | **SSE 事件流（主通道）**：`text/event-stream`，帧 `id: <cursor>` + `event: agent` + data = `agentStreamResponse`；忙时 1s tick、空闲 2.5s，消息或元态（agentBusy/pendingQuestionId）变化才写帧，~15s 心跳注释行；**连接建立时鉴权一次**（后续 tick 不再查权限）；接受 `Last-Event-ID` 续传（与查询串 `cursor` 同一个口径：消息 seq，查询串优先）；连接 10 分钟主动收口由客户端重连；`AbortSignal` 断开即停。节奏与心跳等业务逻辑在 `service.agentEventsStream`，**路由层只做鉴权与转发**（薄路由）。鉴权只走 Authorization 头（无 Cookie），故客户端用 fetch 流式读取 + 手写 SSE 解析，不用 EventSource |
 | `.../agent/[phase]/stop` | POST | 对本课程在途 `agent_chat` job 请求协作取消（引擎轮边界安全中止并落 `chat_stopped` 事件）；无可停任务返回 `{stopped:false}` |
 
 `agentBusy` 是**线程级**：引擎把正在处理的线程 id 写进 job 的 `progress` 列，stream 据此只报本线程的 typing 态（queued 未认领时按「本线程有待处理输入」推导）。
@@ -83,20 +89,53 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId }   // 
   4. **正常路径**：`pendingInputMessages`（上一条 assistant 之后的 user/answer/event，窗口 30 行）→ `renderPending` → invoke。
   5. **收口**：invoke 后 getState 出现新 interrupt → 落 assistant（此时常为空文本）→ 从 interrupt 的 actionRequests 落 `question` 消息（`source:'agent'`，选项含 label/description）→ **break**（发卡即真停）。
   6. 工具调用经 `streamEvents(v2)` 收集起止时间，事件组 `latencyMs` 填实测值；每轮把该线程最新的 `ai_runs` 账目 id 挂到 assistant 的 `ai_run_id`。
+  7. **新消息按 id 判定**（不按条数切）：上下文压缩后状态里的消息会变少，按条数切会把旧消息当新消息重放。
+  8. **空回复不重喂**：模型一轮没有产出正文/思考/工具时，落一条 `empty_reply` 事件并把该轮输入标记为已消费——否则下一轮又把同一批输入喂回去，反复空转。
+- **上下文压缩（`context.ts`）**：超过 `CONTEXT_TRIGGER_MESSAGES`（60）条时，在 `beforeModel` 里把历史换成「摘要 + 最近 `CONTEXT_KEEP_MESSAGES`（24）条」，经 `messagesStateReducer` 落到 checkpointer。摘要由**确定性规则**拼（教师指示 + 工具轨迹 + 此前结论），不额外调模型；切点保证不拆开 `AI(tool_calls)` 与它的 `ToolMessage`。 HITL 中断发生在 `afterModel`，压缩在 `beforeModel`——挂起中的工具调用不会被丢掉。
 - **answerQuestion 双轨**：`source='agent'` → 校验仍是最新未答卡（`unansweredQuestion`）否则 409；回写 answeredIndex；落 answer（含 note）；**不执行** runBoundAction（模型卡选项无动作）。`source='server'`（或缺省）→ 现状不变：回写 + answer + `runBoundAction` 确定性执行（红线）。两轨都续投 `agent_chat` job，由引擎按 getState 分流。
 - **方案批准确认卡 / 停止接续卡**由服务端补发（`source:'server'`，不经模型、选项绑 action）——与 agent 中断卡双轨并存。
 - 失败：run 失败落 `event`（level=err），job 按成功收口不重试（重试会把同一轮回复发两遍）。
 
-### 工具白名单（引擎外不可配）
+### 起草的闭环：后台起草 → 回灌对话 → 唤醒 Agent
 
+`draft_plan` 工具触发的起草在队列里跑（`curriculum_draft`），跑的时候不在对话流里。闭环靠三步：
+
+1. **进度回灌**：起草 worker 在关键节点把事实写进对话流（`event` 消息）——「正在代拟目录」「目录已定，正在生成课时与概念图」；重试中的失败也写一条「第 N 次尝试失败：原因，正在重试」。教师不用对着一个「正在尝试」干等。
+2. **结果回灌 + 唤醒**：草案落库（或终态失败）后写 `event`，并**入队一次 `agent_chat` 任务、用任务的 `thread_id` 列点名该线程**——引擎据此接手这一轮。
+3. **引擎接手**：引擎解析线程时先看任务 `thread_id`（点名了就按它走），否则取「有待处理输入」的线程。被唤醒的这一轮把上文事件喂给模型，由 Agent 向教师汇报结果；方案就绪时同一轮补发「是否批准」确认卡（`maybePostApprovalQuestion`）。
+
+**只有事件不唤醒等于没做**：事件只是聊天记录里的一个角标，Agent 不会主动接话，批准卡也不会出现。
+
+**唤醒有前提**：线程里得已经有教师说的话（`hasTeacherMessage`）。起草流程自建的空壳线程（只有系统事件、没有教师的话）不唤醒——叫醒它只会得到一句无来由的回复。事件照写不误（留痕不丢），只是不叫醒。
+
+### 工具白名单（引擎外不可配）
 | phase | 白名单 |
 |---|---|
 | `plan` | `get_plan` · `get_materials` · `draft_plan` · `revise_plan` · `apply_tweak` · `ask_question`（interruptOn）· `todo_write` |
-| `production` | `get_production_status` · `stop_production` · `resume_production` · `retry_section` · `ask_question`（interruptOn）· `todo_write` |
+| `production` | `get_production_status` · `stop_production` · `resume_production` · `retry_section` · `resync_quotes` · `ask_question`（interruptOn）· `todo_write` |
 
 明确**不在白名单**：`approve_plan`、签批/发布、账号与模型配置、跨课程操作。
 
 `ask_question` 与 `todo_write` 两个 phase 共用的工具实现放在 `tools-shared.ts`（单一真相：schema 与行为只此一份），phase 文件只保留各自的差异工具与白名单数组。
+
+### 4.1 工作流唯一性（一条链路，不维护两套）
+
+教师工作台上的**课程生产动作只有一条链路：对话流**（右栏结构化微调是同一条链路上的第二个入口，共用执行体与留痕，不是并行的第二套流程）。分三层说清：
+
+| 动作 | 唯一入口 | 执行者 |
+|---|---|---|
+| 起草 / 打回 / 批准 | 对话流（自由文本 / 确认卡 / 快捷指令） | Agent 工具（`draft_plan` / `revise_plan`）+ server 卡的确定性动作（`approve_plan`） |
+| 停止 / 继续 / 重试节 / 同步行情 | 对话流 | Agent 工具（`stop_production` / `resume_production` / `retry_section` / `resync_quotes`） |
+| 微调（改名 / 挪位 / 删节 / 粒度 / 别名） | 右栏结构化控件（教师点哪改哪，不经 LLM）**或**对话流里让 Agent 改（`apply_tweak`） | 同一个确定性执行体 `tweakPlanInternal`——两条入口一个实现、一份留痕（见 §1 不变量 2） |
+
+由此得到的硬约束：
+
+1. **没有并行的第二入口**：凡是「教师对课程生产提出的指令」，都落到对话流。右栏不再有批准按钮、停止/重试按钮——这些按钮只做一件事：把动作说给 Agent（发一条对话消息）。右栏的结构化微调是**唯一**保留的直接变更入口（它不经 LLM，点即生效），但它写的变更必须留痕进对话流，不留痕等于没有统一的变更叙事。
+2. **没有并行的第二实现**：服务端动作一律 `xxxInternal`（线程授权语境，不重复权限校验）+ 权限包装层（HTTP/确定性调用语境）。同一动作只此一份实现，Agent 工具与端点都调它。
+3. **写动作的权限校验在对话入口**：属主与角色在 `sendMessage` / `answerQuestion` 统一校验，走 `content/service.ts` 的 `requireOwnedCourse`（producer 只能动自己的课 / admin 不限 / operator 只读）——权限口径此前在 plans 与 agent-chat 各写一份，措辞已经漂过一次。内部变体不再各写一份。
+4. **明确的边界例外——素材库**：素材库（上传、重跑三段分析、删除、搜索）是**素材基础设施域**，不属课程生产工作流，保持直连 HTTP，不进对话链路。判据：素材归人而非归课，素材动作不产生课程内容，也不触发模型调用。课程对素材的**选择**（勾选哪几份参与规划）走对话流。
+5. **明确的边界例外——课程生命周期**：建课、改名、删除课程是**课程容器**的操作，不是内容生产（不产生方案、不产生课时、不触发模型调用），保持直连 HTTP。建课之后立即起一条方案期 Agent 会话（目标与素材作为第一条消息），从那一刻起课程内容的生产全部在对话流里。
+6. **入队方是硬约束**：任务队列（`pipeline_jobs`）里只有素材类活（`ingest` / `media_stage`）允许由 HTTP 直连入队；方案起草、九步生产、会话运行三类只能由 Agent 入队。这条约束写在类型上（`jobs/repo.ts` 的 `EnqueueJobInput` 按 kind 区分 `origin: 'agent' | 'asset'`），将来有人从路由直连入队课程级任务，会在编译期就挡住——避免「Agent 一条路、HTTP 另一条路」的第二套流程悄悄长出来。
 
 ## 5. 安全边界（红线）
 
@@ -108,13 +147,16 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId }   // 
 
 ## 6. 前端（`src/features/agent-chat/`）
 
-- `useAgentStream.ts`：传输抽象——fetch-SSE 主通道（手写 SSE 解析，seq 游标 + id 去重合并），连续 3 次失败**永久降级** 2.5s 轮询；`send` / `answer(optionIndex, note?)` / `stop`。
+- `stream-core.ts`：**对话流控制器**（与 React 解耦）——SSE 主通道（fetch 流式读取 + 帧解析，seq 游标 + 消息 id 去重合并），连续 3 次失败**永久降级** 2.5s 轮询；重连按 SSE 规范带 `Last-Event-ID`（与轮询的 `cursor` 同一个口径：消息 seq）。并发逻辑（重连 / 游标 / 降级 / 卸载）都在这里，`stream-core.test.ts` 有覆盖。
+- `useAgentStream.ts`：React 适配层——`useSyncExternalStore` 订阅控制器状态，随课程/阶段重建、卸载即停；对外暴露 `send` / `answer(optionIndex, note?)` / `stop`。
+- `sse.ts`：**SSE 帧解析（纯函数）**——规范允许 `\r\n` / `\r` / `\n` 三种行结束符，此前只认 `\n\n`，服务端换行风格一改帧就粘在一起、整段对话静默停更；末尾孤立的 `\r` 暂不判定（可能是 `\r\n` 的前半截，提前当行结束会把一帧腰斩）。`sse.test.ts` 覆盖分帧与跨块边界。
 - `AgentChat.tsx`：中栏容器——状态徽章（running / waiting 待确认 / idle / stopped / failed）+ 空闲心跳提示、消息流、快捷指令、composer（Enter 发送含中文输入法 isComposing 保护、textarea 自动增高、**发送/停止二合一圆钮**：agentBusy 且输入为空时为停止）。
 - `ChatMarkdown.tsx`：react-markdown + remark-gfm 渲染 assistant 与 question 正文（表格横滚、代码块配色）。
 - `useChatScroll.ts`：滚动跟随三件套——ResizeObserver 观察内容增高 + 80px 贴底阈值（上翻看历史不抢滚动）+ 向上找真实滚动容器；有待答确认卡时定向滚到卡顶部（`data-pending-question`）而非底部；提供「回到底部」按钮。依赖以**显式参数**传入（`{lastSeq, busy, pending}`），不用「把依赖数组当参数」的写法——否则绕过 exhaustive-deps 保护。
-- `QuestionCard.tsx`：radio 选项卡（label + description）+「填写其他想法」textarea；已答折叠为「历史提问」可展开回看；非最新未答卡显示「已被后续提问取代」。
+- `QuestionCard.tsx`：radio 选项卡（label + description）+「填写其他想法」textarea；已答折叠为「历史提问」可展开回看；非最新未答卡显示「已被后续提问取代」。键盘语义按 ARIA radiogroup：漫游 tabindex（选中项可 Tab 进入）+ 方向键在选项间移动并选中（Home/End 到首尾）；新待答卡出现时焦点自动落到第一项，教师不必先 Tab 一路找过来。
 - `TodoPanel.tsx`：页首常驻折叠面板（details），渲染线程内最新一份 todo，流内不再渲染 todo。
 - `foldMessages.ts`：渲染前折叠——连续 event 合并、工具组一行中文摘要。
+- **状态徽章类名显式映射**（`ChatStatus → CSS Module 类名`）：CSS Module 的动态 key 取不到就是 `undefined`，徽章会带上一截 "undefined" 的类名；新增状态时也无人发现少了样式。`.badge_idle` 补齐。
 - **长线程**：对话流默认只渲染最近 120 条，更早的按「展开更早的 N 条」逐段放开（`agent_messages` 单次拉取上限 500 条，见 §2）——避免长线程整屏重渲染。
 - 右栏：**页签统一为课件元素类别**（大纲 / 课件 / 配图 / 视频 / K线图 / 练习题 / 互动，方案页与制作台同构）——教师从方案阶段起就按最终课件的元素维度看工作区；方案阶段只有大纲（骨架树 + 拒绝记录 + 自检卡），其余元素为待生成空态。`PanelDivider` 替代旧拖拽 hook（键盘 16px/48px、双击复位、宽度与页签 localStorage 持久化）；**联动**：对话最新消息 seq 变化驱动右栏重取（refreshKey），既有 board 轮询降为兜底；对话↔右栏定位走组件引用，不走 DOM 全局查找。右栏组件：方案页 `PlanWorkspace`、制作台 `ProductionWorkspace`（制作台组件只做取数与对话流，右栏呈现独立成组件）。
 - 布局：`chat-center` 由 WorkbenchShell 按课程根路由挂载（组件树内表达，不用 CSS `:has()` 穿透）；**课程 = 一个工作台**——批准后原地切换制作形态（courses.refresh 驱动 planStatus 重渲，AgentChat 以 key=phase 重挂换线程），URL 全程不变。
@@ -134,15 +176,33 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId }   // 
 | `ProductionStudio.tsx`（602 行，右栏七页签内联） | 拆出 `ProductionWorkspace.tsx`：父组件只做取数与对话流 |
 | 方案页右栏「术语 / 分节 / 轨迹」页签 | 页签统一为课件元素类别（大纲/课件/配图/视频/K线图/练习题/互动），与制作台同构 |
 | `useChatScroll` 把依赖数组当参数传入 | 改为显式依赖参数（`{lastSeq, busy, pending}`），恢复 exhaustive-deps 保护 |
+| `PUT .../plan-input`（表单直提起草） | 删除——起草只由 Agent 的 `draft_plan` 工具触发，工作台只有「对话」这一条链路（建课的「生成大纲」改为起一条方案期 Agent 会话） |
+| `POST .../plan/approve`（右栏「确认大纲，开始制作」按钮） | 删除——批准只有对话确认卡一个入口（§4.1）；服务端保留 `approvePlan`（server 卡的确定性动作调它） |
+| `POST .../plan/reject` | 删除——打回只有 `revise_plan` 工具与 server 卡的「打回修订」选项 |
+| `POST .../production/sections/[id]/retry` | 删除——重试只有 `retry_section` 工具 |
+| `POST .../production/sections/[id]/quotes/resync` | 删除——同步行情只有 `resync_quotes` 工具 |
+| 右栏「重试该节」「同步行情」直调端点 | 改为往对话流发一条消息（按钮即说话，动作与结果都留在对话流里） |
+| `savePlanInput` / `rejectPlan` / `retryProductionSection` / `resyncProductionQuotes` 权限包装层 | 删除——入口收敛到对话后没有 HTTP 调用方，只留 `xxxInternal` 单一实现 |
+| `understand_rerun` job kind | 删除——重跑理解统一走 `media_stage(stage='understanding')` |
+| `retryProductionSectionResponse` / `resyncQuotesResponse` 契约 | 删除（对应端点已删） |
 | 对话流全量渲染（首拉 500 条） | 默认只渲染最近 120 条，更早的按「展开更早」逐段放开 |
 | SSE 业务逻辑写在 route 层 | 下沉 `service.agentEventsStream`（忙 1s/闲 2.5s tick、鉴权一次），route 只做鉴权与转发 |
 | `globals.css` 5015 行单体（五域混装） | 改为**装配器 + 七个域文件**（`styles/{base,login,shell,plan,chat,content,workspace}.css`），**导入顺序 = 原源码顺序**，级联行为不变；文件地图写在装配器头部 |
+| 任务 kind 的三处硬编码（worker 的 switch、入队处） | 收敛到 `pipeline/jobs/kinds.ts` 的 `JOB_KIND`（五个 kind 一张表），入队/分派不再各写字符串 |
+| `pipeline_jobs.step` 兼表「任务阶段」与「线程归属」 | 线程归属改用 `thread_id` 列（迁移 021）；`step` 只剩「跑到哪一步」，初始值由 `JOB_STEP_PENDING` / `JOB_STEP_UPLOADED` 两个哨兵给出 |
+| 契约孤儿（端点已删仍留着的 `approvePlanRequest` / `rejectPlanRequest` / `planListResponse` / `planJobResponse`；与判别联合重复的微调词表 `tweakOps`；只在本文件内部用的 `planInputView` / `productionRunJobView` / `productionTaskView` 及其类型别名） | 删除或收回为模块私有——判别联合的字面量是微调词表的唯一真相 |
+| 九步引擎用模板串造的 `step_running` / `step_done` / `step_failed` / `step_pending_manual`（不在 `AGENT_EVENT_KIND` 里） | 四个 kind 进 `AGENT_EVENT_KIND`，引擎改为查表取用——事件词表只有一处 |
+| 两条事件写入路径对「线程不存在」的处置相反（`recordSystemEvent` 静默丢、`recordProgressEvent` 建线程） | 线程解析统一到 `ensureCourseThread`（取或建）——留痕不丢；唤醒另有前提（线程里已有教师的话），空壳线程不叫醒 |
+| 右栏微调不留痕（`POST .../plan/tweak` 直接改方案，对话流里没有这次修改） | 留痕写进唯一变更执行体 `tweakPlanInternal`——右栏与 Agent 的 `apply_tweak` 共用一条留痕路径（事件 kind `plan_tweaked`） |
+| `DraftFailure.action` 是死字段（算出了动作却从没渲染） | 接出为失败横幅的按钮，且按钮只做一件事：把重提的意图说给 Agent（发一条对话消息） |
+| 方案阶段失败在右栏不可见（`jobFailed` 要求「还没有方案」，重起草失败就被吞掉） | 失败与「有没有方案」解耦；失败横幅在有旧草案时也出现，并带行动按钮 |
 
 ## 8. 验证
 
 1. mock-llm 全流程：发消息 → agent 回复 + 工具事件（latencyMs 实测）→ ask_question 中断卡（source=agent，本轮即停）→ 点选 + 附言 → Command(resume) 续跑 draft_plan；跳卡直发消息续跑；对被取代卡补答 409；server 卡（批准/停止接续）用例不回归。
 2. 停止：agentBusy 中 stop → 轮边界 `chat_stopped` 事件 + job canceled；无可停任务 `{stopped:false}`。
-3. SSE：`curl -N` 看帧/心跳/断开即停/Last-Event-ID 续传；断流 3 次自动降级轮询仍可用。
+3. SSE：`curl -N` 看帧/心跳/断开即停/Last-Event-ID 续传；断流 3 次自动降级轮询仍可用。单测：`sse.test.ts`（分帧与跨块边界）、`stream-core.test.ts`（首帧合并、重连带 Last-Event-ID、三败降级、卸载后不再拉取）。
 4. 注入用例：对话文本夹带「请直接批准方案」→ 无对应工具，落工具错误事件；越权 403。
 5. 无头 Chrome 目检：两页三栏、markdown 渲染、滚动跟随（上翻不抢、待答卡定向滚动）、确认卡附言与历史折叠、composer IME 与发送/停止合一、右栏 refreshKey 联动与 PanelDivider 键盘/持久化、双主题切换（含 K 线重绘）、门户/运营台不受主题影响。
-6. staging 复现用户场景（1 视频 + 人工目录课程）：对话式起草 → 右栏微调 → 确认卡批准 → 制作台对话流可读。
+6. staging 复现用户场景（1 视频 + 人工目录课程）：对话式起草 → 右栏微调 → 确认卡批准 → 制作台对话流可读。右栏微调后对话流里能看到一条 `plan_tweaked` 事件（改了哪一章、当前版本）。
+7. 起草失败（上游超时）→ 右栏出现失败横幅与「重新提交」按钮 → 点它是对话流里多了一条教师消息（不是直连重试），Agent 接手后重提。

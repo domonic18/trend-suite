@@ -13,12 +13,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
-import type {
-  ProductionBoardView,
-  ProductionSectionRow,
-  SectionContentView,
-  SectionQuotesView,
-  SourceUnitView,
+import {
+  PRODUCTION_STEP_COUNT,
+  type ProductionBoardView,
+  type ProductionSectionRow,
+  type SectionContentView,
+  type SectionQuotesView,
+  type SourceUnitView,
 } from '@trend-suite/contracts'
 import { ClipCard } from '@/features/courseware/ui/ClipCard'
 import { DslRenderer } from '@/features/courseware/ui/DslRenderer'
@@ -71,8 +72,6 @@ export function ProductionWorkspace({
   quotes,
   assetNames,
   error,
-  busy,
-  syncing,
   onSelectSection,
   onRetry,
   onSyncQuotes,
@@ -86,8 +85,6 @@ export function ProductionWorkspace({
   quotes: SectionQuotesView | null
   assetNames: Map<string, string>
   error: string | null
-  busy: boolean
-  syncing: boolean
   onSelectSection: (sectionId: string) => void
   onRetry: (sectionId: string) => void
   onSyncQuotes: () => void
@@ -109,7 +106,7 @@ export function ProductionWorkspace({
   const runningTask = current?.tasks.find((task) => task.status === 'running') ?? null
 
   const doneSteps = sections.reduce((sum, section) => sum + section.products, 0)
-  const totalSteps = sections.length * 9
+  const totalSteps = sections.length * PRODUCTION_STEP_COUNT
   const progressPct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0
   const suspendedCount = sections.filter((section) =>
     section.tasks.some((task) => task.status === 'pending_manual' || task.status === 'failed'),
@@ -151,7 +148,7 @@ export function ProductionWorkspace({
 
   const counts: Record<WorkspaceTabKey, string | null> = {
     outline: sections.length > 0 ? String(sections.length) : null,
-    artifact: current ? `${current.products}/9` : null,
+    artifact: current ? `${current.products}/${PRODUCTION_STEP_COUNT}` : null,
     figures:
       content && content.figures.length > 0 ? String(content.figures.length) : null,
     video: content && content.units.length > 0 ? String(content.units.length) : null,
@@ -210,7 +207,7 @@ export function ProductionWorkspace({
                     <b>{current.title}</b>
                     <Badge className={`tag ${runningTask ? 'processing' : current.status === 'complete' ? 'ready' : 'gray'}`}>
                       {runningTask
-                        ? `生成中 · 第 ${runningTask.step}/9 步`
+                        ? `生成中 · 第 ${runningTask.step}/${PRODUCTION_STEP_COUNT} 步`
                         : sectionStateOf(current)}
                     </Badge>
                     <span className="right">
@@ -308,13 +305,9 @@ export function ProductionWorkspace({
                 <>
                   <div className="th">
                     案例股行情 <span className="grow" />
-                    {syncing ? (
-                      <span className="tag run">同步中…</span>
-                    ) : (
-                      <Button variant="link" size="sm" onClick={onSyncQuotes}>
-                        同步行情
-                      </Button>
-                    )}
+                    <Button variant="link" size="sm" onClick={onSyncQuotes}>
+                      同步行情
+                    </Button>
                   </div>
                   {quotes && quotes.stocks.length > 0 ? (
                     quotes.stocks.map((stock) => (
@@ -392,7 +385,7 @@ export function ProductionWorkspace({
                       <span className="tt">
                         <b>{section.title}</b>
                         <small>
-                          {sectionStateOf(section)} · {section.products}/9 步
+                          {sectionStateOf(section)} · {section.products}/{PRODUCTION_STEP_COUNT} 步
                         </small>
                         <span className="steps mini" style={{ marginTop: 6 }}>
                           {section.tasks.map((task) => (
@@ -405,7 +398,6 @@ export function ProductionWorkspace({
                       <div className="tnode-acts">
                         <Button
                           variant="link" size="sm"
-                          disabled={busy}
                           onClick={() => onRetry(section.sectionId)}
                         >
                           重试该节

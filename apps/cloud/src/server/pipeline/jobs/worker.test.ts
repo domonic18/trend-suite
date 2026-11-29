@@ -11,6 +11,7 @@ import { newId } from '@/server/lib/ids'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { rerunUnderstand } from '../processing/service'
 import { runWorkerOnce } from './worker'
 
@@ -128,7 +129,7 @@ test('重跑理解：入队 media_stage(understanding)，worker 跑完理解阶�
     'SELECT status, kind, stage FROM pipeline_jobs WHERE id = $1',
     [jobId],
   )
-  assert.equal(queued[0]?.kind, 'media_stage')
+  assert.equal(queued[0]?.kind, JOB_KIND.mediaStage)
   assert.equal(queued[0]?.stage, 'understanding')
   assert.equal(queued[0]?.status, 'queued')
 

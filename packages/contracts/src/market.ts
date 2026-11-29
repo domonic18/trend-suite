@@ -79,6 +79,3 @@ export type SectionQuotesView = z.infer<typeof sectionQuotesView>
 
 export const sectionQuotesResponse = z.object({ quotes: sectionQuotesView })
 export type SectionQuotesResponse = z.infer<typeof sectionQuotesResponse>
-
-export const resyncQuotesResponse = z.object({ ok: z.literal(true) })
-export type ResyncQuotesResponse = z.infer<typeof resyncQuotesResponse>

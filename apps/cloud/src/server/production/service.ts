@@ -1,5 +1,7 @@
 import 'server-only'
 import {
+  AGENT_BOUND_ACTION,
+  AGENT_EVENT_KIND,
   productionBoardView,
   productionStopView,
   type ProductionBoardView,
@@ -13,21 +15,23 @@ import { sectionQuotes } from '@/server/content/quotes/service'
 import {
   cancelJob,
   enqueueJob,
+  findActiveJobByCourse,
   findJobByCourse,
   requestCancel,
   revokeCancel,
   type PipelineJobRow,
 } from '@/server/pipeline/jobs/repo'
-import { ensureCourseThread, lastProgressEvent, recordProgressEvent } from '@/server/agent-chat/progress'
-import { insertMessage } from '@/server/agent-chat/repo'
+import { lastProgressEvent, recordProgressEvent } from '@/server/agent-chat/progress'
+import { ensureCourseThread, insertMessage } from '@/server/agent-chat/repo'
 import * as repo from './repo'
-import { PRODUCTION_RUN_JOB_KIND, STEP_DEFS, stepDef } from './steps'
+import { STEP_DEFS, stepDef } from './steps'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 
 /**
  * 九步看板与挂起重试（arch/05 §6）：看板对 producer 本人可读写，
  * admin 兼具 producer 权限（arch/01 角色口径），operator 只读；写动作只动本节待办。
- * 停止/继续在对话里由 Agent 调用 internal 变体执行（教师意图驱动），
- * 权限已在 sendMessage/answer 时校验；HTTP 端点只剩看板/重试/行情/内容。
+ * 停止/继续/重试/同步行情在对话里由 Agent 调用 internal 变体执行（教师意图驱动），
+ * 权限已在 sendMessage/answer 时校验；HTTP 端点只剩看板与行情等只读视图。
  */
 
 export async function getProductionBoard(
@@ -46,7 +50,7 @@ export async function getProductionBoardInternal(courseId: string): Promise<Prod
   const [sections, tasks, job] = await Promise.all([
     repo.listSections(courseId),
     repo.listTasks(courseId),
-    findJobByCourse({ courseId, kind: PRODUCTION_RUN_JOB_KIND }),
+    findJobByCourse({ courseId, kind: JOB_KIND.productionRun }),
   ])
   const tasksBySection = new Map<string, Map<number, repo.ProductionTaskRow>>()
   for (const task of tasks) {
@@ -103,33 +107,39 @@ export async function getProductionBoardInternal(courseId: string): Promise<Prod
   return productionBoardView.parse(board)
 }
 
-export async function retryProductionSection(
-  actor: SessionUser,
-  courseId: string,
-  sectionId: string,
-): Promise<{ ok: true }> {
-  const course = await getCourseForUser(actor, courseId)
-  if (actor.role !== 'admin' && (actor.role !== 'producer' || course.ownerId !== actor.id)) {
-    throw forbidden('只有课程所属教师可以重试该节')
+/**
+ * 课程级互斥（arch/05 §6）：本课制作任务在跑时不动节状态。
+ *
+ * runner 的待产节是**一次性快照**（job 起点读一次）——运行中把节翻回 pending
+ * 没人捡，任务收口后这节永远没人做；再点重试也救不回来（步已是 pending，
+ * 不可重置）。所以互斥放在课程级：同一课只允许一个制作任务，改节状态必须
+ * 等它跑完。
+ */
+async function assertCourseProductionIdle(courseId: string): Promise<void> {
+  const job = await findActiveJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+  if (job) {
+    throw new HttpError(409, 'production_not_retryable', '本课制作任务正在进行中，等本轮结束再重试')
   }
-  await retryProductionSectionInternal(courseId, sectionId)
-  return { ok: true }
 }
 
-/** 节重试（线程工具复用）：重置挂起/失败步并重投 job，无可重试步抛 409。 */
+/**
+ * 节重试（线程工具复用）：重置挂起/失败步并重投 job。
+ * 课程级互斥；没有可重试的步抛 409（无副作用——节状态不动）。
+ */
 export async function retryProductionSectionInternal(
   courseId: string,
   sectionId: string,
 ): Promise<void> {
   const section = await repo.findSection(courseId, sectionId)
   if (!section) throw notFound('节不存在')
+  await assertCourseProductionIdle(courseId)
   const reset = await repo.retrySection(courseId, sectionId)
   if (reset === 0) {
     throw new HttpError(409, 'production_not_retryable', '该节没有可重试的挂起/失败步')
   }
-  await enqueueJob({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await recordProgressEvent(courseId, 'production', {
-    kind: 'section_retried',
+    kind: AGENT_EVENT_KIND.sectionRetried,
     detail: `「${section.title}」已重置挂起/失败步并重新排队制作。`,
     level: 'info',
     extra: { sectionId },
@@ -153,29 +163,26 @@ export async function getSectionQuotes(
 
 /**
  * 重新同步行情：只重置步骤 2/3 再重投 job——案例股（步骤 1，LLM 付费步）不重跑。
- * 运行中互斥（409）；无可重置的行情步也 409。
+ * 课程级互斥（在跑时不动节状态）；没有可重置的行情步也 409，且不留副作用。
  */
-export async function resyncProductionQuotes(
-  actor: SessionUser,
+export async function resyncProductionQuotesInternal(
   courseId: string,
   sectionId: string,
-): Promise<{ ok: true }> {
-  const course = await getCourseForUser(actor, courseId)
-  if (actor.role !== 'admin' && (actor.role !== 'producer' || course.ownerId !== actor.id)) {
-    throw forbidden('只有课程所属教师可以重新同步该节行情')
-  }
+): Promise<void> {
   const section = await repo.findSection(courseId, sectionId)
   if (!section) throw notFound('节不存在')
-  const running = await repo.countRunningTasks(courseId, sectionId)
-  if (running > 0) {
-    throw new HttpError(409, 'production_not_retryable', '该节正在运行，等本轮结束再重新同步行情')
-  }
+  await assertCourseProductionIdle(courseId)
   const reset = await repo.resyncQuoteSteps(courseId, sectionId)
   if (reset === 0) {
     throw new HttpError(409, 'production_not_retryable', '行情步尚未产出，无可重新同步的内容')
   }
-  await enqueueJob({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
-  return { ok: true }
+  await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
+  await recordProgressEvent(courseId, 'production', {
+    kind: AGENT_EVENT_KIND.quotesResynced,
+    detail: `「${section.title}」的案例股行情已重新排队同步（案例股不重跑）。`,
+    level: 'info',
+    extra: { sectionId },
+  })
 }
 
 // ---------------------------------------------------------------- 停止 / 继续（教师端需求 T21，对话动作）
@@ -187,7 +194,7 @@ export async function resyncProductionQuotes(
  * 教师改完内容继续时，重跑的是没做完的步，不重跑已完成的步。
  */
 export async function stopProductionInternal(courseId: string): Promise<ProductionStopView> {
-  const job = await findJobByCourse({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (!job || (job.status !== 'running' && job.status !== 'queued')) {
     throw new HttpError(409, 'production_not_running', '当前没有在跑的制作任务，无需停止')
   }
@@ -200,7 +207,7 @@ export async function stopProductionInternal(courseId: string): Promise<Producti
     await requestCancel(job.id)
   }
   await recordProgressEvent(courseId, 'production', {
-    kind: 'production_stopped',
+    kind: AGENT_EVENT_KIND.productionStopped,
     detail: point.step
       ? `已停止：${point.sectionTitle ?? ''}停在第 ${point.step} 步「${point.stepLabel ?? ''}」——已完成的步成果保留，改完可继续`
       : '已停止：尚未开跑，已停止',
@@ -223,12 +230,12 @@ export async function stopProductionInternal(courseId: string): Promise<Producti
         question: {
           text: `已停在「${point.sectionTitle ?? ''}」第 ${point.step ?? '?'} 步「${point.stepLabel ?? ''}」。接下来怎么处理？`,
           options: [
-            { label: '改完继续制作', description: '我先调整内容，之后从停下的步接着跑', action: 'resume_production' },
+            { label: '改完继续制作', description: '我先调整内容，之后从停下的步接着跑', action: AGENT_BOUND_ACTION.resumeProduction },
             { label: '先去调整内容', description: '暂不继续，稍后在对话里吩咐「继续制作」' },
             {
               label: '放弃本节重做',
               description: '重置该节失败/挂起的步，重新排队制作',
-              action: 'retry_section',
+              action: AGENT_BOUND_ACTION.retrySection,
               sectionId: point.sectionId,
             },
           ],
@@ -259,7 +266,7 @@ export async function stopProductionInternal(courseId: string): Promise<Producti
  * ③ job 确实在跑 → 409（继续无意义）。
  */
 export async function resumeProductionInternal(courseId: string): Promise<void> {
-  const job = await findJobByCourse({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (job && job.status === 'running') {
     if (!job.cancel_requested) {
       throw new HttpError(409, 'production_already_running', '制作已经在跑了，无需继续')
@@ -268,9 +275,9 @@ export async function resumeProductionInternal(courseId: string): Promise<void> 
   } else if (job && job.status === 'queued') {
     throw new HttpError(409, 'production_already_running', '制作已经在跑了，无需继续')
   }
-  await enqueueJob({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await recordProgressEvent(courseId, 'production', {
-    kind: 'production_resumed',
+    kind: AGENT_EVENT_KIND.productionResumed,
     detail: '继续制作：从停下的地方接着跑，已完成的步不重跑。',
     level: 'info',
   })

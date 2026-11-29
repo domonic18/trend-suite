@@ -2,8 +2,6 @@
 
 import {
   productionBoardResponse,
-  resyncQuotesResponse,
-  retryProductionSectionResponse,
   type ProductionBoardView,
 } from '@trend-suite/contracts'
 import { apiRequest } from '@/features/lib/http'
@@ -12,23 +10,5 @@ import { apiRequest } from '@/features/lib/http'
 export async function getProductionBoard(courseId: string): Promise<ProductionBoardView> {
   const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/production`)
   return productionBoardResponse.parse(data).board
-}
-
-/** 挂起节重试：清零 attempts 回 pending 并重投 job。 */
-export async function retryProductionSection(courseId: string, sectionId: string): Promise<void> {
-  const data = await apiRequest<unknown>(
-    `/v1/admin/content/courses/${courseId}/production/sections/${sectionId}/retry`,
-    { method: 'POST', body: JSON.stringify({}) },
-  )
-  retryProductionSectionResponse.parse(data)
-}
-
-/** 重新同步节行情：只重置行情步（2/3）再重投，案例股不重跑。 */
-export async function resyncSectionQuotes(courseId: string, sectionId: string): Promise<void> {
-  const data = await apiRequest<unknown>(
-    `/v1/admin/content/courses/${courseId}/production/sections/${sectionId}/quotes/resync`,
-    { method: 'POST', body: JSON.stringify({}) },
-  )
-  resyncQuotesResponse.parse(data)
 }
 

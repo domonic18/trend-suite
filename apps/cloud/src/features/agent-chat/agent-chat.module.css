@@ -64,6 +64,14 @@
 .badge_failed i {
   background: var(--p-err);
 }
+.badge_idle i {
+  background: var(--p-faint);
+}
+.badge_stopped {
+  color: var(--p-mut);
+  background: var(--p-soft);
+  border-color: var(--p-line);
+}
 .badge_stopped i {
   background: var(--p-mut);
 }

@@ -16,7 +16,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
  * 方案页右栏课件工作区（arch/08 §6）：页签统一为**课件元素类别**（大纲 /
  * 课件 / 配图 / 视频 / K线图 / 练习题 / 互动，与制作台同构）——教师从方案
  * 阶段看到的就是最终课件的元素维度；方案阶段只有大纲（骨架树），其余元素
- * 批准制作后逐节生成。微调即时生效、不进对话；不放横幅与动作按钮。
+ * 批准制作后逐节生成。微调即时生效、不进对话；不放横幅与动作按钮——
+ * 批准只有一个入口：中栏对话里的确认卡（arch/08 §5 红线）。
  */
 
 
@@ -31,9 +32,7 @@ export function PlanWorkspace({
   error,
   notice,
   onTweak,
-  onApprove,
-  approving = false,
-  approveError = null,
+  onAskAgent,
 }: {
   plan: PlanView | null
   job: PlanJobView | null
@@ -42,17 +41,16 @@ export function PlanWorkspace({
   error: string | null
   notice: string | null
   onTweak: (op: TweakPlanRequest) => void
-  /** 确认大纲并开始制作（确定性批准端点，不经 LLM）。 */
-  onApprove?: (() => void) | undefined
-  approving?: boolean
-  approveError?: string | null
+  /** 把意图说给 Agent（按钮即说话）：失败横幅的行动按钮走这条，不直接干活。 */
+  onAskAgent: (message: string) => void
 }) {
   const [tab, setTab] = useState<WorkspaceTabKey>('outline')
 
   const running = job?.status === 'queued' || job?.status === 'running'
-  const approved = plan?.status === 'approved'
-  const jobFailed = !plan && job?.status === 'failed'
+  // 失败与「有没有方案」无关：重起草失败时旧草案还在，右栏也得让教师看见失败。
+  const jobFailed = job?.status === 'failed'
   const failure = jobFailed ? classifyDraftFailure(job) : null
+  const failureAction = failure?.action ?? null
 
   const counts: Record<WorkspaceTabKey, string | null> = {
     outline: plan ? String(plan.skeleton.nodes.length) : null,
@@ -72,24 +70,7 @@ export function PlanWorkspace({
       aria-label="课件工作区"
     >
       <div className="ws-head">
-        <div className="ws-title">
-          课件工作区
-          {plan && !approved && onApprove ? (
-            <Button
-              size="sm"
-              className="ml-auto"
-              disabled={approving}
-              onClick={onApprove}
-            >
-              {approving ? '正在解锁制作…' : '确认大纲，开始制作'}
-            </Button>
-          ) : null}
-        </div>
-        {approveError ? (
-          <Alert variant="destructive" className="mx-2 mt-2">
-            <AlertDescription>{approveError}</AlertDescription>
-          </Alert>
-        ) : null}
+        <div className="ws-title">课件工作区</div>
         <TabsList className="overflow-x-auto">
           {WORKSPACE_TABS.map((item) => (
             <TabsTrigger key={item.key} value={item.key}>
@@ -109,6 +90,25 @@ export function PlanWorkspace({
           {notice ? <Alert className="mb-3.5 border-transparent bg-warn-soft text-warn">
       <AlertDescription>{notice}</AlertDescription>
     </Alert> : null}
+          {failure ? (
+            <Alert variant="destructive" className="mb-3.5">
+              <AlertDescription>
+                <p>{failure.text}</p>
+                {failureAction ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    disabled={busy}
+                    className="px-0"
+                    onClick={() => onAskAgent(failureAction.message)}
+                  >
+                    {failureAction.label}
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
 
           {review && review.status === 'manual' ? (
             <div className="card">
@@ -166,8 +166,6 @@ export function PlanWorkspace({
             </>
           ) : running ? (
             <OutlineSkeleton />
-          ) : failure ? (
-            <p className="note">{failure.text}</p>
           ) : (
             <p className="note">还没有方案。</p>
           )}

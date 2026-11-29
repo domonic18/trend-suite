@@ -1,7 +1,7 @@
 import 'server-only'
 import { query, queryOne } from '@/server/lib/db'
-import type { AgentPhase } from '@trend-suite/contracts'
-import { ensureOpenThread, insertMessage, type AgentThreadRow } from './repo'
+import type { AgentEventKind, AgentPhase } from '@trend-suite/contracts'
+import { ensureCourseThread, insertMessage } from './repo'
 
 /**
  * 制作进度入对话流（arch/08 §4）：九步引擎的步/模型调用事实与停止/继续动作
@@ -10,34 +10,22 @@ import { ensureOpenThread, insertMessage, type AgentThreadRow } from './repo'
  * 纪律不变：只记事实（步状态、模型、耗时、token、控制动作），不记模型措辞。
  */
 
-async function courseOwnerId(courseId: string): Promise<string | null> {
-  const row = await queryOne<{ owner_id: string }>('SELECT owner_id FROM courses WHERE id = $1', [
-    courseId,
-  ])
-  return row?.owner_id ?? null
-}
-
-/** 取或建课程的 phase 线程（worker 语境没有 actor，以课程属主名义建）。 */
-export async function ensureCourseThread(
-  courseId: string,
-  phase: AgentPhase,
-): Promise<AgentThreadRow | null> {
-  const owner = await courseOwnerId(courseId)
-  if (!owner) return null
-  return ensureOpenThread(owner, courseId, phase)
-}
-
 /** 系统事实入对话流；课程不存在（线程建不了）则静默跳过。extra 供服务端查询，契约读取时剥离。 */
 export async function recordProgressEvent(
   courseId: string,
   phase: AgentPhase,
-  event: { kind: string; detail: string; level?: 'info' | 'ok' | 'err'; extra?: Record<string, unknown> },
+  event: {
+    kind: AgentEventKind
+    detail: string
+    level?: 'info' | 'ok' | 'err'
+    extra?: Record<string, unknown>
+  },
 ): Promise<void> {
   const thread = await ensureCourseThread(courseId, phase)
   if (!thread) return
   await insertMessage(thread.id, 'event', {
     kind: event.kind,
-    detail: event.detail.slice(0, 500),
+    detail: event.detail,
     level: event.level ?? 'info',
     ...(event.extra ?? {}),
   })
@@ -60,7 +48,7 @@ type ProgressEventRow = { payload: Record<string, unknown>; created_at: Date }
 export async function lastProgressEvent(
   courseId: string,
   phase: AgentPhase,
-  kinds: string[],
+  kinds: AgentEventKind[],
 ): Promise<{ kind: string; payload: Record<string, unknown>; createdAt: Date } | null> {
   const row = await queryOne<ProgressEventRow & { kind: string }>(
     `SELECT m.payload->>'kind' AS kind, m.payload, m.created_at

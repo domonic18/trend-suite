@@ -1,6 +1,7 @@
 import 'server-only'
 import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
+import { AGENT_TOOL } from '@trend-suite/contracts'
 import { insertMessage, type AgentThreadRow } from './repo'
 
 /**
@@ -29,7 +30,7 @@ const askSchema = z.object({
 /** 确认卡工具：问题 + 2~4 个选项 + 一句说明；调用后本轮结束等教师点选。 */
 export function askQuestionTool(thread: AgentThreadRow, guard: ToolGuard) {
   return new DynamicStructuredTool({
-    name: 'ask_question',
+    name: AGENT_TOOL.askQuestion,
     description:
       '向教师发起确认卡提问（问题 + 2~4 个选项 + 一句说明）。调用后本轮结束、等待教师点选，不要再调用其它工具。',
     schema: askSchema as never,
@@ -66,7 +67,7 @@ const todoSchema = z.object({
 /** 任务清单工具：始终展示线程内最新一份。 */
 export function todoWriteTool(thread: AgentThreadRow, guard: ToolGuard) {
   return new DynamicStructuredTool({
-    name: 'todo_write',
+    name: AGENT_TOOL.todoWrite,
     description: '更新任务清单卡（会展示在对话里，始终显示最新一份）。动手前列出计划，做完逐步勾掉。',
     schema: todoSchema as never,
     func: async (input: { items: { content: string; status: 'pending' | 'doing' | 'done' }[] }) =>

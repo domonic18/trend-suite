@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { PRODUCTION_STEP_COUNT } from '@trend-suite/contracts'
 import { DEFAULT_CALL_TIMEOUT_MS, DEFAULT_MAX_TOKENS } from './channel'
 import { STEP_DEFS, stepMaxTokens, stepTimeoutMs } from './steps'
 
@@ -7,6 +8,14 @@ import { STEP_DEFS, stepMaxTokens, stepTimeoutMs } from './steps'
  * 九步的输出预算（arch/05 §6）：推理型模型的思考与正文共用 max_tokens，
  * 通道的 4K 默认会被思考吃光 → llm_truncated（真环境第一次跑九步就卡在第 1 步）。
  */
+
+test('生产步数与契约一致：契约的步序上限、前端的进度条都以它为准', () => {
+  assert.equal(STEP_DEFS.length, PRODUCTION_STEP_COUNT)
+  assert.deepEqual(
+    STEP_DEFS.map((step) => step.n),
+    Array.from({ length: PRODUCTION_STEP_COUNT }, (_, index) => index + 1),
+  )
+})
 
 test('每个 agent 步都有高于通道默认的输出预算', () => {
   for (const def of STEP_DEFS) {

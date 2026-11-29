@@ -1,5 +1,8 @@
 import 'server-only'
 import {
+  AGENT_BOUND_ACTION,
+  type AgentBoundAction,
+  AGENT_EVENT_KIND,
   answerQuestionRequest,
   sendMessageRequest,
   type AgentMessageView,
@@ -11,16 +14,15 @@ import {
   type AgentStreamResponse,
   agentStreamResponse,
 } from '@trend-suite/contracts'
-import { badRequest, conflict, forbidden, notFound } from '@/server/lib/http'
+import { badRequest, conflict, notFound } from '@/server/lib/http'
 import { queryOne } from '@/server/lib/db'
-import { getCourseForUser } from '@/server/content/service'
+import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
 import { approvePlan, rejectPlanInternal } from '@/server/content/plans/service'
 import { resumeProductionInternal, retryProductionSectionInternal } from '@/server/production/service'
-import { cancelJob, enqueueJob, findJobByCourse, requestCancel } from '@/server/pipeline/jobs/repo'
-import { AGENT_CHAT_JOB_KIND } from './steps'
+import { cancelJob, enqueueJob, findActiveJobByThread, requestCancel } from '@/server/pipeline/jobs/repo'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import {
   findOpenThread,
-  findPendingThread,
   findPendingThreadOtherThan,
   findThreadById,
   hasBusyAgentJob,
@@ -40,14 +42,6 @@ import {
  * 不经模型（模型工具白名单里没有它们）。
  */
 
-/** 对话写动作的权限口径：与 plans service 的 requireOwnedCourse 一致。 */
-async function requireChatActor(actor: SessionUser, courseId: string): Promise<void> {
-  const course = await getCourseForUser(actor, courseId)
-  if (actor.role !== 'admin' && (actor.role !== 'producer' || course.ownerId !== actor.id)) {
-    throw forbidden('只有课程所属教师可以执行该操作')
-  }
-}
-
 /** SSE 节奏：忙时 1s、空闲 2.5s；心跳 15s；单连接最长 10 分钟。 */
 const BUSY_TICK_MS = 1_000
 const IDLE_TICK_MS = 2_500
@@ -60,12 +54,12 @@ export async function sendMessage(
   phase: AgentPhase,
   input: unknown,
 ): Promise<SendMessageResponse> {
-  await requireChatActor(actor, courseId)
+  await requireOwnedCourse(actor, courseId)
   const body = sendMessageRequest.parse(input)
   const thread = await ensureOpenThread(actor.id, courseId, phase)
   const row = await insertMessage(thread.id, 'user', { text: body.text })
-  // 总是入队：无在途任务则新建；有在途任务则复用（引擎在收口时为待处理线程续跑）。
-  await enqueueJob({ courseId, kind: AGENT_CHAT_JOB_KIND })
+  // 任务归属本线程：入队即点名，方案/制作两条线各跑各的。
+  await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
   return { message: rowView(row) }
 }
 
@@ -75,7 +69,7 @@ export async function answerQuestion(
   messageId: string,
   input: unknown,
 ): Promise<AnswerQuestionResponse> {
-  await requireChatActor(actor, courseId)
+  await requireOwnedCourse(actor, courseId)
   const body = answerQuestionRequest.parse(input)
   // 线程从消息本身解析（方案页与制作台共用回答端点），并校验归属课程。
   const row = await queryOne<AgentMessageRowShape>(
@@ -122,11 +116,18 @@ export async function answerQuestion(
     await runBoundAction(actor, courseId, thread, option)
   }
 
-  await enqueueJob({ courseId, kind: AGENT_CHAT_JOB_KIND })
+  await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
   return { message: rowView(answer) }
 }
 
-type BoundOption = { label: string; description?: string | null; action?: string; planId?: string; sectionId?: string }
+type BoundOption = {
+  label: string
+  description?: string | null
+  /** 绑定的确定性动作（服务端执行，不经模型——arch/08 §5 红线）。 */
+  action?: AgentBoundAction
+  planId?: string
+  sectionId?: string
+}
 
 async function runBoundAction(
   actor: SessionUser,
@@ -134,41 +135,42 @@ async function runBoundAction(
   thread: AgentThreadRow,
   option: BoundOption,
 ): Promise<void> {
-  if (!option.action) return
+  const action = option.action
+  if (!action) return
   try {
-    if (option.action === 'approve_plan') {
+    if (action === AGENT_BOUND_ACTION.approvePlan) {
       await approvePlan(actor, courseId)
       await insertMessage(thread.id, 'event', {
-        kind: 'plan_approved',
+        kind: AGENT_EVENT_KIND.planApproved,
         detail: '方案已批准并锁定为基准版，制作已解锁（九步生产从第一节开始）。',
         level: 'ok',
       })
-    } else if (option.action === 'revise_plan') {
+    } else if (action === AGENT_BOUND_ACTION.revisePlan) {
       const view = await rejectPlanInternal(courseId, '（教师通过确认卡选择打回修订）', actor.id)
       await insertMessage(thread.id, 'event', {
-        kind: 'plan_revision_started',
+        kind: AGENT_EVENT_KIND.planRevisionStarted,
         detail: `已打回当前草案，正在按意见重新起草（新版本 v${view.version}）。`,
         level: 'info',
       })
-    } else if (option.action === 'resume_production') {
+    } else if (action === AGENT_BOUND_ACTION.resumeProduction) {
       // 停止确认卡的「改完继续制作」：内部变体自记 production_resumed 事件。
       await resumeProductionInternal(courseId)
-    } else if (option.action === 'retry_section') {
+    } else if (action === AGENT_BOUND_ACTION.retrySection) {
       // 停止确认卡的「放弃本节重做」：内部变体自记 section_retried 事件。
       const sectionId = option.sectionId
       if (!sectionId) throw new Error('确认卡没有绑定要重做的节')
       await retryProductionSectionInternal(courseId, sectionId)
     } else {
       await insertMessage(thread.id, 'event', {
-        kind: 'action_unknown',
-        detail: `确认卡动作 ${option.action} 未注册，已忽略。`,
+        kind: AGENT_EVENT_KIND.actionUnknown,
+        detail: `确认卡动作 ${String(action)} 未注册，已忽略。`,
         level: 'err',
       })
     }
   } catch (err) {
     // 门禁拦截等业务失败：失败原因回灌对话流（arch/08 §5.3）
     await insertMessage(thread.id, 'event', {
-      kind: 'approval_blocked',
+      kind: AGENT_EVENT_KIND.approvalBlocked,
       detail: `动作未执行：${(err as Error).message}`,
       level: 'err',
     })
@@ -276,34 +278,26 @@ export async function stopAgentRun(
   courseId: string,
   phase: AgentPhase,
 ): Promise<StopAgentRunResponse> {
-  await requireChatActor(actor, courseId)
-  const job = await findJobByCourse({ courseId, kind: AGENT_CHAT_JOB_KIND })
-  if (!job || (job.status !== 'queued' && job.status !== 'running')) {
-    return { stopped: false }
-  }
+  await requireOwnedCourse(actor, courseId)
+  const thread = await findOpenThread(courseId, phase)
+  if (!thread) return { stopped: false }
+  // 任务按线程定位（thread_id 列）：别的阶段的线程各跑各的，不动它。
+  const job = await findActiveJobByThread({ threadId: thread.id, kind: JOB_KIND.agentChat })
+  if (!job) return { stopped: false }
   if (job.status === 'running') {
-    // 引擎把正在处理的线程 id 写在 step 列：不是本阶段的线程就不动它。
-    const runningThread = job.step ? await findThreadById(job.step) : null
-    if (runningThread && runningThread.phase !== phase) return { stopped: false }
     await requestCancel(job.id)
     return { stopped: true }
   }
-  // 队列态：确认接下来要处理的正是本阶段的线程才取消（requestCancel 只对
-  // running 生效）；取消后代落 chat_stopped 事件（引擎不会再跑），其它阶段
-  // 的待处理输入续投不断供。
-  const next = await findPendingThread(courseId)
-  if (!next || next.phase !== phase) return { stopped: false }
+  // 队列态：取消任务（requestCancel 只对 running 生效）并代为落 chat_stopped
+  // 事件（引擎不会再跑），其它阶段线程的待处理输入续投不断供。
   await cancelJob(job.id)
-  const thread = await findOpenThread(courseId, phase)
-  if (thread) {
-    await insertMessage(thread.id, 'event', {
-      kind: 'chat_stopped',
-      detail: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
-      level: 'info',
-    })
-  }
-  const other = await findPendingThreadOtherThan(courseId, next.id)
-  if (other) await enqueueJob({ courseId, kind: AGENT_CHAT_JOB_KIND })
+  await insertMessage(thread.id, 'event', {
+    kind: AGENT_EVENT_KIND.chatStopped,
+    detail: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
+    level: 'info',
+  })
+  const other = await findPendingThreadOtherThan(courseId, thread.id)
+  if (other) await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: other.id })
   return { stopped: true }
 }
 

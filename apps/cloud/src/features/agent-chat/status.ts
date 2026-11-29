@@ -1,4 +1,4 @@
-import type { AgentMessageView } from '@trend-suite/contracts'
+import { AGENT_EVENT_KIND, type AgentMessageView } from '@trend-suite/contracts'
 
 /** 对话流状态徽章（arch/08 §6）：五态字典，从消息与流状态推导。 */
 export type ChatStatus = 'running' | 'waiting' | 'idle' | 'stopped' | 'failed'
@@ -21,8 +21,8 @@ export function chatStatusOf(input: {
   // 回复，状态应回到在线，而不是被旧事件一直压住。
   const last = input.messages[input.messages.length - 1]
   if (last && last.role === 'event') {
-    if (last.kind === 'run_failed') return 'failed'
-    if (last.kind === 'chat_stopped') return 'stopped'
+    if (last.kind === AGENT_EVENT_KIND.runFailed) return 'failed'
+    if (last.kind === AGENT_EVENT_KIND.chatStopped) return 'stopped'
   }
   if (input.agentBusy || input.drafting) return 'running'
   if (input.pendingQuestionId) return 'waiting'

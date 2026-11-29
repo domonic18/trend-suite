@@ -8,8 +8,9 @@ import type { MediaAssetView } from '@trend-suite/contracts'
 import { Video } from 'lucide-react'
 import { ApiError } from '@/features/lib/http'
 import { listAssets } from '@/features/pipeline/api'
+import { sendAgentMessage } from '@/features/agent-chat/api'
 import { planningReadyOf, understandingCountOf } from '@/features/pipeline/ui/processing'
-import { createCourse, submitPlanInput } from '../api'
+import { createCourse } from '../api'
 import { setDraftNotice } from './draftNotice'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -18,11 +19,31 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 
 /**
- * 新建课程（Sasan 式极简，单屏两字段）：课程主题 + 选已有素材 → 生成大纲。
+ * 新建课程（Sasan 式极简，单屏两字段）：课程主题 + 选已有素材 → 交给 Agent。
  * 主题同时是课程名来源（首行截断）与 Agent 的起草目标（全文）；目录不再
  * 手填——大纲由 Agent 代拟，生成后在方案页编辑、确认即进制作。
  * 没跑理解的素材置灰：没有教学要点可比，选了也规划不出东西。
+ *
+ * 一键之后不直接起草：课程建好即起一条方案期 Agent 会话（目标与素材作为
+ * 第一条对话消息），后续规划、修订、批准全在 Agent 对话里发生——工作台只
+ * 有一条链路，不再有「表单直提」的第二条入口。
  */
+/**
+ * 建课后发给 Agent 的第一条消息：目标 + 已选素材（带 id，Agent 据此带参起草）。
+ * 口径与方案页「选择素材，开始制作」一致——素材一律带 id，Agent 不用猜。
+ */
+function seedMessage(goal: string, assets: MediaAssetView[]): string {
+  const materials =
+    assets.length > 0
+      ? assets.map((asset) => `${asset.fileName}（id：${asset.id}）`).join('、')
+      : '暂无（本课还没有素材）'
+  return [
+    `课程目标：${goal}`,
+    `已选素材：${materials}`,
+    '请用这些素材、按「智能重新规划目录」的方式起草课程方案。',
+  ].join('\n')
+}
+
 export function NewCoursePanel({
   onCancel,
   onCreated,
@@ -74,15 +95,11 @@ export function NewCoursePanel({
         ...(picked.length > 0 ? { assetIds: picked } : {}),
       })
       try {
-        await submitPlanInput(course.id, {
-          goal,
-          outlineText: '',
-          mode: 'smart',
-          assetIds: picked,
-        })
+        // 起方案期 Agent 会话：目标与已选素材作为第一条对话消息交给它。
+        await sendAgentMessage(course.id, 'plan', seedMessage(goal, pickedAssets))
       } catch (err) {
-        // 课程已经建好（不回滚）：起草失败的原因带到方案页显示，别让教师再建一门课。
-        setDraftNotice(err instanceof ApiError ? err.message : '起草未启动，请到方案页重提')
+        // 课程已经建好（不回滚）：原因带到方案页显示，别让教师再建一门课。
+        setDraftNotice(err instanceof ApiError ? err.message : 'Agent 会话未启动，请到方案页发起')
       }
       onCreated(course.id)
       router.push(routes.workbench.course(course.id))

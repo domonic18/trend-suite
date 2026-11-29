@@ -1,34 +1,42 @@
-import type { AgentToolEventView } from '@trend-suite/contracts'
+import { AGENT_TOOL, type AgentToolEventView, type AgentToolName } from '@trend-suite/contracts'
 
 /**
  * 工具行的人类可读摘要（arch/08 §6，对齐 SasanImmersive tool-activity）：
  * 工具名翻译成中文动作、连续读操作聚合、一行摘要 + 可展开明细——
  * 对话流不再出现裸工具名。
+ *
+ * 标签表按 AgentToolName 穷举：契约新增工具而这里漏改，编译期就报错，
+ * 不至于让界面上冒出一行裸工具名。
  */
 
 /** 读类工具：连续出现时聚合为一行「查阅课程与制作资料 · N 次」。 */
-const READ_TOOLS = new Set(['get_plan', 'get_materials', 'get_production_status'])
+const READ_TOOLS: ReadonlySet<AgentToolName> = new Set([
+  AGENT_TOOL.getPlan,
+  AGENT_TOOL.getMaterials,
+  AGENT_TOOL.getProductionStatus,
+])
 
-const ACTIONS: Record<string, string> = {
-  get_plan: '读取当前方案',
-  get_materials: '查看素材清单',
-  get_production_status: '读取制作进度',
-  draft_plan: '提交方案起草',
-  revise_plan: '打回重新起草',
-  apply_tweak: '结构化微调方案',
-  ask_question: '收集教师意见',
-  todo_write: '更新任务清单',
-  stop_production: '停止制作',
-  resume_production: '继续制作',
-  retry_section: '重试挂起的节',
+const ACTIONS: Record<AgentToolName, string> = {
+  [AGENT_TOOL.getPlan]: '读取当前方案',
+  [AGENT_TOOL.getMaterials]: '查看素材清单',
+  [AGENT_TOOL.getProductionStatus]: '读取制作进度',
+  [AGENT_TOOL.draftPlan]: '提交方案起草',
+  [AGENT_TOOL.revisePlan]: '打回重新起草',
+  [AGENT_TOOL.applyTweak]: '结构化微调方案',
+  [AGENT_TOOL.askQuestion]: '收集教师意见',
+  [AGENT_TOOL.todoWrite]: '更新任务清单',
+  [AGENT_TOOL.stopProduction]: '停止制作',
+  [AGENT_TOOL.resumeProduction]: '继续制作',
+  [AGENT_TOOL.retrySection]: '重试挂起的节',
+  [AGENT_TOOL.resyncQuotes]: '同步案例股行情',
 }
 
 export function toolLabel(tool: string): string {
-  return ACTIONS[tool] ?? '执行工具操作'
+  return ACTIONS[tool as AgentToolName] ?? '执行工具操作'
 }
 
 export function isReadTool(tool: string): boolean {
-  return READ_TOOLS.has(tool)
+  return READ_TOOLS.has(tool as AgentToolName)
 }
 
 /** 分组：连续的读类工具合并为一组，其余按同名连续合并。 */

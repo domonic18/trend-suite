@@ -12,7 +12,15 @@ import { normalizeBaseUrl } from '@/server/models/service'
  * 与产物正文，summary ≤8KB）。错误 {retryable, code} 仿 AsrError，可重试交队列退避。
  */
 
-const LLM_TIMEOUT_MS = 120_000
+/**
+ * 模型调用超时（非流式，一次要读完整个响应体）。
+ *
+ * 推理型模型单次要吐 1 万～3 万 token，思考与正文共用 max_tokens 预算；
+ * 上游吞吐波动很大（实测 79～266 tok/s），120s 会把健康的长输出砍成
+ * llm_timeout——生产上因此白跑五轮。默认给到 300s，部署侧可用
+ * LLM_TIMEOUT_MS 覆盖（毫秒）。
+ */
+const LLM_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 300_000)
 const SUMMARY_MAX_BYTES = 8 * 1024
 
 export type LlmPurpose = 'llm' | 'vlm' | 'image'
@@ -308,16 +316,19 @@ export async function failRun(input: {
   message: string
   tokensIn?: number | null
   tokensOut?: number | null
+  /** 失败也要记时延：超时的排查靠它（历史上失败行没有时延，只能靠墙钟猜）。 */
+  latencyMs?: number | null
 }): Promise<void> {
   await query(
     `UPDATE ai_runs
-     SET status = 'failed', tokens_in = $3, tokens_out = $4, summary = $2, finished_at = now()
+     SET status = 'failed', tokens_in = $3, tokens_out = $4, latency_ms = $5, summary = $2, finished_at = now()
      WHERE id = $1`,
     [
       input.runId,
       clipSummary(`${input.code}: ${input.message}`),
       input.tokensIn ?? null,
       input.tokensOut ?? null,
+      input.latencyMs ?? null,
     ],
   )
   // 上游已回的用量照样入台账：失败调用（尤其会重试的）花了钱不能不算。
@@ -394,6 +405,7 @@ export async function runLlmJson<T>(input: {
       message: (err as Error).message,
       tokensIn: isLlm ? err.tokensIn : null,
       tokensOut: isLlm ? err.tokensOut : null,
+      latencyMs: Date.now() - started,
     }).catch(() => undefined)
     if (isLlm) throw err
     throw new LlmError(`模型调用失败：${(err as Error).message}`, {

@@ -10,6 +10,7 @@ import { findPlansReferencingUnits } from '@/server/content/plans/repo'
 import { assertAssetAccess } from './access'
 import { conflict, HttpError, notFound } from '@/server/lib/http'
 import { findActiveJobByAsset, enqueueJob } from './jobs/repo'
+import { JOB_KIND } from './jobs/kinds'
 import * as procRepo from './processing/repo'
 import * as repo from './repo'
 import { listStageStates, setStageState, type StageStateRow } from './stage-repo'
@@ -143,7 +144,7 @@ export async function rerunStage(
   if (force) await clearStageOutputs(asset, stage)
   await setStageState({ assetId, stage, status: 'running' })
 
-  const job = await enqueueJob({ assetId, kind: 'media_stage', stage })
+  const job = await enqueueJob({ assetId, kind: JOB_KIND.mediaStage, origin: 'asset', stage })
   const updated = await repo.findAssetById(assetId)
   return { jobId: job.id, asset: updated ?? asset }
 }

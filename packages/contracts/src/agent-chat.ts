@@ -14,9 +14,138 @@ import { idShape } from './ids'
 
 export const agentPhase = z.enum(['plan', 'production'])
 
+/**
+ * 工具名（唯一真相源）：服务端装配工具、系统提示词的白名单、前端的中文标签
+ * 都从这里取。此前工具名散在服务端三个 tools 文件、引擎提示词与前端标签表里，
+ * 各自抄一份——加了工具而漏改提示词，模型就不知道它存在。
+ */
+export const AGENT_TOOL = {
+  getPlan: 'get_plan',
+  getMaterials: 'get_materials',
+  draftPlan: 'draft_plan',
+  revisePlan: 'revise_plan',
+  applyTweak: 'apply_tweak',
+  askQuestion: 'ask_question',
+  todoWrite: 'todo_write',
+  getProductionStatus: 'get_production_status',
+  stopProduction: 'stop_production',
+  resumeProduction: 'resume_production',
+  retrySection: 'retry_section',
+  resyncQuotes: 'resync_quotes',
+} as const
+
+export type AgentToolName = (typeof AGENT_TOOL)[keyof typeof AGENT_TOOL]
+
+/**
+ * 每个阶段的工具白名单（arch/08 §4）：模型能看到的工具就这些。
+ * 批准不在白名单——确认类动作只由服务端按教师所选选项确定性执行（红线）。
+ */
+export const AGENT_TOOL_WHITELIST: Record<AgentPhase, readonly AgentToolName[]> = {
+  plan: [
+    AGENT_TOOL.getPlan,
+    AGENT_TOOL.getMaterials,
+    AGENT_TOOL.draftPlan,
+    AGENT_TOOL.revisePlan,
+    AGENT_TOOL.applyTweak,
+    AGENT_TOOL.askQuestion,
+    AGENT_TOOL.todoWrite,
+  ],
+  production: [
+    AGENT_TOOL.getProductionStatus,
+    AGENT_TOOL.stopProduction,
+    AGENT_TOOL.resumeProduction,
+    AGENT_TOOL.retrySection,
+    AGENT_TOOL.resyncQuotes,
+    AGENT_TOOL.askQuestion,
+    AGENT_TOOL.todoWrite,
+  ],
+}
+
+/**
+ * 确认卡选项可绑的确定性动作（服务端执行，不经模型——arch/08 §5 红线）。
+ * 模型卡（source='agent'）的选项不带动作。
+ */
+export const AGENT_BOUND_ACTION = {
+  approvePlan: 'approve_plan',
+  revisePlan: 'revise_plan',
+  resumeProduction: 'resume_production',
+  retrySection: 'retry_section',
+} as const
+
+export type AgentBoundAction = (typeof AGENT_BOUND_ACTION)[keyof typeof AGENT_BOUND_ACTION]
+
+/**
+ * 系统事件的判别键（唯一真相源）：写事件的地方与前端读事件的地方都从这里取。
+ * 契约里 kind 仍是开放字符串——前端遇到没登记的旧事件不该整帧崩掉。
+ */
+export const AGENT_EVENT_KIND = {
+  planDrafting: 'plan_drafting',
+  planDrafted: 'plan_drafted',
+  draftFailed: 'draft_failed',
+  draftRetrying: 'draft_retrying',
+  planApproved: 'plan_approved',
+  planRevisionStarted: 'plan_revision_started',
+  planTweaked: 'plan_tweaked',
+  approvalBlocked: 'approval_blocked',
+  actionUnknown: 'action_unknown',
+  chatStopped: 'chat_stopped',
+  emptyReply: 'empty_reply',
+  runFailed: 'run_failed',
+  messageUnreadable: 'message_unreadable',
+  productionStarted: 'production_started',
+  productionCompleted: 'production_completed',
+  productionFailed: 'production_failed',
+  productionStopped: 'production_stopped',
+  productionResumed: 'production_resumed',
+  sectionRetried: 'section_retried',
+  quotesResynced: 'quotes_resynced',
+  modelCall: 'model_call',
+  /** 九步引擎的步级事实（arch/05 §6）：步开始/完成/失败/挂起待人工。 */
+  stepRunning: 'step_running',
+  stepDone: 'step_done',
+  stepFailed: 'step_failed',
+  stepPendingManual: 'step_pending_manual',
+} as const
+
+export type AgentEventKind = (typeof AGENT_EVENT_KIND)[keyof typeof AGENT_EVENT_KIND]
+
+/**
+ * 消息字段的长度上限（唯一真相源）：契约 schema 与写路径裁剪共用同一组常量。
+ * 此前契约（user.text 2000）与写入（sendMessageRequest 20000）各说一套，一条
+ * 超长消息会让整段对话读不出来——写入按此截断，读入按此校验，两边不再分叉。
+ */
+export const agentLimits = {
+  /** 教师输入：与 sendMessageRequest 同上限（目录可整段粘贴）。 */
+  userText: 20000,
+  /** 模型正文。 */
+  assistantText: 20000,
+  /** 模型思考过程。 */
+  assistantThinking: 20000,
+  /** 确认卡问题正文。 */
+  questionText: 2000,
+  /** 确认卡选项标签 / 一句说明。 */
+  optionLabel: 60,
+  optionDescription: 300,
+  /** 确认卡选项个数（契约上限）。 */
+  optionCount: 6,
+  /** 回答附言。 */
+  answerNote: 1000,
+  /** TODO 卡标题 / 单项内容。 */
+  todoTitle: 200,
+  todoItem: 200,
+  /** TODO 单项个数（契约上限）。 */
+  todoItemCount: 12,
+  /** 工具参数摘要。 */
+  toolArgs: 300,
+  /** 单条工具事件数（契约上限）。 */
+  toolCount: 20,
+  /** 系统事件详情。 */
+  eventDetail: 500,
+} as const
+
 /** TODO 卡单项（agent 标准 todo：pending / doing / done）。 */
 export const agentTodoItem = z.object({
-  content: z.string().min(1).max(200),
+  content: z.string().min(1).max(agentLimits.todoItem),
   status: z.enum(['pending', 'doing', 'done']),
 })
 
@@ -28,14 +157,14 @@ export const agentTodoItem = z.object({
  * zod parse 会 strip 掉多余键（arch/08 §4 双轨分流的依据）。
  */
 export const agentQuestionOption = z.object({
-  label: z.string().min(1).max(60),
-  description: z.string().max(300).nullable(),
+  label: z.string().min(1).max(agentLimits.optionLabel),
+  description: z.string().max(agentLimits.optionDescription).nullable(),
 })
 
 /** assistant 消息内联的工具事件组（只记事实：调了什么、多久、成没成）。 */
 export const agentToolEventView = z.object({
   name: z.string().min(1),
-  argsSummary: z.string().max(300),
+  argsSummary: z.string().max(agentLimits.toolArgs),
   latencyMs: z.number().int().min(0).nullable(),
   status: z.enum(['ok', 'err']).nullable(),
 })
@@ -51,19 +180,22 @@ const agentMessageBase = z.object({
 })
 
 export const agentMessageView = z.discriminatedUnion('role', [
-  agentMessageBase.extend({ role: z.literal('user'), text: z.string().min(1).max(2000) }),
+  agentMessageBase.extend({
+    role: z.literal('user'),
+    text: z.string().min(1).max(agentLimits.userText),
+  }),
   agentMessageBase.extend({
     role: z.literal('assistant'),
-    text: z.string(),
+    text: z.string().max(agentLimits.assistantText),
     /** 思考过程（通道解析的 reasoning_content / thinking 块）；前端折叠展示，可空。 */
-    thinking: z.string().nullish(),
-    tools: z.array(agentToolEventView).max(20),
+    thinking: z.string().max(agentLimits.assistantThinking).nullish(),
+    tools: z.array(agentToolEventView).max(agentLimits.toolCount),
   }),
   agentMessageBase.extend({
     role: z.literal('question'),
     question: z.object({
-      text: z.string().min(1),
-      options: z.array(agentQuestionOption).min(2).max(6),
+      text: z.string().min(1).max(agentLimits.questionText),
+      options: z.array(agentQuestionOption).min(2).max(agentLimits.optionCount),
       /** 已回答时回写所选下标（前端据此锁定并高亮）；未回答为 null。 */
       answeredIndex: z.number().int().min(0).nullable(),
     }),
@@ -78,29 +210,29 @@ export const agentMessageView = z.discriminatedUnion('role', [
     /** 被回答的确认卡消息。 */
     questionMessageId: z.string().regex(idShape.agentMessage),
     optionIndex: z.number().int().min(0),
-    label: z.string().min(1),
+    label: z.string().min(1).max(agentLimits.optionLabel),
     /** 教师点选时附带的自由文本说明（「填写其他想法」），可空。 */
-    note: z.string().max(1000).nullish(),
+    note: z.string().max(agentLimits.answerNote).nullish(),
   }),
   agentMessageBase.extend({
     role: z.literal('todo'),
     /** 卡片标题（九步 TODO 卡=节标题）；无标题的通用任务清单为 null/缺省。 */
-    title: z.string().min(1).max(200).nullish(),
+    title: z.string().min(1).max(agentLimits.todoTitle).nullish(),
     /** 始终渲染线程内最新一份 todo；旧 todo 由前端折叠。 */
-    items: z.array(agentTodoItem).min(1).max(12),
+    items: z.array(agentTodoItem).min(1).max(agentLimits.todoItemCount),
   }),
   agentMessageBase.extend({
     role: z.literal('event'),
     /** 系统事实的判别键（如 plan_drafted / approval_blocked / run_failed / stop_done）。 */
     kind: z.string().min(1),
-    detail: z.string().max(500).nullable(),
+    detail: z.string().max(agentLimits.eventDetail).nullable(),
     level: z.enum(['info', 'ok', 'err']),
   }),
 ])
 
 export const sendMessageRequest = z.object({
   /** 上限 20000：目录先验可整段粘贴进对话（与旧起草表单同量级）。 */
-  text: z.string().min(1).max(20000),
+  text: z.string().min(1).max(agentLimits.userText),
 })
 
 export const sendMessageResponse = z.object({
@@ -111,7 +243,7 @@ export const sendMessageResponse = z.object({
 export const answerQuestionRequest = z.object({
   optionIndex: z.number().int().min(0),
   /** 附带的自由文本说明；与所选选项一起回显并进入模型上下文。 */
-  note: z.string().max(1000).optional(),
+  note: z.string().max(agentLimits.answerNote).optional(),
 })
 
 export const answerQuestionResponse = z.object({
@@ -134,6 +266,95 @@ export const agentStreamResponse = z.object({
   /** 未回答的确认卡消息 id；有值时右栏「去对话处理」可定位。 */
   pendingQuestionId: z.string().regex(idShape.agentMessage).nullable(),
 })
+
+// ------------------------------------------------------------------ 写入裁剪
+
+/**
+ * 写路径按 role 统一裁剪（arch/08 §4）：契约上限与写入上限此前各说一套，
+ * 一条超长消息会让整段对话读不出来。截断统一收在这里（截断处补省略号），
+ * 长度仍 ≤ 上限——调用点不必各自记得裁。
+ *
+ * 只裁长度与个数，不改结构：结构坏数据（缺字段等）裁不出来，由读路径降级。
+ */
+function clipText(value: unknown, max: number): string {
+  if (typeof value !== 'string') return ''
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value
+}
+
+function clipNullableText(value: unknown, max: number): string | null {
+  return typeof value === 'string' ? clipText(value, max) : null
+}
+
+export function clampAgentPayload(
+  role: AgentMessageView['role'],
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  switch (role) {
+    case 'user':
+      return { ...payload, text: clipText(payload.text, agentLimits.userText) }
+    case 'assistant': {
+      const tools = Array.isArray(payload.tools) ? payload.tools : []
+      return {
+        ...payload,
+        text: clipText(payload.text, agentLimits.assistantText),
+        ...(typeof payload.thinking === 'string'
+          ? { thinking: clipText(payload.thinking, agentLimits.assistantThinking) }
+          : {}),
+        tools: tools.slice(0, agentLimits.toolCount).map((tool) => {
+          const item = (tool ?? {}) as Record<string, unknown>
+          return { ...item, argsSummary: clipText(item.argsSummary, agentLimits.toolArgs) }
+        }),
+      }
+    }
+    case 'question': {
+      const question = (payload.question ?? {}) as Record<string, unknown>
+      const options = Array.isArray(question.options) ? question.options : []
+      return {
+        ...payload,
+        question: {
+          ...question,
+          text: clipText(question.text, agentLimits.questionText),
+          options: options.slice(0, agentLimits.optionCount).map((option) => {
+            const item = (option ?? {}) as Record<string, unknown>
+            return {
+              ...item,
+              label: clipText(item.label, agentLimits.optionLabel),
+              description: clipNullableText(item.description, agentLimits.optionDescription),
+            }
+          }),
+        },
+      }
+    }
+    case 'answer':
+      return {
+        ...payload,
+        label: clipText(payload.label, agentLimits.optionLabel),
+        ...(typeof payload.note === 'string'
+          ? { note: clipText(payload.note, agentLimits.answerNote) }
+          : {}),
+      }
+    case 'todo': {
+      const items = Array.isArray(payload.items) ? payload.items : []
+      return {
+        ...payload,
+        ...(typeof payload.title === 'string'
+          ? { title: clipText(payload.title, agentLimits.todoTitle) }
+          : {}),
+        items: items.slice(0, agentLimits.todoItemCount).map((item) => {
+          const entry = (item ?? {}) as Record<string, unknown>
+          return { ...entry, content: clipText(entry.content, agentLimits.todoItem) }
+        }),
+      }
+    }
+    case 'event':
+      return {
+        ...payload,
+        ...(typeof payload.detail === 'string'
+          ? { detail: clipText(payload.detail, agentLimits.eventDetail) }
+          : {}),
+      }
+  }
+}
 
 export type AgentPhase = z.infer<typeof agentPhase>
 export type AgentTodoItem = z.infer<typeof agentTodoItem>

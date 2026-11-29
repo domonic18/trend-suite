@@ -1,8 +1,8 @@
 import 'server-only'
 import { z } from 'zod'
 import {
+  AGENT_EVENT_KIND,
   buildOutlineFromSections,
-  parseOutlineText,
   stripOutlineNumbering,
   type CourseOutlineView,
   type OutlineNode,
@@ -23,7 +23,7 @@ import { recordSystemEvent } from '@/server/agent-chat/repo'
 import {
   buildSkeleton,
   deriveMatchesFromUnits,
-  parseStoredOutline,
+  resolveCourseOutline,
   trimOutlineToBudget,
   type OutlineMatch,
 } from './outline'
@@ -101,6 +101,28 @@ const draftOutputSchema = z.object({
     .default([]),
 })
 
+/** 失败原因码 → 教师看得懂的一句话（对齐前端 draftFailure 的归因口径）。 */
+function describeDraftFailure(code: string, message: string): string {
+  switch (code) {
+    case 'llm_timeout':
+      return '模型响应超时（上游忙或推理耗时过长）'
+    case 'llm_upstream':
+      return '上游模型服务返回错误'
+    case 'llm_truncated':
+      return '模型输出被截断，内容不完整'
+    case 'llm_bad_json':
+      return '模型输出不是合法 JSON'
+    case 'llm_schema':
+      return '模型输出不符合约定结构'
+    case 'material_not_understood':
+      return '所选素材还没有理解结果'
+    case 'plan_self_check_failed':
+      return '规划自检连续未通过，已转人工'
+    default:
+      return message || code
+  }
+}
+
 /** Agent 代拟目录的结构（篇=1 / 章=2 / 课时=3）。 */
 const outlineDraftSchema = z.object({
   sections: z
@@ -118,9 +140,10 @@ const outlineDraftSchema = z.object({
 
 /**
  * 代拟目录的 token 上限：推理型模型的思考与正文共用 max_tokens 预算，
- * 4K 会被思考吃光导致 JSON 截断——给足余量（综合方案那步是 16K）。
+ * 4K 会被思考吃光导致 JSON 截断——给足余量（综合方案那步是 32K）。
+ * 实测目录正文 1 万～1.2 万 token：12K 会撞满截断，16K 才留得住。
  */
-const OUTLINE_MAX_TOKENS = 12_000
+const OUTLINE_MAX_TOKENS = 16_000
 
 function msToClock(ms: number): string {
   const total = Math.floor(ms / 1000)
@@ -189,22 +212,6 @@ function buildPrompt(input: {
     .filter((section) => section !== null)
     .join('\n\n')
   return { system, user }
-}
-
-/**
- * 目录先验（人工目录）缺失时的兜底：按已存的目录树取；目录树与文本都不可用
- * 则返回 null（由调用方决定代拟还是失败）。
- *
- * 教师原文优先：智能规划只换工作目录树，不动教师粘贴的原文——
- * 回到「沿用人工目录骨架」时，用的还是教师自己那份。
- */
-function resolveOutline(inputRow: repo.CoursePlanInputRow): CourseOutlineView | null {
-  const text = (inputRow.outline_text ?? '').trim()
-  if (text.length > 0) {
-    const { nodes, issues } = parseOutlineText(text)
-    if (issues.length === 0) return { nodes }
-  }
-  return parseStoredOutline(inputRow.outline)
 }
 
 /** 语料兜底的代拟提示词：素材没有理解结果时仍能起草（质量不如要点驱动）。 */
@@ -400,7 +407,9 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
     /** 跑一轮规划（目录 + 方案），产出自检用的完整产物；不落库。 */
     const draftOnce = async (feedback: string | null): Promise<DraftAttempt | null> => {
       // 目录先验：人工目录优先；智能规划重排目录；都没有则 Agent 代拟一版。
-      let outline = mode === 'smart' ? null : resolveOutline(inputRow)
+      // 口径与微调侧共用 resolveCourseOutline（outline.ts）——起草与微调看同一棵目录，
+      // 智能规划只换工作目录树，不动教师粘贴的原文。
+      let outline = mode === 'smart' ? null : resolveCourseOutline(inputRow)
       let unitIdsByNodeId = new Map<string, string[]>()
       const scaleViolations: PlanViolationView[] = []
       let draftedText = ''
@@ -408,6 +417,13 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
 
       if (!outline) {
         await jobs.updateJobProgress({ jobId: job.id, step: 'outlining', progress: 20 })
+        await recordSystemEvent(
+          courseId,
+          'plan',
+          AGENT_EVENT_KIND.planDrafting,
+          '正在依据素材讲解要点代拟课程目录…',
+          'info',
+        )
         const drafted = await draftOutline({
           courseId,
           goal,
@@ -438,6 +454,13 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
       }
 
       await jobs.updateJobProgress({ jobId: job.id, step: 'drafting', progress: 30 })
+      await recordSystemEvent(
+        courseId,
+        'plan',
+        AGENT_EVENT_KIND.planDrafting,
+        '目录已定，正在生成课时、概念图与术语…',
+        'info',
+      )
       const prompt = buildPrompt({
         mode,
         goal,
@@ -645,26 +668,39 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
       })
     }
 
-    // 起草完成通知对话流：教师在会话里看得到「草案好了」，再决定微调或批准。
+    // 起草完成通知对话流并唤醒 Agent：教师在会话里看得到「草案好了」，Agent
+    // 接着汇报要点并补发批准确认卡（不唤醒就只有角标，没人接手）。
     await recordSystemEvent(
       courseId,
       'plan',
-      'plan_drafted',
+      AGENT_EVENT_KIND.planDrafted,
       '方案草案已生成，右栏可查看。可继续对话微调；通过门禁后系统会发出批准确认卡。',
       'ok',
+      { wake: true },
     )
     await jobs.completeJob(job.id, 'drafted')
   } catch (err) {
     const retryable = err instanceof LlmError ? err.retryable : false
     const code = err instanceof LlmError ? err.code : 'draft_failed'
+    const reason = describeDraftFailure(code, (err as Error).message)
     const outcome = await jobs.failJob({ jobId: job.id, code, message: (err as Error).message, retryable })
     if (outcome === 'failed') {
       await recordSystemEvent(
         courseId,
         'plan',
-        'draft_failed',
-        `起草失败：${(err as Error).message}。可在对话里重试起草。`,
+        AGENT_EVENT_KIND.draftFailed,
+        `起草失败：${reason}。可以在对话里让 Agent 重新起草。`,
         'err',
+        { wake: true },
+      )
+    } else {
+      // 还要重试：先把这一轮失败说清楚，别让教师对着「正在尝试」干等。
+      await recordSystemEvent(
+        courseId,
+        'plan',
+        AGENT_EVENT_KIND.draftRetrying,
+        `第 ${job.attempts} 次尝试失败：${reason}。正在重试…`,
+        'info',
       )
     }
   }

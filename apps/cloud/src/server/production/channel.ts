@@ -471,7 +471,9 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
       toolCalls.push({ id: raw.id ?? `call_${index}`, name, args })
     }
     if (content.length === 0 && toolCalls.length === 0) {
-      throw new LlmError('模型返回空内容', { retryable: true, code: 'llm_bad_json' })
+      // 空内容单列一个错误码：调用方要据此把这一轮当成「没有产出」消费掉，
+      // 而不是当失败重试（同一段输入会被反复喂给模型）。
+      throw new LlmError('模型返回空内容', { retryable: true, code: 'llm_empty_content' })
     }
     return {
       text: content,
@@ -551,7 +553,9 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     }
     const content = textParts.join('')
     if (content.length === 0 && toolCalls.length === 0) {
-      throw new LlmError('模型返回空内容', { retryable: true, code: 'llm_bad_json' })
+      // 空内容单列一个错误码：调用方要据此把这一轮当成「没有产出」消费掉，
+      // 而不是当失败重试（同一段输入会被反复喂给模型）。
+      throw new LlmError('模型返回空内容', { retryable: true, code: 'llm_empty_content' })
     }
     return {
       text: content,

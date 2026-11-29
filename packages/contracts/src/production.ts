@@ -9,8 +9,14 @@ import { sectionContentBodyStatus } from './content'
  * 失败回灌（≤3）超限转人工待办，绝不部分落库（对外只认 complete 节）。
  */
 
-export const productionTaskView = z.object({
-  step: z.number().int().min(1).max(9),
+/**
+ * 生产步数（唯一真相源）：服务端 STEP_DEFS 的长度、前端的「第 N 步」文案、
+ * 契约里的步序上限都取这里——三处各写一个 9 就会漂。
+ */
+export const PRODUCTION_STEP_COUNT = 9
+
+const productionTaskView = z.object({
+  step: z.number().int().min(1).max(PRODUCTION_STEP_COUNT),
   /** 步骤键（如 case_stocks / section_draft），前端用它映射中文标签与配色。 */
   key: z.string().min(1),
   /** 中文步名（服务端唯一口径——前端不再各写一份标签）。 */
@@ -27,14 +33,14 @@ export const productionSectionRow = z.object({
   title: z.string(),
   order: z.number().int().min(0),
   status: productionSectionStatus,
-  /** 产出计数 = done 步数（九步全过即 9）。 */
-  products: z.number().int().min(0).max(9),
+  /** 产出计数 = done 步数（九步全过即 PRODUCTION_STEP_COUNT）。 */
+  products: z.number().int().min(0).max(PRODUCTION_STEP_COUNT),
   /** 正文校验态（none 未产出 / draft 已过复检落库可预览）。 */
   bodyStatus: sectionContentBodyStatus,
-  tasks: z.array(productionTaskView).min(1).max(9),
+  tasks: z.array(productionTaskView).min(1).max(PRODUCTION_STEP_COUNT),
 })
 
-export const productionRunJobView = z.object({
+const productionRunJobView = z.object({
   id: z.string().regex(idShape.pipelineJob),
   courseId: z.string().regex(idShape.course),
   status: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']),
@@ -55,8 +61,8 @@ export const productionStopView = z.object({
   stopped: z.boolean(),
   sectionId: z.string().nullable(),
   sectionTitle: z.string().nullable(),
-  /** 停下时所在的步序（1–9）；null = 还没开跑。 */
-  step: z.number().int().min(1).max(9).nullable(),
+  /** 停下时所在的步序（1–PRODUCTION_STEP_COUNT）；null = 还没开跑。 */
+  step: z.number().int().min(1).max(PRODUCTION_STEP_COUNT).nullable(),
   stepKey: z.string().nullable(),
   stepLabel: z.string().nullable(),
   at: z.string(),
@@ -70,16 +76,9 @@ export const productionBoardView = z.object({
   stop: productionStopView.nullable(),
 })
 
-export const retryProductionSectionRequest = z.object({})
-
-export const retryProductionSectionResponse = z.object({ ok: z.literal(true) })
-
 export const productionBoardResponse = z.object({ board: productionBoardView })
 
-export type ProductionTaskView = z.infer<typeof productionTaskView>
 export type ProductionSectionRow = z.infer<typeof productionSectionRow>
-export type ProductionRunJobView = z.infer<typeof productionRunJobView>
 export type ProductionBoardView = z.infer<typeof productionBoardView>
 export type ProductionBoardResponse = z.infer<typeof productionBoardResponse>
-export type RetryProductionSectionResponse = z.infer<typeof retryProductionSectionResponse>
 export type ProductionStopView = z.infer<typeof productionStopView>

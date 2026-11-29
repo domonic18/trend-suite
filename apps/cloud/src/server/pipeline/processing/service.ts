@@ -12,6 +12,7 @@ import { teachingPointsOf } from '@/server/content/plans/planning'
 import { HttpError, conflict, notFound } from '@/server/lib/http'
 import type { HlsPlaybackResponse } from '@trend-suite/contracts'
 import * as jobRepo from '../jobs/repo'
+import { JOB_KIND } from '../jobs/kinds'
 import * as repo from '../repo'
 import { assetViewOf } from '../asset-view'
 import { rerunStage } from '../stages'
@@ -45,7 +46,7 @@ export async function ingestAsset(
     await procRepo.setAssetProgress({ assetId, step: 'uploaded', progress: 0, message: null })
   }
 
-  const job = await jobRepo.enqueueJob({ assetId, kind: 'ingest' })
+  const job = await jobRepo.enqueueJob({ assetId, kind: JOB_KIND.ingest, origin: 'asset' })
   await procRepo.setAssetProgress({
     assetId,
     step: 'uploaded',
@@ -69,7 +70,7 @@ export async function retryAsset(
   if (!row) throw notFound('素材不存在')
   await assertAssetAccess(user, row)
 
-  const existing = await jobRepo.findJobByAsset({ assetId, kind: 'ingest' })
+  const existing = await jobRepo.findJobByAsset({ assetId, kind: JOB_KIND.ingest })
   if (existing && (existing.status === 'queued' || existing.status === 'running')) {
     throw conflict('加工任务正在进行中')
   }
@@ -78,7 +79,7 @@ export async function retryAsset(
     await jobRepo.cancelJob(existing.id)
   }
 
-  const job = await jobRepo.enqueueJob({ assetId, kind: 'ingest' })
+  const job = await jobRepo.enqueueJob({ assetId, kind: JOB_KIND.ingest, origin: 'asset' })
   await procRepo.setAssetProgress({
     assetId,
     step: 'uploaded',
@@ -130,7 +131,7 @@ export async function cancelMaterialProcessing(
   if (!row) throw notFound('素材不存在')
   await assertAssetAccess(user, row)
 
-  const job = await jobRepo.findJobByAsset({ assetId, kind: 'ingest' })
+  const job = await jobRepo.findJobByAsset({ assetId, kind: JOB_KIND.ingest })
   if (!job || (job.status !== 'queued' && job.status !== 'running')) {
     throw new HttpError(409, 'material_not_processing', '素材没有进行中的加工任务')
   }
@@ -148,7 +149,7 @@ export async function cancelMaterialProcessing(
     })
   }
   const updated = await repo.findAssetById(assetId)
-  const latest = await jobRepo.findJobByAsset({ assetId, kind: 'ingest' })
+  const latest = await jobRepo.findJobByAsset({ assetId, kind: JOB_KIND.ingest })
   return {
     asset: await assetViewOf(updated!, (latest?.status ?? null) as JobStatus | null),
   }
@@ -250,7 +251,7 @@ export async function getProcessingState(
   const row = await repo.findAssetById(assetId)
   if (!row) throw notFound('素材不存在')
   await assertAssetAccess(user, row)
-  const job = await jobRepo.findJobByAsset({ assetId, kind: 'ingest' })
+  const job = await jobRepo.findJobByAsset({ assetId, kind: JOB_KIND.ingest })
   return { asset: await assetViewOf(row), jobStatus: job?.status ?? null }
 }
 
