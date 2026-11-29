@@ -5,7 +5,7 @@ import type { MediaAssetView, PlanResponse, TweakPlanRequest } from '@trend-suit
 import { ApiError } from '@/features/lib/http'
 import { usePolling } from '@/features/lib/usePolling'
 import { POLL_MS } from '@/lib/polling'
-import { approvePlan, getPlan, tweakPlan } from '../api'
+import { getPlan, tweakPlan } from '../api'
 import { AgentChat } from '@/features/agent-chat/AgentChat'
 import { useAgentStream } from '@/features/agent-chat/useAgentStream'
 import { WorkbenchSplit } from '@/features/shell/WorkbenchSplit'
@@ -44,24 +44,8 @@ export function PlanPanel({
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [approving, setApproving] = useState(false)
-  const [approveError, setApproveError] = useState<string | null>(null)
   const stream = useAgentStream(courseId, 'plan')
   const { refresh: refreshCourses } = useCourses()
-
-  /** 确认大纲：批准（确定性端点）→ 原地切换制作形态（课程工作台按
-   * planStatus 重渲；生产由服务端自动排队开跑，不换页不二次加载）。 */
-  const confirmAndProduce = useCallback(async () => {
-    setApproving(true)
-    setApproveError(null)
-    try {
-      await approvePlan(courseId)
-      await refreshCourses()
-    } catch (err) {
-      setApproveError(err instanceof ApiError ? err.message : '批准失败，请稍后再试')
-      setApproving(false)
-    }
-  }, [courseId, refreshCourses])
 
   // 建课后触发起草失败的原因：课程已建好，提示带到这一页，别让教师再建一门课。
   useEffect(() => {
@@ -111,12 +95,19 @@ export function PlanPanel({
 
   const plan = data?.plan ?? null
 
+  // 批准只走对话确认卡：方案转 approved 后侧栏课程列表跟着换制作形态。
+  const approved = plan?.status === 'approved'
+  useEffect(() => {
+    if (approved) void refreshCourses()
+  }, [approved, refreshCourses])
+
   function tweak(op: TweakPlanRequest) {
     void act(() => tweakPlan(courseId, op))
   }
 
   // 首次打开课程（还没有方案、没有任务在途）：对话区空态给「选择素材」入口。
-  const jobFailed = !plan && job?.status === 'failed'
+  // 失败与「有没有方案」无关：重起草失败时旧草案还在，空态入口不该再摆出来。
+  const jobFailed = job?.status === 'failed'
   const fresh = !plan && !running && !jobFailed
 
   function confirmAssets(assets: MediaAssetView[]) {
@@ -148,7 +139,11 @@ export function PlanPanel({
           <AgentChat
             stream={stream}
             userName={userName}
-            draftingLabel={running ? `正在起草方案（第 ${job?.attempts ?? 1} 次尝试）…` : null}
+            draftingLabel={
+              running
+                ? `Agent 正在起草方案${job && job.attempts > 1 ? `（第 ${job.attempts} 次尝试）` : ''}…`
+                : null
+            }
             emptyHint="还没有对话——把课程主题发给 Agent，它会起草大纲并和你对齐。"
             emptyAction={
               fresh
@@ -171,9 +166,8 @@ export function PlanPanel({
             error={error}
             notice={notice}
             onTweak={tweak}
-            onApprove={() => void confirmAndProduce()}
-            approving={approving}
-            approveError={approveError}
+            // 失败横幅的行动按钮：按钮即说话，把重提的意图交给 Agent（arch/08 §1）。
+            onAskAgent={(message) => void stream.send(message)}
           />
         }
       />

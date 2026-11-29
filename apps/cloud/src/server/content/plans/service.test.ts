@@ -6,11 +6,12 @@ import { query, withTransaction } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { HttpError } from '@/server/lib/http'
 import { insertAsset } from '@/server/pipeline/repo'
+import { ensureOpenThread } from '@/server/agent-chat/repo'
 import { createCourse } from '../service'
 import { buildSkeleton, parseOutline } from './outline'
 import { glossaryOf, validateConceptMap } from './concepts'
 import * as repo from './repo'
-import { approvePlan, getPlanFor, listConceptsFor, rejectPlan, savePlanInput, tweakPlan } from './service'
+import { approvePlan, getPlanFor, listConceptsFor, rejectPlanInternal, savePlanInputInternal, tweakPlan } from './service'
 
 /**
  * 方案状态机用例（对齐迭代 3 验收清单）：
@@ -108,7 +109,7 @@ test('提交目标与目录：素材未就绪不可起草，就绪后入队并�
 
   // 没有素材 → 不可起草
   await assert.rejects(
-    () => savePlanInput(teacher, course.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false }),
+    () => savePlanInputInternal(course.id, teacher.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false, mode: 'follow_manual' }),
     (err: unknown) => err instanceof HttpError && err.status === 409,
   )
 
@@ -116,14 +117,14 @@ test('提交目标与目录：素材未就绪不可起草，就绪后入队并�
   const assetId = newId('mediaAsset')
   await insertAsset({ id: assetId, courseId: course.id, createdBy: teacher.id, fileName: 'a.mp4', expectedByteSize: 10 })
   await assert.rejects(
-    () => savePlanInput(teacher, course.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false }),
+    () => savePlanInputInternal(course.id, teacher.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false, mode: 'follow_manual' }),
     (err: unknown) =>
       err instanceof HttpError && err.status === 409 && err.code === 'plan_not_draftable',
   )
 
   await seedReadyAsset(course.id, teacher.id)
   await query(`UPDATE media_assets SET status = 'ready' WHERE course_id = $1`, [course.id])
-  const job = await savePlanInput(teacher, course.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false })
+  const job = await savePlanInputInternal(course.id, teacher.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false, mode: 'follow_manual' })
   assert.equal(job.status, 'queued')
   assert.equal(job.courseId, course.id)
 
@@ -142,10 +143,11 @@ test('目录留空也接受：目标照常回填，目录待 Agent 代拟', { sk
   const course = await createCourse(teacher.id, '方案课-空目录')
   await seedReadyAsset(course.id, teacher.id)
 
-  const job = await savePlanInput(teacher, course.id, {
+  const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: '',
     allowPartial: false,
+    mode: 'follow_manual',
   })
   assert.equal(job.status, 'queued')
 
@@ -158,6 +160,33 @@ test('目录留空也接受：目标照常回填，目录待 Agent 代拟', { sk
   const view = await getPlanFor(teacher, course.id)
   assert.equal(view.input?.goal, '学会看盘')
   assert.equal(view.input?.outlineText, '')
+})
+
+test('Agent 起草时不带模式与素材：沿用课程已存的选择，不降级也不清空', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-agent-fallback',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  // 建课没给目录 → 课程默认「智能重新规划目录」，并勾了一份素材。
+  const course = await createCourse(teacher.id, '方案课-agent回落')
+  const assetId = await seedReadyAsset(course.id, teacher.id)
+  await query(`UPDATE courses SET plan_asset_ids = ARRAY[$1] WHERE id = $2`, [assetId, course.id])
+
+  const stored = await repo.findCoursePlanInput(course.id)
+  assert.equal(stored?.plan_mode, 'smart')
+  assert.deepEqual(stored?.plan_asset_ids, [assetId])
+
+  // Agent 调 draft_plan 只带目标与目录（模型没收集到模式/素材）→ 不能把智能规划
+  // 降级成沿用骨架，也不能把教师勾选的素材清空。
+  await savePlanInputInternal(course.id, teacher.id, {
+    goal: '学会看盘',
+    outlineText: OUTLINE_TEXT,
+    allowPartial: false,
+  })
+  const after = await repo.findCoursePlanInput(course.id)
+  assert.equal(after?.plan_mode, 'smart')
+  assert.deepEqual(after?.plan_asset_ids, [assetId])
 })
 
 test('批准：锁定基准版并把概念落库；无草案再批 400', { skip }, async () => {
@@ -222,7 +251,7 @@ test('打回：旧草案转 rejected，新草案版本 +1 并带上教师意见'
   const draftId = await insertDraft(course.id, teacher.id)
 
   const before = await query<{ count: string }>('SELECT COUNT(*)::text AS count FROM ai_runs')
-  const next = await rejectPlan(teacher, course.id, { feedback: '第 1 章太粗，拆细一点' })
+  const next = await rejectPlanInternal(course.id, '第 1 章太粗，拆细一点', teacher.id)
   assert.equal(next.version, 2)
   assert.equal(next.status, 'draft')
   assert.equal(next.origin, 'revision')
@@ -235,6 +264,67 @@ test('打回：旧草案转 rejected，新草案版本 +1 并带上教师意见'
   assert.equal(after[0]?.count, before[0]?.count)
 })
 
+test('微调：右栏直连也要在对话流里留痕（plan_tweaked 事件）', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-tweak-trace',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '方案课留痕')
+  await seedReadyAsset(course.id, teacher.id)
+  await savePlanInputInternal(course.id, teacher.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false, mode: 'follow_manual' })
+  await insertDraft(course.id, teacher.id)
+
+  // 教师先跟 Agent 说过话（方案期线程存在），再在右栏改目录。
+  const thread = await ensureOpenThread(teacher.id, course.id, 'plan')
+
+  const tweaked = await tweakPlan(teacher, course.id, {
+    op: 'set_granularity',
+    lessonId: 'l1',
+    subLessonCount: 5,
+  })
+  assert.equal(tweaked.version, 2)
+
+  // 留痕是硬要求：改了什么、当前版本，都要在对话流里查得到。
+  const rows = await query<{ kind: string; detail: string }>(
+    `SELECT payload->>'kind' AS kind, payload->>'detail' AS detail
+       FROM agent_messages WHERE thread_id = $1 AND role = 'event' ORDER BY seq ASC`,
+    [thread.id],
+  )
+  const tweakedEvents = rows.filter((row) => row.kind === 'plan_tweaked')
+  assert.equal(tweakedEvents.length, 1, '右栏微调要留一条 plan_tweaked 事件')
+  assert.ok(tweakedEvents[0]!.detail.includes('子节'), tweakedEvents[0]!.detail)
+  assert.ok(tweakedEvents[0]!.detail.includes('v2'), tweakedEvents[0]!.detail)
+})
+
+test('微调：只有目录原文（目录树还没落库）也能微调——起草与微调看同一棵目录', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-tweak-textonly',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '方案课只原文')
+  await seedReadyAsset(course.id, teacher.id)
+  await savePlanInputInternal(course.id, teacher.id, {
+    goal: '学会看盘',
+    outlineText: OUTLINE_TEXT,
+    allowPartial: false,
+    mode: 'follow_manual',
+  })
+  await insertDraft(course.id, teacher.id)
+  // 目录树没落库、只有教师原文：起草侧照样认这份原文（文本优先、jsonb 兜底）。
+  // 微调侧若只认 jsonb 就会误报「课程目录缺失」——两份真相，必须同口径。
+  await query(`UPDATE courses SET outline = NULL WHERE id = $1`, [course.id])
+
+  const tweaked = await tweakPlan(teacher, course.id, {
+    op: 'set_granularity',
+    lessonId: 'l1',
+    subLessonCount: 5,
+  })
+  assert.equal(tweaked.version, 2)
+  assert.equal(tweaked.sectionPlan.lessons[0]?.subLessonCount, 5)
+})
+
 test('微调：结构化即时生效，版本 +1 且不调模型', { skip }, async () => {
   const teacher = await createAccount({
     username: 'laoshi-plan-5',
@@ -244,7 +334,7 @@ test('微调：结构化即时生效，版本 +1 且不调模型', { skip }, asy
   const course = await createCourse(teacher.id, '方案课五')
   await seedReadyAsset(course.id, teacher.id)
   // 目录来自教师提交的目标与目录（微调要同步目录树）
-  await savePlanInput(teacher, course.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false })
+  await savePlanInputInternal(course.id, teacher.id, { goal: '学会看盘', outlineText: OUTLINE_TEXT, allowPartial: false, mode: 'follow_manual' })
   await insertDraft(course.id, teacher.id)
 
   const before = await query<{ count: string }>('SELECT COUNT(*)::text AS count FROM ai_runs')
@@ -289,10 +379,11 @@ test('微调：移动章节换父节点，目录树与骨架同步落库', { ski
   })
   const course = await createCourse(teacher.id, '方案课移动')
   await seedReadyAsset(course.id, teacher.id)
-  await savePlanInput(teacher, course.id, {
+  await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: MOVE_OUTLINE_TEXT,
     allowPartial: false,
+    mode: 'follow_manual',
   })
   // 草案骨架要与提交的目录同源（节点 id 一致），移动才挂得上
   const moveOutline = parseOutline(MOVE_OUTLINE_TEXT)
@@ -344,10 +435,11 @@ test('自检结论：getPlanFor 带回最近一次自检结果，没有则为空
   })
   const course = await createCourse(teacher.id, '方案课自检')
   await seedReadyAsset(course.id, teacher.id)
-  await savePlanInput(teacher, course.id, {
+  await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
     outlineText: OUTLINE_TEXT,
     allowPartial: false,
+    mode: 'follow_manual',
   })
   await insertDraft(course.id, teacher.id)
 
@@ -412,7 +504,7 @@ test('权限：非课程所属教师不能写，运营只读', { skip }, async (
   await insertDraft(course.id, teacher.id)
 
   await assert.rejects(
-    () => savePlanInput(other, course.id, { goal: 'x', outlineText: OUTLINE_TEXT, allowPartial: false }),
+    () => tweakPlan(other, course.id, { op: 'set_granularity', lessonId: 'l1', subLessonCount: 3 }),
     (err: unknown) => err instanceof HttpError && err.status === 403,
   )
   await assert.rejects(
@@ -443,10 +535,11 @@ test('权限：admin 兼具 producer 权限，可提交与批准他人课程方�
   await seedReadyAsset(course.id, teacher.id)
 
   // admin 非归属人，但兼具 producer 权限：提交与批准都放行
-  const job = await savePlanInput(admin, course.id, {
+  const job = await savePlanInputInternal(course.id, admin.id, {
     goal: '学会看盘',
     outlineText: OUTLINE_TEXT,
     allowPartial: false,
+    mode: 'follow_manual',
   })
   assert.equal(job.status, 'queued')
 

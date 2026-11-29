@@ -135,6 +135,19 @@ export async function getCourseForUser(user: SessionUser, courseId: string): Pro
   return toCourseView(row)
 }
 
+/**
+ * 写动作的权限口径（唯一实现）：producer 只能动自己的课，admin 兼具 producer
+ * 权限不限归属，operator 只读不可写。方案、对话、制作等一切写动作都走这里，
+ * 此前 plans 与 agent-chat 各写一份，权限措辞已经漂过一次。
+ */
+export async function requireOwnedCourse(user: SessionUser, courseId: string): Promise<CourseView> {
+  const course = await getCourseForUser(user, courseId)
+  if (user.role !== 'admin' && (user.role !== 'producer' || course.ownerId !== user.id)) {
+    throw forbidden('只有课程所属教师可以执行该操作')
+  }
+  return course
+}
+
 /** 改名（教师只能改自己的课；运营与管理员不限）。 */
 export async function renameCourse(user: SessionUser, courseId: string, title: string): Promise<CourseView> {
   await getCourseForUser(user, courseId)

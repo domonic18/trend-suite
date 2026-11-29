@@ -7,6 +7,7 @@ import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { query } from '@/server/lib/db'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import * as jobRepo from '../jobs/repo'
 import * as repo from '../repo'
 import { createAsset, deleteMaterial, listAssets } from '../service'
@@ -51,7 +52,7 @@ test('排队中停止：任务直接取消，素材回「已上传」', { skip }
   assert.equal(result.asset.status, 'uploaded')
   assert.equal(result.asset.processMessage, '已停止')
 
-  const job = await jobRepo.findJobByAsset({ assetId, kind: 'ingest' })
+  const job = await jobRepo.findJobByAsset({ assetId, kind: JOB_KIND.ingest })
   assert.equal(job?.id, jobId)
   assert.equal(job?.status, 'canceled')
 
@@ -101,7 +102,7 @@ test('删除素材：行、任务、关键帧与已落盘字节一并清理', { 
   await deleteMaterial(user, assetId)
 
   assert.equal(await repo.findAssetById(assetId), null)
-  assert.equal(await jobRepo.findJobByAsset({ assetId, kind: 'ingest' }), null)
+  assert.equal(await jobRepo.findJobByAsset({ assetId, kind: JOB_KIND.ingest }), null)
   const frames = await query<{ id: string }>(`SELECT id FROM media_frames WHERE asset_id = $1`, [assetId])
   assert.equal(frames.length, 0)
   assert.equal((await listAssets(user, course.id)).length, 0)

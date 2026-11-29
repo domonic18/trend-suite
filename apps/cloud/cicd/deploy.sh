@@ -10,7 +10,7 @@
 #       数据库备份（前置）→ 拉镜像 → 数据库迁移（先行）→ 换容器 → 健康检查 →
 #       落 .deploy-state → 失败自动回滚 → 镜像/备份清理
 #
-# 设计约束（继承前身系统实战结论，详见 docs/ops/01部署Runbook.md）：
+# 设计约束：
 #   - 部署逻辑只有这一份，可评审、可回溯；CI 不内联长命令
 #   - 单主干发布线（main 为主干）：push main 同时发两环境（staging 自动、
 #     production 人工审批后），两环境跑同一个镜像 tag（main-<sha>），
@@ -202,7 +202,7 @@ preflight() {
     docker info >/dev/null 2>&1 || fail "无权访问 docker daemon（目标机请用 sudo 执行本脚本）"
 
     [ -f "$COMPOSE_FILE" ] || fail "缺少 compose 文件：$COMPOSE_FILE"
-    [ -f "$ENV_FILE" ] || fail "缺少 ${ENV_FILE}（部署前须先准备，见 docs/ops/01部署Runbook.md）"
+    [ -f "$ENV_FILE" ] || fail "缺少 ${ENV_FILE}（部署前须先按 .env.example 模板准备）"
 
     # 迁移服务必须存在：没有它就没有独立的迁移步骤
     # grep 不带 -q：-q 命中即退出会让上游吃 SIGPIPE，pipefail 下误判为失败

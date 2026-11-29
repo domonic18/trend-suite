@@ -12,8 +12,10 @@ import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
+import { cancelJob, enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { HttpError } from '@/server/lib/http'
-import { getSectionQuotes, resyncProductionQuotes } from './service'
+import { getSectionQuotes, resyncProductionQuotesInternal } from './service'
 import { listSections, listTasks } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
@@ -298,7 +300,7 @@ test('验收① 同步落库逐根一致 + 事件锚点归一交易日 + 读回 
     `SELECT id FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`,
     [seeded.courseId, seeded.sectionIds[0]],
   )
-  await resyncProductionQuotes(teacher, seeded.courseId, seeded.sectionIds[0] ?? '')
+  await resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? '')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(seeded.courseId)
   const afterBars = await query<{ n: string }>(
@@ -356,7 +358,7 @@ test('验收② 源挂掉重跑：占位不编造，节照常完成；源恢复�
   assert.ok(view.stocks.every((s) => s.bars.length === 0))
 
   // 源恢复后重同步：步骤 2/3 重跑补数，节复原 complete（completeSectionIfAllDone）。
-  await resyncProductionQuotes(teacher, seeded.courseId, seeded.sectionIds[0] ?? '')
+  await resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? '')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(seeded.courseId)
   const afterRows = await query<{ n: string }>(
@@ -376,24 +378,41 @@ test('验收② 源挂掉重跑：占位不编造，节照常完成；源恢复�
   assert.ok(Number(runs[0]?.n) >= 1)
 })
 
-test('运行中 resync 互斥：409 production_not_retryable', { skip }, async () => {
+test('课程级互斥：本课制作任务在跑时 resync 409 production_not_retryable', { skip }, async () => {
   const seeded = await seedApprovedCourse('resync互斥课')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(seeded.courseId)
-  const teacher = { id: seeded.teacherId, username: seeded.username, role: 'producer' } as never
-  await query(
-    `UPDATE production_tasks SET status = 'running' WHERE course_id = $1 AND section_id = $2 AND step = 2`,
-    [seeded.courseId, seeded.sectionIds[0]],
-  )
+  // 互斥在课程级：runner 的待产节是一次性快照，运行中把节翻回 pending 没人捡，
+  // 任务收口后这节永远没人做——所以本课还有制作任务在跑时不动节状态。
+  await enqueueJob({ courseId: seeded.courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await assert.rejects(
-    () => resyncProductionQuotes(teacher, seeded.courseId, seeded.sectionIds[0] ?? ''),
+    () => resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? ''),
     (err: unknown) =>
       err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
   )
+  // 拒绝后节状态不变（没有留下做不完的活）。
+  const sections = await listSections(seeded.courseId)
+  assert.equal(sections[0]?.status, 'complete')
+  const job = await findJobByCourse({ courseId: seeded.courseId, kind: JOB_KIND.productionRun })
+  if (job) await cancelJob(job.id)
+})
+
+test('无可重置的行情步：409 且不动节状态', { skip }, async () => {
+  const seeded = await seedApprovedCourse('resync空转课')
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+  // 步骤 2/3 已是 pending（没有可重置的终态步）→ 拒绝，且节不该被翻回 pending。
   await query(
-    `UPDATE production_tasks SET status = 'done' WHERE course_id = $1 AND section_id = $2 AND step = 2`,
+    `UPDATE production_tasks SET status = 'pending' WHERE course_id = $1 AND section_id = $2 AND step IN (2, 3)`,
     [seeded.courseId, seeded.sectionIds[0]],
   )
+  await assert.rejects(
+    () => resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? ''),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
+  )
+  const sections = await listSections(seeded.courseId)
+  assert.equal(sections[0]?.status, 'complete', '节状态不该因失败的 resync 变回 pending')
 })
 
 test('缓存语义：源再挂时重同步 → 步骤降级 unavailable，已采集的真实缓存保留', { skip }, async () => {
@@ -401,11 +420,10 @@ test('缓存语义：源再挂时重同步 → 步骤降级 unavailable，已采
   const sectionId = seeded.sectionIds[0] ?? ''
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(seeded.courseId)
-  const teacher = { id: seeded.teacherId, username: seeded.username, role: 'producer' } as never
 
   quotesMock.failAll = true
   try {
-    await resyncProductionQuotes(teacher, seeded.courseId, sectionId)
+    await resyncProductionQuotesInternal(seeded.courseId, sectionId)
     assert.equal(await runWorkerOnce(workerId()), true)
   } finally {
     quotesMock.failAll = false

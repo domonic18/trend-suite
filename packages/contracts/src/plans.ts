@@ -174,10 +174,8 @@ export const planView = z.object({
   updatedAt: z.string(),
 })
 
-export const planListResponse = z.object({ items: z.array(planView) })
-
-/** 教师已提交的目标与目录（再次进入方案页时回填表单）。 */
-export const planInputView = z.object({
+/** 教师已提交的目标与目录（再次进入方案页时回填表单）——只在 planResponse 内部用。 */
+const planInputView = z.object({
   goal: z.string(),
   outlineText: z.string(),
 })
@@ -192,8 +190,6 @@ export const planJobView = z.object({
   errorMessage: z.string().nullable(),
   updatedAt: z.string(),
 })
-
-export const planJobResponse = z.object({ job: planJobView })
 
 /**
  * 规划可选素材：教师勾选参与本次规划的素材。
@@ -245,28 +241,11 @@ export const submitPlanInputRequest = z.object({
   allowPartial: z.boolean().optional().default(false),
   /** 参与本次规划的素材 id；不传 = 课程全部素材。 */
   assetIds: z.array(z.string().min(1)).max(50, '单次最多选 50 份素材').optional(),
-  /** 规划模式；不传按「沿用人工目录骨架」处理（目录留空时代拟等价于智能规划）。 */
+  /** 规划模式；不传 = 沿用课程当前的选择（新建课程默认智能规划），不降级成沿用骨架。 */
   mode: planMode.optional(),
 })
 
-export const approvePlanRequest = z.object({})
-
-export const rejectPlanRequest = z.object({
-  feedback: z.string().min(1, '打回意见必填').max(2000, '打回意见最长 2000 个字符'),
-})
-
-/** 结构化微调操作（arch/05 §5 门禁①：微调即时生效，不走 LLM）。 */
-export const tweakOps = [
-  'rename_chapter',
-  'merge_chapters',
-  'remove_chapter',
-  'add_chapter',
-  'move_node',
-  'reorder_lessons',
-  'set_granularity',
-  'add_alias',
-] as const
-export const tweakOp = z.enum(tweakOps)
+/** 结构化微调操作（arch/05 §5 门禁①：微调即时生效，不走 LLM）——取值见 tweakPlanRequest。 */
 
 export const tweakPlanRequest = z.discriminatedUnion('op', [
   z.object({
@@ -350,13 +329,10 @@ export type PlanReviewView = z.infer<typeof planReviewView>
 export type PlanView = z.infer<typeof planView>
 export type PlanCoverageView = z.infer<typeof planCoverageView>
 export type PlanMode = z.infer<typeof planMode>
-export type PlanInputView = z.infer<typeof planInputView>
 export type PlanJobView = z.infer<typeof planJobView>
 export type PlanResponse = z.infer<typeof planResponse>
 export type PlanMaterialView = z.infer<typeof planMaterialView>
 export type SubmitPlanInputRequest = z.infer<typeof submitPlanInputRequest>
-export type RejectPlanRequest = z.infer<typeof rejectPlanRequest>
-export type TweakOp = z.infer<typeof tweakOp>
 export type TweakPlanRequest = z.infer<typeof tweakPlanRequest>
 export type ConceptView = z.infer<typeof conceptView>
 export type ConceptEdgeRecordView = z.infer<typeof conceptEdgeRecordView>

@@ -77,7 +77,6 @@ export function stepTimeoutMs(key: string): number {
 }
 
 /** 批准方案后自动起跑的 job 类型（pipeline_jobs.kind）。 */
-export const PRODUCTION_RUN_JOB_KIND = 'production_run'
 
 export function stepDef(step: number): StepDef {
   const def = STEP_DEFS.find((entry) => entry.n === step)

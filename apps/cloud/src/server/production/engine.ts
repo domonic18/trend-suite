@@ -1,4 +1,5 @@
 import 'server-only'
+import { AGENT_EVENT_KIND, type AgentEventKind } from '@trend-suite/contracts'
 import { LlmError } from '@/server/content/agents/llm'
 import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
 import * as quotesRepo from '@/server/content/quotes/repo'
@@ -234,8 +235,16 @@ async function recordStepEvent(
     failed: `失败，回灌重写`,
     pending_manual: `挂起待人工`,
   }
+  // 事件 kind 取自契约枚举（AGENT_EVENT_KIND）——此前用模板串拼 `step_${status}`，
+  // 那四个字面量不在枚举里，事件词表就有两个来源。
+  const kind: Record<typeof status, AgentEventKind> = {
+    running: AGENT_EVENT_KIND.stepRunning,
+    done: AGENT_EVENT_KIND.stepDone,
+    failed: AGENT_EVENT_KIND.stepFailed,
+    pending_manual: AGENT_EVENT_KIND.stepPendingManual,
+  }
   await recordProgressEvent(task.course_id, 'production', {
-    kind: `step_${status}`,
+    kind: kind[status],
     detail: `${sectionTitle} · 第 ${def.n} 步「${def.label}」${text[status]}${detail ? `：${detail}` : ''}`,
     level: status === 'done' ? 'ok' : status === 'running' ? 'info' : 'err',
     extra: { sectionId: task.section_id, step: task.step },
@@ -263,7 +272,7 @@ async function recordToolEvents(task: ProductionTaskRow, def: StepDef, sectionTi
       parts.push(`tokens ${run.tokens_in ?? 0} / ${run.tokens_out ?? 0}`)
     }
     await recordProgressEvent(task.course_id, 'production', {
-      kind: 'model_call',
+      kind: AGENT_EVENT_KIND.modelCall,
       detail: parts.join(' · '),
       level: run.status === 'failed' ? 'err' : 'info',
       extra: { runId: run.id, sectionId: task.section_id, step: task.step },

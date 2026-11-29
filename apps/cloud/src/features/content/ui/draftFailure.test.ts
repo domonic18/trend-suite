@@ -36,17 +36,33 @@ test('归因：上游其它故障 → 稍后重试，不用改目标或目录', 
 
 test('归因：参数与内容类失败 → 让教师去改后重提', () => {
   for (const code of [
-    'material_not_understood',
     'plan_input_missing',
     'outline_draft_empty',
     'llm_schema',
     'llm_bad_json',
-    'llm_truncated',
     'plan_self_check_failed',
   ]) {
     const failure = classifyDraftFailure({ errorCode: code, errorMessage: null })
     assert.equal(failure.kind, 'input', code)
     assert.equal(failure.action?.label, '去修改重提', code)
+    // 行动按钮不是自己干活，是把意图说给 Agent（arch/08 §1 不变量 6）。
+    assert.ok((failure.action?.message.length ?? 0) > 0, code)
+  }
+})
+
+test('归因：素材没理解结果 → 不给按钮（那是素材页的事，不该由对话流代劳）', () => {
+  const failure = classifyDraftFailure({ errorCode: 'material_not_understood', errorMessage: null })
+  assert.equal(failure.kind, 'input')
+  assert.equal(failure.action, null)
+  assert.ok(failure.text.includes('素材页'))
+})
+
+test('归因：超时与截断是上游的问题 → 直接重试，别让教师改目标或目录', () => {
+  for (const code of ['llm_timeout', 'llm_network', 'llm_truncated']) {
+    const failure = classifyDraftFailure({ errorCode: code, errorMessage: null })
+    assert.equal(failure.kind, 'upstream', code)
+    assert.equal(failure.action?.label, '重新提交', code)
+    assert.ok(!failure.text.includes('去修改重提'), code)
   }
 })
 

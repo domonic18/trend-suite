@@ -5,6 +5,7 @@ import { createCourse } from '@/server/content/service'
 import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { listAssets } from './service'
 import { deleteStage, rerunStage } from './stages'
 
@@ -114,7 +115,7 @@ test('重跑某段只入队该段任务，段状态记为进行中', { skip }, a
     [assetId],
   )
   assert.equal(jobs.length, 1)
-  assert.equal(jobs[0]?.kind, 'media_stage')
+  assert.equal(jobs[0]?.kind, JOB_KIND.mediaStage)
   assert.equal(jobs[0]?.stage, 'transcript')
   assert.equal(jobs[0]?.status, 'queued')
 })

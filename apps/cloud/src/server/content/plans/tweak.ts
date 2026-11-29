@@ -426,3 +426,38 @@ function renameOutlineNode(outline: CourseOutlineView, nodeId: string, title: st
     nodes: outline.nodes.map((node) => (node.id === nodeId ? { ...node, title } : node)),
   }
 }
+
+/**
+ * 微调的人话描述（纯函数）：写进对话流的事件行用。
+ * 教师改的是标题与结构，不是 nodeId——事件里出现「n3」对谁都没有意义。
+ */
+export function describeTweak(content: TweakedContent, op: TweakPlanRequest): string {
+  const nodeTitle = (id: string): string =>
+    content.skeleton.nodes.find((node) => node.id === id)?.title ?? id
+  const lessonTitle = (id: string): string =>
+    content.sectionPlan.lessons.find((lesson) => lesson.id === id)?.title ?? id
+  const conceptName = (id: string): string =>
+    content.conceptMap.concepts.find((concept) => concept.id === id)?.name ?? id
+  switch (op.op) {
+    case 'rename_chapter':
+      return `把章节「${nodeTitle(op.nodeId)}」改名为「${op.title}」`
+    case 'merge_chapters':
+      return `合并章节${op.nodeIds.map((id) => `「${nodeTitle(id)}」`).join('、')}为「${op.title}」`
+    case 'remove_chapter':
+      return `删除章节「${nodeTitle(op.nodeId)}」`
+    case 'add_chapter':
+      return op.parentId
+        ? `在「${nodeTitle(op.parentId)}」下新增章节「${op.title}」`
+        : `新增章节「${op.title}」`
+    case 'move_node':
+      return op.newParentId
+        ? `把章节「${nodeTitle(op.nodeId)}」移到「${nodeTitle(op.newParentId)}」下第 ${op.position + 1} 位`
+        : `把章节「${nodeTitle(op.nodeId)}」移到顶级`
+    case 'reorder_lessons':
+      return '调整课时顺序'
+    case 'set_granularity':
+      return `把课时「${lessonTitle(op.lessonId)}」拆成 ${op.subLessonCount} 个子节`
+    case 'add_alias':
+      return `给概念「${conceptName(op.conceptId)}」加别名「${op.alias}」`
+  }
+}

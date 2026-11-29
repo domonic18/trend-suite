@@ -1,6 +1,6 @@
 import 'server-only'
 import {
-  type CourseOutlineView,
+  AGENT_EVENT_KIND,
   type PlanCoverageView,
   type PlanJobView,
   type PlanLessonEvidenceView,
@@ -15,15 +15,15 @@ import {
   conceptsResponse,
   planJobView,
   planView,
-  rejectPlanRequest,
   renderOutlineText,
   submitPlanInputRequest,
   tweakPlanRequest,
 } from '@trend-suite/contracts'
 import { newId } from '@/server/lib/ids'
 import { withTransaction } from '@/server/lib/db'
-import { badRequest, forbidden, HttpError } from '@/server/lib/http'
-import { getCourseForUser } from '../service'
+import { badRequest, HttpError } from '@/server/lib/http'
+import { getCourseForUser, requireOwnedCourse } from '../service'
+import { recordSystemEvent } from '@/server/agent-chat/repo'
 import { listOwnedAssetIds } from '../repo'
 import { listAssetsByCourse, listAssetsByIds, listAssetsByOwner, listCourseTitles } from '@/server/pipeline/repo'
 import {
@@ -32,11 +32,11 @@ import {
   listUnitCountsByAssets,
 } from '@/server/pipeline/processing/repo'
 import { enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
-import { PRODUCTION_RUN_JOB_KIND } from '@/server/production/steps'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { seedProduction } from '@/server/production/repo'
 import { buildEvidenceMap, evidenceOf } from './evidence'
-import { parseOutline, parseStoredOutline } from './outline'
-import { applyTweak, refreshAfterTweak, type PlanLesson, type TweakedContent } from './tweak'
+import { parseOutline, resolveCourseOutline } from './outline'
+import { applyTweak, describeTweak, refreshAfterTweak, type PlanLesson, type TweakedContent } from './tweak'
 import * as repo from './repo'
 
 /**
@@ -45,7 +45,6 @@ import * as repo from './repo'
  * 写动作给课程所属教师；admin 兼具 producer 做课权限（arch/01 角色口径）。
  */
 
-export const CURRICULUM_JOB_KIND = 'curriculum_draft'
 
 export type PlanActor = SessionUser
 
@@ -59,15 +58,6 @@ function leafSectionNodes(nodes: { id: string; title: string; parentId: string |
     nodes.flatMap((node) => (node.parentId ? [node.parentId] : [])),
   )
   return nodes.filter((node) => !parents.has(node.id))
-}
-
-/** producer 限本人课程；admin 兼具 producer 权限，不限归属；operator 只读。 */
-async function requireOwnedCourse(actor: PlanActor, courseId: string) {
-  const course = await getCourseForUser(actor, courseId)
-  if (actor.role !== 'admin' && (actor.role !== 'producer' || course.ownerId !== actor.id)) {
-    throw forbidden('只有课程所属教师可以执行该操作')
-  }
-  return course
 }
 
 function toPlanJobView(row: {
@@ -195,12 +185,6 @@ async function toPlanView(row: repo.CoursePlanRow): Promise<PlanView> {
   })
 }
 
-function outlineOf(raw: unknown): CourseOutlineView {
-  const parsed = parseStoredOutline(raw)
-  if (!parsed) throw new HttpError(500, 'internal_error', '课程目录数据损坏')
-  return parsed
-}
-
 function contentOf(row: repo.CoursePlanRow): TweakedContent {
   return {
     skeleton: row.skeleton as TweakedContent['skeleton'],
@@ -213,18 +197,10 @@ function contentOf(row: repo.CoursePlanRow): TweakedContent {
 
 // ---------------------------------------------------------------- 提交目标与目录（触发起草）
 
-export async function savePlanInput(
-  actor: PlanActor,
-  courseId: string,
-  input: SubmitPlanInputRequest,
-): Promise<PlanJobView> {
-  await requireOwnedCourse(actor, courseId)
-  return savePlanInputInternal(courseId, actor.id, input)
-}
-
 /**
  * 线程语境的内部变体（agent 工具复用）：调用方已在线程授权语境校验过属主与
  * 角色，这里不再重复权限检查；门禁（素材就绪度、素材归属）全部保留。
+ * 规划模式与参与素材不传 = 沿用课程已存的选择（agent 漏传不能降级或清空）。
  */
 export async function savePlanInputInternal(
   courseId: string,
@@ -232,6 +208,7 @@ export async function savePlanInputInternal(
   input: SubmitPlanInputRequest,
 ): Promise<PlanJobView> {
   const body = submitPlanInputRequest.parse(input)
+  const existing = await repo.findCoursePlanInput(courseId)
   // 目录先验可留空（原型口径）：留空则由 Agent 依据目标与素材代拟一版并回写。
   const outlineText = body.outlineText.trim()
   const outline = outlineText.length > 0 ? parseOutline(outlineText) : null
@@ -258,18 +235,26 @@ export async function savePlanInputInternal(
   const draft = await repo.findDraftPlan(courseId)
   if (draft) await repo.updatePlanStatus(draft.id, 'superseded')
 
+  // 目标与素材沿用课程上已存的值：agent 调 draft_plan 时没带的字段不能被清空。
+  const goal = body.goal.trim() || existing?.goal?.trim() || ''
+  if (!goal) {
+    throw badRequest('课程目标缺失', { path: 'goal', message: '先在对话里给出课程目标' })
+  }
   await repo.updateCoursePlanInput(courseId, {
-    goal: body.goal,
-    outlineText,
-    outline,
+    goal,
+    outlineText: outlineText || (existing?.outline_text ?? ''),
+    outline: outline ?? existing?.outline ?? null,
   })
   // 规划模式与参与素材单独存：智能规划要重排目录，但不必改教师原文。
+  // 不传 = 沿用课程当前的选择（新建课程默认 smart），别把智能规划降级成沿用骨架；
+  // 参与素材同理——agent 漏传 assetIds 不能把教师勾选的那几份清空。
   await repo.updatePlanSelection(courseId, {
-    planMode: body.mode ?? 'follow_manual',
-    planAssetIds: body.assetIds && body.assetIds.length > 0 ? body.assetIds : null,
+    planMode: body.mode ?? existing?.plan_mode ?? 'follow_manual',
+    planAssetIds:
+      body.assetIds && body.assetIds.length > 0 ? body.assetIds : existing?.plan_asset_ids ?? null,
   })
 
-  return toPlanJobView(await enqueueJob({ courseId, kind: CURRICULUM_JOB_KIND }))
+  return toPlanJobView(await enqueueJob({ courseId, kind: JOB_KIND.curriculumDraft, origin: 'agent' }))
 }
 
 // ---------------------------------------------------------------- 当前方案（轮询）
@@ -288,7 +273,7 @@ export async function getPlanFor(
   const [draft, approved, job, input, courseAssets, library, review] = await Promise.all([
     repo.findDraftPlan(courseId),
     repo.findApprovedPlan(courseId),
-    findJobByCourse({ courseId, kind: CURRICULUM_JOB_KIND }),
+    findJobByCourse({ courseId, kind: JOB_KIND.curriculumDraft }),
     repo.findCoursePlanInput(courseId),
     listAssetsByCourse(courseId),
     listAssetsByOwner(actor.role === 'producer' ? actor.id : null),
@@ -394,22 +379,12 @@ export async function approvePlan(actor: PlanActor, courseId: string): Promise<P
       tx,
     )
   })
-  await enqueueJob({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   const approved = await repo.findPlanById(draft.id)
   return await toPlanView(approved!)
 }
 
 // ---------------------------------------------------------------- 打回（意见重起草）
-
-export async function rejectPlan(
-  actor: PlanActor,
-  courseId: string,
-  input: unknown,
-): Promise<PlanView> {
-  await requireOwnedCourse(actor, courseId)
-  const body = rejectPlanRequest.parse(input)
-  return rejectPlanInternal(courseId, body.feedback, actor.id)
-}
 
 /** 打回的核心逻辑（不含权限校验）：agent-chat 的 revise_plan 工具在线程授权语境下复用。 */
 export async function rejectPlanInternal(
@@ -439,7 +414,7 @@ export async function rejectPlanInternal(
       tx,
     )
   })
-  await enqueueJob({ courseId, kind: CURRICULUM_JOB_KIND })
+  await enqueueJob({ courseId, kind: JOB_KIND.curriculumDraft, origin: 'agent' })
   return await toPlanView(created)
 }
 
@@ -464,8 +439,10 @@ export async function tweakPlanInternal(
   if (!active) throw badRequest('暂无可微调的方案')
 
   const inputRow = await repo.findCoursePlanInput(courseId)
-  if (!inputRow?.outline) throw badRequest('课程目录缺失，请先提交课程目标与目录')
-  const outline = outlineOf(inputRow.outline)
+  // 目录口径与起草侧同一份（resolveCourseOutline：文本优先、jsonb 兜底）——
+  // 只认 jsonb 会在「有原文、树还没落库」时误报目录缺失。
+  const outline = inputRow ? resolveCourseOutline(inputRow) : null
+  if (!outline) throw badRequest('课程目录缺失，请先提交课程目标与目录')
   const tweaked = applyTweak(contentOf(active), op, outline)
   // 微调后重算匹配度与课时标题：删节、挪位、改名都要立刻反映到方案视图上。
   const refreshed = refreshAfterTweak(tweaked.content, tweaked.outline)
@@ -504,6 +481,15 @@ export async function tweakPlanInternal(
     renderOutlineText(
       tweaked.outline.nodes.map((node) => ({ level: node.level as 1 | 2 | 3, title: node.title })),
     ),
+  )
+  // 微调留痕：写在这里（唯一的变更执行点），右栏直连与 Agent 的 apply_tweak
+  // 都经过它——教师改了什么，对话流里都有据可查，Agent 下一轮也读得到。
+  await recordSystemEvent(
+    courseId,
+    'plan',
+    AGENT_EVENT_KIND.planTweaked,
+    `${describeTweak(contentOf(active), op)}（当前版本 v${version}）`,
+    'info',
   )
   return await toPlanView(created)
 }

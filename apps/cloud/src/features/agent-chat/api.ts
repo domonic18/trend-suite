@@ -60,22 +60,25 @@ export function streamAgent(
 /**
  * 打开 SSE 事件流（arch/08 §3 主通道）：会话令牌只走 Authorization 头，
  * 原生 EventSource 带不了头——用 fetch 流式读取，返回供手写 SSE 解析的 body。
+ *
+ * 断线重连按 SSE 规范带 Last-Event-ID（游标口径：消息 seq）；服务端优先取
+ * 查询串 cursor，缺省时取该头——两条路带的都是同一个 seq，不存在两套口径。
  */
 export async function openAgentEvents(
   courseId: string,
   phase: AgentPhase,
-  cursor: number,
+  lastEventId: number | null,
   signal: AbortSignal,
 ): Promise<ReadableStream<Uint8Array>> {
   const token = getToken()
-  const res = await fetch(
-    `/v1/admin/content/courses/${courseId}/agent/${phase}/events?cursor=${cursor}`,
-    {
-      ...(token ? { headers: { authorization: `Bearer ${token}` } } : {}),
-      signal,
-      cache: 'no-store',
-    },
-  )
+  const headers: Record<string, string> = {}
+  if (token) headers.authorization = `Bearer ${token}`
+  if (lastEventId !== null) headers['last-event-id'] = String(lastEventId)
+  const res = await fetch(`/v1/admin/content/courses/${courseId}/agent/${phase}/events`, {
+    headers,
+    signal,
+    cache: 'no-store',
+  })
   if (!res.ok || !res.body) {
     throw new Error(`事件流连接失败（${res.status}）`)
   }

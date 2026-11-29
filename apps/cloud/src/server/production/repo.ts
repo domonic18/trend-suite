@@ -1,6 +1,6 @@
 import 'server-only'
 import type { PoolClient } from 'pg'
-import { query, queryOne } from '@/server/lib/db'
+import { query, queryOne, withTransaction } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { MAX_ATTEMPTS } from './limits'
 import { STEP_COUNT } from './steps'
@@ -163,45 +163,53 @@ export async function resetRunningTasks(courseId: string): Promise<number> {
   return rows.length
 }
 
-/** 挂起/失败步人工重试：清零 attempts 回 pending（看板「重试」入口）。 */
-export async function retrySection(courseId: string, sectionId: string): Promise<number> {
-  const rows = await query<{ id: string }>(
-    `UPDATE production_tasks SET status = 'pending', attempts = 0, last_error = NULL, updated_at = now()
-     WHERE course_id = $1 AND section_id = $2 AND status IN ('pending_manual', 'failed')
-     RETURNING id`,
-    [courseId, sectionId],
-  )
-  return rows.length
+/**
+ * 重新同步行情（一个事务里两步）：① 只重置步骤 2/3
+ * （done/failed/pending_manual → pending、attempts=0），步骤 1 产物（案例股清单）
+ * 不动——LLM 付费步不重跑；② 节回 pending 让 runner 重新认领。
+ *
+ * 两步必须同时成立：节翻回 pending 而步没重置（或反之）都会留下做不完的活。
+ * ②以①的结果为前提——没重置到任何步就不翻节（调用方据此报错且无副作用）。
+ */
+export async function resyncQuoteSteps(courseId: string, sectionId: string): Promise<number> {
+  return withTransaction(async (client) => {
+    const tasks = await client.query<{ id: string }>(
+      `UPDATE production_tasks SET status = 'pending', attempts = 0, last_error = NULL, updated_at = now()
+       WHERE course_id = $1 AND section_id = $2 AND step IN (2, 3)
+         AND status IN ('done', 'failed', 'pending_manual')
+       RETURNING id`,
+      [courseId, sectionId],
+    )
+    if (tasks.rows.length === 0) return 0
+    await client.query(
+      `UPDATE sections SET status = 'pending', updated_at = now()
+       WHERE course_id = $1 AND section_id = $2 AND status <> 'pending'`,
+      [courseId, sectionId],
+    )
+    return tasks.rows.length
+  })
 }
 
 /**
- * 重新同步行情：只重置步骤 2/3（done/failed/pending_manual → pending、attempts=0），
- * 步骤 1 产物（案例股清单）不动——LLM 付费步不重跑；节回 pending 让 runner 重认领。
+ * 重试挂起/失败步后把节翻回 pending（与步重置同一事务——见 resyncQuoteSteps）。
+ * 返回重置的步数；0 = 没有可重试的步（调用方据此报错且无副作用）。
  */
-export async function resyncQuoteSteps(courseId: string, sectionId: string): Promise<number> {
-  const rows = await query<{ id: string }>(
-    `UPDATE production_tasks SET status = 'pending', attempts = 0, last_error = NULL, updated_at = now()
-     WHERE course_id = $1 AND section_id = $2 AND step IN (2, 3)
-       AND status IN ('done', 'failed', 'pending_manual')
-     RETURNING id`,
-    [courseId, sectionId],
-  )
-  await query(
-    `UPDATE sections SET status = 'pending', updated_at = now()
-     WHERE course_id = $1 AND section_id = $2`,
-    [courseId, sectionId],
-  )
-  return rows.length
-}
-
-/** 节是否还有 running 步（重新同步的互斥条件）。 */
-export async function countRunningTasks(courseId: string, sectionId: string): Promise<number> {
-  const row = await queryOne<{ count: string }>(
-    `SELECT COUNT(*) AS count FROM production_tasks
-     WHERE course_id = $1 AND section_id = $2 AND status = 'running'`,
-    [courseId, sectionId],
-  )
-  return Number(row?.count ?? 0)
+export async function retrySection(courseId: string, sectionId: string): Promise<number> {
+  return withTransaction(async (client) => {
+    const tasks = await client.query<{ id: string }>(
+      `UPDATE production_tasks SET status = 'pending', attempts = 0, last_error = NULL, updated_at = now()
+       WHERE course_id = $1 AND section_id = $2 AND status IN ('pending_manual', 'failed')
+       RETURNING id`,
+      [courseId, sectionId],
+    )
+    if (tasks.rows.length === 0) return 0
+    await client.query(
+      `UPDATE sections SET status = 'pending', updated_at = now()
+       WHERE course_id = $1 AND section_id = $2 AND status <> 'pending'`,
+      [courseId, sectionId],
+    )
+    return tasks.rows.length
+  })
 }
 
 /** 九步全 done 则节翻 complete（幂等）：重同步/重试后无需重跑第 9 步即可复原终态。 */

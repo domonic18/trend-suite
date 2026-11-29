@@ -15,6 +15,17 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * 这次失败是不是「令牌无效」：**只有 401 算**。
+ *
+ * 网络抖动、服务端 500、请求被页面跳转中断——都不是「你被登出了」的证据。
+ * 把它们当成登出处理会误伤：登录后立刻刷新页面，在途的 /auth/me 被导航
+ * 中断，catch 一律清令牌 → 人被踢回登录页（浏览器实测：必现）。
+ */
+export function isUnauthorized(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401
+}
+
 /** JSON 请求：自动带会话令牌，失败时抛 ApiError。 */
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getToken()

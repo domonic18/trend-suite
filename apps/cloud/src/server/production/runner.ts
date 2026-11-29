@@ -1,4 +1,5 @@
 import 'server-only'
+import { AGENT_EVENT_KIND } from '@trend-suite/contracts'
 import { executeStep, handleStepError } from './engine'
 import { recordProgressEvent } from '@/server/agent-chat/progress'
 import {
@@ -10,7 +11,6 @@ import {
   type SectionRow,
 } from './repo'
 import { MAX_SECTIONS_PARALLEL } from './limits'
-import { PRODUCTION_RUN_JOB_KIND } from './steps'
 import * as jobs from '@/server/pipeline/jobs/repo'
 import type { PipelineJobRow } from '@/server/pipeline/jobs/repo'
 
@@ -19,8 +19,6 @@ import type { PipelineJobRow } from '@/server/pipeline/jobs/repo'
  * 节间并行（上限 MAX_SECTIONS_PARALLEL）互不阻塞；一节挂起不影响他节。
  * done 步天然跳过（claimNextStep 只认领 pending）——重投即断点续跑。
  */
-
-export { PRODUCTION_RUN_JOB_KIND }
 
 export async function runProductionRun(job: PipelineJobRow): Promise<void> {
   const courseId = job.course_id
@@ -45,7 +43,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
   }
   // 本轮起点入对话流：教师在制作台一眼看到「这轮要产几节」。
   await recordProgressEvent(courseId, 'production', {
-    kind: 'production_started',
+    kind: AGENT_EVENT_KIND.productionStarted,
     detail: `本轮制作开始：${pending.length} 节待产，九步逐节推进。`,
     level: 'info',
   })
@@ -70,7 +68,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
       retryable: false,
     })
     await recordProgressEvent(courseId, 'production', {
-      kind: 'production_failed',
+      kind: AGENT_EVENT_KIND.productionFailed,
       detail: `本轮制作全部挂起：${suspended} 节失败或预算触线，重试后可续跑。`,
       level: 'err',
     })
@@ -78,7 +76,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
   }
   await jobs.completeJob(job.id)
   await recordProgressEvent(courseId, 'production', {
-    kind: 'production_completed',
+    kind: AGENT_EVENT_KIND.productionCompleted,
     detail: `本轮制作收尾：${completed}/${pending.length} 节完成${suspended > 0 ? `，${suspended} 节挂起待人工` : ''}。`,
     level: suspended > 0 ? 'info' : 'ok',
   })

@@ -13,12 +13,13 @@ import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { runWorkerOnce } from '@/server/pipeline/jobs/worker'
 import { cancelJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { insertAsset } from '@/server/pipeline/repo'
 import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
-import { PRODUCTION_RUN_JOB_KIND } from '@/server/production/steps'
 import { sendMessage, answerQuestion, stream, stopAgentRun } from './service'
+import { insertMessage, pendingTeacherMessages } from './repo'
 
 /**
  * Agent 会话全流程（arch/08 §9.1，mock LLM）：
@@ -166,6 +167,15 @@ async function seedCourse(name: string): Promise<{ teacher: Awaited<ReturnType<t
   return { teacher, courseId: course.id }
 }
 
+/** 课程某阶段的开放线程 id（断言用）。 */
+async function threadIdOf(courseId: string, phase: 'plan' | 'production'): Promise<string> {
+  const rows = await query<{ id: string }>(
+    `SELECT id FROM agent_threads WHERE course_id = $1 AND phase = $2 AND status = 'open'`,
+    [courseId, phase],
+  )
+  return rows[0]!.id
+}
+
 before(async () => {
   if (!url) return
   await resetTestDatabase()
@@ -276,9 +286,9 @@ test('选择批准：确定性执行、方案解锁、事件与答案回显落�
   )
 
   // 批准触发的 production_run 与续跑 agent_chat 都收掉，不污染后续用例
-  const prod = await findJobByCourse({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (prod) await cancelJob(prod.id)
-  const chat = await findJobByCourse({ courseId, kind: 'agent_chat' })
+  const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
   if (chat) await cancelJob(chat.id)
 })
 
@@ -321,7 +331,7 @@ test('run 失败：落 err event、任务按成功收口、线程回到 idle', {
   assert.equal(failure.level, 'err')
   assert.equal(feed.agentBusy, false)
 
-  const job = await findJobByCourse({ courseId, kind: 'agent_chat' })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
   assert.ok(job && job.status === 'succeeded', '失败会话任务按成功收口（不重试）')
 })
 
@@ -419,7 +429,7 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
   assert.equal(answer.note, '大纲就按我粘贴的来')
   const finalReply = feed.messages.find((message) => message.role === 'assistant')
   assert.ok(finalReply && finalReply.role === 'assistant' && finalReply.text.includes('已提交起草任务'))
-  const job = await findJobByCourse({ courseId: course.id, kind: 'curriculum_draft' })
+  const job = await findJobByCourse({ courseId: course.id, kind: JOB_KIND.curriculumDraft })
   assert.ok(job && (job.status === 'queued' || job.status === 'running'), 'draft_plan 应触发起草任务')
   await cancelJob(job.id)
 })
@@ -428,7 +438,7 @@ test('制作台对话：production 期 sendMessage 放开、工具白名单切�
   const { teacher, courseId } = await seedCourse('会话制作课')
   // 批准方案播种九步任务；本轮只测对话，production_run 先收掉不吃 mock 脚本。
   await approvePlan(teacher, courseId)
-  const prod = await findJobByCourse({ courseId, kind: PRODUCTION_RUN_JOB_KIND })
+  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (prod) await cancelJob(prod.id)
 
   script.push(
@@ -447,6 +457,7 @@ test('制作台对话：production 期 sendMessage 放开、工具白名单切�
     )
     assert.ok(names.includes('get_production_status'), 'production 白名单工具应可见')
     assert.ok(names.includes('stop_production') && names.includes('resume_production') && names.includes('retry_section'), '停止/继续/重试应可见')
+    assert.ok(names.includes('resync_quotes'), '同步行情应可见')
   }
 
   const feed = await stream(teacher, courseId, 'production', 0)
@@ -521,7 +532,7 @@ test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 事件
   const stopped = await stopAgentRun(teacher, courseId, 'plan')
   assert.deepEqual(stopped, { stopped: true })
 
-  const job = await findJobByCourse({ courseId, kind: 'agent_chat' })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
   assert.ok(job && job.status === 'canceled', '队列态任务应被直接取消')
 
   const feed = await stream(teacher, courseId, 'plan', 0)
@@ -574,4 +585,37 @@ test('降级兜底：interrupt 对应卡丢失（漂移）时占位 respond 清�
   const replies = feed.messages.filter((message) => message.role === 'assistant')
   assert.equal(replies.length, 1, '只保留正常路径的回复')
   assert.equal(replies[0]!.text, '收到你的新消息，继续处理。')
+})
+
+test('空回复不再重喂：模型本轮没产出时也消费输入并留痕', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('空回复课')
+  const callsBefore = wireBodies.length
+
+  // 模型返回空正文（没有工具调用、没有思考）。
+  script.push({ text: '' })
+  await sendMessage(teacher, courseId, 'plan', { text: '讲讲趋势' })
+  assert.equal(await runWorkerOnce(), true)
+
+  // 只调了一次模型——空回复不再被反复喂给模型（此前最多连喂 8 轮）。
+  assert.equal(wireBodies.length - callsBefore, 1, '空回复不应触发重复调用')
+
+  const feed = await stream(teacher, courseId, 'plan', 0)
+  const kinds = feed.messages.map((message) => (message.role === 'event' ? message.kind : message.role))
+  assert.ok(kinds.includes('empty_reply'), '空回复要留痕（事件）')
+  // 输入已被消费：待处理窗口里不再有那条教师输入。
+  const pending = await pendingTeacherMessages(await threadIdOf(courseId, 'plan'))
+  assert.deepEqual(pending, [])
+})
+
+test('待处理输入口径：只算教师输入（user/answer），事件只留痕', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('口径课')
+  script.push({ text: '收到。' })
+  await sendMessage(teacher, courseId, 'plan', { text: '先这样' })
+  assert.equal(await runWorkerOnce(), true)
+
+  // 系统事件落进线程（制作进度一类）：不算待处理输入。
+  const threadId = await threadIdOf(courseId, 'plan')
+  await insertMessage(threadId, 'event', { kind: 'plan_drafted', detail: '草案已出', level: 'ok' })
+  const pending = await pendingTeacherMessages(threadId)
+  assert.deepEqual(pending, [], '事件不该被算作待处理输入')
 })

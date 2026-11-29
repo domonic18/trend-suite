@@ -19,6 +19,7 @@ import { DEFAULT_STALL_TIMEOUT_MS, isStalled } from './stall'
 import { runCurriculumDraft } from '@/server/content/plans/drafter'
 import { runProductionRun } from '@/server/production/runner'
 import { runAgentChat } from '@/server/agent-chat/engine'
+import { JOB_KIND } from './kinds'
 import type { PipelineJobRow } from './repo'
 
 /**
@@ -66,22 +67,19 @@ export async function runWorkerOnce(id = workerId()): Promise<boolean> {
 
   try {
     switch (job.kind) {
-      case 'ingest':
+      case JOB_KIND.ingest:
         await runIngestJob(job)
         break
-      case 'understand_rerun':
-        await runStageJob(job, 'understanding')
-        break
-      case 'media_stage':
+      case JOB_KIND.mediaStage:
         await runStageJob(job, (job.stage ?? 'transcript') as MediaStage)
         break
-      case 'curriculum_draft':
+      case JOB_KIND.curriculumDraft:
         await runCurriculumDraft(job)
         break
-      case 'production_run':
+      case JOB_KIND.productionRun:
         await runProductionRun(job)
         break
-      case 'agent_chat':
+      case JOB_KIND.agentChat:
         // 会话任务：引擎按「有待处理输入的线程」解析并排空，失败落成 err event
         // 后按成功收口（不重试）；跨线程待处理输入由引擎收口后自行入队续跑。
         await runAgentChat(job)

@@ -9,10 +9,22 @@ import { QuestionCard } from './QuestionCard'
 import { TodoPanel } from './TodoPanel'
 import { ToolRows } from './ToolRows'
 import { foldChatItems, latestTodo } from './foldMessages'
-import { STATUS_TEXT, chatStatusOf, heartbeatText } from './status'
+import { STATUS_TEXT, chatStatusOf, heartbeatText, type ChatStatus } from './status'
 import { useChatScroll } from './useChatScroll'
 import styles from './agent-chat.module.css'
 import type { AgentStream } from './useAgentStream'
+
+/**
+ * 状态 → 徽章类名（显式映射）：CSS Module 的动态 key 取不到就是 undefined，
+ * 徽章会带上一截 "undefined" 的类名——且新加状态时不会有人发现少了样式。
+ */
+const BADGE_CLASS: Record<ChatStatus, string> = {
+  running: styles.badge_running ?? '',
+  waiting: styles.badge_waiting ?? '',
+  idle: styles.badge_idle ?? '',
+  stopped: styles.badge_stopped ?? '',
+  failed: styles.badge_failed ?? '',
+}
 
 /**
  * 中置对话流（arch/08 §6，对齐 SasanImmersive RunWorkspace/transcript）：
@@ -147,7 +159,7 @@ export function AgentChat({
         <div className="agent-id">
           <b>制作 Agent</b>
         </div>
-        <span className={`${styles.badge} ${styles[`badge_${status}`]}`}>
+        <span className={`${styles.badge} ${BADGE_CLASS[status]}`}>
           <i className="dot-run" aria-hidden="true" />
           {STATUS_TEXT[status]}
         </span>
@@ -195,9 +207,11 @@ export function AgentChat({
             </button>
           ) : null}
 
-          {items.map((item, index) =>
+          {items.map((item) =>
             item.kind === 'events' ? (
-              <EventGroup key={`ev-${index}`} events={item.events} hasErr={item.hasErr} />
+              // key 用组内首条消息 id：下标会随「展开更早的消息」整体位移，
+              // 教师展开的事件组会被 React 重建而收起。
+              <EventGroup key={`ev-${item.events[0]?.id ?? 'empty'}`} events={item.events} hasErr={item.hasErr} />
             ) : (
               <MessageRow
                 key={item.message.id}
@@ -387,6 +401,9 @@ function MessageRow({
         </div>
       )
     case 'assistant':
+      // 空回复占位（无正文无思考无工具）不渲染——它只是服务端消费输入的记号，
+      // 对教师可见的是那条「本轮模型没有产出回复」的系统事件。
+      if (!message.text && !message.thinking && message.tools.length === 0) return null
       return (
         <div className="msg">
           <span className="m-av">A</span>
@@ -424,6 +441,7 @@ function MessageRow({
               selectedNote={answeredIndex !== null ? (known?.note ?? null) : null}
               answering={answering}
               superseded={answeredIndex === null && pendingQuestionId !== message.id}
+              pending={answeredIndex === null && pendingQuestionId === message.id}
               onAnswer={(optionIndex, note) => onAnswer(message.id, optionIndex, note)}
             />
           </div>

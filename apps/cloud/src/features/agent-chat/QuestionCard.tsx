@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { AgentQuestionOption } from '@trend-suite/contracts'
 import styles from './agent-chat.module.css'
 
@@ -22,6 +22,7 @@ export function QuestionCard({
   selectedNote,
   answering,
   superseded,
+  pending,
   onAnswer,
 }: {
   question: string
@@ -33,11 +34,14 @@ export function QuestionCard({
   answering: boolean
   /** 未答但已被后续提问/对话取代（409 不可补答）。 */
   superseded: boolean
+  /** 当前待答的那张卡：新卡出现时把焦点交给它（arch/08 §6 a11y）。 */
+  pending: boolean
   onAnswer: (optionIndex: number, note: string) => void
 }) {
   const [picked, setPicked] = useState<number | null>(null)
   const [note, setNote] = useState('')
   const noteRef = useRef<HTMLTextAreaElement>(null)
+  const optionRefs = useRef<(HTMLButtonElement | null)[]>([])
 
   // 卡片重新激活（如新一轮提问）时重置本地草稿
   useEffect(() => {
@@ -46,6 +50,11 @@ export function QuestionCard({
       setNote('')
     }
   }, [locked])
+
+  // 新待答卡出现时把焦点交给第一项：教师不必先 Tab 一路找过来。
+  useEffect(() => {
+    if (pending && !locked && !superseded) optionRefs.current[0]?.focus()
+  }, [pending, locked, superseded])
 
   // 已答：折叠为历史提问，可展开回看
   if (locked) {
@@ -107,6 +116,29 @@ export function QuestionCard({
   }
 
   // 待答：radio 选项 + 附言 + 提交
+  // 键盘语义按 ARIA radiogroup 约定：漫游 tabindex（选中项可 Tab 进入）+
+  // 方向键在选项间移动并选中（Home/End 到首尾，空格/回车选中当前项）。
+  const activeIndex = picked ?? 0
+  function onGroupKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const count = options.length
+    if (count === 0) return
+    const current = picked ?? 0
+    let next: number | null = null
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (current + 1) % count
+    else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (current - 1 + count) % count
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = count - 1
+    else if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault()
+      setPicked(current)
+      return
+    }
+    if (next === null) return
+    event.preventDefault()
+    setPicked(next)
+    optionRefs.current[next]?.focus()
+  }
+
   return (
     <fieldset
       className={styles.ask}
@@ -116,13 +148,17 @@ export function QuestionCard({
       <legend className={styles.askBadgeLive}>需要你确认</legend>
       <div className={styles.askBody}>
         <ChatMarkdown text={question} />
-        <div className={styles.opts} role="radiogroup" aria-label="选项">
+        <div className={styles.opts} role="radiogroup" aria-label="选项" onKeyDown={onGroupKeyDown}>
           {options.map((option, index) => (
             <button
               key={index}
+              ref={(element) => {
+                optionRefs.current[index] = element
+              }}
               type="button"
               role="radio"
               aria-checked={picked === index}
+              tabIndex={index === activeIndex ? 0 : -1}
               className={`${styles.opt} ${styles.optBtn} ${picked === index ? styles.optOn : ''}`}
               onClick={() => setPicked(index)}
             >

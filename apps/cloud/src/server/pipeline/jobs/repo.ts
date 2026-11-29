@@ -1,6 +1,14 @@
 import 'server-only'
 import { query, queryOne, withTransaction } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
+import {
+  ASSET_JOB_KINDS,
+  JOB_STEP_PENDING,
+  JOB_STEP_UPLOADED,
+  type AgentJobKind,
+  type AssetJobKind,
+  type JobKind,
+} from './kinds'
 
 /**
  * 加工任务队列（arch/02 §4）：DB 队列 + worker 认领。
@@ -28,6 +36,8 @@ export type PipelineJobRow = {
   heartbeat_at: Date | null
   created_at: Date
   updated_at: Date
+  /** 会话任务（kind='agent_chat'）归属的线程 id：任务的工作单元是线程。 */
+  thread_id: string | null
 }
 
 const COLUMNS = [
@@ -49,6 +59,7 @@ const COLUMNS = [
   'heartbeat_at',
   'created_at',
   'updated_at',
+  'thread_id',
 ].join(', ')
 
 /** 退避阶梯（秒）：15 / 60 / 300，逐次放大。 */
@@ -56,7 +67,7 @@ const BACKOFF_SECONDS = [15, 60, 300]
 
 export function findJobByAsset(input: {
   assetId: string
-  kind: string
+  kind: JobKind
 }): Promise<PipelineJobRow | null> {
   return queryOne<PipelineJobRow>(
     `SELECT ${COLUMNS} FROM pipeline_jobs WHERE asset_id = $1 AND kind = $2
@@ -67,7 +78,7 @@ export function findJobByAsset(input: {
 
 export function findJobByCourse(input: {
   courseId: string
-  kind: string
+  kind: JobKind
 }): Promise<PipelineJobRow | null> {
   return queryOne<PipelineJobRow>(
     `SELECT ${COLUMNS} FROM pipeline_jobs WHERE course_id = $1 AND kind = $2
@@ -89,6 +100,23 @@ export function findActiveJobByAsset(assetId: string): Promise<PipelineJobRow | 
   )
 }
 
+/**
+ * 课程上任意类型的在跑任务：重新入队与状态改动要跟它互斥——
+ * 同一课的活跃任务唯一（pipeline_jobs_active_idx），在跑时改同一批产物的状态，
+ * 结果不可预期（运行中的 runner 已按一次性快照取过待办）。
+ */
+export async function findActiveJobByCourse(input: {
+  courseId: string
+  kind: JobKind
+}): Promise<PipelineJobRow | null> {
+  return queryOne<PipelineJobRow>(
+    `SELECT ${COLUMNS} FROM pipeline_jobs
+      WHERE course_id = $1 AND kind = $2 AND status IN ('queued','running')
+      ORDER BY created_at DESC LIMIT 1`,
+    [input.courseId, input.kind],
+  )
+}
+
 /** 一批素材的最近一个任务：列表页一次查完，不逐条打库。 */
 export async function listLatestJobs(assetIds: string[]): Promise<Map<string, PipelineJobRow>> {
   const map = new Map<string, PipelineJobRow>()
@@ -104,34 +132,68 @@ export async function listLatestJobs(assetIds: string[]): Promise<Map<string, Pi
 }
 
 /**
- * 入队：同一引用同一类型已有在跑任务时直接复用（arch/05 §3.7 幂等）。
- * 终态任务（succeeded/failed/canceled）不复活——重试走显式重新加工/重新起草。
+ * 入队参数（唯一真相源）。
+ *
+ * origin 是硬约束（arch/08 §1 边界例外）：素材类 kind 只准素材库域入队，
+ * 其余 kind 只准 Agent 入队——类型上就把「谁可以发起哪类活」写死，
+ * 将来有人从 HTTP 路由直连入队 curriculum_draft，会在这里编译不过。
  */
-export async function enqueueJob(
-  input: { assetId?: string; courseId?: string; kind: string; stage?: string | undefined },
-): Promise<PipelineJobRow> {
+export type EnqueueJobInput =
+  | {
+      kind: AssetJobKind
+      origin: 'asset'
+      assetId: string
+      courseId?: never
+      stage?: string | undefined
+      threadId?: never
+    }
+  | {
+      kind: AgentJobKind
+      origin: 'agent'
+      courseId: string
+      assetId?: never
+      stage?: string | undefined
+      threadId?: string | undefined
+    }
+
+/**
+ * 入队：同一引用同一类型（会话任务再加线程）已有在跑任务时直接复用
+ * （arch/05 §3.7 幂等）。终态任务（succeeded/failed/canceled）不复活——
+ * 重试走显式重新加工/重新起草。
+ *
+ * threadId：会话任务的工作单元是线程——同一课的方案/制作两条线各一个任务，
+ * 互不吞对方的唤醒；其余 kind 留空。
+ */
+export async function enqueueJob(input: EnqueueJobInput): Promise<PipelineJobRow> {
   const refId = input.assetId ?? input.courseId
   if (!refId || (input.assetId && input.courseId)) {
     throw new Error('enqueueJob：assetId 与 courseId 必须二选一')
   }
+  // 运行期再挡一道：类型只约束 TS 调用方，绕过类型（as any）也不该把活混进错的链路。
+  const assetKind = (ASSET_JOB_KINDS as readonly string[]).includes(input.kind)
+  if (assetKind !== (input.origin === 'asset')) {
+    throw new Error(`enqueueJob：kind=${input.kind} 与入队方 origin=${input.origin} 不匹配`)
+  }
   const refCol = input.assetId ? 'asset_id' : 'course_id'
-  const initialStep = input.assetId ? 'uploaded' : 'queued'
+  const initialStep = input.assetId ? JOB_STEP_UPLOADED : JOB_STEP_PENDING
+  const threadId = input.threadId ?? null
   return withTransaction(async (client) => {
     const existing = await client.query<PipelineJobRow>(
       `SELECT ${COLUMNS} FROM pipeline_jobs
        WHERE ${refCol} = $1 AND kind = $2 AND status IN ('queued','running')
+         AND COALESCE(thread_id, '') = COALESCE($3::text, '')
        ORDER BY created_at DESC LIMIT 1
        FOR UPDATE`,
-      [refId, input.kind],
+      [refId, input.kind, threadId],
     )
     const row = existing.rows[0]
     if (row) return row
 
     const inserted = await client.query<PipelineJobRow>(
-      `INSERT INTO pipeline_jobs (id, ${refCol}, kind, stage, status, step, available_at)
-       VALUES ($1, $2, $3, $4, 'queued', $5, now())
+      `INSERT INTO pipeline_jobs (id, ${refCol}, kind, stage, status, step, available_at, thread_id)
+       VALUES ($1, $2, $3, $4, 'queued', $5, now(), $6)
        RETURNING ${COLUMNS}`,
-      [newId('pipelineJob'), refId, input.kind, input.stage ?? null, initialStep],
+      [newId('pipelineJob'), refId, input.kind, input.stage ?? null, initialStep, threadId],
     )
     return inserted.rows[0]!
   })
@@ -177,16 +239,16 @@ export async function updateJobProgress(input: {
   )
 }
 
-/**
- * 会话任务标记正在处理的线程（arch/08 §3）：step 列承载 agent 线程 id
- * （progress 是 numeric 存不了 id），stream 据此推导线程级 agentBusy；
- * 收口路径（complete/cancel）的状态过滤会排除终态行，标记无需清理。
- */
-export async function setAgentChatThread(jobId: string, threadId: string): Promise<void> {
-  await query(
-    `UPDATE pipeline_jobs SET step = $2, updated_at = now()
-     WHERE id = $1 AND kind = 'agent_chat' AND status IN ('queued','running')`,
-    [jobId, threadId],
+/** 某线程在途的会话任务（agentBusy 与停止动作都按线程定位任务）。 */
+export async function findActiveJobByThread(input: {
+  threadId: string
+  kind: JobKind
+}): Promise<PipelineJobRow | null> {
+  return queryOne<PipelineJobRow>(
+    `SELECT ${COLUMNS} FROM pipeline_jobs
+      WHERE thread_id = $1 AND kind = $2 AND status IN ('queued','running')
+      ORDER BY created_at DESC LIMIT 1`,
+    [input.threadId, input.kind],
   )
 }
 

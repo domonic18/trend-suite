@@ -18,12 +18,13 @@ import {
   getProductionBoard,
   getProductionBoardInternal,
   resumeProductionInternal,
-  retryProductionSection,
+  retryProductionSectionInternal,
   stopProductionInternal,
 } from './service'
 import { claimNextStep, listRunningTasks, listSections, listTasks } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 
 /**
  * 九步引擎验收（docs/plan 迭代 4 清单）：
@@ -141,7 +142,7 @@ test('验收① 批准即起跑：9×N 预插、job 入队、runWorkerOnce 后�
   const tasks = await listTasks(courseId)
   assert.equal(tasks.length, 18)
   assert.ok(tasks.every((t) => t.status === 'pending'), '预插全 pending')
-  const job = await findJobByCourse({ courseId, kind: 'production_run' })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(job?.status, 'queued')
 
   assert.equal(await runWorkerOnce(workerId()), true)
@@ -196,7 +197,7 @@ test('验收② 一节挂起：进度保留、原因可见、他节不受影响�
     // 断言失败也要重置注入，避免污染后续测试的课程。
     mock.failSection = null
   }
-  await retryProductionSection(teacher, courseId, sectionIds[0] ?? '')
+  await retryProductionSectionInternal(courseId, sectionIds[0] ?? '')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(courseId)
 })
@@ -241,22 +242,18 @@ test('验收⑤ 终态无部分产物：跑完的课程无 pending 节，complet
   assert.deepEqual(partial, [], '存在 complete 但步不齐的部分产物节')
 })
 
-test('权限：admin 兼具 producer 权限可重试他课挂起节', { skip }, async () => {
+test('重试：内部动作只剩业务门禁——无可重试步 409（属主/角色在对话入口校验）', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('权限课')
-  const admin = await createAccount({
-    username: `guanliyuan-${randomBytes(4).toString('hex')}`,
-    password: 'correct-horse',
-    role: 'admin',
-  })
-  // admin 非课程归属人，但兼具 producer 权限：过了权限门，落到业务检查
-  // （该课尚未起跑、无挂起/失败步 → 409 production_not_retryable，而非 403）。
+  // 先消费 seedApprovedCourse 批准时入队的 job——本课还有制作任务在跑时，
+  // 课程级互斥先挡（409），不碰节状态。
+  assert.equal(await runWorkerOnce(workerId()), true)
+  // 权限（属主 / 角色）统一在对话入口校验（agent-chat.requireChatActor）；
+  // 这里是同一份实现的内部变体，只剩业务门禁：无可重试的挂起/失败步 → 409。
   await assert.rejects(
-    () => retryProductionSection(admin, courseId, sectionIds[0] ?? ''),
+    () => retryProductionSectionInternal(courseId, sectionIds[0] ?? ''),
     (err: unknown) =>
       err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
   )
-  // 消费 seedApprovedCourse 批准时入队的 job，避免占住队列影响后续用例的 runWorkerOnce。
-  assert.equal(await runWorkerOnce(workerId()), true)
 })
 
 test('顺序强制：更小步未 done 时认领被结构性挡住', { skip }, async () => {
@@ -307,7 +304,7 @@ test('停止制作：步边界中止、成果保留、继续不重跑已完成�
     mock.delayMs = 0
   }
 
-  const job = await findJobByCourse({ courseId, kind: 'production_run' })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(job?.status, 'canceled', '停止后 job 记 canceled（不是失败）')
 
   const tasks = await listTasks(courseId)
@@ -322,7 +319,7 @@ test('停止制作：步边界中止、成果保留、继续不重跑已完成�
   assert.equal(board.stop?.stopped, true)
 
   await resumeProductionInternal(courseId)
-  const job2 = await findJobByCourse({ courseId, kind: 'production_run' })
+  const job2 = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(job2?.status, 'queued', '继续制作重新入队')
   assert.notEqual(job2?.id, job?.id, '终态 job 不复活，新建一行')
 
@@ -346,11 +343,11 @@ test('停止与继续：排队中可停止（尚未开跑）、继续可再次�
   const stop = await stopProductionInternal(courseId)
   assert.equal(stop.stopped, true)
   assert.equal(stop.step, null, '尚未开跑，停止点没有步')
-  const stoppedJob = await findJobByCourse({ courseId, kind: 'production_run' })
+  const stoppedJob = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(stoppedJob?.status, 'canceled')
 
   await resumeProductionInternal(courseId)
-  const job = await findJobByCourse({ courseId, kind: 'production_run' })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(job?.status, 'queued')
   assert.notEqual(job?.id, stoppedJob?.id, '终态 job 不复活，新建一行')
   await assert.rejects(
@@ -376,12 +373,12 @@ test('继续制作：worker 还在步边界收尾时继续——撤销停止请�
     const running = runWorkerOnce(workerId())
     await waitFor(async () => (await listRunningTasks(courseId)).length > 0)
     await stopProductionInternal(courseId)
-    const mid = await findJobByCourse({ courseId, kind: 'production_run' })
+    const mid = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
     assert.equal(mid?.status, 'running', '停止请求下达后 job 仍在跑')
     assert.equal(mid?.cancel_requested, true, '停止请求已挂在 job 上')
 
     await resumeProductionInternal(courseId)
-    const after = await findJobByCourse({ courseId, kind: 'production_run' })
+    const after = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
     // 两种落点都算继续成功：同一个 job 撤销停止继续跑，或 worker 先一步停掉后新建一行。
     // 绝不接受「同一个 job 仍挂着 cancel_requested」——那等于点了继续什么都没发生。
     if (after?.id === mid?.id) {

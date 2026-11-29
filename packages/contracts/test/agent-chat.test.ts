@@ -1,0 +1,90 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  agentLimits,
+  agentMessageView,
+  clampAgentPayload,
+  sendMessageRequest,
+} from '../src/index'
+
+/** 契约与写入同口径：写入上限 = 契约上限（写入侧裁剪，读取侧校验）。 */
+test('教师输入上限：契约与写入请求同一常量', () => {
+  assert.equal(sendMessageRequest.parse({ text: 'x'.repeat(agentLimits.userText) }).text.length, agentLimits.userText)
+  assert.equal(
+    sendMessageRequest.safeParse({ text: 'x'.repeat(agentLimits.userText + 1) }).success,
+    false,
+  )
+})
+
+test('超长教师输入写入后仍可读出（此前写入 20000、契约 2000，整段对话读不出来）', () => {
+  const clamped = clampAgentPayload('user', { text: 'x'.repeat(agentLimits.userText + 500) })
+  const view = agentMessageView.parse({
+    id: 'msg_' + '0'.repeat(16),
+    threadId: 'thr_' + '0'.repeat(16),
+    seq: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    aiRunId: null,
+    role: 'user',
+    ...clamped,
+  })
+  assert.equal((view as { text: string }).text.length, agentLimits.userText)
+})
+
+test('裁剪后长度不超过上限，且截断处有省略号', () => {
+  const clamped = clampAgentPayload('event', { kind: 'x', detail: 'x'.repeat(600), level: 'info' })
+  assert.equal((clamped as { detail: string }).detail, 'x'.repeat(499) + '…')
+})
+
+test('event 详情按上限裁剪（写入不再各自 slice）', () => {
+  const clamped = clampAgentPayload('event', { kind: 'x', detail: 'd'.repeat(900), level: 'info' })
+  assert.equal((clamped as { detail: string }).detail.length, agentLimits.eventDetail)
+})
+
+test('确认卡选项：个数与文案长度都收敛到契约上限', () => {
+  const clamped = clampAgentPayload('question', {
+    source: 'agent',
+    question: {
+      text: 'q'.repeat(3000),
+      options: Array.from({ length: 9 }, () => ({ label: 'l'.repeat(100), description: 'd'.repeat(500) })),
+      answeredIndex: null,
+    },
+  })
+  const question = (clamped as { question: { text: string; options: { label: string; description: string }[] } }).question
+  assert.equal(question.text.length, agentLimits.questionText)
+  assert.equal(question.options.length, agentLimits.optionCount)
+  assert.equal(question.options[0]!.label.length, agentLimits.optionLabel)
+  assert.equal(question.options[0]!.description.length, agentLimits.optionDescription)
+})
+
+test('工具事件：条数与参数摘要收敛到契约上限', () => {
+  const clamped = clampAgentPayload('assistant', {
+    text: 'ok',
+    tools: Array.from({ length: 30 }, () => ({ name: 'get_plan', argsSummary: 'a'.repeat(400), latencyMs: 1, status: 'ok' })),
+  })
+  const tools = (clamped as { tools: { argsSummary: string }[] }).tools
+  assert.equal(tools.length, agentLimits.toolCount)
+  assert.equal(tools[0]!.argsSummary.length, agentLimits.toolArgs)
+})
+
+test('TODO 卡：标题与单项内容收敛到契约上限', () => {
+  const clamped = clampAgentPayload('todo', {
+    title: 't'.repeat(500),
+    items: Array.from({ length: 20 }, () => ({ content: 'c'.repeat(400), status: 'pending' })),
+  })
+  const todo = clamped as { title: string; items: { content: string }[] }
+  assert.equal(todo.title.length, agentLimits.todoTitle)
+  assert.equal(todo.items.length, agentLimits.todoItemCount)
+  assert.equal(todo.items[0]!.content.length, agentLimits.todoItem)
+})
+
+test('回答附言收敛到契约上限；非字符串说明归一为 null', () => {
+  const clamped = clampAgentPayload('answer', {
+    questionMessageId: 'msg_1',
+    optionIndex: 0,
+    label: 'l'.repeat(100),
+    note: 'n'.repeat(2000),
+  })
+  const answer = clamped as { label: string; note: string }
+  assert.equal(answer.label.length, agentLimits.optionLabel)
+  assert.equal(answer.note.length, agentLimits.answerNote)
+})

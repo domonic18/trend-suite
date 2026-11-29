@@ -13,6 +13,7 @@ import {
 import type { SessionUser } from '@trend-suite/contracts'
 import { logout as apiLogout, me } from '@/features/accounts/api'
 import { clearToken, getToken, subscribeToken } from '@/features/accounts/session'
+import { isUnauthorized } from '@/features/lib/http'
 
 /**
  * 会话状态：整个控制台共用一份。
@@ -60,6 +61,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // 在途竞态守卫：只有最新一次 load 允许写状态——
   // 旧的 me() 迟到（如 401）不得覆盖新令牌的校验结果。
   const epoch = useRef(0)
+  // 校验因网络原因失败时的退避重试（定时器 + loader 自引用，二者都随卸载清理）。
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const loaderRef = useRef<(() => Promise<void>) | null>(null)
+
+  const scheduleRetry = useCallback(() => {
+    if (retryTimer.current) return
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null
+      void loaderRef.current?.()
+    }, 2000)
+  }, [])
 
   const load = useCallback(async () => {
     const generation = ++epoch.current
@@ -75,19 +87,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (generation !== epoch.current) return
       setUser(who)
       setStatus('ready')
-    } catch {
+    } catch (err) {
       if (generation !== epoch.current) return
-      // 令牌失效：清掉（变更发布后 load 再跑一次，落到 anonymous），回登录页。
-      clearToken()
-      setUser(null)
-      setStatus('anonymous')
+      // 只有 401（令牌真的无效）才清令牌回登录页。请求被导航中断、网络抖动
+      // 都清令牌 = 把正在用的人踢回登录页：登录后立刻刷新页面必现。
+      if (isUnauthorized(err)) {
+        clearToken()
+        setUser(null)
+        setStatus('anonymous')
+        return
+      }
+      // 其余失败：令牌还在手里（不变量：手里有令牌就不呈现 anonymous），
+      // 稍后重试一次——网络抖一下不该把人晾在骨架屏上。
+      setStatus('loading')
+      scheduleRetry()
     }
-  }, [])
+  }, [scheduleRetry])
+
+  loaderRef.current = load
 
   useEffect(() => {
     void load()
     return subscribeToken(() => void load())
   }, [load])
+
+  useEffect(
+    () => () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current)
+    },
+    [],
+  )
 
   const logout = useCallback(async () => {
     await apiLogout().catch(() => undefined)

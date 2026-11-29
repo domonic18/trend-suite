@@ -15,6 +15,7 @@ import { assertAssetAccess } from './access'
 import * as repo from './repo'
 import { assetViewOf, assetViewsOf } from './asset-view'
 import { cancelJob, findJobByAsset, listLatestJobs } from './jobs/repo'
+import { JOB_KIND } from './jobs/kinds'
 import { getMediaStore } from './store'
 import {
   signUploadToken,
@@ -196,7 +197,7 @@ export async function deleteMaterial(user: SessionUser, assetId: string): Promis
     throw new HttpError(409, 'material_referenced', '素材已产出理解成果，先处置方案引用再删除')
   }
 
-  const job = await findJobByAsset({ assetId, kind: 'ingest' })
+  const job = await findJobByAsset({ assetId, kind: JOB_KIND.ingest })
   if (job && (job.status === 'queued' || job.status === 'running')) {
     await cancelJob(job.id)
   }

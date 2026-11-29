@@ -215,6 +215,24 @@ export function parseStoredOutline(raw: unknown): CourseOutlineView | null {
   return parsed.success ? parsed.data : null
 }
 
+/**
+ * 课程目录的**唯一**解析口径：**文本优先，jsonb 兜底**。
+ *
+ * 起草与微调必须看同一棵目录——两边各认一份，就会出现「方案里明明有目录，
+ * 微调却说目录缺失」（文本有、jsonb 为空时必现）。
+ */
+export function resolveCourseOutline(input: {
+  outline_text: string | null
+  outline: unknown
+}): CourseOutlineView | null {
+  const text = (input.outline_text ?? '').trim()
+  if (text.length > 0) {
+    const { nodes, issues } = parseOutlineText(text)
+    if (issues.length === 0) return { nodes }
+  }
+  return parseStoredOutline(input.outline)
+}
+
 export function matchStatusOf(score: number | null): (typeof sectionMatchStatuses)[number] {
   return score !== null && score >= MATCH_THRESHOLD ? 'ok' : 'low_match'
 }
