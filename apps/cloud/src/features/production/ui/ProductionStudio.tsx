@@ -14,10 +14,10 @@ import { listAssets } from '@/features/pipeline/api'
 import { AgentChat } from '@/features/agent-chat/AgentChat'
 import { useAgentStream } from '@/features/agent-chat/useAgentStream'
 import { WorkbenchSplit } from '@/features/shell/WorkbenchSplit'
-import { getProductionBoard } from '../api'
+import { getProductionBoard, syncSectionQuotes } from '../api'
 import { getSectionContent, getSectionQuotes } from '@/features/courseware/api'
 import { ProductionWorkspace } from './ProductionWorkspace'
-import { resyncQuotesMessage, retrySectionMessage } from './productionActions'
+import { retrySectionMessage } from './productionActions'
 
 /**
  * 课件制作台（arch/08 chat-center，教师端需求 T21）：与方案页同一形态——
@@ -42,6 +42,8 @@ export function ProductionStudio({
   const [quotes, setQuotes] = useState<SectionQuotesView | null>(null)
   const [assetNames, setAssetNames] = useState<Map<string, string>>(new Map())
   const [error, setError] = useState<string | null>(null)
+  const [syncingQuotes, setSyncingQuotes] = useState(false)
+  const [quotesError, setQuotesError] = useState<string | null>(null)
   const stream = useAgentStream(courseId, 'production')
 
   const refreshBoard = useCallback(async () => {
@@ -111,7 +113,7 @@ export function ProductionStudio({
     }
   }, [courseId, currentId, contentSig])
 
-  // 生产控制动作只有一个入口：对话流（右栏按钮只是把动作说给 Agent）。
+  // 重试该节走对话流（右栏按钮只是把动作说给 Agent）；同步行情是例外，见下。
   const retry = useCallback(
     (sectionId: string) => {
       const section = sections.find((item) => item.sectionId === sectionId)
@@ -138,11 +140,22 @@ export function ProductionStudio({
     }
   }, [courseId, currentId])
 
-  /** 同步行情：同样走对话——Agent 重置该节行情步重投，行情到齐后回话留痕。 */
+  /**
+   * 同步行情：直连拉取，不经 Agent 工作流——服务端与九步第 2 步同源（拉行情源
+   * 写缓存），差别只是不经任务队列重投；教师当场看到 K 线重画。
+   * 动作仍留痕进对话流（服务端落 quotes_resynced 事件）。
+   */
   const syncQuotes = useCallback(() => {
-    if (!current) return
-    void stream.send(resyncQuotesMessage(current))
-  }, [current, stream])
+    if (!currentId || syncingQuotes) return
+    setSyncingQuotes(true)
+    setQuotesError(null)
+    void syncSectionQuotes(courseId, currentId)
+      .then((result) => setQuotes(result.quotes))
+      .catch((err) =>
+        setQuotesError(err instanceof ApiError ? err.message : '同步行情失败'),
+      )
+      .finally(() => setSyncingQuotes(false))
+  }, [courseId, currentId, syncingQuotes])
 
   const doneSteps = sections.reduce((sum, section) => sum + section.products, 0)
   const totalSteps = sections.length * PRODUCTION_STEP_COUNT
@@ -173,6 +186,8 @@ export function ProductionStudio({
           onSelectSection={setPinned}
           onRetry={retry}
           onSyncQuotes={syncQuotes}
+          syncingQuotes={syncingQuotes}
+          quotesError={quotesError}
         />
       }
     />

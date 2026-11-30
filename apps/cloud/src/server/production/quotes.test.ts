@@ -15,7 +15,7 @@ import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
 import { cancelJob, enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { HttpError } from '@/server/lib/http'
-import { getSectionQuotes, resyncProductionQuotesInternal } from './service'
+import { getSectionQuotes, resyncProductionQuotesInternal, syncSectionQuotes, syncSectionQuotesInternal } from './service'
 import { listSections, listTasks } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
@@ -444,4 +444,98 @@ test('缓存语义：源再挂时重同步 → 步骤降级 unavailable，已采
   assert.equal(Number(rows[0]?.n), 23)
   const readback = await readbackQuotes(seeded.courseId, sectionId)
   assert.ok(readback.perStock.every((s) => s.marketStatus === 'ok'))
+})
+
+// ---------------------------------------------------------------- 直连同步行情（右栏 K 线页签）
+
+test('直连同步行情：不经 Agent 直接补数，逐股结果与行情视图一致，对话流留痕', { skip }, async () => {
+  const seeded = await seedApprovedCourse('直连同步课')
+  const sectionId = seeded.sectionIds[0] ?? ''
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+
+  // 模拟「缓存空、K 线图没数」：清掉 bars，直连拉取要把它补回来。
+  await query(`DELETE FROM quote_bars WHERE code IN ('600519', '000001')`)
+
+  const result = await syncSectionQuotesInternal(seeded.courseId, sectionId)
+  assert.equal(result.perStock.length, 2)
+  assert.ok(result.perStock.every((s) => s.status === 'ok'))
+  assert.equal(result.perStock.find((s) => s.code === '000001')?.bars, 10)
+  assert.equal(result.perStock.find((s) => s.code === '600519')?.bars, 13)
+  assert.equal(result.quotes.stocks.length, 2)
+  assert.ok(result.quotes.stocks.every((s) => s.marketStatus === 'ok'))
+  assert.ok(result.quotes.stocks.every((s) => s.bars.length > 0))
+
+  // 留痕：动作进对话流（quotes_resynced 事件）——右栏直连也走同一条变更叙事。
+  const events = await query<{ payload: { kind?: string; detail?: string } }>(
+    `SELECT m.payload FROM agent_messages m
+     JOIN agent_threads t ON t.id = m.thread_id
+     WHERE t.course_id = $1 AND m.role = 'event' AND m.payload->>'kind' = 'quotes_resynced'`,
+    [seeded.courseId],
+  )
+  assert.equal(events.length, 1)
+  assert.ok(events[0]?.payload.detail?.includes('直接拉取'))
+})
+
+test('直连同步行情：源不可用逐股明示 unavailable，不编造数值', { skip }, async () => {
+  const seeded = await seedApprovedCourse('直连断源课')
+  const sectionId = seeded.sectionIds[0] ?? ''
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+
+  quotesMock.failAll = true
+  try {
+    const result = await syncSectionQuotesInternal(seeded.courseId, sectionId)
+    assert.ok(result.perStock.every((s) => s.status === 'unavailable'))
+    assert.ok(result.perStock.every((s) => s.bars === 0))
+    assert.ok(result.perStock.every((s) => (s.reason ?? '').length > 0))
+  } finally {
+    quotesMock.failAll = false
+  }
+})
+
+test('直连同步行情：本节没有案例股 → 409，不静默成功', { skip }, async () => {
+  const seeded = await seedApprovedCourse('直连无案例股课')
+  const sectionId = seeded.sectionIds[0] ?? ''
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+  await query(`DELETE FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`, [
+    seeded.courseId,
+    sectionId,
+  ])
+  await assert.rejects(
+    () => syncSectionQuotesInternal(seeded.courseId, sectionId),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
+  )
+})
+
+test('直连同步行情：operator 只读不可写（403）', { skip }, async () => {
+  const seeded = await seedApprovedCourse('直连权限课')
+  const sectionId = seeded.sectionIds[0] ?? ''
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+  const operator = { id: 'usr_0000000000000001', username: 'op', role: 'operator' } as never
+  await assert.rejects(
+    () => syncSectionQuotes(operator, seeded.courseId, sectionId),
+    (err: unknown) => err instanceof HttpError && err.status === 403,
+  )
+})
+
+test('直连同步行情：制作任务在跑时也能取数（读侧补数不改节状态）', { skip }, async () => {
+  const seeded = await seedApprovedCourse('直连并发课')
+  const sectionId = seeded.sectionIds[0] ?? ''
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+  await query(`DELETE FROM quote_bars WHERE code IN ('600519', '000001')`)
+
+  // 重投式 resync 要翻节状态，会与 runner 抢同一节，所以有课程级互斥；
+  // 直连取数只幂等 upsert 行情缓存，不该被制作中的任务挡住。
+  await enqueueJob({ courseId: seeded.courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
+  const result = await syncSectionQuotesInternal(seeded.courseId, sectionId)
+  assert.ok(result.perStock.every((s) => s.status === 'ok'))
+  const sections = await listSections(seeded.courseId)
+  assert.equal(sections[0]?.status, 'complete', '取数不该动节状态')
+  const job = await findJobByCourse({ courseId: seeded.courseId, kind: JOB_KIND.productionRun })
+  if (job) await cancelJob(job.id)
 })

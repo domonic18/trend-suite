@@ -22,7 +22,7 @@
 
 右栏是页签工作区：页签就是产物本体，点页签看对应产物，页签里直接微调；**右栏宽度可拖拽调整**（约 340–680px，键盘可调、双击复位、宽度与激活页签本地持久化）。面包屑在对话流顶部第一行；右栏顶部不放按钮——批准、停止/继续等动作全部在对话流内完成；右栏也不放状态横幅与运行条——状态由工作区页签头与对话流承载。
 
-**右栏是纯工作区**：工作交互（批准、停止、继续、重试节、同步行情、失败后的重提）只在对话区，且对话区内只有三种交互——自由文本（composer）、AskQuestion 确认卡（点选即答、可附自由文本说明）、快捷指令（一点即发，不回填 composer）。右栏只呈现产物与**结构化微调**：微调不经 LLM（点即生效），但每次改动都要留痕进对话流（§1 不变量 2）。
+**右栏是纯工作区**：工作交互（批准、停止、继续、重试节、失败后的重提）只在对话区，且对话区内只有三种交互——自由文本（composer）、AskQuestion 确认卡（点选即答、可附自由文本说明）、快捷指令（一点即发，不回填 composer）。右栏只呈现产物与**结构化微调**：微调不经 LLM（点即生效），但每次改动都要留痕进对话流（§1 不变量 2）。**唯一的例外是 K 线页签的「同步行情」**：取数是读侧补数，直连拉行情源不经 Agent（§4.1 例外 7）。
 
 六条不变量：
 
@@ -169,7 +169,8 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId, live }
 | 动作 | 唯一入口 | 执行者 |
 |---|---|---|
 | 起草 / 打回 / 批准 | 对话流（自由文本 / 确认卡 / 快捷指令） | Agent 工具（`draft_plan` / `revise_plan`）+ server 卡的确定性动作（`approve_plan`） |
-| 停止 / 继续 / 重试节 / 同步行情 | 对话流 | Agent 工具（`stop_production` / `resume_production` / `retry_section` / `resync_quotes`） |
+| 停止 / 继续 / 重试节 | 对话流 | Agent 工具（`stop_production` / `resume_production` / `retry_section`） |
+| 同步行情（右栏 K 线页签） | 右栏直连端点（不经 Agent） | `syncQuotesForSection`（与九步第 2 步同一执行点，见 §4.1 例外 7） |
 | 微调（改名 / 挪位 / 删节 / 粒度 / 别名） | 右栏结构化控件（教师点哪改哪，不经 LLM）**或**对话流里让 Agent 改（`apply_tweak`） | 同一个确定性执行体 `tweakPlanInternal`——两条入口一个实现、一份留痕（见 §1 不变量 2） |
 
 由此得到的硬约束：
@@ -180,6 +181,7 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId, live }
 4. **明确的边界例外——素材库**：素材库（上传、重跑三段分析、删除、搜索）是**素材基础设施域**，不属课程生产工作流，保持直连 HTTP，不进对话链路。判据：素材归人而非归课，素材动作不产生课程内容，也不触发模型调用。课程对素材的**选择**（勾选哪几份参与规划）走对话流。
 5. **明确的边界例外——课程生命周期**：建课、改名、删除课程是**课程容器**的操作，不是内容生产（不产生方案、不产生课时、不触发模型调用），保持直连 HTTP。建课之后立即起一条方案期 Agent 会话（目标与素材作为第一条消息），从那一刻起课程内容的生产全部在对话流里。
 6. **入队方是硬约束**：任务队列（`pipeline_jobs`）里只有素材类活（`ingest` / `media_stage`）允许由 HTTP 直连入队；方案起草、九步生产、会话运行三类只能由 Agent 入队。这条约束写在类型上（`jobs/repo.ts` 的 `EnqueueJobInput` 按 kind 区分 `origin: 'agent' | 'asset'`），将来有人从路由直连入队课程级任务，会在编译期就挡住——避免「Agent 一条路、HTTP 另一条路」的第二套流程悄悄长出来。
+7. **明确的边界例外——行情取数**：右栏 K 线页签的「同步行情」是**读侧补数**，不是课程生产指令：直连拉行情源写缓存并当场重画（`POST .../quotes/sync` → `syncSectionQuotesInternal`），不进对话链路、不经任务队列重投。它与九步第 2 步共用同一执行点（`content/quotes/service.ts` 的 `syncQuotesForSection`——数值只有一处来源），差别只是不经 runner；仍要留痕进对话流（事件 kind `quotes_resynced`），右栏直连也走同一条变更叙事。**直连取数不设课程级互斥**（重投式 resync 要翻节状态、会与 runner 抢同一节；直连只按 (code, period, trade_date) 幂等 upsert 缓存，同一份源数据不会漂移）——教师在制作中想看 K 线，不该被挡在门外。对话里教师说「重新同步行情」仍走 `resync_quotes` 工具（重置第 2/3 步重投任务，顺带把看板步状态对齐）。
 
 ## 5. 安全边界（红线）
 
@@ -224,11 +226,11 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId, live }
 | `POST .../plan/approve`（右栏「确认大纲，开始制作」按钮） | 删除——批准只有对话确认卡一个入口（§4.1）；服务端保留 `approvePlan`（server 卡的确定性动作调它） |
 | `POST .../plan/reject` | 删除——打回只有 `revise_plan` 工具与 server 卡的「打回修订」选项 |
 | `POST .../production/sections/[id]/retry` | 删除——重试只有 `retry_section` 工具 |
-| `POST .../production/sections/[id]/quotes/resync` | 删除——同步行情只有 `resync_quotes` 工具 |
-| 右栏「重试该节」「同步行情」直调端点 | 改为往对话流发一条消息（按钮即说话，动作与结果都留在对话流里） |
+| `POST .../production/sections/[id]/quotes/resync` | 删除——重投式同步只有 `resync_quotes` 工具；右栏「同步行情」另走直连端点 `POST .../quotes/sync`（§4.1 例外 7） |
+| 右栏「重试该节」直调端点 | 改为往对话流发一条消息（按钮即说话，动作与结果都留在对话流里）；「同步行情」相反——改为直连拉行情源（§4.1 例外 7） |
 | `savePlanInput` / `rejectPlan` / `retryProductionSection` / `resyncProductionQuotes` 权限包装层 | 删除——入口收敛到对话后没有 HTTP 调用方，只留 `xxxInternal` 单一实现 |
 | `understand_rerun` job kind | 删除——重跑理解统一走 `media_stage(stage='understanding')` |
-| `retryProductionSectionResponse` / `resyncQuotesResponse` 契约 | 删除（对应端点已删） |
+| `retryProductionSectionResponse` / `resyncQuotesResponse` 契约 | 删除（对应端点已删）；直连同步行情另立 `syncQuotesResponse`（逐股结果 + 同步后的行情视图） |
 | 对话流全量渲染（首拉 500 条） | 默认只渲染最近 120 条，更早的按「展开更早」逐段放开 |
 | SSE 业务逻辑写在 route 层 | 下沉 `service.agentEventsStream`（忙 1s/闲 2.5s tick、鉴权一次），route 只做鉴权与转发 |
 | `globals.css` 5015 行单体（五域混装） | 改为**装配器 + 七个域文件**（`styles/{base,login,shell,plan,chat,content,workspace}.css`），**导入顺序 = 原源码顺序**，级联行为不变；文件地图写在装配器头部 |
@@ -252,3 +254,4 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId, live }
 7. 起草失败（上游超时）→ 右栏出现失败横幅与「重新提交」按钮 → 点它是对话流里多了一条教师消息（不是直连重试），Agent 接手后重提。
 8. **流式**：发一句话 → 正文**逐字出现**（不是整段蹦出）、工具行先「进行中」后变「完成」、思考折叠着但有「思考中」指示；流式正文**逐行保持在可视区内**（滚动跟随，别停在可视区下沿外）；起草时状态文案随步骤变化（读素材要点中 → 代拟目录中 → 生成课时中 → 自检中）。单测：`stream-parse.test.ts`（双协议分片序列）、`channel.test.ts`（逐片发出 + 每片都发 token 事件 + 用量记账）、`live.test.ts`（live 行读写删与过期）、`activity.test.ts`（有动静立刻醒、别的课程不叫醒）、`service.test.ts`（快照带 live、live 变化能出帧、**发消息叫醒事件流**、**批准后不换线程且历史连续**）、`stream-core.test.ts`（live 单独变化也 emit）、`packages/contracts/test/agent-chat.test.ts`（live 形状与 `'running'` 枚举）。
 9. **一课一线程**：方案页与制作台读到同一条对话——批准前发一句话、批准后进制作形态，方案期那句话仍在流里，流上有「本轮制作开始」的分隔。
+10. **直连同步行情**：右栏 K 线页签点「同步行情」→ 不发对话消息、不经任务队列，直接拉行情源，K 线当场重画；对话流里留下一条 `quotes_resynced` 事件；源不可用的股票逐股明示，不出空图也不编造数值。

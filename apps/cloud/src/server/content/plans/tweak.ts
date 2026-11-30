@@ -76,7 +76,6 @@ export function applyTweak(
                 matchScore: null,
                 matchStatus: 'ok' as const,
                 sourceUnitIds: [],
-                evidence: [],
               },
             ],
           },

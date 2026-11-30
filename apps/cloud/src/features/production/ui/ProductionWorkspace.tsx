@@ -75,6 +75,8 @@ export function ProductionWorkspace({
   onSelectSection,
   onRetry,
   onSyncQuotes,
+  syncingQuotes = false,
+  quotesError = null,
 }: {
   board: ProductionBoardView | null
   courseId: string
@@ -88,6 +90,10 @@ export function ProductionWorkspace({
   onSelectSection: (sectionId: string) => void
   onRetry: (sectionId: string) => void
   onSyncQuotes: () => void
+  /** 同步行情进行中（直连拉取，不经 Agent）。 */
+  syncingQuotes?: boolean
+  /** 同步行情失败的原因（局部错误，不与看板错误混用）。 */
+  quotesError?: string | null
 }) {
   const [tab, setTab] = useState<WorkspaceTabKey>('artifact')
 
@@ -305,10 +311,11 @@ export function ProductionWorkspace({
                 <>
                   <div className="th">
                     案例股行情 <span className="grow" />
-                    <Button variant="link" size="sm" onClick={onSyncQuotes}>
-                      同步行情
+                    <Button variant="link" size="sm" onClick={onSyncQuotes} disabled={syncingQuotes}>
+                      {syncingQuotes ? '同步中…' : '同步行情'}
                     </Button>
                   </div>
+                  {quotesError ? <p className="note err">{quotesError}</p> : null}
                   {quotes && quotes.stocks.length > 0 ? (
                     quotes.stocks.map((stock) => (
                       <div key={stock.id} style={{ marginBottom: 14 }}>

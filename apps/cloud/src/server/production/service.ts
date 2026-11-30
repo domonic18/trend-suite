@@ -8,10 +8,11 @@ import {
   type ProductionStopView,
   type SectionQuotesView,
   type SessionUser,
+  type SyncQuotesResponse,
 } from '@trend-suite/contracts'
 import { forbidden, HttpError, notFound } from '@/server/lib/http'
-import { getCourseForUser } from '@/server/content/service'
-import { sectionQuotes } from '@/server/content/quotes/service'
+import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
+import { sectionQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
 import {
   cancelJob,
   enqueueJob,
@@ -162,7 +163,7 @@ export async function getSectionQuotes(
 }
 
 /**
- * 重新同步行情：只重置步骤 2/3 再重投 job——案例股（步骤 1，LLM 付费步）不重跑。
+ * 重新同步行情（对话动作）：只重置步骤 2/3 再重投 job——案例股（步骤 1，LLM 付费步）不重跑。
  * 课程级互斥（在跑时不动节状态）；没有可重置的行情步也 409，且不留副作用。
  */
 export async function resyncProductionQuotesInternal(
@@ -183,6 +184,60 @@ export async function resyncProductionQuotesInternal(
     level: 'info',
     extra: { sectionId },
   })
+}
+
+/**
+ * 直连同步行情（教师端需求 T21）：右栏 K 线页签的「同步行情」直接拉行情源，
+ * 不经 Agent 工作流。
+ *
+ * 执行点与九步第 2 步同源（`syncQuotesForSection`）——差别只是不经任务队列重投：
+ * 教师当场拿到 bars，K 线立刻重画。仍要留痕进对话流（quotes_resynced 事件），
+ * 右栏直连也走同一条变更叙事。
+ *
+ * **不设课程级互斥**：重投式 resync 要翻节状态（与 runner 抢同一节），直连取数
+ * 不改节与步状态，只按 (code, period, trade_date) 幂等 upsert 行情缓存——与 runner
+ * 同时写也是同一份源数据，不会漂移。教师在制作中想看 K 线，不该被挡在门外。
+ *
+ * 源不可用 ≠ 失败：逐股记 unavailable、不写 bar、已采到的真实缓存保留，绝不编造。
+ */
+export async function syncSectionQuotesInternal(
+  courseId: string,
+  sectionId: string,
+): Promise<SyncQuotesResponse> {
+  const section = await repo.findSection(courseId, sectionId)
+  if (!section) throw notFound('节不存在')
+  const output = await syncQuotesForSection(courseId, sectionId)
+  if (output.perStock.length === 0) {
+    throw new HttpError(409, 'production_not_retryable', '本节还没有案例股，先让 Agent 选好案例股再同步行情')
+  }
+  const unavailable = output.perStock.filter((item) => item.status === 'unavailable').length
+  await recordProgressEvent(courseId, 'production', {
+    kind: AGENT_EVENT_KIND.quotesResynced,
+    detail:
+      `「${section.title}」的案例股行情已直接拉取（${output.perStock.length - unavailable} 只到数` +
+      `${unavailable > 0 ? ` / ${unavailable} 只源不可用` : ''}）。`,
+    level: unavailable > 0 ? 'info' : 'ok',
+    extra: { sectionId },
+  })
+  return {
+    quotes: await sectionQuotes(courseId, sectionId),
+    perStock: output.perStock.map((item) => ({
+      code: item.code,
+      status: item.status,
+      bars: item.bars,
+      reason: item.reason ?? null,
+    })),
+  }
+}
+
+/** 直连同步行情（HTTP 入口）：写动作权限同其他课程写动作（producer 本人 / admin；operator 只读）。 */
+export async function syncSectionQuotes(
+  actor: SessionUser,
+  courseId: string,
+  sectionId: string,
+): Promise<SyncQuotesResponse> {
+  await requireOwnedCourse(actor, courseId)
+  return syncSectionQuotesInternal(courseId, sectionId)
 }
 
 // ---------------------------------------------------------------- 停止 / 继续（教师端需求 T21，对话动作）

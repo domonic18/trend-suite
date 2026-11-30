@@ -89,7 +89,6 @@ export function buildSkeleton(
         matchScore: score,
         matchStatus: score !== null && score >= MATCH_THRESHOLD ? 'ok' : 'low_match',
         sourceUnitIds: unitIdsByNodeId?.get(node.id) ?? [],
-        evidence: [],
       }
     }),
   }
