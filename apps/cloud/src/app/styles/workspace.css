@@ -478,6 +478,11 @@
   flex: 1;
 }
 
+/* 直连取数的局部失败提示（K 线页签「同步行情」） */
+.ws-body .note.err {
+  color: var(--p-err);
+}
+
 .tnode {
   display: block;
   width: 100%;

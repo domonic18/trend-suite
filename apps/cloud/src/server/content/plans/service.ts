@@ -3,7 +3,6 @@ import {
   AGENT_EVENT_KIND,
   type PlanCoverageView,
   type PlanJobView,
-  type PlanLessonEvidenceView,
   type PlanMaterialView,
   type PlanReviewView,
   type PlanView,
@@ -27,14 +26,12 @@ import { recordSystemEvent, findOpenThread, setThreadPhase } from '@/server/agen
 import { listOwnedAssetIds } from '../repo'
 import { listAssetsByCourse, listAssetsByIds, listAssetsByOwner, listCourseTitles } from '@/server/pipeline/repo'
 import {
-  findSourceUnitsByIds,
   listSourceUnitPointsByCourse,
   listUnitCountsByAssets,
 } from '@/server/pipeline/processing/repo'
 import { enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { seedProduction } from '@/server/production/repo'
-import { buildEvidenceMap, evidenceOf } from './evidence'
 import { parseOutline, resolveCourseOutline } from './outline'
 import { applyTweak, describeTweak, refreshAfterTweak, type PlanLesson, type TweakedContent } from './tweak'
 import * as repo from './repo'
@@ -103,86 +100,20 @@ async function planCoverageOf(
   return { coveredPoints, totalPoints, ratio: coveredPoints / totalPoints }
 }
 
-/**
- * 出处明细（视图层拼装，不落库）：骨架节点与课时都挂上「出自哪个素材的哪几分钟」。
- * 章/篇看得到下面课时的证据——教师一眼能核对整章的出处。
- */
-type LessonWithEvidence = PlanLesson & { evidence: PlanLessonEvidenceView[] }
-
-async function withEvidence(
-  courseId: string,
-  skeleton: TweakedContent['skeleton'],
-  lessons: PlanLesson[],
-): Promise<{ skeleton: TweakedContent['skeleton']; lessons: LessonWithEvidence[] }> {
-  const unitIds = [
-    ...new Set([
-      ...skeleton.nodes.flatMap((node) => node.sourceUnitIds),
-      ...lessons.flatMap((lesson) => lesson.sourceUnitIds),
-    ]),
-  ]
-  if (unitIds.length === 0) {
-    return {
-      skeleton: { nodes: skeleton.nodes.map((node) => ({ ...node, evidence: [] })) },
-      lessons: lessons.map((lesson) => ({ ...lesson, evidence: [] })),
-    }
-  }
-  const [units, assets] = await Promise.all([
-    findSourceUnitsByIds(unitIds),
-    listAssetsByCourse(courseId),
-  ])
-  const assetNames = new Map(assets.map((asset) => [asset.id, asset.original_name ?? '素材']))
-  const map = buildEvidenceMap(units, assetNames)
-
-  const children = new Map<string, string[]>()
-  for (const node of skeleton.nodes) {
-    if (!node.parentId) continue
-    const list = children.get(node.parentId) ?? []
-    list.push(node.id)
-    children.set(node.parentId, list)
-  }
-  const descendantUnitIds = (nodeId: string): string[] => {
-    const out: string[] = []
-    const walk = (id: string) => {
-      for (const childId of children.get(id) ?? []) {
-        const child = skeleton.nodes.find((node) => node.id === childId)
-        if (!child) continue
-        out.push(...child.sourceUnitIds)
-        walk(childId)
-      }
-    }
-    walk(nodeId)
-    return out
-  }
-
-  return {
-    skeleton: {
-      nodes: skeleton.nodes.map((node) => ({
-        ...node,
-        evidence: evidenceOf([...node.sourceUnitIds, ...descendantUnitIds(node.id)], map),
-      })),
-    },
-    lessons: lessons.map((lesson) => ({
-      ...lesson,
-      evidence: evidenceOf(lesson.sourceUnitIds, map),
-    })),
-  }
-}
-
 async function toPlanView(row: repo.CoursePlanRow): Promise<PlanView> {
   const lessons = (row.section_plan as TweakedContent['sectionPlan']).lessons ?? []
   const coverage = await planCoverageOf(row.course_id, lessons)
   const skeleton = (row.skeleton as TweakedContent['skeleton']) ?? { nodes: [] }
-  const withEv = await withEvidence(row.course_id, skeleton, lessons)
   return planView.parse({
     id: row.id,
     courseId: row.course_id,
     version: row.version,
     status: row.status,
     origin: row.origin,
-    skeleton: withEv.skeleton,
+    skeleton,
     conceptMap: row.concept_map,
     glossary: row.glossary,
-    sectionPlan: { lessons: withEv.lessons },
+    sectionPlan: { lessons },
     violations: row.violations,
     coverage,
     createdAt: row.created_at.toISOString(),

@@ -79,3 +79,22 @@ export type SectionQuotesView = z.infer<typeof sectionQuotesView>
 
 export const sectionQuotesResponse = z.object({ quotes: sectionQuotesView })
 export type SectionQuotesResponse = z.infer<typeof sectionQuotesResponse>
+
+/**
+ * 直连同步行情（教师端需求 T21）：右栏 K 线页签「同步行情」直接拉行情源，
+ * 不经 Agent 工作流。逐股结果 + 同步后的行情视图——教师当场看到哪只拉到了、
+ * 哪只源不可用（源不可用不算失败，已采到的真实缓存保留，绝不编造数值）。
+ */
+export const quoteSyncStockView = z.object({
+  code: z.string().min(1),
+  status: z.enum(['ok', 'unavailable']),
+  bars: z.number().int().min(0),
+  reason: z.string().nullable().default(null),
+})
+export type QuoteSyncStockView = z.infer<typeof quoteSyncStockView>
+
+export const syncQuotesResponse = z.object({
+  quotes: sectionQuotesView,
+  perStock: z.array(quoteSyncStockView),
+})
+export type SyncQuotesResponse = z.infer<typeof syncQuotesResponse>

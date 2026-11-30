@@ -7,12 +7,11 @@ import type { PlanLessonView, PlanSectionNodeView } from '@trend-suite/contracts
 import { countOutlineLevels } from '@trend-suite/contracts'
 import { Check, X } from 'lucide-react'
 import { buildOutlineTree, descendantLessonCounts, siblingInfoOf } from './outlineGroup'
-import { evidenceDetailLinesOf, formatClock } from './planAudit'
 
 /**
  * 课程大纲（唯一载体）：一棵树就是大纲本体。
  *
- * 行即节点——篇 / 章 / 课时三层，篇与章可折叠；课行带匹配度、时长与出处 chip，
+ * 行即节点——篇 / 章 / 课时三层，篇与章可折叠；课行带匹配度与时长，
  * 改名 / 挪位 / 删节 / 加课时都直接接微调端点，即时生效。
  */
 export function OutlineTree({
@@ -126,7 +125,7 @@ export function OutlineTree({
           {level === 3 ? (
             <>
               <span className="sc">
-                {node.matchScore === null ? '无出处' : `${Math.round(node.matchScore * 100)}%`}
+                {node.matchScore === null ? '未匹配' : `${Math.round(node.matchScore * 100)}%`}
               </span>
               {lesson ? <span className="dur">{lesson.estimatedMinutes} 分钟</span> : null}
               {lesson ? (
@@ -220,27 +219,6 @@ export function OutlineTree({
             </Button>
           ) : null}
         </span>
-
-        {level === 3 && node.evidence.length > 0 ? (
-          <span className="src">
-            {node.evidence.map((item) => (
-              <span
-                className="cite2"
-                key={item.unitId}
-                title={evidenceDetailLinesOf([item]).join('\n')}
-              >
-                {item.assetName} {formatClock(item.startMs)}–{formatClock(item.endMs)}
-              </span>
-            ))}
-            <span className="pts">
-              {node.evidence
-                .flatMap((item) => item.points)
-                .filter((point) => point.trim().length > 0)
-                .slice(0, 3)
-                .join(' · ')}
-            </span>
-          </span>
-        ) : null}
 
         {adding === node.id ? (
           <span className="oe-inline addrow">

@@ -189,6 +189,25 @@ test('Agent 起草时不带模式与素材：沿用课程已存的选择，不�
   assert.deepEqual(after?.plan_asset_ids, [assetId])
 })
 
+test('方案视图不带视频片段记录：骨架与课时都不下发出处明细', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-no-evidence',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '方案课-无出处明细')
+  await insertDraft(course.id, teacher.id)
+
+  const view = await getPlanFor(teacher, course.id)
+  const plan = view.plan
+  assert.ok(plan)
+  // 大纲不铺视频片段记录（素材名 + 时间码 + 要点）：视图里没有 evidence 字段。
+  assert.ok(plan.skeleton.nodes.every((node) => !('evidence' in node)))
+  assert.ok(plan.sectionPlan.lessons.every((lesson) => !('evidence' in lesson)))
+  // 匹配度与覆盖率仍在（出处仍作服务端依据，只是不进目录视图）。
+  assert.ok(plan.skeleton.nodes.every((node) => node.matchScore !== undefined))
+})
+
 test('批准：锁定基准版并把概念落库；无草案再批 400', { skip }, async () => {
   const teacher = await createAccount({
     username: 'laoshi-plan-2',
