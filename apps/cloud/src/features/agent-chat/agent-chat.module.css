@@ -91,6 +91,10 @@
   flex-direction: column;
   gap: 10px;
   min-height: 100%;
+  /* 不许被压缩：压缩后盒子高度不变，超出部分溢到滚动区——
+     ResizeObserver 盯的是盒子高度，不触发就等于滚动不跟随
+     （流式正文一段段长出来时，末行会停在可视区下沿外）。 */
+  flex: none;
 }
 .streamLost {
   margin-bottom: 4px;
@@ -448,6 +452,42 @@ legend.askBadgeLive {
 .thinkBody .markdown {
   font-size: 13px;
   color: var(--p-mut);
+}
+
+/* ---------------------------------------------------------------- 进行中轮次（流式） */
+/* 流式正文保留换行：逐字蹦出来时换行被吞掉，整段会挤成一行 */
+.liveText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* 「思考中…」前的呼吸点：折叠着，但看得出还在想 */
+.livePulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--p-pri);
+  animation: badgePulse 1.2s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------- 阶段分隔 */
+/* 一课一线程后方案期与制作期在同一条流里：批准那一下要有个可见的分界 */
+.phaseDivider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  color: var(--p-mut);
+  font-size: 12px;
+}
+.phaseDivider::before,
+.phaseDivider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--p-line);
+}
+.phaseDivider span {
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- 事件组 */

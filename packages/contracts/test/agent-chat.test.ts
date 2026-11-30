@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   agentLimits,
+  agentLiveTurnView,
   agentMessageView,
+  agentStreamResponse,
+  agentToolEventView,
   clampAgentPayload,
   sendMessageRequest,
 } from '../src/index'
@@ -87,4 +90,55 @@ test('回答附言收敛到契约上限；非字符串说明归一为 null', () 
   const answer = clamped as { label: string; note: string }
   assert.equal(answer.label.length, agentLimits.optionLabel)
   assert.equal(answer.note.length, agentLimits.answerNote)
+})
+
+/**
+ * 「进行中」状态（arch/08 §3 流式口径）：契约里必须先有 live 与 running，
+ * 否则 zod strip 掉未知键——服务端发了前端也收不到。
+ */
+test('工具事件状态含 running（进行中的调用）', () => {
+  const running = agentToolEventView.parse({
+    name: 'get_plan',
+    argsSummary: '',
+    latencyMs: null,
+    status: 'running',
+  })
+  assert.equal(running.status, 'running')
+  assert.equal(agentToolEventView.safeParse({ ...running, status: 'done' }).success, false)
+})
+
+test('live 形状：正文/思考/工具三件套，缺一不可', () => {
+  const live = agentLiveTurnView.parse({
+    text: '好的，我来查方案',
+    thinking: '先看课程资料',
+    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
+    updatedAt: '2026-11-30T00:00:00.000Z',
+  })
+  assert.equal(live.text, '好的，我来查方案')
+  assert.equal(live.thinking, '先看课程资料')
+  assert.equal(live.tools[0]?.status, 'running')
+  // 正文/思考是累积值，超长即坏数据（写入侧已裁剪）
+  assert.equal(agentLiveTurnView.safeParse({ ...live, text: 'x'.repeat(agentLimits.assistantText + 1) }).success, false)
+})
+
+test('流响应带 live：缺 live 即不合格（防止前端又收不到进行中状态）', () => {
+  const live = {
+    text: '好的',
+    thinking: '',
+    tools: [],
+    updatedAt: '2026-11-30T00:00:00.000Z',
+  }
+  const parsed = agentStreamResponse.parse({
+    messages: [],
+    cursor: 0,
+    agentBusy: true,
+    pendingQuestionId: null,
+    live,
+  })
+  assert.equal(parsed.live?.text, '好的')
+  assert.equal(
+    agentStreamResponse.safeParse({ messages: [], cursor: 0, agentBusy: true, pendingQuestionId: null }).success,
+    false,
+    'live 是必填字段：漏发要当场报错，而不是静默没流式效果',
+  )
 })

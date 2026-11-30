@@ -13,6 +13,7 @@ import { CourseWorkspaceSkeleton } from './OutlineSkeleton'
 import { useCourses } from './CoursesProvider'
 import dynamic from 'next/dynamic'
 import { takeDraftNotice } from './draftNotice'
+import { draftingLabelOf } from './draftStep'
 import { PlanWorkspace } from './PlanWorkspace'
 
 /**
@@ -141,7 +142,7 @@ export function PlanPanel({
             userName={userName}
             draftingLabel={
               running
-                ? `Agent 正在起草方案${job && job.attempts > 1 ? `（第 ${job.attempts} 次尝试）` : ''}…`
+                ? draftingLabelOf(job)
                 : null
             }
             emptyHint="还没有对话——把课程主题发给 Agent，它会起草大纲并和你对齐。"

@@ -51,7 +51,7 @@ export function AgentChat({
   emptyAction?: { label: string; description?: string; onClick: () => void } | null
   quickChips?: string[]
 }) {
-  const { messages, agentBusy, pendingQuestionId, error, degraded, lastSeq, send, answer, stop } =
+  const { messages, agentBusy, pendingQuestionId, live, error, degraded, lastSeq, send, answer, stop } =
     stream
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -212,6 +212,10 @@ export function AgentChat({
               // key 用组内首条消息 id：下标会随「展开更早的消息」整体位移，
               // 教师展开的事件组会被 React 重建而收起。
               <EventGroup key={`ev-${item.events[0]?.id ?? 'empty'}`} events={item.events} hasErr={item.hasErr} />
+            ) : item.kind === 'divider' ? (
+              <div key={`div-${item.messageId}`} className={styles.phaseDivider}>
+                <span>{item.label}</span>
+              </div>
             ) : (
               <MessageRow
                 key={item.message.id}
@@ -225,7 +229,30 @@ export function AgentChat({
             ),
           )}
 
-          {busy ? (
+          {/* 进行中轮次（arch/08 §3）：正文逐字出现、工具行先「进行中」后变「完成」、
+              思考折叠成「思考中…」。它在消息流之后，不参与 foldChatItems——
+              否则会被 120 条切片裁掉，还会打乱事件组折叠。 */}
+          {live ? (
+            <div className="msg">
+              <span className="m-av">A</span>
+              <div className="m-body">
+                {live.thinking ? (
+                  <details className={styles.think}>
+                    <summary className={styles.thinkSummary}>
+                      <span className={styles.livePulse} aria-hidden="true" />
+                      思考中…
+                    </summary>
+                  </details>
+                ) : null}
+                {live.text ? (
+                  <div className="m-text">
+                    <p className={`streaming ${styles.liveText}`}>{live.text}</p>
+                  </div>
+                ) : null}
+                <ToolRows tools={live.tools} />
+              </div>
+            </div>
+          ) : busy ? (
             <div className="msg">
               <span className="m-av">A</span>
               <div className="m-body">

@@ -24,7 +24,6 @@ import { getCheckpointer } from '@/server/production/agent'
 import { TrendChatModel } from '@/server/production/channel'
 import {
   findPendingThread,
-  findPendingThreadOtherThan,
   findThreadById,
   insertMessage,
   latestAgentQuestion,
@@ -37,6 +36,7 @@ import {
 import { planTools } from './tools-plan'
 import { productionTools } from './tools-production'
 import { createContextCompactionMiddleware } from './context'
+import { LiveTurnPublisher } from './live'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import * as plansRepo from '@/server/content/plans/repo'
 
@@ -351,9 +351,13 @@ async function recordEmptyReply(thread: AgentThreadRow): Promise<void> {
 }
 
 /**
- * 执行一轮模型调用并以 streamEvents 收集工具实测耗时：
+ * 执行一轮模型调用并以 streamEvents 收集工具实测耗时与流式分片：
  * 结束后落 assistant 消息（只总结本轮新增消息，不吃 checkpointer 全量历史）；
  * 若图在本轮挂起 ask_question 中断，落 source='agent' 确认卡并返回 interrupted。
+ *
+ * 流式口径（arch/08 §3）：正文分片、思考分片、工具调用「进行中」实时写进
+ * live 行，web 进程每 300ms 读一次推给浏览器——界面看着在动，而不是结束后
+ * 整段蹦出来。轮次收口时 live 行被最终 assistant 消息取代。
  */
 async function runTurn(
   agent: AnyAgent,
@@ -374,28 +378,46 @@ async function runTurn(
   // 工具实测耗时：run_id 记起止，按工具名聚合（ToolMessage 配对按名取）。
   const toolStart = new Map<string, number>()
   const nameTimings = new Map<string, ToolTiming>()
+  const live = new LiveTurnPublisher(thread.id)
   try {
     for await (const ev of agent.streamEvents(input, { version: 'v2', ...config })) {
-      if (ev.event === 'on_tool_start') {
-        toolStart.set(ev.run_id ?? '', Date.now())
+      if (ev.event === 'on_chat_model_stream') {
+        const chunk = (ev.data as { chunk?: BaseMessage } | undefined)?.chunk
+        if (chunk) {
+          live.addText(textOf(chunk))
+          live.addThinking(reasoningOf(chunk) ?? '')
+        }
+        await live.tick()
+      } else if (ev.event === 'on_tool_start') {
+        const runId = ev.run_id ?? ''
+        toolStart.set(runId, Date.now())
+        const name = ev.name ?? '工具'
+        const toolInput = (ev.data as { input?: Record<string, unknown> } | undefined)?.input
+        live.startTool(runId, name, compactArgs(name, toolInput))
+        await live.tick()
       } else if (ev.event === 'on_tool_end') {
-        const startedAt = toolStart.get(ev.run_id ?? '')
+        const runId = ev.run_id ?? ''
+        const startedAt = toolStart.get(runId)
         if (startedAt === undefined) continue
-        toolStart.delete(ev.run_id ?? '')
+        toolStart.delete(runId)
         const output = (ev.data as { output?: unknown } | undefined)?.output
         const failed =
           output instanceof Error ||
           (typeof output === 'string' && /^(Error|ERROR:)/.test(output))
-        const entry: ToolTiming = { latencyMs: Date.now() - startedAt, status: failed ? 'err' : 'ok' }
+        const latencyMs = Date.now() - startedAt
+        live.endTool(runId, failed ? 'err' : 'ok', latencyMs)
+        const entry: ToolTiming = { latencyMs, status: failed ? 'err' : 'ok' }
         if (ev.name) {
           const prev = nameTimings.get(ev.name)
           nameTimings.set(ev.name, prev ? { latencyMs: prev.latencyMs + entry.latencyMs, status: entry.status } : entry)
         }
+        await live.tick()
       }
     }
   } catch (err) {
     // 空回复不是失败，是「这一轮没产出」：把本轮输入消费掉（落占位消息 + 事件），
     // 否则同一段输入会被反复喂给模型，且收口后再无人处理。
+    await live.close()
     if (!isEmptyCompletion(err)) throw err
     await recordEmptyReply(thread)
     return { interrupted: false }
@@ -410,35 +432,44 @@ async function runTurn(
   const requests = interrupts.flatMap((request) =>
     (request.actionRequests ?? []).filter((action) => action.name === 'ask_question'),
   )
-  if (options.persistAssistant) {
-    const final = [...newMessages].reverse().find((message) => message instanceof AIMessage)
-    const text = final ? textOf(final) : ''
-    const thinking = final ? reasoningOf(final) : null
-    const tools = summarizeTools(newMessages, nameTimings)
-    if (text.length > 0 || tools.length > 0 || thinking !== null) {
-      const aiRunId = await latestAiRunId(thread.id, turnStart).catch(() => null)
-      await insertMessage(thread.id, 'assistant', { text, ...(thinking ? { thinking } : {}), tools }, aiRunId)
-    } else if (requests.length === 0) {
-      // 空回复（非中断轮）也落一条 assistant 消息：它把这段输入消费掉——否则
-      // 同一段输入会被反复喂给模型（最多 8 轮），且收口后再无人处理。
-      await recordEmptyReply(thread)
-    }
-    // 中断轮不落 assistant（模型只是发起了提问，正文为空）：卡的正文由下面落库。
-  }
-  if (interrupts.length > 0) {
-    const first = requests[0]
-    if (first) {
-      const question = questionFromArgs(first.args ?? {})
-      if (question) {
-        await insertMessage(thread.id, 'question', {
-          source: 'agent',
-          question: { ...question, answeredIndex: null },
-        })
+  // 先把最后一段写进 live 行（前端能看到收尾），再落最终消息，最后删 live 行。
+  await live.flush()
+  try {
+    if (options.persistAssistant) {
+      const final = [...newMessages].reverse().find((message) => message instanceof AIMessage)
+      const text = final ? textOf(final) : ''
+      // 思考取流式累积值：分片合并后的 AIMessage 只留最后一片的思考
+      // （additional_kwargs 后者覆盖前者），直接读会只剩一句话的尾巴。
+      const thinking =
+        live.thinking.length > 0 ? live.thinking : final ? reasoningOf(final) : null
+      const tools = summarizeTools(newMessages, nameTimings)
+      if (text.length > 0 || tools.length > 0 || thinking !== null) {
+        const aiRunId = await latestAiRunId(thread.id, turnStart).catch(() => null)
+        await insertMessage(thread.id, 'assistant', { text, ...(thinking ? { thinking } : {}), tools }, aiRunId)
+      } else if (requests.length === 0) {
+        // 空回复（非中断轮）也落一条 assistant 消息：它把这段输入消费掉——否则
+        // 同一段输入会被反复喂给模型（最多 8 轮），且收口后再无人处理。
+        await recordEmptyReply(thread)
       }
+      // 中断轮不落 assistant（模型只是发起了提问，正文为空）：卡的正文由下面落库。
     }
-    return { interrupted: true }
+    if (interrupts.length > 0) {
+      const first = requests[0]
+      if (first) {
+        const question = questionFromArgs(first.args ?? {})
+        if (question) {
+          await insertMessage(thread.id, 'question', {
+            source: 'agent',
+            question: { ...question, answeredIndex: null },
+          })
+        }
+      }
+      return { interrupted: true }
+    }
+    return { interrupted: false }
+  } finally {
+    await live.close()
   }
-  return { interrupted: false }
 }
 
 /**
@@ -476,6 +507,9 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
         refId: thread.id,
         maxTokens: CHAT_MAX_TOKENS,
         timeoutMs: CHAT_TIMEOUT_MS,
+        // 对话这条线要流式（正文/思考/工具调用实时可见，arch/08 §3）；
+        // 生产九步不传这个开关，仍是一次性拿 JSON 产物。
+        streaming: true,
       }),
       tools: toolsFor(thread),
       checkpointer: await getCheckpointer(),
@@ -498,10 +532,6 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
           detail: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
           level: 'info',
         }).catch(() => undefined)
-        const followUp = courseId ? await findPendingThreadOtherThan(courseId, thread.id) : null
-        if (followUp) {
-          await enqueueJob({ courseId: courseId!, kind: JOB_KIND.agentChat, origin: 'agent', threadId: followUp.id })
-        }
         return
       }
 
@@ -578,10 +608,5 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
   const leftover = await pendingTeacherMessages(thread.id, fedSeq)
   if (leftover.length > 0 && courseId) {
     await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
-  }
-  // 其它线程还有待处理输入：为其单独入队（任务归属线程，互不吞唤醒）。
-  const followUp = courseId ? await findPendingThreadOtherThan(courseId, thread.id) : null
-  if (followUp) {
-    await enqueueJob({ courseId: courseId!, kind: JOB_KIND.agentChat, origin: 'agent', threadId: followUp.id })
   }
 }

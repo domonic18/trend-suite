@@ -63,26 +63,34 @@ export function groupTools(tools: AgentToolEventView[]): ToolGroup[] {
   return groups
 }
 
-/** 一组调用的一行摘要：label（已/正在 + 中文动作）+ detail（次数/失败数/耗时）。 */
+/**
+ * 一组调用的一行摘要：label（已/正在 + 中文动作）+ detail（次数/失败数/耗时）。
+ *
+ * 「进行中」是流式态：工具已发起、结果未回——此时不能说「已读取…/完成」，
+ * 那会让教师以为事情已经办完了。
+ */
 export function describeGroup(group: ToolGroup): { label: string; detail: string } {
   const { calls } = group
   const failed = calls.filter((call) => call.status === 'err').length
+  const running = calls.filter((call) => call.status === 'running').length
   const totalMs = calls.reduce((sum, call) => sum + (call.latencyMs ?? 0), 0)
   const latency = totalMs > 0 ? `${(totalMs / 1000).toFixed(1)}s` : ''
+  const parts: string[] = []
   let label: string
-  let detail = ''
   if (group.kind === 'reads') {
-    label = '查阅课程与制作资料'
-    detail = calls.length > 1 ? `${calls.length} 次` : ''
+    label = running > 0 ? '正在查阅课程与制作资料' : '查阅课程与制作资料'
+    if (calls.length > 1) parts.push(`${calls.length} 次`)
   } else {
-    label = `已${toolLabel(group.tool)}`
-    if (calls.length > 1) detail = `${calls.length} 次`
+    label = running > 0 ? `正在${toolLabel(group.tool)}` : `已${toolLabel(group.tool)}`
+    if (calls.length > 1) parts.push(`${calls.length} 次`)
     const args = calls[0]?.argsSummary
-    if (calls.length === 1 && args) detail = args
+    if (calls.length === 1 && args) parts.push(args)
   }
+  if (running > 0) parts.push('进行中')
   if (failed > 0) {
     label = label.replace(/^已/, '')
-    detail = [detail, `${failed} 次未通过`].filter(Boolean).join(' · ')
+    parts.push(`${failed} 次未通过`)
   }
-  return { label, detail: [detail, latency].filter(Boolean).join(' · ') }
+  if (latency) parts.push(latency)
+  return { label, detail: parts.join(' · ') }
 }

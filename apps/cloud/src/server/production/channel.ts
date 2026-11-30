@@ -1,13 +1,17 @@
 import 'server-only'
 import {
   AIMessage,
+  AIMessageChunk,
   SystemMessage,
   ToolMessage,
   type BaseMessage,
+  type StandardMessageStructure,
   type ToolCall,
 } from '@langchain/core/messages'
 import { BaseChatModel, type BaseChatModelCallOptions, type BaseChatModelParams } from '@langchain/core/language_models/chat_models'
+import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager'
 import type { ChatGeneration, ChatResult } from '@langchain/core/outputs'
+import { ChatGenerationChunk } from '@langchain/core/outputs'
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
 import { queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
@@ -29,6 +33,11 @@ import {
   type LlmChannel,
   type LlmPurpose,
 } from '@/server/content/agents/llm'
+import {
+  createAnthropicStreamParser,
+  createOpenaiStreamParser,
+  type StreamDelta,
+} from '@/server/production/stream-parse'
 
 /**
  * 生产九步的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
@@ -57,6 +66,13 @@ export type TrendChatModelFields = {
   maxTokens?: number
   /** 单次调用超时（ms）：产物越大的步越久——正文一步 1200~3000 字，120s 不够。 */
   timeoutMs?: number
+  /**
+   * 是否走流式（arch/08 §3）：**默认关**。
+   *
+   * 只有 Agent 对话这条线要流式（正文分片、思考分片、工具调用进行中）。
+   * 生产九步要的是一次性 JSON 产物，开着流式只会多一层分片合并的故障面。
+   */
+  streaming?: boolean
   /** 测试注入：替换 fetch（协议往返单测不打真实网络）。 */
   fetchImpl?: FetchLike
 }
@@ -285,6 +301,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
   private readonly refId: string
   private readonly maxTokens: number
   private readonly timeoutMs: number
+  private readonly streaming: boolean
   private readonly fetchImpl: FetchLike
 
   constructor(fields: TrendChatModelFields & BaseChatModelParams) {
@@ -295,6 +312,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     this.refId = fields.refId
     this.maxTokens = fields.maxTokens ?? DEFAULT_MAX_TOKENS
     this.timeoutMs = fields.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS
+    this.streaming = fields.streaming ?? false
     this.fetchImpl = fields.fetchImpl ?? ((url, init) => fetch(url, init))
   }
 
@@ -402,11 +420,16 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     }
   }
 
-  private async callOpenai(
+  /**
+   * openai 请求体（**流式与非流式共用一份**）：wire 形状只此一处，
+   * 两边各写一遍就会出现「非流式通、流式不通」。
+   */
+  private buildOpenaiBody(
     channel: LlmChannel,
     messages: BaseMessage[],
     options: TrendCallOptions,
-  ): Promise<WireCompletion> {
+    stream = false,
+  ): Record<string, unknown> {
     const toolDefs = wireToolNames(options.tools)
     const body: Record<string, unknown> = {
       model: channel.model,
@@ -417,6 +440,299 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     if (toolDefs.length > 0) {
       body.tools = toolDefs.map((def) => ({ type: 'function', function: def }))
     }
+    if (stream) {
+      body.stream = true
+      // 不带这个，流式响应里没有 usage → token 记账丢。
+      body.stream_options = { include_usage: true }
+    }
+    return body
+  }
+
+  /** anthropic 请求体（流式与非流式共用一份）。 */
+  private buildAnthropicBody(
+    channel: LlmChannel,
+    messages: BaseMessage[],
+    options: TrendCallOptions,
+    stream = false,
+  ): Record<string, unknown> {
+    const { system, messages: wireMessages } = toAnthropicMessages(messages)
+    const toolDefs = wireToolNames(options.tools)
+    const body: Record<string, unknown> = {
+      model: channel.model,
+      max_tokens: this.maxTokens,
+      temperature: CALL_TEMPERATURE,
+      system: system.length > 0 ? system : undefined,
+      messages: wireMessages,
+    }
+    if (toolDefs.length > 0) {
+      body.tools = toolDefs.map((def) => ({
+        name: def.name,
+        description: def.description,
+        input_schema: def.parameters,
+      }))
+    }
+    if (stream) body.stream = true
+    return body
+  }
+
+  /**
+   * 流式调用（arch/08 §3）：上游 stream:true，逐帧解析成分片。
+   *
+   * langchain 只在「回调声明 prefer-streaming **且**模型覆写了本方法」时
+   * 才走这条通路，否则退回 `_generate`（一次性拿完整响应体）——
+   * 覆写本方法本身就是「这条通道支持流式」的开关。
+   *
+   * 每片还要自己调 `handleLLMNewToken`：core 1.x 的 `_generateUncached`
+   * 只聚合分片、不发事件，事件由模型侧发（langchain 自带的测试模型同此口径）。
+   * 不发这一下，引擎就收不到 `on_chat_model_stream`，界面仍是一次性蹦出。
+   */
+  override async *_streamResponseChunks(
+    messages: BaseMessage[],
+    options: TrendCallOptions,
+    runManager?: CallbackManagerForLLMRun,
+  ): AsyncGenerator<ChatGenerationChunk> {
+    if (!this.streaming) {
+      // 非流式通道（生产九步）：退化成一次性结果，行为与 _generate 一致。
+      const result = await this._generate(messages, options)
+      const generation = result.generations[0]
+      if (!generation) return
+      yield new ChatGenerationChunk({
+        text: generation.text,
+        message: generation.message as AIMessageChunk,
+      })
+      return
+    }
+    await assertProducerBudget()
+    const candidates = await resolveTaskCandidates(this.task, this.purpose)
+    if (candidates.length === 0) {
+      throw new LlmError(`任务 ${this.task} 无可用模型（未绑定或全部冷却/禁用）`, {
+        retryable: false,
+        code: 'model_not_configured',
+      })
+    }
+    let lastError: LlmError | null = null
+    for (const channel of candidates) {
+      let yielded = false
+      try {
+        for await (const chunk of this.streamChannel(channel, messages, options, runManager)) {
+          yielded = true
+          yield chunk
+        }
+        return
+      } catch (err) {
+        // 已经吐过分片就不能换候选重试——重来的内容会与已吐出的重复。
+        if (yielded) throw err
+        if (err instanceof LlmError && err.retryable) {
+          lastError = err
+          await updateModel(channel.modelId, { cooldownUntil: new Date(Date.now() + COOLDOWN_MS) }).catch(
+            () => undefined,
+          )
+          continue
+        }
+        throw err
+      }
+    }
+    throw (
+      lastError ??
+      new LlmError('模型调用失败：候选链耗尽', { retryable: true, code: 'llm_internal' })
+    )
+  }
+
+  /** 单个候选的流式往返：记账 + 读流 + 吐分片。 */
+  private async *streamChannel(
+    channel: LlmChannel,
+    messages: BaseMessage[],
+    options: TrendCallOptions,
+    runManager?: CallbackManagerForLLMRun,
+  ): AsyncGenerator<ChatGenerationChunk> {
+    const runId = newId('aiRun')
+    await startRun({ task: this.task, refType: this.refType, refId: this.refId, channel, runId })
+    const started = Date.now()
+    try {
+      const anthropic = channel.protocol === 'anthropic'
+      const parser = anthropic ? createAnthropicStreamParser() : createOpenaiStreamParser()
+      const url = anthropic
+        ? `${channel.baseUrl}/v1/messages`
+        : `${channel.baseUrl}/chat/completions`
+      const body = anthropic
+        ? this.buildAnthropicBody(channel, messages, options, true)
+        : this.buildOpenaiBody(channel, messages, options, true)
+      let res: Response
+      try {
+        res = await this.fetchImpl(url, {
+          method: 'POST',
+          headers: anthropic
+            ? {
+                'x-api-key': channel.apiKey,
+                'anthropic-version': '2023-06-01',
+                'content-type': 'application/json',
+              }
+            : {
+                authorization: `Bearer ${channel.apiKey}`,
+                'content-type': 'application/json',
+              },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(this.timeoutMs),
+        })
+      } catch (err) {
+        throw toFetchError(err)
+      }
+      if (!res.ok) {
+        const text = await res.text()
+        throwForStatus(res.status, text)
+      }
+      if (!res.body) {
+        throw new LlmError('上游返回空响应体', { retryable: true, code: 'llm_empty_content' })
+      }
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      /** 工具调用 id → 分片序号（langchain 按 index 合并 tool_call_chunks）。 */
+      const toolIndexes = new Map<string, number>()
+      let toolCount = 0
+      let tokensIn: number | null = null
+      let tokensOut: number | null = null
+      let text = ''
+
+      const emit = (deltas: StreamDelta[]): ChatGenerationChunk[] => {
+        const chunks: ChatGenerationChunk[] = []
+        for (const delta of deltas) {
+          switch (delta.kind) {
+            case 'text':
+              text += delta.text
+              chunks.push(
+                new ChatGenerationChunk({
+                  text: delta.text,
+                  message: new AIMessageChunk({ content: delta.text }),
+                }),
+              )
+              break
+            case 'thinking':
+              chunks.push(
+                new ChatGenerationChunk({
+                  text: '',
+                  message: new AIMessageChunk({
+                    content: '',
+                    additional_kwargs: { reasoning_content: delta.text },
+                  }),
+                }),
+              )
+              break
+            case 'tool_start': {
+              const index = toolIndexes.get(delta.id) ?? toolCount++
+              toolIndexes.set(delta.id, index)
+              chunks.push(
+                new ChatGenerationChunk({
+                  text: '',
+                  message: new AIMessageChunk({
+                    content: '',
+                    tool_call_chunks: [{ name: delta.name, args: '', id: delta.id, index }],
+                  }),
+                }),
+              )
+              break
+            }
+            case 'tool_args': {
+              const index = toolIndexes.get(delta.id) ?? toolCount++
+              toolIndexes.set(delta.id, index)
+              chunks.push(
+                new ChatGenerationChunk({
+                  text: '',
+                  message: new AIMessageChunk({
+                    content: '',
+                    tool_call_chunks: [{ name: '', args: delta.argsDelta, index }],
+                  }),
+                }),
+              )
+              break
+            }
+            case 'usage':
+              tokensIn = delta.tokensIn
+              tokensOut = delta.tokensOut
+              break
+            case 'error':
+              throw new LlmError(`上游返回错误：${delta.message}`, {
+                retryable: true,
+                code: 'llm_upstream',
+              })
+            case 'done':
+              break
+          }
+        }
+        return chunks
+      }
+
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        for (const chunk of emit(parser.push(decoder.decode(value, { stream: true })))) {
+          yield chunk
+          await runManager?.handleLLMNewToken(
+            chunk.text,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            { chunk },
+          )
+        }
+      }
+      for (const chunk of emit(parser.flush())) {
+        yield chunk
+        await runManager?.handleLLMNewToken(
+          chunk.text,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { chunk },
+        )
+      }
+
+      const summary = text.length > 0 ? text : `stream:${toolCount} tool_calls`
+      await finishRun({
+        runId,
+        tokensIn,
+        tokensOut,
+        latencyMs: Date.now() - started,
+        summary,
+      })
+      // 用量挂在最后一片上：langchain 从 chunk 的 usage_metadata 取 token 数。
+      // 两支写开（exactOptionalPropertyTypes 下条件展开会带出 undefined）。
+      const usage =
+        tokensIn !== null || tokensOut !== null
+          ? {
+              input_tokens: tokensIn ?? 0,
+              output_tokens: tokensOut ?? 0,
+              total_tokens: (tokensIn ?? 0) + (tokensOut ?? 0),
+            }
+          : null
+      yield new ChatGenerationChunk({
+        text: '',
+        message: usage
+          ? new AIMessageChunk<StandardMessageStructure>({ content: '', usage_metadata: usage })
+          : new AIMessageChunk({ content: '' }),
+      })
+    } catch (err) {
+      const isLlm = err instanceof LlmError
+      await failRun({
+        runId,
+        code: isLlm ? err.code : 'llm_internal',
+        message: (err as Error).message,
+      }).catch(() => undefined)
+      if (isLlm) throw err
+      throw new LlmError(`模型调用失败：${(err as Error).message}`, {
+        retryable: true,
+        code: 'llm_internal',
+      })
+    }
+  }
+
+  private async callOpenai(
+    channel: LlmChannel,
+    messages: BaseMessage[],
+    options: TrendCallOptions,
+  ): Promise<WireCompletion> {
+    const body = this.buildOpenaiBody(channel, messages, options)
     let res: Response
     try {
       res = await this.fetchImpl(`${channel.baseUrl}/chat/completions`, {
@@ -489,22 +805,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     messages: BaseMessage[],
     options: TrendCallOptions,
   ): Promise<WireCompletion> {
-    const { system, messages: wireMessages } = toAnthropicMessages(messages)
-    const toolDefs = wireToolNames(options.tools)
-    const body: Record<string, unknown> = {
-      model: channel.model,
-      max_tokens: this.maxTokens,
-      temperature: CALL_TEMPERATURE,
-      system: system.length > 0 ? system : undefined,
-      messages: wireMessages,
-    }
-    if (toolDefs.length > 0) {
-      body.tools = toolDefs.map((def) => ({
-        name: def.name,
-        description: def.description,
-        input_schema: def.parameters,
-      }))
-    }
+    const body = this.buildAnthropicBody(channel, messages, options)
     let res: Response
     try {
       res = await this.fetchImpl(`${channel.baseUrl}/v1/messages`, {

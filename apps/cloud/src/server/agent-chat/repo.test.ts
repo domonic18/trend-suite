@@ -89,6 +89,7 @@ test('读路径降级：结构损坏的单条消息变成兜底事件，整段�
     cursor: 2,
     agentBusy: false,
     pendingQuestionId: null,
+    live: null,
   })
   assert.equal(snapshot.messages.length, 2)
 })

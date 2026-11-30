@@ -20,11 +20,13 @@ const ProductionStudio = dynamic(
  * 按课程阶段原地渲染形态，URL 全程不变：
  * - 方案期（planStatus != approved）：Agent 方案对话 + 大纲工作区；
  *   「确认大纲，开始制作」后本组件经 courses.refresh() 看到 planStatus
- *   变 approved，**原地切换**为制作形态（AgentChat 以 key=phase 重挂，
- *   SSE 线程从 plan 切 production，对话流自然出现「本轮制作开始」分隔）。
+ *   变 approved，**原地切换**为制作形态。
  * - 制作期（approved）：制作对话 + 产物工作区。
  *
  * 阶段切换不换页：没有中间跳转、没有二次加载——刷新也只发生在进课一次。
+ *
+ * 两期是**同一条对话**（一课一线程，arch/08 §2）：切换形态不换线程，
+ * 方案阶段的对话留在流里，对话流上以「本轮制作开始」分隔。
  */
 export function CourseWorkspace({
   courseId,
@@ -47,16 +49,8 @@ export function CourseWorkspace({
   const approved = course.planStatus === 'approved'
 
   return approved ? (
-    <ProductionStudio
-      key="production"
-      courseId={courseId}
-      userName={userName}
-    />
+    <ProductionStudio courseId={courseId} userName={userName} />
   ) : (
-    <PlanPanel
-      key="plan"
-      courseId={courseId}
-      userName={userName}
-    />
+    <PlanPanel courseId={courseId} userName={userName} />
   )
 }

@@ -1,4 +1,5 @@
 import 'server-only'
+import type pg from 'pg'
 import { query, queryOne, withTransaction } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { enqueueJob } from '@/server/pipeline/jobs/repo'
@@ -13,8 +14,8 @@ import {
 } from '@trend-suite/contracts'
 
 /**
- * Agent 会话线程与消息（arch/08 §2）：每课每 phase 至多一个 open 线程
- * （部分唯一索引兜底并发）；消息只追加，seq = 线程内增量游标。
+ * Agent 会话线程与消息（arch/08 §2）：一门课至多一个 open 线程（部分唯一索引
+ * 兜底并发），phase 是「当前阶段」这个可变属性；消息只追加，seq = 增量游标。
  * 唯一允许的更新是 question 的 answeredIndex 由答案处理器回写一次。
  */
 
@@ -57,10 +58,14 @@ const TEACHER_ROLE_PREDICATE = "role IN ('user','answer')"
 /** 可喂给下一轮模型的角色：教师的话 + 系统动作结果（event 是动作回报）。 */
 const CONSUMABLE_ROLE_PREDICATE = "role IN ('user','answer','event')"
 
-export function findOpenThread(courseId: string, phase: AgentPhase): Promise<AgentThreadRow | null> {
+/**
+ * 课程的唯一 open 线程（arch/08 §2）：一门课一条对话，phase 只是「当前阶段」这个
+ * 可变属性——方案批准后翻成 production，对话历史不换线程。
+ */
+export function findOpenThread(courseId: string): Promise<AgentThreadRow | null> {
   return queryOne<AgentThreadRow>(
-    `SELECT ${THREAD_COLUMNS} FROM agent_threads WHERE course_id = $1 AND phase = $2 AND status = 'open'`,
-    [courseId, phase],
+    `SELECT ${THREAD_COLUMNS} FROM agent_threads WHERE course_id = $1 AND status = 'open'`,
+    [courseId],
   )
 }
 
@@ -77,8 +82,11 @@ async function courseOwnerId(courseId: string): Promise<string | null> {
 }
 
 /**
- * 取或建课程的 phase 线程（worker 语境没有 actor，以课程属主名义建）。
+ * 取或建课程线程（worker 语境没有 actor，以课程属主名义建）。
  * 线程不存在时静默跳过（课程已删）。所有事件写入都走这里——线程解析只有一种口径。
+ *
+ * phase 只在**建线程时**用（这个线程从哪个阶段起步）；线程已存在时沿用它当前的
+ * phase——一课一线程后，方案批准翻的是属性，不是换一条线程。
  */
 export async function ensureCourseThread(
   courseId: string,
@@ -95,21 +103,39 @@ export async function ensureOpenThread(
   courseId: string,
   phase: AgentPhase,
 ): Promise<AgentThreadRow> {
-  const existing = await findOpenThread(courseId, phase)
+  const existing = await findOpenThread(courseId)
   if (existing) return existing
   return withTransaction(async (client) => {
     await client.query(
       `INSERT INTO agent_threads (id, course_id, phase, status, created_by)
        VALUES ($1, $2, $3, 'open', $4)
-       ON CONFLICT (course_id, phase) WHERE status = 'open' DO NOTHING`,
+       ON CONFLICT (course_id) WHERE status = 'open' DO NOTHING`,
       [newId('thread'), courseId, phase, userId],
     )
     const row = await client.query<AgentThreadRow>(
-      `SELECT ${THREAD_COLUMNS} FROM agent_threads WHERE course_id = $1 AND phase = $2 AND status = 'open'`,
-      [courseId, phase],
+      `SELECT ${THREAD_COLUMNS} FROM agent_threads WHERE course_id = $1 AND status = 'open'`,
+      [courseId],
     )
     return row.rows[0]!
   })
+}
+
+/**
+ * 翻线程的阶段属性（方案批准 → production）。与批准同事务调用：
+ * 一课一线程后，phase 决定引擎用哪套工具与提示词，翻晚了这一轮就用错阶段的口径。
+ *
+ * 传 tx 时走事务内的 client（与批准同事务：方案已批准但阶段还没翻，界面会短暂错乱）。
+ */
+export async function setThreadPhase(
+  threadId: string,
+  phase: AgentPhase,
+  tx?: pg.PoolClient,
+): Promise<void> {
+  if (tx) {
+    await tx.query(`UPDATE agent_threads SET phase = $2 WHERE id = $1`, [threadId, phase])
+    return
+  }
+  await query(`UPDATE agent_threads SET phase = $2 WHERE id = $1`, [threadId, phase])
 }
 
 export async function insertMessage(
@@ -242,24 +268,6 @@ export async function findPendingThread(courseId: string): Promise<AgentThreadRo
        )
      ORDER BY t.updated_at DESC LIMIT 1`,
     [courseId],
-  )
-  if (rows.length === 0) return null
-  return findThreadById(rows[0]!.id)
-}
-
-/** 本课程其它 open 线程里还有没有等处理的输入（跨线程续跑的依据）。 */
-export async function findPendingThreadOtherThan(
-  courseId: string,
-  exceptThreadId: string,
-): Promise<AgentThreadRow | null> {
-  const rows = await query<{ id: string }>(
-    `SELECT t.id FROM agent_threads t
-     WHERE t.course_id = $1 AND t.status = 'open' AND t.id <> $2
-       AND EXISTS (
-         SELECT 1 FROM agent_messages m
-         WHERE m.thread_id = t.id AND ${afterLastAssistant('t.id')} AND ${TEACHER_ROLE_PREDICATE}
-       )`,
-    [courseId, exceptThreadId],
   )
   if (rows.length === 0) return null
   return findThreadById(rows[0]!.id)
