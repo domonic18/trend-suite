@@ -1,4 +1,5 @@
 import type {
+  AgentLiveTurnView,
   AgentMessageView,
   AgentPhase,
   AgentStreamResponse,
@@ -26,6 +27,8 @@ export type AgentStreamState = {
   messages: AgentMessageView[]
   agentBusy: boolean
   pendingQuestionId: string | null
+  /** 本轮「进行中」的助手状态（正文/思考/工具调用）；无在途轮次时为 null。 */
+  live: AgentLiveTurnView | null
   error: string | null
   degraded: boolean
   /** 最新消息 seq——右栏以它作 refreshKey 联动重取。 */
@@ -76,6 +79,7 @@ export function createAgentStreamCore(input: {
     messages: [],
     agentBusy: false,
     pendingQuestionId: null,
+    live: null,
     error: null,
     degraded: false,
     lastSeq: 0,
@@ -102,11 +106,19 @@ export function createAgentStreamCore(input: {
     if (data.cursor > cursor) cursor = data.cursor
     const seen = new Set(state.messages.map((message) => message.id))
     const fresh = data.messages.filter((message) => !seen.has(message.id))
+    // live 单独变化也要 emit：流式正文只改 live、不改消息——
+    // 这里若提前返回，界面就停在「Agent 正在工作…」不动了。
+    const live = data.live ?? null
+    const liveChanged = live !== state.live
     if (fresh.length === 0) {
-      if (data.agentBusy === state.agentBusy && data.pendingQuestionId === state.pendingQuestionId) {
+      if (
+        data.agentBusy === state.agentBusy &&
+        data.pendingQuestionId === state.pendingQuestionId &&
+        !liveChanged
+      ) {
         return
       }
-      emit({ agentBusy: data.agentBusy, pendingQuestionId: data.pendingQuestionId })
+      emit({ agentBusy: data.agentBusy, pendingQuestionId: data.pendingQuestionId, live })
       return
     }
     const messages = [...state.messages, ...fresh].sort((a, b) => a.seq - b.seq)
@@ -114,6 +126,7 @@ export function createAgentStreamCore(input: {
       messages,
       agentBusy: data.agentBusy,
       pendingQuestionId: data.pendingQuestionId,
+      live,
       lastSeq: messages.reduce((max, message) => Math.max(max, message.seq), 0),
     })
   }

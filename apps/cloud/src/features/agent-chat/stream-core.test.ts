@@ -53,6 +53,9 @@ function snapshot(partial: Partial<AgentStreamResponse> = {}): AgentStreamRespon
     agentBusy: false,
     pendingQuestionId: null,
     ...partial,
+    // live 在契约里是必填（可为 null）：展开 Partial 会把它变成可选，
+    // 这里显式补回来，否则返回类型对不上。
+    live: partial.live ?? null,
   }
 }
 
@@ -266,5 +269,49 @@ test('回答后本地回写 answeredIndex 并清空待答卡', async () => {
   const asked = core.getSnapshot().messages.find((m) => m.id === question.id)
   assert.equal(asked?.role === 'question' ? asked.question.answeredIndex : null, 0)
   assert.equal(core.getSnapshot().pendingQuestionId, null)
+  core.dispose()
+})
+
+test('live 单独变化也要 emit（流式正文只改 live、不改消息）', async () => {
+  // 事件流由测试自己推帧：SSE 是主通道，live 的更新就走它
+  let push: ((chunk: string) => void) | null = null
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      push = (chunk) => controller.enqueue(encoder.encode(chunk))
+    },
+  })
+  const liveFrame = (text: string): string =>
+    frame(
+      snapshot({
+        live: {
+          text,
+          thinking: '想一下',
+          tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
+          updatedAt: '2026-11-29T00:00:00.000Z',
+        },
+      }),
+    )
+
+  const core = createAgentStreamCore({
+    courseId: 'course_1',
+    phase: 'plan',
+    api: {
+      openEvents: async () => stream,
+      poll: async () => snapshot(),
+      send: async () => ({ message: message(1, 'x') }),
+      answer: async () => ({ message: message(1, 'x') }),
+      stop: async () => undefined,
+    },
+  })
+  core.start()
+  await waitFor(() => push !== null, '事件流建立')
+  push!(liveFrame('好的，我'))
+  await waitFor(() => core.getSnapshot().live !== null, 'live 到达')
+  assert.equal(core.getSnapshot().live?.text, '好的，我')
+  assert.equal(core.getSnapshot().live?.tools[0]?.status, 'running')
+
+  // 只有 live 变了（消息一条没多）：状态也要跟着变
+  push!(liveFrame('好的，我来查方案'))
+  await waitFor(() => core.getSnapshot().live?.text === '好的，我来查方案', 'live 变化被 emit')
   core.dispose()
 })

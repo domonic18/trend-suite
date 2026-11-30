@@ -5,6 +5,7 @@ import {
   AGENT_EVENT_KIND,
   answerQuestionRequest,
   sendMessageRequest,
+  type AgentLiveTurnView,
   type AgentMessageView,
   type AgentPhase,
   type AnswerQuestionResponse,
@@ -23,7 +24,6 @@ import { cancelJob, enqueueJob, findActiveJobByThread, requestCancel } from '@/s
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import {
   findOpenThread,
-  findPendingThreadOtherThan,
   findThreadById,
   hasBusyAgentJob,
   ensureOpenThread,
@@ -34,6 +34,8 @@ import {
   writebackAnsweredIndex,
   type AgentThreadRow,
 } from './repo'
+import { notifyCourseActivity, waitForCourseActivity } from './activity'
+import { readLiveTurn } from './live'
 
 /**
  * 会话服务（arch/08 §4）：sendMessage / answerQuestion / stream。
@@ -42,8 +44,13 @@ import {
  * 不经模型（模型工具白名单里没有它们）。
  */
 
-/** SSE 节奏：忙时 1s、空闲 2.5s；心跳 15s；单连接最长 10 分钟。 */
-const BUSY_TICK_MS = 1_000
+/**
+ * SSE 节奏：有在途轮次时 300ms、空闲 2.5s；心跳 15s；单连接最长 10 分钟。
+ *
+ * 忙时也是 300ms（不是 1s）：进行中状态是在途轮次**头几秒**才出现（模型还没吐字），
+ * 1s 的节奏会让「正在写」迟到一秒才上屏，流式感直接没了。
+ */
+const ACTIVE_TICK_MS = 300
 const IDLE_TICK_MS = 2_500
 const HEARTBEAT_MS = 15_000
 const MAX_LIFETIME_MS = 10 * 60_000
@@ -60,6 +67,8 @@ export async function sendMessage(
   const row = await insertMessage(thread.id, 'user', { text: body.text })
   // 任务归属本线程：入队即点名，方案/制作两条线各跑各的。
   await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
+  // 叫醒该课程的 SSE 循环：不等满一拍，「在途」立刻上屏。
+  notifyCourseActivity(courseId)
   return { message: rowView(row) }
 }
 
@@ -117,6 +126,7 @@ export async function answerQuestion(
   }
 
   await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
+  notifyCourseActivity(courseId)
   return { message: rowView(answer) }
 }
 
@@ -184,19 +194,26 @@ export async function stream(
   cursor: number,
 ): Promise<AgentStreamResponse> {
   await getCourseForUser(actor, courseId)
-  const thread = await findOpenThread(courseId, phase)
+  const thread = await findOpenThread(courseId)
   return snapshotOf(thread?.id ?? null, cursor)
 }
 
-/** 线程快照（增量消息 + 忙闲 + 待答卡）——鉴权已在调用方完成。 */
+/** 线程快照（增量消息 + 忙闲 + 待答卡 + 进行中轮次）——鉴权已在调用方完成。 */
 async function snapshotOf(threadId: string | null, cursor: number): Promise<AgentStreamResponse> {
   if (!threadId) {
-    return agentStreamResponse.parse({ messages: [], cursor, agentBusy: false, pendingQuestionId: null })
+    return agentStreamResponse.parse({
+      messages: [],
+      cursor,
+      agentBusy: false,
+      pendingQuestionId: null,
+      live: null,
+    })
   }
-  const [rows, busy, pending] = await Promise.all([
+  const [rows, busy, pending, live] = await Promise.all([
     listMessagesFrom(threadId, cursor),
     hasBusyAgentJob(threadId),
     unansweredQuestion(threadId),
+    readLiveTurn(threadId),
   ])
   const nextCursor = rows.length > 0 ? Number(rows[rows.length - 1]!.seq) : cursor
   return agentStreamResponse.parse({
@@ -204,7 +221,20 @@ async function snapshotOf(threadId: string | null, cursor: number): Promise<Agen
     cursor: nextCursor,
     agentBusy: busy,
     pendingQuestionId: pending?.id ?? null,
+    live,
   })
+}
+
+/**
+ * live 的变化签名（出帧判据用）：正文/思考的长度 + 每个工具的状态。
+ *
+ * 只比长度不够——工具从「进行中」变「完成」时长度不变，但那一帧必须发出去。
+ * 也不必比全文：每 300ms 比一次几万个字符纯属浪费。
+ */
+function liveSignature(live: AgentLiveTurnView | null): string {
+  if (!live) return ''
+  const tools = live.tools.map((tool) => `${tool.name}:${tool.status ?? ''}`).join(',')
+  return `${live.text.length}:${live.thinking.length}:${tools}`
 }
 
 /** 读取权限校验（事件流在建立连接前调用一次——流内再抛错无法回传 HTTP 状态）。 */
@@ -212,11 +242,13 @@ export async function assertChatReadable(actor: SessionUser, courseId: string): 
   await getCourseForUser(actor, courseId)
 }
 
-/** SSE 事件流（arch/08 §3）：忙时 1s tick、空闲 2.5s，消息或元态变化才出帧；
- *  ~15s 心跳；10 分钟主动收口由客户端重连。鉴权由调用方在建流前完成。 */
+/** SSE 事件流（arch/08 §3）：忙时 300ms tick、空闲 2.5s，消息或元态变化才出帧；
+ *  ~15s 心跳；10 分钟主动收口由客户端重连。发消息/回答会立刻叫醒本课程的回环
+ *  （否则要等满空闲一拍才看到「在途」）。鉴权由调用方在建流前完成。 */
 export function agentEventsStream(
   courseId: string,
-  phase: AgentPhase,
+  /** 路径里的阶段只标识「哪个视图」；一课一线程后流按课程取，与阶段无关。 */
+  _phase: AgentPhase,
   cursor0: number,
   signal: AbortSignal,
 ): ReadableStream<Uint8Array> {
@@ -239,11 +271,14 @@ export function agentEventsStream(
       }
       signal.addEventListener('abort', close)
       try {
-        const thread = await findOpenThread(courseId, phase)
-        const threadId = thread?.id ?? null
+        // 线程可能是后建的（先开页面、再发消息）：null 时每拍重解析一次。
+        let threadId = (await findOpenThread(courseId))?.id ?? null
         while (!closed && !signal.aborted && Date.now() - startedAt < MAX_LIFETIME_MS) {
+          if (!threadId) threadId = (await findOpenThread(courseId))?.id ?? null
           const snap = await snapshotOf(threadId, cursor)
-          const signature = `${snap.cursor}|${snap.agentBusy}|${snap.pendingQuestionId ?? ''}`
+          // live 必须进签名：进行中轮次只改 live，不改消息也不改忙闲——
+          // 签名里没有它，流式正文就永远发不出去（界面看着还是「Agent 正在工作…」）。
+          const signature = `${snap.cursor}|${snap.agentBusy}|${snap.pendingQuestionId ?? ''}|${liveSignature(snap.live)}`
           if (snap.messages.length > 0) {
             cursor = snap.cursor
             lastSignature = signature
@@ -257,7 +292,10 @@ export function agentEventsStream(
             controller.enqueue(encoder.encode(': hb\n\n'))
             lastBeat = Date.now()
           }
-          await new Promise((resolve) => setTimeout(resolve, snap.agentBusy ? BUSY_TICK_MS : IDLE_TICK_MS))
+          await waitForCourseActivity(
+            courseId,
+            snap.live || snap.agentBusy ? ACTIVE_TICK_MS : IDLE_TICK_MS,
+          )
         }
       } catch {
         // 查库异常：直接收口，客户端会带游标重连
@@ -268,10 +306,9 @@ export function agentEventsStream(
 }
 
 /**
- * 停止本阶段的在途对话回复（arch/08 §3）：对课程的在途 agent_chat job 请求
+ * 停止在途的对话回复（arch/08 §3）：对课程的在途 agent_chat job 请求
  * 协作取消——running 的任务由引擎在轮边界安全中止并落 chat_stopped 事件；
- * 还在队列里的任务直接取消并代为落事件。要处理的是其它阶段线程、或没有
- * 在途任务时不动（幂等返回 stopped=false）。
+ * 还在队列里的任务直接取消并代为落事件。没有在途任务时不动（幂等返回 stopped=false）。
  */
 export async function stopAgentRun(
   actor: SessionUser,
@@ -279,9 +316,9 @@ export async function stopAgentRun(
   phase: AgentPhase,
 ): Promise<StopAgentRunResponse> {
   await requireOwnedCourse(actor, courseId)
-  const thread = await findOpenThread(courseId, phase)
+  const thread = await findOpenThread(courseId)
   if (!thread) return { stopped: false }
-  // 任务按线程定位（thread_id 列）：别的阶段的线程各跑各的，不动它。
+  // 任务按线程定位（thread_id 列）：一课一线程，别的阶段的对话就是这一条。
   const job = await findActiveJobByThread({ threadId: thread.id, kind: JOB_KIND.agentChat })
   if (!job) return { stopped: false }
   if (job.status === 'running') {
@@ -289,15 +326,13 @@ export async function stopAgentRun(
     return { stopped: true }
   }
   // 队列态：取消任务（requestCancel 只对 running 生效）并代为落 chat_stopped
-  // 事件（引擎不会再跑），其它阶段线程的待处理输入续投不断供。
+  // 事件（引擎不会再跑）。
   await cancelJob(job.id)
   await insertMessage(thread.id, 'event', {
     kind: AGENT_EVENT_KIND.chatStopped,
     detail: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
     level: 'info',
   })
-  const other = await findPendingThreadOtherThan(courseId, thread.id)
-  if (other) await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: other.id })
   return { stopped: true }
 }
 

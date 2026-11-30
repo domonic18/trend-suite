@@ -23,6 +23,16 @@ process.env.AI_TOKEN_BUDGET_DAILY = '500'
 const { TrendChatModel, resolveTaskCandidates, assertProducerBudget } = await import('./channel')
 const { createModelEntry, updateTaskBinding } = await import('@/server/models/service')
 const { AIMessage, HumanMessage, SystemMessage } = await import('@langchain/core/messages')
+type ChatGenerationChunk = import('@langchain/core/outputs').ChatGenerationChunk
+type CallbackManagerForLLMRun = import('@langchain/core/callbacks/manager').CallbackManagerForLLMRun
+type AiChunk = import('@langchain/core/messages').AIMessageChunk<
+  import('@langchain/core/messages').StandardMessageStructure
+>
+
+/** 分片里的消息一定是 AIMessageChunk（通道只产 AI 分片），取专有字段时先收窄。 */
+function aiOf(chunk: ChatGenerationChunk): AiChunk {
+  return chunk.message as unknown as AiChunk
+}
 
 const TASK = 'content.case_stocks'
 
@@ -77,6 +87,15 @@ async function deadServer(): Promise<TestServer> {
   return startServer((_body, res) => {
     res.writeHead(500, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ error: { message: 'boom' } }))
+  })
+}
+
+/** 上游 SSE 事件流（openai 协议）：思考 → 正文 → 工具参数 → 用量。 */
+async function sseServer(frames: string[]): Promise<TestServer> {
+  return startServer((_body, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    for (const frame of frames) res.write(frame)
+    res.end()
   })
 }
 
@@ -147,6 +166,146 @@ test('主备切换：主失败冷却、备顶上，两条 ai_run 一败一成', 
   await good.close()
 })
 
+/** 记录 token 事件的假 runManager：模型侧每吐一片都要调它（事件由此发出）。 */
+function fakeRunManager(tokens: string[]): CallbackManagerForLLMRun {
+  return {
+    handleLLMNewToken: async (token: string) => {
+      tokens.push(token)
+    },
+  } as unknown as CallbackManagerForLLMRun
+}
+
+/**
+ * 流式通道（arch/08 §3）：界面能逐字出内容，靠的是这条链——
+ * 上游 SSE → 分片 → **每片都发 token 事件** → 引擎收 on_chat_model_stream。
+ *
+ * 少发 token 事件是最隐蔽的一种坏：不报错，界面却仍然整段蹦出。
+ */
+test('流式通道：逐片吐出正文/工具参数，每片都发 token 事件，末片带用量', { skip }, async () => {
+  const upstream = await sseServer([
+    'data: {"choices":[{"delta":{"reasoning_content":"先想想"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"好的"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"，我来查方案"}}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"get_plan","arguments":""}}]}}]}\n\n',
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"courseId\\":\\"c1\\"}"}}]}}]}\n\n',
+    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":7,"completion_tokens":11}}\n\n',
+    'data: [DONE]\n\n',
+  ])
+  try {
+    const entry = await createModelEntry({
+      name: '流式模型',
+      purposes: ['llm'],
+      provider: 'Test',
+      protocol: 'openai',
+      model: 'stream-model',
+      baseUrl: upstream.url,
+      apiKey: 'sk-stream',
+    })
+    await updateTaskBinding({ task: TASK, primaryModelId: entry.id, backupModelId: null })
+
+    const model = new TrendChatModel({
+      task: TASK,
+      purpose: 'llm',
+      refType: 'unit_test',
+      refId: 'stream_case',
+      streaming: true,
+    })
+    const tokens: string[] = []
+
+    const chunks: ChatGenerationChunk[] = []
+    for await (const chunk of model._streamResponseChunks(
+      [new HumanMessage('你好')],
+      {},
+      fakeRunManager(tokens),
+    )) {
+      chunks.push(chunk)
+    }
+
+    // 正文逐片到达（不是一次性整段）
+    assert.deepEqual(
+      chunks.map((chunk) => chunk.text).filter((text) => text.length > 0),
+      ['好的', '，我来查方案'],
+    )
+    // 工具调用被还原成 langchain 的 tool_call_chunks
+    const toolChunks = chunks.flatMap((chunk) => aiOf(chunk).tool_call_chunks ?? [])
+    assert.equal(toolChunks[0]?.name, 'get_plan')
+    assert.equal(toolChunks[0]?.id, 'call_1')
+    assert.equal(toolChunks.map((part) => part.args).join(''), '{"courseId":"c1"}')
+    // 思考分片走 additional_kwargs.reasoning_content
+    const thinking = chunks
+      .map((chunk) => aiOf(chunk).additional_kwargs?.reasoning_content)
+      .filter((value): value is string => typeof value === 'string')
+      .join('')
+    assert.equal(thinking, '先想想')
+    // 每片都发 token 事件——不发这一下，引擎收不到 on_chat_model_stream
+    // （思考片/工具片的正文为空，但事件照样要发：思考与工具就走这条事件流）
+    // 末片只带用量、不带正文，不算内容片。
+    const contentChunks = chunks.filter((chunk) => aiOf(chunk).usage_metadata === undefined)
+    assert.equal(tokens.length, contentChunks.length, '每片内容都发一次 token 事件')
+    assert.deepEqual(
+      tokens.filter((token) => token.length > 0),
+      ['好的', '，我来查方案'],
+    )
+    // 用量挂在末片上（langchain 从这里取 token 数记账）
+    const usage = aiOf(chunks.at(-1)!).usage_metadata
+    assert.equal(usage?.input_tokens, 7)
+    assert.equal(usage?.output_tokens, 11)
+
+    const runs = await query<{ status: string; tokens_in: number; tokens_out: number }>(
+      `SELECT status, tokens_in, tokens_out FROM ai_runs WHERE ref_id = 'stream_case'`,
+    )
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0]?.status, 'succeeded')
+    assert.equal(runs[0]?.tokens_in, 7)
+    assert.equal(runs[0]?.tokens_out, 11)
+  } finally {
+    await upstream.close()
+  }
+})
+
+test('非流式通道（生产九步）：走一次性 _generate，不发 token 事件', { skip }, async () => {
+  const upstream = await okServer('一次性答复')
+  try {
+    const entry = await createModelEntry({
+      name: '非流式模型',
+      purposes: ['llm'],
+      provider: 'Test',
+      protocol: 'openai',
+      model: 'plain-model',
+      baseUrl: upstream.url,
+      apiKey: 'sk-plain',
+    })
+    await updateTaskBinding({ task: TASK, primaryModelId: entry.id, backupModelId: null })
+
+    const model = new TrendChatModel({
+      task: TASK,
+      purpose: 'llm',
+      refType: 'unit_test',
+      refId: 'plain_case',
+      streaming: false,
+    })
+    const tokens: string[] = []
+
+    const chunks: ChatGenerationChunk[] = []
+    for await (const chunk of model._streamResponseChunks(
+      [new HumanMessage('你好')],
+      {},
+      fakeRunManager(tokens),
+    )) {
+      chunks.push(chunk)
+    }
+    assert.equal(chunks.length, 1, '非流式通道只出一片')
+    assert.equal(chunks[0]?.text, '一次性答复')
+    assert.deepEqual(tokens, [], '非流式通道不发 token 事件')
+  } finally {
+    await upstream.close()
+  }
+})
+
+/**
+ * 放在本文件最后：这笔探针会把当日预算打满（600 > 500），
+ * 之后任何一次模型调用都会被预算硬停拦住——排在前面的用例就全废了。
+ */
 test('预算硬停：触线后调用前拦截，不出无账本请求', { skip }, async () => {
   // 造一笔超额用量（预算 500）：真实 model 行（ai_runs 外键）+ ai_runs + ai_usage_events
   const probeModel = await createModelEntry({

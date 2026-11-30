@@ -166,7 +166,8 @@ export const agentToolEventView = z.object({
   name: z.string().min(1),
   argsSummary: z.string().max(agentLimits.toolArgs),
   latencyMs: z.number().int().min(0).nullable(),
-  status: z.enum(['ok', 'err']).nullable(),
+  /** 'running' = 工具已发起、结果未回（只在「进行中」气泡里出现）。 */
+  status: z.enum(['ok', 'err', 'running']).nullable(),
 })
 
 const agentMessageBase = z.object({
@@ -256,6 +257,23 @@ export const stopAgentRunResponse = z.object({
   stopped: z.boolean(),
 })
 
+/**
+ * 「进行中」的助手状态（arch/08 §3 流式口径）：本轮还在跑时，Agent 已产出的
+ * 正文、思考与工具调用。轮次结束后清空（最终消息落库即取代它）。
+ *
+ * 它是**快照的一部分**而非增量消息——正文是累积值，前端整段替换即可。
+ */
+export const agentLiveTurnView = z.object({
+  /** 已产出的正文（累积）。 */
+  text: z.string().max(agentLimits.assistantText),
+  /** 已产出的思考过程（累积）。前端默认折叠，只留「思考中」指示。 */
+  thinking: z.string().max(agentLimits.assistantThinking),
+  /** 已发起的工具调用（进行中为 'running'）。 */
+  tools: z.array(agentToolEventView).max(agentLimits.toolCount),
+  /** 最后一次更新时刻（ISO）；超期未更新的视为过期，不呈现。 */
+  updatedAt: z.string(),
+})
+
 export const agentStreamResponse = z.object({
   /** 自 cursor 起的新消息（首拉为空 cursor 时给全量）。 */
   messages: z.array(agentMessageView),
@@ -265,6 +283,8 @@ export const agentStreamResponse = z.object({
   agentBusy: z.boolean(),
   /** 未回答的确认卡消息 id；有值时右栏「去对话处理」可定位。 */
   pendingQuestionId: z.string().regex(idShape.agentMessage).nullable(),
+  /** 本轮「进行中」的助手状态；无在途轮次时为 null。 */
+  live: agentLiveTurnView.nullable(),
 })
 
 // ------------------------------------------------------------------ 写入裁剪
@@ -360,6 +380,7 @@ export type AgentPhase = z.infer<typeof agentPhase>
 export type AgentTodoItem = z.infer<typeof agentTodoItem>
 export type AgentQuestionOption = z.infer<typeof agentQuestionOption>
 export type AgentToolEventView = z.infer<typeof agentToolEventView>
+export type AgentLiveTurnView = z.infer<typeof agentLiveTurnView>
 export type AgentMessageView = z.infer<typeof agentMessageView>
 export type SendMessageRequest = z.infer<typeof sendMessageRequest>
 export type SendMessageResponse = z.infer<typeof sendMessageResponse>

@@ -44,7 +44,13 @@ function GroupRow({ group }: { group: ToolGroup }) {
                 {toolLabel(call.name)}
                 {call.argsSummary ? ` · ${call.argsSummary}` : ''}
                 <span className={styles.toolStatus}>
-                  {call.status === 'err' ? '失败' : call.latencyMs != null ? `${(call.latencyMs / 1000).toFixed(1)}s` : '完成'}
+                  {call.status === 'err'
+                    ? '失败'
+                    : call.status === 'running'
+                      ? '进行中'
+                      : call.latencyMs != null
+                        ? `${(call.latencyMs / 1000).toFixed(1)}s`
+                        : '完成'}
                 </span>
               </summary>
               <pre className={styles.toolBody}>{call.name}</pre>

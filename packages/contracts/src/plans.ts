@@ -188,6 +188,14 @@ export const planJobView = z.object({
   attempts: z.number().int().min(0),
   errorCode: z.string().nullable(),
   errorMessage: z.string().nullable(),
+  /**
+   * 当前步骤（起草在后台跑，界面靠它说清「卡在哪一步」）：
+   * queued / corpus（读素材要点）/ outlining（代拟目录）/ drafting（生成课时、概念图与术语）
+   * / validating（自检）/ done。
+   */
+  step: z.string(),
+  /** 进度百分比（0~100）。 */
+  progress: z.number().int().min(0).max(100),
   updatedAt: z.string(),
 })
 

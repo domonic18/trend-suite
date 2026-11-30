@@ -23,7 +23,7 @@ import { newId } from '@/server/lib/ids'
 import { withTransaction } from '@/server/lib/db'
 import { badRequest, HttpError } from '@/server/lib/http'
 import { getCourseForUser, requireOwnedCourse } from '../service'
-import { recordSystemEvent } from '@/server/agent-chat/repo'
+import { recordSystemEvent, findOpenThread, setThreadPhase } from '@/server/agent-chat/repo'
 import { listOwnedAssetIds } from '../repo'
 import { listAssetsByCourse, listAssetsByIds, listAssetsByOwner, listCourseTitles } from '@/server/pipeline/repo'
 import {
@@ -67,8 +67,11 @@ function toPlanJobView(row: {
   attempts: number
   error_code: string | null
   error_message: string | null
+  step: string
+  progress: string
   updated_at: Date
 }): PlanJobView {
+  const progress = Number(row.progress)
   return planJobView.parse({
     id: row.id,
     courseId: row.course_id,
@@ -76,6 +79,8 @@ function toPlanJobView(row: {
     attempts: row.attempts,
     errorCode: row.error_code,
     errorMessage: row.error_message,
+    step: row.step,
+    progress: Number.isFinite(progress) ? Math.max(0, Math.min(100, Math.round(progress))) : 0,
     updatedAt: row.updated_at.toISOString(),
   })
 }
@@ -378,6 +383,11 @@ export async function approvePlan(actor: PlanActor, courseId: string): Promise<P
       })),
       tx,
     )
+    // 一课一线程：批准不换线程，只把线程的阶段属性翻成 production——
+    // 方案阶段的对话留在同一条流里（arch/08 §2）。与批准同事务：方案已批而阶段没翻，
+    // 界面会短暂地拿生产口径读一条还在方案期的线程。
+    const thread = await findOpenThread(courseId)
+    if (thread) await setThreadPhase(thread.id, 'production', tx)
   })
   await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   const approved = await repo.findPlanById(draft.id)

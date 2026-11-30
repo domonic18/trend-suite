@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
-import { query } from '@/server/lib/db'
+import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
@@ -18,8 +18,9 @@ import { insertAsset } from '@/server/pipeline/repo'
 import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
-import { sendMessage, answerQuestion, stream, stopAgentRun } from './service'
+import { sendMessage, answerQuestion, stream, stopAgentRun, agentEventsStream } from './service'
 import { insertMessage, pendingTeacherMessages } from './repo'
+import { writeLiveTurn } from './live'
 
 /**
  * Agent 会话全流程（arch/08 §9.1，mock LLM）：
@@ -63,6 +64,43 @@ async function startMockLlm(): Promise<string> {
       const next = script.shift()
       if (!next) {
         reply({ error: { message: 'script exhausted' } }, 500)
+        return
+      }
+      // Agent 对话那条线走流式（body.stream=true）：mock 必须回 SSE 帧，
+      // 否则流式解析器读不出任何增量（整轮回复会变成空）。
+      if (body.stream === true) {
+        const frames: string[] = []
+        const push = (payload: unknown): void => {
+          frames.push(`data: ${JSON.stringify(payload)}\n\n`)
+        }
+        if ('toolCalls' in next) {
+          next.toolCalls.forEach((call, index) => {
+            push({
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      {
+                        index,
+                        id: `call_${index}`,
+                        type: 'function',
+                        function: { name: call.name, arguments: JSON.stringify(call.args) },
+                      },
+                    ],
+                  },
+                },
+              ],
+            })
+          })
+          push({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
+        } else {
+          push({ choices: [{ delta: { content: next.text } }] })
+          push({ choices: [{ delta: {}, finish_reason: 'stop' }] })
+        }
+        push({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 8 } })
+        frames.push('data: [DONE]\n\n')
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.end(frames.join(''))
         return
       }
       if ('toolCalls' in next) {
@@ -167,11 +205,11 @@ async function seedCourse(name: string): Promise<{ teacher: Awaited<ReturnType<t
   return { teacher, courseId: course.id }
 }
 
-/** 课程某阶段的开放线程 id（断言用）。 */
-async function threadIdOf(courseId: string, phase: 'plan' | 'production'): Promise<string> {
+/** 课程的开放线程 id（断言用）——一课一线程，phase 不参与定位。 */
+async function threadIdOf(courseId: string): Promise<string> {
   const rows = await query<{ id: string }>(
-    `SELECT id FROM agent_threads WHERE course_id = $1 AND phase = $2 AND status = 'open'`,
-    [courseId, phase],
+    `SELECT id FROM agent_threads WHERE course_id = $1 AND status = 'open'`,
+    [courseId],
   )
   return rows[0]!.id
 }
@@ -286,6 +324,52 @@ test('选择批准：确定性执行、方案解锁、事件与答案回显落�
   )
 
   // 批准触发的 production_run 与续跑 agent_chat 都收掉，不污染后续用例
+  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+  if (prod) await cancelJob(prod.id)
+  const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
+  if (chat) await cancelJob(chat.id)
+})
+
+/**
+ * 一课一线程（arch/08 §2）：批准不换线程，方案阶段的对话留在同一条流里。
+ * 此前每课每 phase 一条线程，批准后另起 production 线程——教师在制作台
+ * 读到的是一段空对话（这正是用户报的那个 bug）。
+ */
+test('批准后不换线程：对话历史连续、阶段翻到制作', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('一课一线程课')
+
+  script.push({ toolCalls: [{ name: 'get_plan', args: {} }] }, { text: '方案已就绪。' })
+  await sendMessage(teacher, courseId, 'plan', { text: '开始起草' })
+  await runWorkerOnce()
+
+  const threadBefore = await threadIdOf(courseId)
+  const feedBefore = await stream(teacher, courseId, 'plan', 0)
+  const firstTeacherMessage = feedBefore.messages.find((message) => message.role === 'user')
+  assert.ok(firstTeacherMessage, '方案期有教师输入')
+
+  const question = feedBefore.messages.find((message) => message.role === 'question')
+  assert.ok(question)
+  await answerQuestion(teacher, courseId, question.id, { optionIndex: 0 })
+
+  // 批准后：同一条线程，不是另起一条
+  const threadAfter = await threadIdOf(courseId)
+  assert.equal(threadAfter, threadBefore, '批准不换线程——对话历史留在同一条流里')
+
+  // 阶段翻到制作：引擎据此换工具集与提示词
+  const phase = await queryOne<{ phase: string }>(`SELECT phase FROM agent_threads WHERE id = $1`, [
+    threadAfter,
+  ])
+  assert.equal(phase?.phase, 'production', '线程的阶段属性翻成制作')
+
+  // 制作期读到的是同一条线程的完整历史（方案期的对话没丢）
+  const feedAfter = await stream(teacher, courseId, 'production', 0)
+  assert.ok(
+    feedAfter.messages.some((message) => message.id === firstTeacherMessage.id),
+    '方案期的对话在制作期仍然可见',
+  )
+  assert.ok(feedAfter.messages.length > feedBefore.messages.length, '批准与答案也落在同一条流里')
+
+  // 批准触发的任务收掉，不污染后续用例
   const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (prod) await cancelJob(prod.id)
   const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
@@ -603,7 +687,7 @@ test('空回复不再重喂：模型本轮没产出时也消费输入并留痕',
   const kinds = feed.messages.map((message) => (message.role === 'event' ? message.kind : message.role))
   assert.ok(kinds.includes('empty_reply'), '空回复要留痕（事件）')
   // 输入已被消费：待处理窗口里不再有那条教师输入。
-  const pending = await pendingTeacherMessages(await threadIdOf(courseId, 'plan'))
+  const pending = await pendingTeacherMessages(await threadIdOf(courseId))
   assert.deepEqual(pending, [])
 })
 
@@ -614,8 +698,104 @@ test('待处理输入口径：只算教师输入（user/answer），事件只留
   assert.equal(await runWorkerOnce(), true)
 
   // 系统事件落进线程（制作进度一类）：不算待处理输入。
-  const threadId = await threadIdOf(courseId, 'plan')
+  const threadId = await threadIdOf(courseId)
   await insertMessage(threadId, 'event', { kind: 'plan_drafted', detail: '草案已出', level: 'ok' })
   const pending = await pendingTeacherMessages(threadId)
   assert.deepEqual(pending, [], '事件不该被算作待处理输入')
+})
+
+test('进行中状态进快照；live 单独变化也要出帧（签名含 live）', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('流式课')
+  // 先发一条消息把线程建起来（线程是「取或建」出来的）
+  await sendMessage(teacher, courseId, 'plan', { text: '在吗' })
+  const threadId = await threadIdOf(courseId)
+  await writeLiveTurn(threadId, {
+    text: '好的，我来',
+    thinking: '先看看方案',
+    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
+  })
+
+  // 快照带出进行中状态
+  const feed = await stream(teacher, courseId, 'plan', 0)
+  assert.ok(feed.live, '快照要带进行中状态')
+  assert.equal(feed.live.text, '好的，我来')
+  assert.equal(feed.live.tools[0]?.status, 'running')
+
+  // 事件流：live 变化必须出帧（此前签名不含 live，流式正文永远发不出去）
+  const controller = new AbortController()
+  const events = agentEventsStream(courseId, 'plan', 0, controller.signal)
+  const reader = events.getReader()
+  const decoder = new TextDecoder()
+  const readFrame = async (): Promise<Record<string, unknown>> => {
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) throw new Error('事件流提前收口')
+      buffer += decoder.decode(value, { stream: true })
+      const index = buffer.indexOf('\n\n')
+      if (index < 0) continue
+      const frame = buffer.slice(0, index)
+      buffer = buffer.slice(index + 2)
+      const dataLine = frame.split('\n').find((line) => line.startsWith('data: '))
+      if (!dataLine) continue
+      return JSON.parse(dataLine.slice(6)) as Record<string, unknown>
+    }
+  }
+
+  const first = await readFrame()
+  const firstLive = first.live as { text: string } | null
+  assert.equal(firstLive?.text, '好的，我来', '首帧要带进行中状态')
+
+  // 只改 live（消息与忙闲都不变）→ 仍要出帧
+  await writeLiveTurn(threadId, {
+    text: '好的，我来查方案',
+    thinking: '先看看方案',
+    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
+  })
+  const second = await readFrame()
+  const secondLive = second.live as { text: string } | null
+  assert.equal(secondLive?.text, '好的，我来查方案', 'live 变化要出帧')
+
+  controller.abort()
+  await reader.cancel().catch(() => undefined)
+})
+
+test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('叫醒课')
+  await sendMessage(teacher, courseId, 'plan', { text: '第一条' })
+  const controller = new AbortController()
+  const events = agentEventsStream(courseId, 'plan', 0, controller.signal)
+  const reader = events.getReader()
+  const decoder = new TextDecoder()
+  const readFrame = async (): Promise<Record<string, unknown>> => {
+    let buffer = ''
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) throw new Error('事件流提前收口')
+      buffer += decoder.decode(value, { stream: true })
+      const index = buffer.indexOf('\n\n')
+      if (index < 0) continue
+      const frame = buffer.slice(0, index)
+      buffer = buffer.slice(index + 2)
+      const dataLine = frame.split('\n').find((line) => line.startsWith('data: '))
+      if (!dataLine) continue
+      return JSON.parse(dataLine.slice(6)) as Record<string, unknown>
+    }
+  }
+
+  await readFrame() // 首帧（把线程的历史带出来）
+  // 此后事件流进入空闲拍（2.5s）：发消息应立刻把它叫醒。
+  const started = Date.now()
+  await sendMessage(teacher, courseId, 'plan', { text: '第二条' })
+  const frame = await readFrame()
+  const elapsed = Date.now() - started
+  const messages = frame.messages as { text: string }[]
+  assert.ok(
+    messages.some((message) => message.text === '第二条'),
+    '叫醒后的帧要带上新消息',
+  )
+  assert.ok(elapsed < 2_000, `叫醒太慢（${elapsed}ms）——空闲拍是 2500ms，等满就是「发完没反应」`)
+
+  controller.abort()
+  await reader.cancel().catch(() => undefined)
 })
