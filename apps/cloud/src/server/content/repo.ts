@@ -101,6 +101,7 @@ export type CourseSummaryRow = {
   plan_status: string | null
   plan_version: number | null
   plan_skeleton: unknown
+  plan_ack_at: Date | null
   section_count: number
   done_section_count: number
 }
@@ -123,6 +124,7 @@ export function listCourseSummaries(ownerId: string | null): Promise<CourseSumma
             p.status AS plan_status,
             p.version AS plan_version,
             p.skeleton AS plan_skeleton,
+            c.plan_ack_at,
             (SELECT count(*)::int FROM sections s
               WHERE s.course_id = c.id) AS section_count,
             (SELECT count(*)::int FROM sections s

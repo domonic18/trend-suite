@@ -9,6 +9,7 @@ import {
   type AgentMessageView,
   type AgentPhase,
   type AnswerQuestionResponse,
+  type PlanAckResponse,
   type SendMessageResponse,
   type SessionUser,
   type StopAgentRunResponse,
@@ -16,7 +17,7 @@ import {
   agentStreamResponse,
 } from '@trend-suite/contracts'
 import { badRequest, conflict, notFound } from '@/server/lib/http'
-import { queryOne } from '@/server/lib/db'
+import { query, queryOne } from '@/server/lib/db'
 import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
 import { approvePlan, rejectPlanInternal } from '@/server/content/plans/service'
 import { resumeProductionInternal, retryProductionSectionInternal } from '@/server/production/service'
@@ -70,6 +71,27 @@ export async function sendMessage(
   // 叫醒该课程的 SSE 循环：不等满一拍，「在途」立刻上屏。
   notifyCourseActivity(courseId)
   return { message: rowView(row) }
+}
+
+/**
+ * 确认大纲（教师端需求 T8「大纲优先交互」）：教师在大纲生成页点
+ * 「确认大纲，开始制作」——置 `courses.plan_ack_at`（幂等，保留首次时间），
+ * 课程页随即从单列大纲生成页切到 Agent 对话工作区。
+ *
+ * 确认动作同时作为教师消息进方案线程：Agent 据此复核方案并发起批准确认卡
+ * （批准红线不动——仍是服务端确认卡确定性执行，arch/08 §5）。
+ * 与右栏直连动作同一条口径：置位 + 留痕一次完成，不走模型。
+ */
+export async function ackPlan(actor: SessionUser, courseId: string): Promise<PlanAckResponse> {
+  await requireOwnedCourse(actor, courseId)
+  await query(
+    `UPDATE courses SET plan_ack_at = COALESCE(plan_ack_at, now()), updated_at = now() WHERE id = $1`,
+    [courseId],
+  )
+  await sendMessage(actor, courseId, 'plan', {
+    text: '大纲已确认（我在大纲生成页点了「确认大纲，开始制作」）。请复核这套方案，并向我发起批准确认卡。',
+  })
+  return { acked: true }
 }
 
 export async function answerQuestion(

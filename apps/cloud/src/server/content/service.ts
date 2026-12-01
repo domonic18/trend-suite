@@ -54,6 +54,7 @@ function toCourseSummaryView(row: repo.CourseSummaryRow): CourseSummaryView {
     readyAssetCount: row.ready_asset_count,
     planStatus: row.plan_status === 'approved' ? 'approved' : row.plan_status === 'draft' ? 'draft' : 'none',
     planVersion: row.plan_version,
+    planAcked: row.plan_ack_at != null,
     chapterCount: counts.chapters,
     lessonCount: counts.lessons,
     sectionCount: row.section_count,
