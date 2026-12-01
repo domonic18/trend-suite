@@ -383,6 +383,43 @@ export type AgentToolEventView = z.infer<typeof agentToolEventView>
 export type AgentLiveTurnView = z.infer<typeof agentLiveTurnView>
 export type AgentMessageView = z.infer<typeof agentMessageView>
 export type SendMessageRequest = z.infer<typeof sendMessageRequest>
+/**
+ * 模型/上游错误的教师口径归一（前后端同源纯函数）：上游报错（含整段 JSON
+ * 响应体）不原样呈现给教师——归一成「发生了什么 + 该找谁」的一句话；兜底
+ * 分支带截断摘要供排查。引擎落 run_failed 事件时用，大纲生成页渲染存量
+ * 旧事件时也用（旧文案是原始报错，不归一会把 JSON 怼给教师）。
+ */
+const MODEL_ERROR_PATTERNS: { re: RegExp; text: string }[] = [
+  {
+    re: /429|配额|用量上限|额度|quota|rate.?limit|token ?plan|积分|insufficient/i,
+    text: '模型额度已用尽——请联系运营补充额度或更换模型',
+  },
+  {
+    re: /\b40[13]\b|鉴权|密钥无效|api ?key|unauthorized|forbidden/i,
+    text: '模型密钥无效或无权限——请联系运营检查模型配置',
+  },
+  {
+    re: /没有可用模型|未配置模型|无可用模型|no (default )?model|model_not_configured|未绑定/i,
+    text: '还没有可用的模型配置——请联系运营在运营控制台配置并绑定',
+  },
+  {
+    re: /超时|timeout|etimedout/i,
+    text: '模型响应超时——稍后重试',
+  },
+  {
+    re: /连接失败|网络|network|enotfound|econnrefused|econnreset|fetch failed|service unavailable/i,
+    text: '模型连接失败——稍后重试',
+  },
+]
+
+export function friendlyModelError(message: string): string {
+  for (const { re, text } of MODEL_ERROR_PATTERNS) {
+    if (re.test(message)) return text
+  }
+  const brief = message.replace(/\s+/g, ' ').slice(0, 120)
+  return `模型调用失败——稍后重试或联系运营（${brief}）`
+}
+
 export type SendMessageResponse = z.infer<typeof sendMessageResponse>
 export type AnswerQuestionRequest = z.infer<typeof answerQuestionRequest>
 export type AnswerQuestionResponse = z.infer<typeof answerQuestionResponse>

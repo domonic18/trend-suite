@@ -1,12 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import type {
-  AgentMessageView,
-  MediaAssetView,
-  PlanResponse,
-  TweakPlanRequest,
-} from '@trend-suite/contracts'
+import { friendlyModelError, type AgentMessageView, type MediaAssetView, type PlanResponse, type TweakPlanRequest } from '@trend-suite/contracts'
 import { ArrowLeft, ListTree, RefreshCw, Sparkles, Video } from 'lucide-react'
 import Link from 'next/link'
 import { routes } from '@/lib/routes'
@@ -55,9 +50,11 @@ function lastRunFailedOf(messages: AgentMessageView[] | null): string | null {
   if (last.role !== 'event') return null
   if ((last as { kind?: string }).kind !== 'run_failed') return null
   const detail = (last as { detail?: string | null }).detail
-  if (!detail || detail.length === 0) return '模型调用失败——稍后重试或联系运营'
+  if (!detail || detail.length === 0) return friendlyModelError('')
   const wrapped = /^本轮回复失败：(.+?)。你可以重发消息再试。?$/.exec(detail)
-  return wrapped ? wrapped[1]! : detail
+  const inner = wrapped ? wrapped[1]! : detail
+  // 存量旧事件的 detail 是原始上游报错（含 JSON）——展示侧同样归一。
+  return /模型额度|密钥|配置|超时|连接失败|模型调用失败/.test(inner) ? inner : friendlyModelError(inner)
 }
 
 export function OutlineStage({
