@@ -970,6 +970,7 @@
 }
 
 .widget-juxtaposition-stage {
+  position: relative; /* 滑块把手是本级的子节点：不锚到本级就会拉满整页 */
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0;
