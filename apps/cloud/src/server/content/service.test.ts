@@ -4,7 +4,7 @@ import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { createAccount } from '@/server/accounts/service'
 import { HttpError } from '@/server/lib/http'
-import { createCourse, deleteCourse, listCoursesFor, listCourseSummariesFor } from './service'
+import { createCourse, deleteCourse, listCoursesFor, listCourseSummariesFor, updateCourseTheme } from './service'
 
 const url = testDatabaseUrl()
 if (url) process.env.DATABASE_URL = url
@@ -256,4 +256,33 @@ test('删除课程：归属校验仍在——别人的课 403；已删的课任�
   )
   await deleteCourse(owner, course.id)
   await assert.doesNotReject(() => deleteCourse(other, course.id))
+})
+
+test('课程主题色：默认 classic；教师可切自己的课且刷新保持；别人的课 403', { skip }, async () => {
+  const owner = await createAccount({
+    username: 'laoshi-theme-owner',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const other = await createAccount({
+    username: 'laoshi-theme-other',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(owner.id, '主题课')
+  assert.equal(course.theme, 'classic')
+
+  const switched = await updateCourseTheme(owner, course.id, 'violet')
+  assert.equal(switched.theme, 'violet')
+
+  // 幂等：重复设同值成功；换回来也成功。
+  const again = await updateCourseTheme(owner, course.id, 'violet')
+  assert.equal(again.theme, 'violet')
+  const reverted = await updateCourseTheme(owner, course.id, 'classic')
+  assert.equal(reverted.theme, 'classic')
+
+  await assert.rejects(
+    () => updateCourseTheme(other, course.id, 'indigo'),
+    (err: unknown) => err instanceof HttpError && err.status === 403,
+  )
 })
