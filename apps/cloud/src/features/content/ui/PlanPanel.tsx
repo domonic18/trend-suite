@@ -13,18 +13,15 @@ import { CourseWorkspaceSkeleton } from './OutlineSkeleton'
 import { useCourses } from './CoursesProvider'
 import dynamic from 'next/dynamic'
 import { takeDraftNotice } from './draftNotice'
-import { draftingLabelOf } from './draftStep'
-import { PlanWorkspace } from './PlanWorkspace'
+import { OutlineEditor } from './OutlineEditor'
 
 /**
- * 方案页（迭代 11，arch/08 chat-center）：中栏 = 与 Agent 的真多轮对话，
- * 交互只有三种——自由文本（composer，目标与目录在这里给）、AskQuestion
- * 确认卡（规划方式等选择，点选即答、可附言）、快捷指令（一点即发）；首次打开
- * 课程（还没有方案）时空态另有「选择素材，开始制作」入口——弹窗多选素材库
- * 视频，确认即发一条带素材 id 的对话消息，Agent 依此触发起草。右栏 = 纯产物
- * 工作区（大纲/术语/分节/轨迹，微调即时生效、不进对话）。批准由服务端在方案
- * 就绪时发确认卡，教师点选后确定性执行；右栏宽度可拖拽/键盘调整并持久化，
- * 对话事件驱动右栏重取（refreshKey），轮询仅作兜底。
+ * 方案页（arch/08 §6 布局翻转，教师端需求 T8）：**大纲编辑为主 + Agent 对话
+ * 在侧栏**——建课点「生成大纲」后先看到大纲编辑台（生成中骨架卡 + 步骤进度，
+ * 生成完落卡片编辑：改名 / 删除 / 加节点 / 拖拽挪位），不再是先进对话界面。
+ * 对话侧栏承住三件事：自由文本（打回重起草、解释依据）、AskQuestion 确认卡
+ * （规划方式与批准确认——批准只能从这里点，arch/08 §5 红线）、快捷指令。
+ * 微调即时生效、不进对话（留痕走服务端的 plan_tweaked 事件）。
  */
 /** 素材选择弹窗懒加载：hls.js 预览只在首次打开弹窗时下载。 */
 const AssetPickerDialog = dynamic(
@@ -72,7 +69,7 @@ export function PlanPanel({
   const running = job?.status === 'queued' || job?.status === 'running'
   usePolling(refresh, running ? POLL_MS.active : POLL_MS.idle)
 
-  // 对话事件驱动右栏重取（refreshKey = 最新消息 seq）：起草完成等事实落流即刷新。
+  // 对话事件驱动编辑台重取（refreshKey = 最新消息 seq）：起草完成等事实落流即刷新。
   const lastSeq = stream.lastSeq
   useEffect(() => {
     if (lastSeq > 0) void refresh()
@@ -106,15 +103,7 @@ export function PlanPanel({
     void act(() => tweakPlan(courseId, op))
   }
 
-  // 首次打开课程（还没有方案、没有任务在途）：对话区空态给「选择素材」入口。
-  // 失败与「有没有方案」无关：重起草失败时旧草案还在，空态入口不该再摆出来。
-  const jobFailed = job?.status === 'failed'
-  const fresh = !plan && !running && !jobFailed
-
-  function confirmAssets(assets: MediaAssetView[]) {
-    const list = assets.map((asset) => `${asset.fileName}（id：${asset.id}）`).join('、')
-    void stream.send(`已从素材库选择 ${assets.length} 份素材开始制作：${list}。请用这些素材起草课程方案。`)
-  }
+  const materialsCount = data?.materials.filter((material) => material.selected).length ?? null
 
   if (loading) {
     return <CourseWorkspaceSkeleton />
@@ -127,6 +116,11 @@ export function PlanPanel({
       ? ['重新梳理大纲', '合并相近章节', '调整分节粒度', '解释这一版']
       : ['开始起草方案']
 
+  function confirmAssets(assets: MediaAssetView[]) {
+    const list = assets.map((asset) => `${asset.fileName}（id：${asset.id}）`).join('、')
+    void stream.send(`已从素材库选择 ${assets.length} 份素材开始制作：${list}。请用这些素材起草课程方案。`)
+  }
+
   return (
     <>
       <AssetPickerDialog
@@ -137,38 +131,33 @@ export function PlanPanel({
       <WorkbenchSplit
         storageKey="wb.ws.w.plan"
         main={
-          <AgentChat
-            stream={stream}
-            userName={userName}
-            draftingLabel={
-              running
-                ? draftingLabelOf(job)
-                : null
-            }
-            emptyHint="还没有对话——把课程主题发给 Agent，它会起草大纲并和你对齐。"
-            emptyAction={
-              fresh
-                ? {
-                    label: '选择素材，开始制作',
-                    description: '从素材库勾选课程视频（可跨课、可多选），确认后自动起草方案',
-                    onClick: () => setPickerOpen(true),
-                  }
-                : null
-            }
-            quickChips={chips}
-          />
-        }
-        rail={
-          <PlanWorkspace
+          <OutlineEditor
             plan={plan}
             job={job}
             review={data?.review ?? null}
+            goal={data?.input?.goal ?? null}
+            materialsCount={materialsCount}
             busy={busy}
             error={error}
             notice={notice}
             onTweak={tweak}
-            // 失败横幅的行动按钮：按钮即说话，把重提的意图交给 Agent（arch/08 §1）。
             onAskAgent={(message) => void stream.send(message)}
+            onRegenerate={(feedback) =>
+              void stream.send(
+                feedback.trim().length > 0
+                  ? `重新生成大纲：${feedback.trim()}`
+                  : '重新生成大纲（按课程目标与已选素材重新起草）',
+              )
+            }
+            onPickAssets={() => setPickerOpen(true)}
+          />
+        }
+        rail={
+          <AgentChat
+            stream={stream}
+            userName={userName}
+            emptyHint="大纲在左侧编辑台改；打回重起草、解释依据、批准确认都在这条对话流里。"
+            quickChips={chips}
           />
         }
       />
