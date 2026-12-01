@@ -631,11 +631,6 @@
   backdrop-filter: blur(10px);
 }
 
-.ogen-bottom .hint {
-  font-size: 12px;
-  color: var(--p-faint);
-}
-
 .ogen-cta {
   background: linear-gradient(180deg, color-mix(in srgb, var(--p-pri) 82%, #fff), var(--p-pri));
   color: #fff;

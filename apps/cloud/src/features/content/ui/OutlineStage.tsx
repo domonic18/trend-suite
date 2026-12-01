@@ -534,7 +534,6 @@ export function OutlineStage({
             <Sparkles className="size-4" aria-hidden="true" />
             {acking ? '正在进入 Agent 对话…' : '确认大纲，开始制作'}
           </Button>
-          <span className="hint">确认后进入 Agent 对话工作区：批准确认卡 · 打回重起草 · 逐节制作</span>
         </div>
       </div>
     </>
