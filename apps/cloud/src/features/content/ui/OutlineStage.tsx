@@ -1,11 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import type {
-  MediaAssetView,
-  PlanResponse,
-  TweakPlanRequest,
-} from '@trend-suite/contracts'
+import { friendlyModelError, type AgentMessageView, type MediaAssetView, type PlanResponse, type TweakPlanRequest } from '@trend-suite/contracts'
 import { ArrowLeft, ListTree, RefreshCw, Sparkles, Video } from 'lucide-react'
 import Link from 'next/link'
 import { routes } from '@/lib/routes'
@@ -13,7 +9,7 @@ import { ApiError } from '@/features/lib/http'
 import { usePolling } from '@/features/lib/usePolling'
 import { POLL_MS } from '@/lib/polling'
 import { ackPlan, getPlan, tweakPlan } from '../api'
-import { sendAgentMessage } from '@/features/agent-chat/api'
+import { sendAgentMessage, streamAgent } from '@/features/agent-chat/api'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,12 +31,31 @@ import dynamic from 'next/dynamic'
  *
  * 重新生成与换素材都是**对话动作**：消息进方案线程（留痕），Agent 据此重起草；
  * 本页只呈现起草任务（job）的进度与结果。
+ *
+ * 本页还读**线程快照**（streamAgent 一次拉取，不挂对话 UI）：Agent 轮次在途时
+ * 显示「正在处理」，轮次失败（run_failed——如模型额度用尽）时给失败横幅 +
+ * 「重新起草」——否则模型不可用时页面只剩死空态，教师以为能用（生产实案：
+ * 上游 429 额度上限，失败只落在线程里，本页一无所知）。
  */
 /** 素材选择弹窗懒加载：hls.js 预览只在首次打开弹窗时下载。 */
 const AssetPickerDialog = dynamic(
   () => import('./AssetPickerDialog').then((m) => m.AssetPickerDialog),
   { ssr: false },
 )
+
+/** 最后一条消息是否为轮次失败事件（是则给教师看归一后的原因，剥掉对话流的包裹句）。 */
+function lastRunFailedOf(messages: AgentMessageView[] | null): string | null {
+  if (!messages || messages.length === 0) return null
+  const last = messages[messages.length - 1]!
+  if (last.role !== 'event') return null
+  if ((last as { kind?: string }).kind !== 'run_failed') return null
+  const detail = (last as { detail?: string | null }).detail
+  if (!detail || detail.length === 0) return friendlyModelError('')
+  const wrapped = /^本轮回复失败：(.+?)。你可以重发消息再试。?$/.exec(detail)
+  const inner = wrapped ? wrapped[1]! : detail
+  // 存量旧事件的 detail 是原始上游报错（含 JSON）——展示侧同样归一。
+  return /模型额度|密钥|配置|超时|连接失败|模型调用失败/.test(inner) ? inner : friendlyModelError(inner)
+}
 
 export function OutlineStage({
   courseId,
@@ -59,6 +74,11 @@ export function OutlineStage({
   const [regenOpen, setRegenOpen] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [acking, setAking] = useState(false)
+  /** 线程快照：轮次在途 / 最新一次轮次失败（模型不可用等）——本页不挂对话 UI。 */
+  const [agent, setAgent] = useState<{ busy: boolean; lastRunFailed: string | null }>({
+    busy: false,
+    lastRunFailed: null,
+  })
 
   // 建课后触发起草失败的原因：课程已建好，提示带到这一页，别让教师再建一门课。
   useEffect(() => {
@@ -67,8 +87,18 @@ export function OutlineStage({
 
   const refresh = useCallback(async () => {
     try {
-      setData(await getPlan(courseId))
+      const [planData, threadData] = await Promise.all([
+        getPlan(courseId),
+        streamAgent(courseId, 'plan', 0).catch(() => null),
+      ])
+      setData(planData)
       setError(null)
+      setAgent({
+        busy: threadData?.agentBusy ?? false,
+        // 只认「最后一条消息就是失败事件」：之后有新对话（教师重试、Agent 回复）
+        // 就不再当失败态——否则旧失败会一直压着空态。
+        lastRunFailed: lastRunFailedOf(threadData?.messages ?? null),
+      })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '大纲加载失败')
     } finally {
@@ -82,7 +112,7 @@ export function OutlineStage({
 
   const job = data?.job ?? null
   const running = job?.status === 'queued' || job?.status === 'running'
-  usePolling(refresh, running ? POLL_MS.active : POLL_MS.idle)
+  usePolling(refresh, running || agent.busy ? POLL_MS.active : POLL_MS.idle)
 
   const act = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -130,6 +160,25 @@ export function OutlineStage({
       setNotice('已让 Agent 重新起草——下方进度更新，完整过程与留痕在 Agent 对话流里。')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '重新生成失败，请稍后再试')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+/** 模型侧失败后的重试：重发一条起草意图（留痕进线程），轮次重新起跑。 */
+  async function retryAfterRunFailure() {
+    setBusy(true)
+    setError(null)
+    try {
+      await sendAgentMessage(
+        courseId,
+        'plan',
+        '上一次大纲生成因模型调用失败中断。请继续按课程目标与已选素材起草课程大纲。',
+      )
+      setAgent((prev) => ({ ...prev, lastRunFailed: null }))
+      setNotice('已重新发起起草。')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '重试失败，请稍后再试')
     } finally {
       setBusy(false)
     }
@@ -448,6 +497,25 @@ export function OutlineStage({
                     。骨架即最终版式，完成时内容原位长出、不跳版。
                   </p>
                 </>
+              ) : agent.lastRunFailed ? (
+                <div className="ogen-fail">
+                  <Alert variant="destructive">
+                    <AlertDescription>大纲生成失败：{agent.lastRunFailed}</AlertDescription>
+                  </Alert>
+                  <Button disabled={busy} onClick={() => void retryAfterRunFailure()}>
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                    重新起草
+                  </Button>
+                  <span className="meta">失败原因也会留在 Agent 对话流里（确认大纲后可见）</span>
+                </div>
+              ) : agent.busy ? (
+                <div className="ogen-busy" aria-live="polite">
+                  <span className="ogen-pill">
+                    <i />
+                    Agent 正在处理
+                  </span>
+                  <span className="meta">正在按课程主题与素材准备起草…</span>
+                </div>
               ) : (
                 <div className="ogen-empty">
                   <p className="note">还没有大纲——选定课程素材后，Agent 会按素材要点起草一版。</p>

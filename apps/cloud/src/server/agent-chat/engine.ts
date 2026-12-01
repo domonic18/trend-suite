@@ -37,6 +37,7 @@ import { planTools } from './tools-plan'
 import { productionTools } from './tools-production'
 import { createContextCompactionMiddleware } from './context'
 import { LiveTurnPublisher } from './live'
+import { friendlyRunError } from './runError'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import * as plansRepo from '@/server/content/plans/repo'
 
@@ -596,7 +597,8 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
     const message = (err as Error).message ?? '未知错误'
     await insertMessage(thread.id, 'event', {
       kind: AGENT_EVENT_KIND.runFailed,
-      detail: `本轮回复失败：${message}。你可以重发消息再试。`,
+      // 教师口径归一：上游原始报错（含整段 JSON）不进对话流（runError.ts）。
+      detail: `本轮回复失败：${friendlyRunError(message)}。你可以重发消息再试。`,
       level: 'err',
     }).catch(() => undefined)
   }
