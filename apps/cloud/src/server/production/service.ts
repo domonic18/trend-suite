@@ -13,6 +13,8 @@ import {
 import { forbidden, HttpError, notFound } from '@/server/lib/http'
 import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
 import { sectionQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
+import { findCoursePlanInput } from '@/server/content/plans/repo'
+import { resolveCourseOutline } from '@/server/content/plans/outline'
 import {
   cancelJob,
   enqueueJob,
@@ -48,10 +50,11 @@ export async function getProductionBoard(
 
 /** 看板读取（线程工具复用）：在线程授权语境下调用，不再重复权限校验。 */
 export async function getProductionBoardInternal(courseId: string): Promise<ProductionBoardView> {
-  const [sections, tasks, job] = await Promise.all([
+  const [sections, tasks, job, planInput] = await Promise.all([
     repo.listSections(courseId),
     repo.listTasks(courseId),
     findJobByCourse({ courseId, kind: JOB_KIND.productionRun }),
+    findCoursePlanInput(courseId),
   ])
   const tasksBySection = new Map<string, Map<number, repo.ProductionTaskRow>>()
   for (const task of tasks) {
@@ -63,8 +66,12 @@ export async function getProductionBoardInternal(courseId: string): Promise<Prod
     byStep.set(task.step, task)
   }
   const stopState = await stopStateOf(courseId, job)
+  // 大纲页签的树源：sections 只有叶子节（节标题还带章内课时号前缀），
+  // 篇/章层级全在课程目录里——与起草/微调同一份解析口径（文本优先、jsonb 兜底）。
+  const outline = resolveCourseOutline(planInput ?? { outline_text: null, outline: null })?.nodes ?? []
   const board: ProductionBoardView = {
     courseId,
+    outline,
     sections: sections.map((section) => {
       const byStep = tasksBySection.get(section.section_id) ?? new Map()
       const taskViews = STEP_DEFS.flatMap((def) => {

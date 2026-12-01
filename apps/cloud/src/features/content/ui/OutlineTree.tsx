@@ -4,9 +4,9 @@ import { Button } from '@/components/ui/button'
 
 import { useMemo, useState } from 'react'
 import type { PlanLessonView, PlanSectionNodeView } from '@trend-suite/contracts'
-import { countOutlineLevels } from '@trend-suite/contracts'
+import { buildOutlineTree, countOutlineLevels } from '@trend-suite/contracts'
 import { Check, X } from 'lucide-react'
-import { buildOutlineTree, descendantLessonCounts, siblingInfoOf } from './outlineGroup'
+import { descendantLessonCounts, siblingInfoOf } from './outlineGroup'
 
 /**
  * 课程大纲（唯一载体）：一棵树就是大纲本体。

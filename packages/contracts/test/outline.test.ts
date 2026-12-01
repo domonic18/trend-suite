@@ -2,11 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   buildOutlineFromSections,
+  buildOutlineTree,
   matchOutlineLevel,
   normalizeOutlineText,
   parseOutlineText,
   renderOutlineText,
   stripOutlineNumbering,
+  type PlanSectionNodeView,
 } from '../src/index'
 
 /** 目录先验格式规则：前后端共用（教师端本地提示与一键规整、服务端把关同源）。 */
@@ -128,4 +130,51 @@ test('buildOutlineFromSections：文本与目录树同源', () => {
   assert.equal(nodes[0]?.level, 1)
   assert.equal(nodes[1]?.parentId, nodes[0]?.id)
   assert.equal(nodes[2]?.parentId, nodes[1]?.id)
+})
+
+function treeNode(
+  id: string,
+  level: 1 | 2 | 3,
+  parentId: string | null,
+  title = id,
+): PlanSectionNodeView {
+  return { id, level, parentId, title, matchScore: 1, matchStatus: 'ok', sourceUnitIds: [] }
+}
+
+test('buildOutlineTree：扁平节点（含 zod 视图的宽 level）按篇归拢章与课时', () => {
+  const nodes: PlanSectionNodeView[] = [
+    treeNode('n1', 1, null, '第一篇 总论'),
+    treeNode('n2', 2, 'n1', '第一章 什么是趋势'),
+    treeNode('n3', 3, 'n2', '1. 趋势的定义'),
+    treeNode('n4', 2, 'n1', '第二章 趋势的度量'),
+    treeNode('n5', 3, 'n4', '1. 均线'),
+    treeNode('n6', 1, null, '第二篇 实操'),
+    treeNode('n7', 2, 'n6', '第三章 看盘演练'),
+    treeNode('n8', 3, 'n7', '1. 分时图'),
+  ]
+  const groups = buildOutlineTree(nodes)
+
+  assert.equal(groups.length, 2)
+  assert.equal(groups[0]?.part?.id, 'n1')
+  assert.equal(groups[0]?.chapters.length, 2)
+  assert.equal(groups[0]?.chapters[0]?.lessons[0]?.id, 'n3')
+  assert.equal(groups[1]?.part?.id, 'n6')
+  assert.equal(groups[1]?.chapters[0]?.lessons[0]?.id, 'n8')
+})
+
+test('buildOutlineTree：没有篇的章与没有章的课时都有归属', () => {
+  const groups = buildOutlineTree([
+    treeNode('n1', 2, null, '第一章 孤儿章'),
+    treeNode('n2', 3, 'n1', '1. 孤儿课时'),
+    treeNode('n3', 3, null, '1. 无章课时'),
+  ])
+
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0]?.part, null)
+  assert.equal(groups[0]?.chapters.length, 1)
+  assert.equal(groups[0]?.chapters[0]?.lessons[0]?.id, 'n2')
+  assert.deepEqual(
+    groups[0]?.loose.map((item) => item.id),
+    ['n3'],
+  )
 })

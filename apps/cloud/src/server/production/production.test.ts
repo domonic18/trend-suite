@@ -75,6 +75,13 @@ async function seedApprovedCourse(name: string): Promise<{ teacherId: string; us
   const course = await createCourse(teacher.id, name)
 
   const outline = parseOutline(OUTLINE_TEXT)
+  // 看板大纲树的树源是 courses.outline / outline_text（真实链路里由提交目标与
+  // 目录写入）；直插 plan 的验收助手也要写上这一步，树源才是完整的。
+  await plansRepo.updateCoursePlanInput(course.id, {
+    goal: '学会看盘',
+    outlineText: OUTLINE_TEXT,
+    outline,
+  })
   const { skeleton } = buildSkeleton(
     outline,
     outline.nodes.map((node) => ({ nodeId: node.id, matchScore: 0.9 })),
@@ -475,4 +482,26 @@ test('停止动作写线程：production_stopped 事件落流、看板回报停�
   assert.equal(board2.stop, null, '继续后停止点过期')
   // 消费续跑 job，避免占住队列。
   assert.equal(await runWorkerOnce(workerId()), true)
+})
+
+test('看板带目录树：大纲页签按篇/章/课时呈现层级（sections 只有叶子）', { skip }, async () => {
+  const { teacherId, courseId } = await seedApprovedCourse('目录树课')
+  const board = await getProductionBoardInternal(courseId)
+
+  // sections 只有叶子节（标题带章内课时号前缀），outline 带全树。
+  assert.equal(board.sections.length, 2)
+  assert.equal(board.outline.length, 4)
+  const part = board.outline.find((node) => node.level === 1)
+  const chapter = board.outline.find((node) => node.level === 2)
+  assert.equal(part?.title, '第一篇 总论')
+  assert.equal(chapter?.parentId, part?.id)
+  // 节号 = 目录叶子节点 id：树上的课时行与节行一一对应。
+  for (const section of board.sections) {
+    assert.ok(board.outline.some((node) => node.id === section.sectionId))
+  }
+
+  // 没有目录树的课（无目标无目录）：outline 空数组，前端回退平铺。
+  const bare = await createCourse(teacherId, '无目录课')
+  const bareBoard = await getProductionBoardInternal(bare.id)
+  assert.deepEqual(bareBoard.outline, [])
 })

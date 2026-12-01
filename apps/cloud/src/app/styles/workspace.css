@@ -534,6 +534,92 @@
   padding: 3px 8px;
 }
 
+/* 大纲页签：篇/章树行（叶子节行沿用 .tnode）。层级徽标同方案页 .olrow .gh 口径。 */
+.ptree + .ptree {
+  border-top: 1px dashed var(--p-line);
+}
+
+.pnode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--p-line);
+  background: var(--p-soft);
+}
+
+.pnode.lvl2 {
+  padding-left: 38px;
+  background: none;
+}
+
+.pnode .lbl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  font: 700 10px var(--p-font-mono);
+}
+
+.pnode.lvl1 .lbl {
+  background: #232b3a;
+  color: #fff;
+}
+
+.pnode.lvl2 .lbl {
+  background: var(--p-pri-soft);
+  color: var(--p-pri);
+}
+
+.pnode .ttl {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pnode .ttl b {
+  font-size: 12.5px;
+  color: var(--p-ink);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pnode.lvl1 .ttl b {
+  font-weight: 700;
+}
+
+.pnode .ttl small {
+  font-size: 11px;
+  color: var(--p-mut);
+  margin-top: 1px;
+}
+
+/* 树上的课时节行：缩进到章标题之下（章标题起点 ≈ 38 + caret + 徽标 ≈ 86px） */
+.pleaf {
+  margin-left: 84px;
+}
+
+/* 微调后未重批的课时（目录里有、制作里没有）：灰行，不可点 */
+.tnode.ghost {
+  cursor: default;
+}
+
+.tnode.ghost:hover {
+  background: none;
+}
+
+.tnode.ghost .tt b {
+  color: var(--p-mut);
+  font-weight: 400;
+}
+
 /* 九格进度（迷你版） */
 .steps.mini .s {
   width: 9px;
