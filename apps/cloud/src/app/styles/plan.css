@@ -35,77 +35,43 @@
   margin-left: 24px;
 }
 
-/* 大纲卡（一行一卡，对齐 ai-presentaions 的编辑交互）：grip 拖拽 +
-   层级徽标 + 行内编辑 + 悬停操作；卡片化（有边界、可拖动的实体感）。 */
-.olcard {
+/* 对齐原型 .ot：平行行、hover 才亮操作，不再是卡片 */
+.olrow {
   display: grid;
-  grid-template-columns: 18px 44px minmax(0, 1fr) auto;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   gap: 2px 8px;
   align-items: center;
-  padding: 8px 10px;
-  margin-bottom: 6px;
-  border: 1px solid var(--p-line);
-  border-radius: 8px;
-  background: var(--p-bg);
+  padding: 6px 6px;
+  border-radius: 7px;
   font-size: 12.5px;
 }
 
-.olcard:hover {
-  border-color: var(--p-mut);
-}
-
-.olcard.dragging {
-  opacity: 0.5;
-  border-color: var(--p-pri);
-  z-index: 5;
-}
-
-/* 拖拽手柄（grip）：按下挪 4px 才起拖（PointerSensor activationConstraint） */
-.olcard .grip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 20px;
-  border-radius: 5px;
-  color: var(--p-mut);
-  cursor: grab;
-  touch-action: none;
-}
-
-.olcard .grip:hover {
-  color: var(--p-ink);
+.olrow:hover {
   background: var(--p-soft);
 }
 
-.olcard.dragging .grip {
-  cursor: grabbing;
-}
-
-.olcard.lv1 {
-  border-color: var(--p-mut);
-  background: var(--p-soft);
-}
-
-.olcard.lv2 {
+.olrow.lv1 {
   background: none;
 }
 
-.olcard.lv3 {
+.olrow.lv2 {
   background: none;
 }
 
-.olcard.err {
-  border-color: var(--p-err);
+.olrow.lv3 {
+  margin-left: 24px;
+}
+
+.olrow.err {
   background: var(--p-err-soft);
 }
 
-.olcard.err:hover {
-  border-color: var(--p-err);
+.olrow.err:hover {
+  background: var(--p-err-soft);
 }
 
 /* 层级徽标（篇黑底 / 章蓝底 / 课白底，原型同款） */
-.olcard .gh {
+.olrow .gh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -117,23 +83,22 @@
   font: 700 10px var(--p-font-mono);
 }
 
-.olcard.lv1 .gh {
+.olrow.lv1 .gh {
   background: #232b3a;
   color: #fff;
 }
 
-.olcard.lv2 .gh {
+.olrow.lv2 .gh {
   background: var(--p-pri-soft);
   color: var(--p-pri);
 }
 
-.olcard.lv3 .gh {
+.olrow.lv3 .gh {
   border: 1px solid var(--p-line);
   color: var(--p-mut);
   background: var(--p-bg);
 }
 
-/* 折叠箭头（篇/章行内 + 制作台 .pnode 共用，全局样式） */
 .caret {
   width: 10px;
   height: 12px;
@@ -153,7 +118,7 @@
   transition: transform 0.15s;
 }
 
-.olcard .ttl {
+.olrow .ttl {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -161,22 +126,22 @@
   flex-wrap: wrap;
 }
 
-.olcard .ttl b {
+.olrow .ttl b {
   font-weight: 600;
 }
 
-.olcard .ttl .sc {
+.olrow .ttl .sc {
   font: 600 12px var(--p-font-mono);
   color: var(--p-ink);
 }
 
-.olcard .ttl .dur,
-.olcard .ttl .cnt {
+.olrow .ttl .dur,
+.olrow .ttl .cnt {
   font-size: 11.5px;
   color: var(--p-mut);
 }
 
-.olcard .ttl .gran {
+.olrow .ttl .gran {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -184,7 +149,7 @@
   color: var(--p-mut);
 }
 
-.olcard .ttl .gran input {
+.olrow .ttl .gran input {
   width: 48px;
   padding: 2px 4px;
   border: 1px solid var(--p-line);
@@ -192,19 +157,19 @@
   font-size: 11.5px;
 }
 
-.olcard .acts {
+.olrow .acts {
   display: flex;
   gap: 1px;
   justify-content: flex-end;
   opacity: 0;
 }
 
-.olcard:hover .acts,
-.olcard .acts:focus-within {
+.olrow:hover .acts,
+.olrow .acts:focus-within {
   opacity: 1;
 }
 
-.olcard .acts .btn {
+.olrow .acts .btn {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -216,138 +181,17 @@
   text-align: center;
 }
 
-.olcard .acts .btn:hover:not(:disabled) {
+.olrow .acts .btn:hover:not(:disabled) {
   background: var(--p-soft);
   color: var(--p-ink);
 }
 
-.olcard .acts .btn.danger:hover:not(:disabled) {
+.olrow .acts .btn.danger:hover:not(:disabled) {
   color: var(--p-err);
 }
 
-.olcard .addrow {
-  grid-column: 2 / 5;
-}
-
-/* ============================================================
-   大纲编辑台（方案期主界面，arch/08 §6 布局翻转）
-   ============================================================ */
-
-.ped {
-  width: 100%;
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 14px 18px 32px;
-}
-
-.ped-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border: 1px solid var(--p-line);
-  border-radius: var(--r-panel);
-  background: var(--p-soft);
-  font-size: 13px;
-  margin-bottom: 12px;
-}
-
-.ped-head b {
-  font-size: 14px;
-}
-
-.ped-head .grow {
-  flex: 1;
-}
-
-.ped-head .meta {
-  font-size: 11.5px;
-  color: var(--p-mut);
-}
-
-.ped-goal {
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 重新生成的意见输入（可留空）：发进对话流走打回重起草 */
-.ped-regen {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 14px;
-  border: 1px solid var(--p-line);
-  border-radius: var(--r-panel);
-  margin-bottom: 12px;
-}
-
-.ped-regen input {
-  flex: 1;
-  min-width: 0;
-  font-size: 12.5px;
-  padding: 6px 10px;
-  border: 1px solid var(--p-line);
-  border-radius: 7px;
-}
-
-/* 生成中：脉冲提示 + 进度条 + 骨架卡（自检通过前草案不呈现） */
-.ped-gen {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ped-gen .gen-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.ped-gen .gen-head .grow {
-  flex: 1;
-}
-
-.gen-pulse {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--p-pri);
-  animation: studio-pulse 1.2s infinite;
-  flex: none;
-}
-
-.ped-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 48px 16px;
-  border: 1px dashed var(--p-line);
-  border-radius: var(--r-panel);
-}
-
-.ped-empty .meta {
-  font-size: 11.5px;
-  color: var(--p-mut);
-}
-
-/* 骨架卡：行高节奏与 .olcard 一致，完成时原位长出不跳版 */
-.skc {
-  display: block;
-  height: 38px;
-  margin-bottom: 6px;
-  border-radius: 8px;
-}
-
-.skc.lv2 {
-  height: 34px;
-}
-
-.skc.lv3 {
-  height: 32px;
-  width: 100%;
+.olrow .addrow {
+  grid-column: 2 / 4;
 }
 
 /* 行内图标按钮（改名 / 删除 / 存 / 取消） */

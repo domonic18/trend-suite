@@ -534,7 +534,7 @@
   padding: 3px 8px;
 }
 
-/* 大纲页签：篇/章树行（叶子节行沿用 .tnode）。层级徽标同方案页 .olcard .gh 口径。 */
+/* 大纲页签：篇/章树行（叶子节行沿用 .tnode）。层级徽标同方案页 .olrow .gh 口径。 */
 .ptree + .ptree {
   border-top: 1px dashed var(--p-line);
 }
