@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   PRODUCTION_STEP_COUNT,
   buildOutlineTree,
+  type CourseThemeId,
   type OutlineNodeView,
   type ProductionBoardView,
   type ProductionSectionRow,
@@ -26,6 +27,7 @@ import {
 import { ClipCard } from '@/features/courseware/ui/ClipCard'
 import { DslRenderer } from '@/features/courseware/ui/DslRenderer'
 import { FigureCard } from '@/features/courseware/ui/FigureCard'
+import { ThemePicker } from '@/features/courseware/ui/ThemePicker'
 import { WidgetHost } from '@/features/courseware/ui/widgets/WidgetHost'
 import type { FigureView } from '@trend-suite/contracts'
 import { KlineChart } from '@/features/courseware/ui/KlineChart'
@@ -71,6 +73,8 @@ export function ProductionWorkspace({
   current,
   currentId,
   content,
+  theme = 'classic',
+  onThemeChanged,
   quotes,
   assetNames,
   error,
@@ -86,6 +90,9 @@ export function ProductionWorkspace({
   current: ProductionSectionRow | null
   currentId: string | null
   content: SectionContentView | null
+  /** 课程主题色：课件呈现（正文/配图/互动课件）按它着色，色板入口在页头。 */
+  theme?: CourseThemeId
+  onThemeChanged?: (theme: CourseThemeId) => void
   quotes: SectionQuotesView | null
   assetNames: Map<string, string>
   error: string | null
@@ -271,6 +278,7 @@ export function ProductionWorkspace({
         <div className="ws-title">
           制作工作区
         </div>
+        <ThemePicker courseId={courseId} theme={theme} onChange={(next) => onThemeChanged?.(next)} />
         <TabsList className="overflow-x-auto">
           {WORKSPACE_TABS.map((item) => (
             <TabsTrigger key={item.key} value={item.key}>
@@ -283,6 +291,7 @@ export function ProductionWorkspace({
       </div>
 
       <div className="ws-body">
+        <div className={`theme-scope theme-${theme}`}>
         {error ? (
           <Alert variant="destructive" className="mb-3.5">
             <AlertDescription>{error}</AlertDescription>
@@ -528,6 +537,7 @@ export function ProductionWorkspace({
             </TabsContent>
           </>
         )}
+        </div>
       </div>
     </Tabs>
   )

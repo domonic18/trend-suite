@@ -31,7 +31,7 @@ export async function getSectionContent(
   courseId: string,
   sectionId: string,
 ): Promise<{ content: SectionContentView }> {
-  await getCourseForUser(user, courseId)
+  const course = await getCourseForUser(user, courseId)
 
   const section = await repo.findSectionContent(courseId, sectionId)
   if (!section) throw notFound('节不存在')
@@ -79,6 +79,7 @@ export async function getSectionContent(
       courseId,
       sectionId,
       title: section.title,
+      theme: course.theme,
       dslVersion: section.dsl_version,
       body: section.body,
       bodyStatus: section.body_status,
