@@ -35,43 +35,77 @@
   margin-left: 24px;
 }
 
-/* 对齐原型 .ot：平行行、hover 才亮操作，不再是卡片 */
-.olrow {
+/* 大纲卡（一行一卡，对齐 ai-presentaions 的编辑交互）：grip 拖拽 +
+   层级徽标 + 行内编辑 + 悬停操作；卡片化（有边界、可拖动的实体感）。 */
+.olcard {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 18px 44px minmax(0, 1fr) auto;
   gap: 2px 8px;
   align-items: center;
-  padding: 6px 6px;
-  border-radius: 7px;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+  background: var(--p-bg);
   font-size: 12.5px;
 }
 
-.olrow:hover {
+.olcard:hover {
+  border-color: var(--p-mut);
+}
+
+.olcard.dragging {
+  opacity: 0.5;
+  border-color: var(--p-pri);
+  z-index: 5;
+}
+
+/* 拖拽手柄（grip）：按下挪 4px 才起拖（PointerSensor activationConstraint） */
+.olcard .grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--p-mut);
+  cursor: grab;
+  touch-action: none;
+}
+
+.olcard .grip:hover {
+  color: var(--p-ink);
   background: var(--p-soft);
 }
 
-.olrow.lv1 {
+.olcard.dragging .grip {
+  cursor: grabbing;
+}
+
+.olcard.lv1 {
+  border-color: var(--p-mut);
+  background: var(--p-soft);
+}
+
+.olcard.lv2 {
   background: none;
 }
 
-.olrow.lv2 {
+.olcard.lv3 {
   background: none;
 }
 
-.olrow.lv3 {
-  margin-left: 24px;
-}
-
-.olrow.err {
+.olcard.err {
+  border-color: var(--p-err);
   background: var(--p-err-soft);
 }
 
-.olrow.err:hover {
-  background: var(--p-err-soft);
+.olcard.err:hover {
+  border-color: var(--p-err);
 }
 
 /* 层级徽标（篇黑底 / 章蓝底 / 课白底，原型同款） */
-.olrow .gh {
+.olcard .gh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -83,22 +117,23 @@
   font: 700 10px var(--p-font-mono);
 }
 
-.olrow.lv1 .gh {
+.olcard.lv1 .gh {
   background: #232b3a;
   color: #fff;
 }
 
-.olrow.lv2 .gh {
+.olcard.lv2 .gh {
   background: var(--p-pri-soft);
   color: var(--p-pri);
 }
 
-.olrow.lv3 .gh {
+.olcard.lv3 .gh {
   border: 1px solid var(--p-line);
   color: var(--p-mut);
   background: var(--p-bg);
 }
 
+/* 折叠箭头（篇/章行内 + 制作台 .pnode 共用，全局样式） */
 .caret {
   width: 10px;
   height: 12px;
@@ -118,7 +153,7 @@
   transition: transform 0.15s;
 }
 
-.olrow .ttl {
+.olcard .ttl {
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -126,22 +161,22 @@
   flex-wrap: wrap;
 }
 
-.olrow .ttl b {
+.olcard .ttl b {
   font-weight: 600;
 }
 
-.olrow .ttl .sc {
+.olcard .ttl .sc {
   font: 600 12px var(--p-font-mono);
   color: var(--p-ink);
 }
 
-.olrow .ttl .dur,
-.olrow .ttl .cnt {
+.olcard .ttl .dur,
+.olcard .ttl .cnt {
   font-size: 11.5px;
   color: var(--p-mut);
 }
 
-.olrow .ttl .gran {
+.olcard .ttl .gran {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -149,7 +184,7 @@
   color: var(--p-mut);
 }
 
-.olrow .ttl .gran input {
+.olcard .ttl .gran input {
   width: 48px;
   padding: 2px 4px;
   border: 1px solid var(--p-line);
@@ -157,19 +192,19 @@
   font-size: 11.5px;
 }
 
-.olrow .acts {
+.olcard .acts {
   display: flex;
   gap: 1px;
   justify-content: flex-end;
   opacity: 0;
 }
 
-.olrow:hover .acts,
-.olrow .acts:focus-within {
+.olcard:hover .acts,
+.olcard .acts:focus-within {
   opacity: 1;
 }
 
-.olrow .acts .btn {
+.olcard .acts .btn {
   width: 20px;
   height: 20px;
   padding: 0;
@@ -181,17 +216,422 @@
   text-align: center;
 }
 
-.olrow .acts .btn:hover:not(:disabled) {
+.olcard .acts .btn:hover:not(:disabled) {
   background: var(--p-soft);
   color: var(--p-ink);
 }
 
-.olrow .acts .btn.danger:hover:not(:disabled) {
+.olcard .acts .btn.danger:hover:not(:disabled) {
   color: var(--p-err);
 }
 
-.olrow .addrow {
-  grid-column: 2 / 4;
+.olcard .addrow {
+  grid-column: 2 / 5;
+}
+
+/* ============================================================
+   大纲生成页（教师端需求 T8 大纲优先交互，仿 ai-presentaions generate 页）：
+   建课点「生成大纲」后的单列页面——主题卡 + 素材卡 + 大纲卡 + 底部确认栏。
+   环境渐变用 color-mix 引 --p-* token（深色主题自动适配）。
+   ============================================================ */
+
+.ogen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background:
+    radial-gradient(1100px 560px at 6% -6%, color-mix(in srgb, var(--p-pri) 9%, transparent) 0%, transparent 55%),
+    radial-gradient(900px 520px at 97% 6%, color-mix(in srgb, var(--p-acc) 7%, transparent) 0%, transparent 50%),
+    radial-gradient(1000px 640px at 50% 112%, color-mix(in srgb, var(--p-pri) 5%, transparent) 0%, transparent 55%);
+}
+
+.ogen-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 22px 4px;
+  font-size: 13px;
+}
+
+.ogen-top b {
+  font-size: 14px;
+}
+
+.ogen-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--p-line);
+  border-radius: 9px;
+  color: var(--p-mut);
+  background: var(--p-bg);
+}
+
+.ogen-back:hover {
+  color: var(--p-ink);
+  border-color: var(--p-mut);
+}
+
+.ogen-steps {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--p-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--p-bg) 72%, transparent);
+}
+
+.ogen-steps span {
+  font-size: 11.5px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  color: var(--p-faint);
+}
+
+.ogen-steps span.on {
+  background: var(--p-pri);
+  color: #fff;
+  font-weight: 600;
+}
+
+.ogen-steps i {
+  color: var(--p-faint);
+  font-style: normal;
+  font-size: 11px;
+}
+
+.ogen-wrap {
+  width: min(880px, 100%);
+  margin: 10px auto 0;
+  padding: 0 20px 128px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ogen-card {
+  border: 1px solid var(--p-line);
+  border-radius: 16px;
+  background: var(--p-bg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--p-ink) 5%, transparent),
+    0 12px 32px -14px color-mix(in srgb, var(--p-ink) 14%, transparent);
+}
+
+.ogen-hd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 20px 0;
+}
+
+.ogen-hd b {
+  font-size: 15px;
+}
+
+.ogen-hd .meta {
+  font-size: 12px;
+  color: var(--p-faint);
+  margin-left: auto;
+}
+
+.ogen-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  flex: none;
+}
+
+.ogen-ico.pri {
+  background: var(--p-pri-soft);
+  color: var(--p-pri);
+}
+
+.ogen-ico.teal {
+  background: var(--p-acc-soft);
+  color: var(--p-acc);
+}
+
+.ogen-ico.slate {
+  background: var(--p-soft);
+  color: var(--p-mut);
+}
+
+.ogen-bd {
+  padding: 13px 20px 18px;
+}
+
+/* 课程主题：只读回显（框出可编辑感）+ 重新生成 */
+.ogen-topic {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--p-pri) 26%, var(--p-line));
+  background: color-mix(in srgb, var(--p-pri-soft) 36%, var(--p-bg));
+  border-radius: 12px;
+  padding: 12px 15px;
+}
+
+.ogen-topic > span {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.55;
+  min-width: 0;
+}
+
+.ogen-regen-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--p-pri-soft);
+  color: var(--p-pri);
+  flex: none;
+}
+
+.ogen-spin {
+  animation: ogen-rot 1.1s linear infinite;
+}
+
+@keyframes ogen-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ogen-sub {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--p-faint);
+  margin-top: 10px;
+}
+
+.ogen-sub i {
+  width: 5px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--p-faint);
+  flex: none;
+}
+
+/* 重新生成的意见输入（可留空）：消息进对话流走打回重起草 */
+.ogen-regen {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.ogen-regen input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  padding: 7px 11px;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+}
+
+/* 参与素材 chips */
+.ogen-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.ogen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--p-line);
+  background: var(--p-soft);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ogen-chip i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--p-pri-soft);
+  color: var(--p-pri);
+  font: 700 9.5px var(--p-font-mono);
+  font-style: normal;
+}
+
+.ogen-chip em {
+  color: var(--p-faint);
+  font-weight: 400;
+  font-style: normal;
+  font-size: 11.5px;
+}
+
+.ogen-chip.add {
+  border-style: dashed;
+  background: transparent;
+  color: var(--p-faint);
+  cursor: pointer;
+}
+
+.ogen-chip.add:hover {
+  border-color: var(--p-pri);
+  color: var(--p-pri);
+}
+
+/* 生成中：脉冲 pill + 进度条（骨架卡在 .skc） */
+.ogen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--p-pri);
+  background: var(--p-pri-soft);
+  border: 1px solid color-mix(in srgb, var(--p-pri) 26%, var(--p-line));
+  border-radius: 999px;
+  padding: 3px 11px;
+}
+
+.ogen-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--p-pri);
+  animation: studio-pulse 1.2s infinite;
+  flex: none;
+}
+
+.ogen-prog {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px 0;
+}
+
+.ogen-prog > div {
+  flex: 1;
+}
+
+.ogen-prog span {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--p-pri);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 拖拽提示 chip（草案态） */
+.drag-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--p-pri);
+  background: var(--p-pri-soft);
+  border: 1px dashed color-mix(in srgb, var(--p-pri) 30%, var(--p-line));
+  border-radius: 8px;
+  padding: 3px 10px;
+}
+
+/* 生成说明（生成中骨架下方） */
+.ogen-callout {
+  margin-top: 10px;
+  border: 1px dashed color-mix(in srgb, var(--p-pri) 30%, var(--p-line));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--p-pri-soft) 55%, var(--p-bg)),
+    var(--p-pri-soft)
+  );
+  color: var(--p-ink);
+  border-radius: 12px;
+  padding: 11px 15px;
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.ogen-callout b {
+  color: var(--p-pri);
+}
+
+/* 空态：选择素材入口 */
+.ogen-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 46px 16px;
+  border: 1.5px dashed var(--p-line);
+  border-radius: 12px;
+}
+
+.ogen-empty .meta {
+  font-size: 11.5px;
+  color: var(--p-faint);
+}
+
+/* 底部确认栏：毛玻璃 + 主按钮（进入 Agent 对话工作区） */
+.ogen-bottom {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 78px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--p-line);
+  background: color-mix(in srgb, var(--p-bg) 80%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.ogen-bottom .hint {
+  font-size: 12px;
+  color: var(--p-faint);
+}
+
+.ogen-cta {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--p-pri) 82%, #fff), var(--p-pri));
+  color: #fff;
+  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--p-pri) 60%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  gap: 8px;
+}
+
+.ogen-cta:hover:not(:disabled) {
+  background: linear-gradient(180deg, var(--p-pri), var(--p-pri-deep));
+  color: #fff;
+}
+
+/* 骨架卡：行高节奏与 .olcard 一致，完成时原位长出不跳版 */
+.skc {
+  display: block;
+  height: 38px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+}
+
+.skc.lv2 {
+  height: 34px;
+}
+
+.skc.lv3 {
+  height: 32px;
+  width: 100%;
 }
 
 /* 行内图标按钮（改名 / 删除 / 存 / 取消） */

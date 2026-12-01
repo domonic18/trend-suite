@@ -14,6 +14,8 @@ export type CoursePhaseInput = {
   assetCount: number
   readyAssetCount: number
   planStatus: 'none' | 'draft' | 'approved'
+  /** 大纲是否已确认（点过「确认大纲，开始制作」）：未确认 → 单列大纲生成页。 */
+  planAcked: boolean
   planVersion: number | null
   chapterCount: number
   lessonCount: number
@@ -94,7 +96,9 @@ function planPhase(input: CoursePhaseInput, materialReady: boolean): CoursePhase
     hint = `方案 v${input.planVersion ?? 1} 已批准`
   } else if (input.planStatus === 'draft') {
     state = 'active'
-    hint = `方案 v${input.planVersion ?? 1} 已起草，待你审阅批准`
+    hint = input.planAcked
+      ? `方案 v${input.planVersion ?? 1} 已确认，在 Agent 对话里批准`
+      : `大纲 v${input.planVersion ?? 1} 已生成，确认后进入 Agent 对话`
   } else {
     state = materialReady ? 'active' : 'todo'
     hint = materialReady
@@ -158,7 +162,12 @@ export function nextActionOf(input: CoursePhaseInput): NextAction {
   if (plan.state !== 'done') {
     return {
       phase: 'plan',
-      label: input.planStatus === 'draft' ? '审阅并批准方案' : '起草课程方案',
+      label:
+        input.planStatus === 'draft'
+          ? input.planAcked
+            ? '审阅并批准方案'
+            : '确认大纲'
+          : '起草课程方案',
       hint: plan.hint,
     }
   }
@@ -197,7 +206,10 @@ export function courseStatusTagOf(input: CoursePhaseInput): StatusTag {
   if (input.assetCount === 0) return { text: '待上传素材', tone: 'gray' }
   if (input.readyAssetCount < input.assetCount) return { text: '素材处理中', tone: 'run' }
   if (input.planStatus === 'none') return { text: '待起草方案', tone: 'gray' }
-  if (input.planStatus === 'draft') return { text: '方案待审阅', tone: 'warn' }
+  if (input.planStatus === 'draft')
+    return input.planAcked
+      ? { text: '方案待审阅', tone: 'warn' }
+      : { text: '大纲待确认', tone: 'warn' }
   if (input.sectionCount === 0) return { text: '待生产', tone: 'run' }
   if (input.doneSectionCount < input.sectionCount) return { text: '生产中', tone: 'run' }
   return { text: '生产完成', tone: 'ok' }

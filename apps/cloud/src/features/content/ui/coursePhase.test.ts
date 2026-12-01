@@ -18,6 +18,7 @@ const EMPTY: CoursePhaseInput = {
   assetCount: 0,
   readyAssetCount: 0,
   planStatus: 'none',
+  planAcked: false,
   planVersion: null,
   chapterCount: 0,
   lessonCount: 0,
@@ -52,12 +53,33 @@ test('素材齐备但无方案：下一步是起草方案', () => {
 })
 
 test('方案草案待审：下一步是批准方案', () => {
-  const state = input({ assetCount: 1, readyAssetCount: 1, planStatus: 'draft', planVersion: 2 })
+  const state = input({
+    assetCount: 1,
+    readyAssetCount: 1,
+    planStatus: 'draft',
+    planAcked: true,
+    planVersion: 2,
+  })
   const next = nextActionOf(state)
   assert.equal(next.phase, 'plan')
   assert.equal(next.label, '审阅并批准方案')
   assert.match(next.hint, /v2/)
   assert.equal(courseStatusTagOf(state).text, '方案待审阅')
+})
+
+test('大纲未确认：下一步是确认大纲，课程卡标「大纲待确认」', () => {
+  const state = input({
+    assetCount: 1,
+    readyAssetCount: 1,
+    planStatus: 'draft',
+    planAcked: false,
+    planVersion: 1,
+  })
+  const next = nextActionOf(state)
+  assert.equal(next.phase, 'plan')
+  assert.equal(next.label, '确认大纲')
+  assert.match(next.hint, /确认后进入 Agent 对话/)
+  assert.equal(courseStatusTagOf(state).text, '大纲待确认')
 })
 
 test('方案已批准但还没起跑：下一步开始生产', () => {

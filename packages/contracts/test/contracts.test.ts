@@ -7,6 +7,8 @@ import {
   createCourseRequest,
   errorBody,
   isWorkbenchRole,
+  courseSummaryView,
+  planAckResponse,
   productionBoardView,
   submitPlanInputRequest,
   processingStep,
@@ -86,4 +88,29 @@ test('productionBoardView：大纲页签的树源（outline）缺省为空数组
     ],
   })
   assert.equal(board.outline[1]?.parentId, 'n1')
+})
+
+
+test('courseSummaryView 带大纲确认位（planAcked）；ack 响应形状', () => {
+  const base = {
+    id: 'crs_0123456789abcdef',
+    title: '总论卷',
+    status: 'draft',
+    ownerId: 'usr_0123456789abcdef',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    assetCount: 1,
+    readyAssetCount: 1,
+    planStatus: 'draft',
+    planVersion: 1,
+    chapterCount: 2,
+    lessonCount: 6,
+    sectionCount: 0,
+    doneSectionCount: 0,
+  }
+  // 缺 planAcked 不能过（必填——课程页的三态分流靠它，静默缺省会走错页面）。
+  assert.equal(courseSummaryView.safeParse(base).success, false)
+  const parsed = courseSummaryView.parse({ ...base, planAcked: false })
+  assert.equal(parsed.planAcked, false)
+  assert.equal(planAckResponse.parse({ acked: true }).acked, true)
 })

@@ -3,6 +3,7 @@
 import {
   courseListResponse,
   createCourseResponse,
+  planAckResponse,
   planResponse,
   planView,
   conceptsResponse,
@@ -67,6 +68,14 @@ export async function tweakPlan(courseId: string, op: TweakPlanRequest): Promise
     body: JSON.stringify(op),
   })
   return planView.parse((data as { plan: unknown }).plan)
+}
+
+/** 确认大纲（大纲生成页的「确认大纲，开始制作」）：置位并给 Agent 交接消息。 */
+export async function ackPlan(courseId: string): Promise<void> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/plan/ack`, {
+    method: 'POST',
+  })
+  planAckResponse.parse(data)
 }
 
 /** 批准后落库的概念与依赖（只读）。 */

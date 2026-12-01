@@ -18,7 +18,7 @@ import { insertAsset } from '@/server/pipeline/repo'
 import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
-import { sendMessage, answerQuestion, stream, stopAgentRun, agentEventsStream } from './service'
+import { ackPlan, sendMessage, answerQuestion, stream, stopAgentRun, agentEventsStream } from './service'
 import { insertMessage, pendingTeacherMessages } from './repo'
 import { writeLiveTurn } from './live'
 
@@ -798,4 +798,63 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
 
   controller.abort()
   await reader.cancel().catch(() => undefined)
+})
+
+
+// ---------------------------------------------------------------- 确认大纲（大纲优先交互，教师端需求 T8）
+
+test('确认大纲：plan_ack_at 幂等置位 + 交接消息进方案线程留痕 + 非属主 403', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('大纲确认课')
+
+  const result = await ackPlan(teacher, courseId)
+  assert.equal(result.acked, true)
+
+  // 置位幂等：重复确认保留首次时间
+  const first = await queryOne<{ plan_ack_at: Date }>(
+    `SELECT plan_ack_at FROM courses WHERE id = $1`,
+    [courseId],
+  )
+  assert.ok(first?.plan_ack_at, '确认后 plan_ack_at 已置位')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  await ackPlan(teacher, courseId)
+  const second = await queryOne<{ plan_ack_at: Date }>(
+    `SELECT plan_ack_at FROM courses WHERE id = $1`,
+    [courseId],
+  )
+  assert.equal(
+    second?.plan_ack_at?.getTime(),
+    first!.plan_ack_at!.getTime(),
+    '重复确认不刷新首次时间',
+  )
+
+  // 交接消息作为教师消息进方案线程（留痕）
+  const threadId = await threadIdOf(courseId)
+  const rows = await query<{ role: string; payload: { text?: string } }>(
+    `SELECT role, payload FROM agent_messages WHERE thread_id = $1 ORDER BY seq DESC LIMIT 2`,
+    [threadId],
+  )
+  assert.ok(
+    rows.some((row) => row.role === 'user' && /大纲已确认/.test(String(row.payload.text))),
+    '确认动作以教师消息落进对话流',
+  )
+
+  // 课程摘要带出 planAcked（列表 SQL 的列）
+  const summaries = await import('@/server/content/repo').then((m) => m.listCourseSummaries(teacher.id))
+  const summary = summaries.find((row) => row.id === courseId)
+  assert.ok(summary?.plan_ack_at, '课程摘要行带 plan_ack_at')
+
+  // 权限：非属主 403
+  const other = await createAccount({
+    username: `laoshi-chat-${randomBytes(4).toString('hex')}`,
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  await assert.rejects(
+    () => ackPlan(other, courseId),
+    (err: unknown) => err instanceof HttpError && err.status === 403,
+  )
+
+  // 消费确认动作入队的会话任务（留一条正常回复），别让它漏进后续用例。
+  script.push({ text: '收到，我来复核方案并向你发起批准确认卡。' })
+  assert.equal(await runWorkerOnce('ack-consumer'), true)
 })

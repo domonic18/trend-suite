@@ -39,6 +39,11 @@ export const courseSummaryView = courseView.extend({
   /** 当前方案状态：没有方案 / 草案 / 已批准。 */
   planStatus: z.enum(['none', 'draft', 'approved']),
   planVersion: z.number().int().nonnegative().nullable(),
+  /**
+   * 大纲是否已确认（教师在大纲生成页点过「确认大纲，开始制作」）：
+   * false = 课程页渲染单列大纲生成页；true = 渲染 Agent 对话工作区。
+   */
+  planAcked: z.boolean(),
   /** 目录里的章数与课时数（取自当前方案的骨架）。 */
   chapterCount: z.number().int().nonnegative(),
   lessonCount: z.number().int().nonnegative(),
@@ -51,9 +56,13 @@ export const createCourseResponse = z.object({ course: courseView })
 
 export const courseListResponse = z.object({ items: z.array(courseSummaryView) })
 
+/** 确认大纲（教师端需求 T8）：确认后进入 Agent 对话工作区。 */
+export const planAckResponse = z.object({ acked: z.boolean() })
+
 export type CreateCourseRequest = z.infer<typeof createCourseRequest>
 export type UpdateCourseRequest = z.infer<typeof updateCourseRequest>
 export type CourseView = z.infer<typeof courseView>
 export type CourseSummaryView = z.infer<typeof courseSummaryView>
 export type CreateCourseResponse = z.infer<typeof createCourseResponse>
 export type CourseListResponse = z.infer<typeof courseListResponse>
+export type PlanAckResponse = z.infer<typeof planAckResponse>
