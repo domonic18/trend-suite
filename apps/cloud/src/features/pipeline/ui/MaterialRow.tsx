@@ -82,7 +82,6 @@ export function MaterialRow(props: {
   const [confirming, setConfirming] = useState<{ title: string; description: string; run: () => void } | null>(null)
 
   const readiness = readinessOf(asset)
-  const processing = readiness === 'queued' || readiness === 'running'
 
   const loadDetail = useCallback(
     async (stage: MediaStage) => {
