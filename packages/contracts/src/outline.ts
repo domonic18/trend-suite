@@ -249,6 +249,76 @@ export function stripOutlineNumbering(title: string): string {
 /** 目录条目（层级 + 标题）——Agent 代拟目录的最小结构。 */
 export type OutlineSection = { level: OutlineLevel; title: string }
 
+// ---------------------------------------------------------------- 分组（呈现层共用）
+
+/** 分组的最小结构：level 收宽到 number——zod 推断的视图（level: number）与
+ * OutlineNode（level: 1|2|3）都天然满足，两边不用互转。 */
+type AnyOutlineNode = { id: string; level: number; parentId: string | null }
+
+/** 目录分组：一篇 → 若干章 → 若干课时。 */
+export type OutlineChapterGroup<T extends AnyOutlineNode = OutlineNode> = {
+  chapter: T
+  lessons: T[]
+}
+
+export type OutlinePartGroup<T extends AnyOutlineNode = OutlineNode> = {
+  /** 篇节点；骨架里出现没有篇的章时为 null。 */
+  part: T | null
+  chapters: OutlineChapterGroup<T>[]
+  /** 找不到归属章的课时（骨架异常时的兜底）。 */
+  loose: T[]
+}
+
+/**
+ * 扁平节点（level + parentId 表层级）→ 篇/章/课时分组，渲染前先归拢成组，
+ * 页面才看得出层级而不是一列平铺。方案页的大纲树与制作台的课时树共用。
+ *
+ * 归拢以 `parentId` 为准：找不到父节点（骨架异常）时落到「无归属」，
+ * 不硬塞给相邻的章。
+ */
+export function buildOutlineTree<T extends AnyOutlineNode>(nodes: T[]): OutlinePartGroup<T>[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const groups: OutlinePartGroup<T>[] = []
+  const groupByPartId = new Map<string, OutlinePartGroup<T>>()
+  const chapterById = new Map<string, OutlineChapterGroup<T>>()
+  let fallback: OutlinePartGroup<T> | null = null
+
+  const ensureFallback = (): OutlinePartGroup<T> => {
+    if (!fallback) {
+      fallback = { part: null, chapters: [], loose: [] }
+      groups.push(fallback)
+    }
+    return fallback
+  }
+
+  for (const node of nodes) {
+    if (node.level === 1) {
+      const group: OutlinePartGroup<T> = { part: node, chapters: [], loose: [] }
+      groups.push(group)
+      groupByPartId.set(node.id, group)
+      fallback = null
+      continue
+    }
+
+    const parent = node.parentId ? byId.get(node.parentId) : undefined
+
+    if (node.level === 2) {
+      const group =
+        (parent && parent.level === 1 ? groupByPartId.get(parent.id) : undefined) ?? ensureFallback()
+      const chapter: OutlineChapterGroup<T> = { chapter: node, lessons: [] }
+      group.chapters.push(chapter)
+      chapterById.set(node.id, chapter)
+      continue
+    }
+
+    const chapter = parent && parent.level === 2 ? chapterById.get(parent.id) : undefined
+    if (chapter) chapter.lessons.push(node)
+    else ensureFallback().loose.push(node)
+  }
+
+  return groups
+}
+
 /** 各层级计数（篇 / 章 / 课时）。 */
 export type OutlineLevelCounts = { parts: number; chapters: number; lessons: number }
 

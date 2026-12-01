@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { idShape } from './ids'
 import { productionSectionStatus, productionTaskStatus } from './enums'
 import { sectionContentBodyStatus } from './content'
+import { outlineNodeView } from './plans'
 
 /**
  * 逐节九步生产引擎（arch/05 §6，教师端需求 T10）：
@@ -71,6 +72,12 @@ export const productionStopView = z.object({
 export const productionBoardView = z.object({
   courseId: z.string().regex(idShape.course),
   sections: z.array(productionSectionRow),
+  /**
+   * 课程目录树（courses.outline 口径：文本优先、jsonb 兜底）：制作台的大纲页签
+   * 按 parentId 归拢成篇/章/课时树——sections 只有叶子节，层级全在这里。
+   * 空数组 = 没有目录树（演示课等），前端回退平铺。
+   */
+  outline: z.array(outlineNodeView).default([]),
   job: productionRunJobView.nullable(),
   /** 停止点：有值 = 当前处于「已停止」状态（成果保留，可继续）。 */
   stop: productionStopView.nullable(),

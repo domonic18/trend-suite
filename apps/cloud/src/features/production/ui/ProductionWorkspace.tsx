@@ -15,6 +15,8 @@ import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import {
   PRODUCTION_STEP_COUNT,
+  buildOutlineTree,
+  type OutlineNodeView,
   type ProductionBoardView,
   type ProductionSectionRow,
   type SectionContentView,
@@ -110,6 +112,96 @@ export function ProductionWorkspace({
   const sections = board?.sections ?? []
   const boardReady = board != null && sections.length > 0
   const runningTask = current?.tasks.find((task) => task.status === 'running') ?? null
+
+  // 大纲页签的树：sections 只有叶子节（标题带章内课时号前缀），篇/章层级
+  // 在 board.outline——按 parentId 归拢成树，脱离树上下文的「1. 2. 1.」序号才读得懂。
+  const outlineNodes = useMemo(() => board?.outline ?? [], [board])
+  const [closedNodes, setClosedNodes] = useState<string[]>([])
+  const outlineGroups = useMemo(() => buildOutlineTree(outlineNodes), [outlineNodes])
+  const sectionByNodeId = useMemo(
+    () => new Map(sections.map((section) => [section.sectionId, section])),
+    [sections],
+  )
+  const outlineNodeIds = useMemo(
+    () => new Set(outlineNodes.map((node) => node.id)),
+    [outlineNodes],
+  )
+  // 目录树覆盖不到的节（演示课直插的 '1-1' 式节号等）：树底下照常平铺，不丢行。
+  const looseSections = useMemo(
+    () => sections.filter((section) => !outlineNodeIds.has(section.sectionId)),
+    [sections, outlineNodeIds],
+  )
+
+  function toggleNode(id: string) {
+    setClosedNodes((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+  }
+
+  function branchStatsOf(lessons: OutlineNodeView[]): string {
+    let complete = 0
+    let total = 0
+    for (const lesson of lessons) {
+      const section = sectionByNodeId.get(lesson.id)
+      if (!section) continue
+      total += 1
+      if (section.status === 'complete') complete += 1
+    }
+    return `${complete}/${total} 节完成`
+  }
+
+  function sectionRow(section: ProductionSectionRow) {
+    const suspended = section.tasks.some(
+      (task) => task.status === 'pending_manual' || task.status === 'failed',
+    )
+    return (
+      <div key={section.sectionId}>
+        <button
+          type="button"
+          className={`tnode ${section.sectionId === currentId ? 'on' : ''}`}
+          onClick={() => onSelectSection(section.sectionId)}
+        >
+          <span className="tt">
+            <b>{section.title}</b>
+            <small>
+              {sectionStateOf(section)} · {section.products}/{PRODUCTION_STEP_COUNT} 步
+            </small>
+            <span className="steps mini" style={{ marginTop: 6 }}>
+              {section.tasks.map((task) => (
+                <span key={task.step} className={`s ${stepClass(task.status)}`} />
+              ))}
+            </span>
+          </span>
+        </button>
+        {suspended ? (
+          <div className="tnode-acts">
+            <Button variant="link" size="sm" onClick={() => onRetry(section.sectionId)}>
+              重试该节
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
+  /** 树上的课时行：有对应节就呈现制作状态，没有（微调后未重批的课时）亮「未进制作」。 */
+  function lessonRow(lesson: OutlineNodeView) {
+    const section = sectionByNodeId.get(lesson.id)
+    return (
+      <div className="pleaf" key={lesson.id}>
+        {section ? (
+          sectionRow(section)
+        ) : (
+          <div className="tnode ghost">
+            <span className="tt">
+              <b>{lesson.title}</b>
+              <small>未进制作</small>
+            </span>
+          </div>
+        )}
+      </div>
+    )
+  }
 
   const doneSteps = sections.reduce((sum, section) => sum + section.products, 0)
   const totalSteps = sections.length * PRODUCTION_STEP_COUNT
@@ -378,42 +470,61 @@ export function ProductionWorkspace({
                   {sections.filter((s) => s.status === 'complete').length}/{sections.length} 完成
                 </span>
               </div>
-              {sections.map((section) => {
-                const suspended = section.tasks.some(
-                  (task) => task.status === 'pending_manual' || task.status === 'failed',
-                )
+              {outlineGroups.map((group, groupIndex) => {
+                const partId = group.part?.id
+                const partTitle = group.part?.title
+                const partClosed = partId ? closedNodes.includes(partId) : false
+                const partLessons = [
+                  ...group.chapters.flatMap(({ lessons }) => lessons),
+                  ...group.loose,
+                ]
                 return (
-                  <div key={section.sectionId}>
-                    <button
-                      type="button"
-                      className={`tnode ${section.sectionId === currentId ? 'on' : ''}`}
-                      onClick={() => onSelectSection(section.sectionId)}
-                    >
-                      <span className="tt">
-                        <b>{section.title}</b>
-                        <small>
-                          {sectionStateOf(section)} · {section.products}/{PRODUCTION_STEP_COUNT} 步
-                        </small>
-                        <span className="steps mini" style={{ marginTop: 6 }}>
-                          {section.tasks.map((task) => (
-                            <span key={task.step} className={`s ${stepClass(task.status)}`} />
-                          ))}
+                  <div className="ptree" key={partId ?? `group-${groupIndex}`}>
+                    {partId ? (
+                      <div className="pnode lvl1">
+                        <button
+                          type="button"
+                          className="caret"
+                          aria-label={partClosed ? '展开' : '折叠'}
+                          aria-expanded={!partClosed}
+                          onClick={() => toggleNode(partId)}
+                        />
+                        <span className="lbl">篇</span>
+                        <span className="ttl">
+                          <b>{partTitle}</b>
+                          <small>{branchStatsOf(partLessons)}</small>
                         </span>
-                      </span>
-                    </button>
-                    {suspended ? (
-                      <div className="tnode-acts">
-                        <Button
-                          variant="link" size="sm"
-                          onClick={() => onRetry(section.sectionId)}
-                        >
-                          重试该节
-                        </Button>
                       </div>
                     ) : null}
+                    {!partClosed
+                      ? group.chapters.map(({ chapter, lessons }) => {
+                          const chapterClosed = closedNodes.includes(chapter.id)
+                          return (
+                            <div className="pchapter" key={chapter.id}>
+                              <div className="pnode lvl2">
+                                <button
+                                  type="button"
+                                  className="caret"
+                                  aria-label={chapterClosed ? '展开' : '折叠'}
+                                  aria-expanded={!chapterClosed}
+                                  onClick={() => toggleNode(chapter.id)}
+                                />
+                                <span className="lbl">章</span>
+                                <span className="ttl">
+                                  <b>{chapter.title}</b>
+                                  <small>{branchStatsOf(lessons)}</small>
+                                </span>
+                              </div>
+                              {!chapterClosed ? lessons.map(lessonRow) : null}
+                            </div>
+                          )
+                        })
+                      : null}
+                    {!partClosed ? group.loose.map(lessonRow) : null}
                   </div>
                 )
               })}
+              {looseSections.map(sectionRow)}
             </TabsContent>
           </>
         )}

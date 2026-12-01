@@ -7,6 +7,7 @@ import {
   createCourseRequest,
   errorBody,
   isWorkbenchRole,
+  productionBoardView,
   submitPlanInputRequest,
   processingStep,
   processingSteps,
@@ -66,4 +67,23 @@ test('加工阶段序列与 arch/05 §3.7 一致（管线会写入的阶段都�
   for (const step of processingSteps) {
     assert.equal(processingStep.parse(step), step)
   }
+})
+
+test('productionBoardView：大纲页签的树源（outline）缺省为空数组', () => {
+  const base = {
+    courseId: 'crs_0123456789abcdef',
+    sections: [],
+    job: null,
+    stop: null,
+  }
+  // 老响应没有 outline 字段也能过（.default([])）——没有目录树的课回退平铺。
+  assert.deepEqual(productionBoardView.parse(base).outline, [])
+  const board = productionBoardView.parse({
+    ...base,
+    outline: [
+      { id: 'n1', title: '第一篇 总论', level: 1, parentId: null },
+      { id: 'n2', title: '第一章 什么是趋势', level: 2, parentId: 'n1' },
+    ],
+  })
+  assert.equal(board.outline[1]?.parentId, 'n1')
 })
