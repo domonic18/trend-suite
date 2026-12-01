@@ -22,11 +22,28 @@ export const updateCourseRequest = z.object({
   title: z.string().min(1, '课程名称必填').max(120, '课程名称最长 120 个字符'),
 })
 
+/**
+ * 课程主题色（教师端需求，仿 ai-presentaions 的主题板）：课件正文、配图卡片、
+ * 预览页背景按主题色呈现；存课程级，预览页与制作台都可切换。
+ */
+export const courseThemeIds = ['classic', 'indigo', 'cyan', 'violet', 'amber', 'rose'] as const
+export const courseThemeId = z.enum(courseThemeIds)
+export const COURSE_THEMES: ReadonlyArray<{ id: (typeof courseThemeIds)[number]; label: string; swatch: string }> = [
+  { id: 'classic', label: '经典蓝', swatch: '#2563eb' },
+  { id: 'indigo', label: '靛青', swatch: '#4f46e5' },
+  { id: 'cyan', label: '青碧', swatch: '#0891b2' },
+  { id: 'violet', label: '紫棠', swatch: '#7c3aed' },
+  { id: 'amber', label: '琥珀', swatch: '#d97706' },
+  { id: 'rose', label: '玫红', swatch: '#e11d48' },
+]
+
 export const courseView = z.object({
   id: z.string().regex(idShape.course),
   title: z.string(),
   status: courseStatus,
   ownerId: z.string(),
+  /** 课件主题色（默认经典蓝）。 */
+  theme: courseThemeId,
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -56,13 +73,20 @@ export const createCourseResponse = z.object({ course: courseView })
 
 export const courseListResponse = z.object({ items: z.array(courseSummaryView) })
 
+/** 切换课程主题色：教师只切自己的课，admin 不限。 */
+export const updateCourseThemeRequest = z.object({ theme: courseThemeId })
+export const updateCourseThemeResponse = z.object({ course: courseView })
+
 /** 确认大纲（教师端需求 T8）：确认后进入 Agent 对话工作区。 */
 export const planAckResponse = z.object({ acked: z.boolean() })
 
 export type CreateCourseRequest = z.infer<typeof createCourseRequest>
 export type UpdateCourseRequest = z.infer<typeof updateCourseRequest>
+export type CourseThemeId = z.infer<typeof courseThemeId>
 export type CourseView = z.infer<typeof courseView>
 export type CourseSummaryView = z.infer<typeof courseSummaryView>
 export type CreateCourseResponse = z.infer<typeof createCourseResponse>
 export type CourseListResponse = z.infer<typeof courseListResponse>
+export type UpdateCourseThemeRequest = z.infer<typeof updateCourseThemeRequest>
+export type UpdateCourseThemeResponse = z.infer<typeof updateCourseThemeResponse>
 export type PlanAckResponse = z.infer<typeof planAckResponse>
