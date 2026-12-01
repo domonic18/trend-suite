@@ -69,6 +69,21 @@ export async function listCourseTitles(courseIds: string[]): Promise<Map<string,
   return map
 }
 
+/** 一批素材各自最早的关键帧 id（首帧缩略图）：DISTINCT ON 一次查齐，不逐素材打库。 */
+export async function listFirstFrameIds(assetIds: string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  if (assetIds.length === 0) return map
+  const rows = await query<{ asset_id: string; id: string }>(
+    `SELECT DISTINCT ON (asset_id) asset_id, id
+     FROM media_frames
+     WHERE asset_id = ANY($1::text[])
+     ORDER BY asset_id, at_ms ASC`,
+    [assetIds],
+  )
+  for (const row of rows) map.set(row.asset_id, row.id)
+  return map
+}
+
 export async function insertAsset(input: {
   id: string
   /** 可空：素材独立上传入库时不挂课程。 */

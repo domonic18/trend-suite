@@ -10,7 +10,7 @@ import { ApiError } from '@/features/lib/http'
 import { usePolling } from '@/features/lib/usePolling'
 import { POLL_MS } from '@/lib/polling'
 import { listAssets } from '../api'
-import { MaterialCard } from './MaterialCard'
+import { MaterialRow } from './MaterialRow'
 import { MaterialUploader } from './MaterialUploader'
 import { readinessOf } from './processing'
 
@@ -99,9 +99,9 @@ export function MaterialLibrary() {
             : '没有匹配的素材。'}
         </div>
       ) : (
-        <div className="matcards">
+        <div className="matrows">
           {visible.map((asset) => (
-            <MaterialCard key={asset.id} asset={asset} onChanged={onChanged} onRemoved={onRemoved} onError={setActionError} />
+            <MaterialRow key={asset.id} asset={asset} onChanged={onChanged} onRemoved={onRemoved} onError={setActionError} />
           ))}
         </div>
       )}

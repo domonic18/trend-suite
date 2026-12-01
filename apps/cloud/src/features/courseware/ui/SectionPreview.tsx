@@ -7,11 +7,12 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { DSL_VERSION, type SectionContentView } from '@trend-suite/contracts'
+import { DSL_VERSION, type CourseThemeId, type SectionContentView } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
 import { getSectionContent } from '../api'
 import { parseDsl } from '@trend-suite/dsl'
 import { DslRenderer } from './DslRenderer'
+import { ThemePicker } from './ThemePicker'
 import { WidgetHost } from './widgets/WidgetHost'
 
 /**
@@ -23,10 +24,14 @@ import { WidgetHost } from './widgets/WidgetHost'
 export function SectionPreview({ courseId, sectionId }: { courseId: string; sectionId: string }) {
   const [content, setContent] = useState<SectionContentView | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** 主题色的本地即时值：选色乐观更新，content 重取后与服务端对齐。 */
+  const [theme, setTheme] = useState<CourseThemeId>('classic')
 
   const load = useCallback(async () => {
     try {
-      setContent(await getSectionContent(courseId, sectionId))
+      const next = await getSectionContent(courseId, sectionId)
+      setContent(next)
+      setTheme(next.theme)
       setError(null)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '正文加载失败')
@@ -70,7 +75,7 @@ export function SectionPreview({ courseId, sectionId }: { courseId: string; sect
   )
 
   return (
-    <div className="doc-wrap">
+    <div className={`doc-wrap theme-scope theme-${theme}`}>
       {error ? <Alert variant="destructive" className="mb-3.5">
       <AlertDescription>{error}</AlertDescription>
     </Alert> : null}
@@ -81,6 +86,7 @@ export function SectionPreview({ courseId, sectionId }: { courseId: string; sect
           {content.caseStocks.length} 案例股 · {content.widgets.length} 课件
         </span>
         <span className="grow" />
+        <ThemePicker courseId={courseId} theme={theme} onChange={setTheme} />
         {content.bodyStatus === 'draft' ? <Badge className="tag ready">正文已产出</Badge> : null}
         {content.bodyStatus === 'rejected' ? <Badge className="tag draft">正文曾被复检拒绝</Badge> : null}
         <Button variant="outline" size="sm" onClick={() => void load()}>

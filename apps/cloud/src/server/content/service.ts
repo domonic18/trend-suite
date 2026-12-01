@@ -1,9 +1,11 @@
 import 'server-only'
 import {
   countOutlineLevels,
+  courseThemeId,
   parseOutlineText,
   type CourseSummaryView,
   type CourseStatus,
+  type CourseThemeId,
   type CourseView,
   type SessionUser,
 } from '@trend-suite/contracts'
@@ -17,6 +19,7 @@ type CourseViewRow = {
   owner_id: string
   title: string
   status: string
+  theme: string
   created_at: Date
   updated_at: Date
 }
@@ -27,6 +30,7 @@ function toCourseView(row: CourseViewRow): CourseView {
     title: row.title,
     status: row.status as CourseStatus,
     ownerId: row.owner_id,
+    theme: courseThemeId.catch('classic').parse(row.theme),
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }
@@ -153,6 +157,18 @@ export async function requireOwnedCourse(user: SessionUser, courseId: string): P
 export async function renameCourse(user: SessionUser, courseId: string, title: string): Promise<CourseView> {
   await getCourseForUser(user, courseId)
   const row = await repo.updateCourseTitle(courseId, title.trim())
+  if (!row) throw notFound('课程不存在')
+  return toCourseView(row)
+}
+
+/** 切换课程主题色：写权限同改名（教师只改自己的课）；未知主题值契约层已挡。 */
+export async function updateCourseTheme(
+  user: SessionUser,
+  courseId: string,
+  theme: CourseThemeId,
+): Promise<CourseView> {
+  await requireOwnedCourse(user, courseId)
+  const row = await repo.updateCourseTheme(courseId, theme)
   if (!row) throw notFound('课程不存在')
   return toCourseView(row)
 }

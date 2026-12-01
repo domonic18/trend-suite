@@ -330,3 +330,39 @@ test('重传失败不会清掉已上传素材的正式位', { skip: skip || (has
 
   assert.ok(existsSync(sourceFile))
 })
+
+test('素材视图带首帧缩略图：有帧非空且取最早帧、无帧为 null', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'caoshi-poster',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '缩略图课')
+  const user = { ...teacher, displayName: teacher.displayName }
+
+  const withFrames = await createAsset(user, {
+    courseId: course.id,
+    fileName: '有帧.mp4',
+    byteSize: 16,
+  })
+  const withoutFrames = await createAsset(user, {
+    courseId: course.id,
+    fileName: '无帧.mp4',
+    byteSize: 16,
+  })
+
+  // 直插两帧（跳过抽帧管线）：首帧应取 at_ms 最早的那张
+  await query(
+    `INSERT INTO media_frames (id, asset_id, at_ms, path)
+     VALUES ('frame-late', $1, 5000, 'frames/late.jpg'), ('frame-early', $1, 0, 'frames/early.jpg')`,
+    [withFrames.asset.id],
+  )
+
+  const items = await listAssets(user, course.id)
+  const withView = items.find((item) => item.id === withFrames.asset.id)
+  const withoutView = items.find((item) => item.id === withoutFrames.asset.id)
+  assert.ok(withView)
+  assert.ok(withoutView)
+  assert.ok(withView.posterUrl?.includes('/frames/frame-early?'), '首帧缩略图指向最早一帧')
+  assert.equal(withoutView.posterUrl, null, '还没抽帧的素材缩略图为 null')
+})

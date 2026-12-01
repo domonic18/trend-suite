@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   PRODUCTION_STEP_COUNT,
+  type CourseThemeId,
   type ProductionBoardView,
   type SectionContentView,
   type SectionQuotesView,
@@ -44,6 +45,8 @@ export function ProductionStudio({
   const [error, setError] = useState<string | null>(null)
   const [syncingQuotes, setSyncingQuotes] = useState(false)
   const [quotesError, setQuotesError] = useState<string | null>(null)
+  /** 课程主题色：课件呈现按它着色；选色乐观更新，content 重取后与服务端对齐。 */
+  const [theme, setTheme] = useState<CourseThemeId>('classic')
   const stream = useAgentStream(courseId, 'production')
 
   const refreshBoard = useCallback(async () => {
@@ -105,7 +108,10 @@ export function ProductionStudio({
     let stale = false
     void getSectionContent(courseId, currentId)
       .then((value) => {
-        if (!stale) setContent(value)
+        if (!stale) {
+          setContent(value)
+          setTheme(value.theme)
+        }
       })
       .catch(() => undefined)
     return () => {
@@ -180,6 +186,8 @@ export function ProductionStudio({
           current={current}
           currentId={currentId}
           content={content}
+          theme={theme}
+          onThemeChanged={setTheme}
           quotes={quotes}
           assetNames={assetNames}
           error={error}

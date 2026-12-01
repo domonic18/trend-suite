@@ -8,6 +8,9 @@ import {
   errorBody,
   isWorkbenchRole,
   courseSummaryView,
+  courseThemeId,
+  courseThemeIds,
+  COURSE_THEMES,
   planAckResponse,
   productionBoardView,
   submitPlanInputRequest,
@@ -91,12 +94,13 @@ test('productionBoardView：大纲页签的树源（outline）缺省为空数组
 })
 
 
-test('courseSummaryView 带大纲确认位（planAcked）；ack 响应形状', () => {
+test('courseSummaryView 带大纲确认位（planAcked）与主题色；ack 响应形状', () => {
   const base = {
     id: 'crs_0123456789abcdef',
     title: '总论卷',
     status: 'draft',
     ownerId: 'usr_0123456789abcdef',
+    theme: 'classic',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     assetCount: 1,
@@ -112,5 +116,17 @@ test('courseSummaryView 带大纲确认位（planAcked）；ack 响应形状', (
   assert.equal(courseSummaryView.safeParse(base).success, false)
   const parsed = courseSummaryView.parse({ ...base, planAcked: false })
   assert.equal(parsed.planAcked, false)
+  assert.equal(parsed.theme, 'classic')
   assert.equal(planAckResponse.parse({ acked: true }).acked, true)
+})
+
+test('courseThemeId 六预置：未知主题拒绝；COURSE_THEMES 与枚举对齐', () => {
+  assert.equal(courseThemeId.safeParse('classic').success, true)
+  assert.equal(courseThemeId.safeParse('rose').success, true)
+  assert.equal(courseThemeId.safeParse('rainbow').success, false)
+  assert.deepEqual(
+    COURSE_THEMES.map((theme) => theme.id),
+    [...courseThemeIds],
+  )
+  assert.equal(new Set(COURSE_THEMES.map((theme) => theme.id)).size, COURSE_THEMES.length)
 })

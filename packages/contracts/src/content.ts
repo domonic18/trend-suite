@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { courseThemeId } from './courses'
 import { idShape } from './ids'
 import { caseStockView } from './market'
 import { figureView } from './figures'
@@ -32,6 +33,8 @@ export const sectionContentView = z.object({
   /** 课程内大纲展示号（如 '1-1'）。 */
   sectionId: z.string().min(1),
   title: z.string(),
+  /** 课程主题色：课件正文、配图卡片与预览页背景按它呈现（课程级，可切换）。 */
+  theme: courseThemeId,
   dslVersion: z.number().int().min(1).nullable(),
   /** 正文 DSL 原文（渲染在客户端现场完成，存渲染后 HTML 反例——arch/06 §10）。 */
   body: z.string().nullable(),

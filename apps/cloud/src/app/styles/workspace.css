@@ -249,13 +249,13 @@
   border-color: color-mix(in srgb, var(--p-err) 35%, var(--p-line));
 }
 
-/* ---------------- 素材卡（教师端需求 T4b：三段独立） ---------------- */
-.matcards {
+/* ---------------- 素材库行式列表（教师端需求 T4b：一行一视频，展开三段） ---------------- */
+.matrows {
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
-.matcard {
+.matrow {
   border: 1px solid var(--p-line);
   border-radius: var(--r-panel);
   background: var(--p-bg);
@@ -263,78 +263,122 @@
   overflow: hidden;
 }
 
-.matcard-h {
-  display: flex;
+.matrow-head {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 170px auto 18px;
   align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  flex-wrap: wrap;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px 10px 10px;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.matcard-h .mh-name {
+.matrow-head:hover {
+  background: var(--p-soft);
+}
+
+.matrow-poster {
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+  background: var(--p-soft);
+  overflow: hidden;
+}
+
+.matrow-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.matrow-poster svg {
+  width: 20px;
+  height: 20px;
+  color: var(--p-faint);
+}
+
+.matrow-info {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
 }
 
-.matcard-h .mh-name b {
-  font-size: 14px;
+.matrow-info b {
+  font-size: 13.5px;
   font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.matcard-h .mh-id {
-  font: 500 11px var(--p-font-mono);
+.matrow-meta {
+  font-size: 11.5px;
   color: var(--p-faint);
 }
 
-.matcard-h .mh-course {
-  font-size: 11.5px;
-  color: var(--p-mut);
-  border: 1px solid var(--p-line);
-  border-radius: 999px;
-  padding: 2px 9px;
-  background: var(--p-soft);
-}
-
-.matcard-h .mh-st {
-  margin-left: auto;
+.matrow-progress {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.matcard-h .mh-meta {
-  font-size: 11.5px;
-  color: var(--p-faint);
+.matrow-pct {
+  min-width: 36px;
+  font: 600 11.5px var(--p-font-mono);
+  color: var(--p-mut);
+  text-align: right;
 }
 
-/* 三段格 */
-.matcard-stages {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+.matrow-chev {
+  width: 18px;
+  height: 18px;
+  color: var(--p-faint);
+  transition: transform 0.15s ease;
+}
+
+.matrow.open .matrow-chev {
+  transform: rotate(180deg);
+}
+
+/* 展开体：失败提示 + 加工流水 + 三段各一行 + 段产物 + 行底动作 */
+.matrow-body {
   border-top: 1px solid var(--p-line);
   background: var(--p-soft);
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
 }
 
-.matcard-stages .mstage {
-  padding: 11px 16px;
-  border-right: 1px solid var(--p-line);
+.matrow-stages {
+  border: 1px solid var(--p-line);
+  border-radius: 9px;
+  background: var(--p-bg);
+  overflow: hidden;
 }
 
-.matcard-stages .mstage:last-child {
-  border-right: none;
-}
-
-.matcard-stages .ms-h {
+.matrow-stage {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 9px;
+  padding: 9px 12px;
   font-size: 12.5px;
-  font-weight: 650;
 }
 
-.matcard-stages .ms-h .dot {
+.matrow-stage + .matrow-stage {
+  border-top: 1px solid var(--p-line);
+}
+
+.matrow-stage .dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -342,56 +386,62 @@
   flex: none;
 }
 
-.matcard-stages .done .ms-h .dot {
+.matrow-stage.done .dot {
   background: var(--p-acc);
 }
 
-.matcard-stages .run .ms-h .dot {
+.matrow-stage.run .dot {
   background: var(--p-pri);
   box-shadow: 0 0 0 3px var(--p-pri-soft);
 }
 
-.matcard-stages .warn .ms-h .dot {
+.matrow-stage.warn .dot {
   background: var(--p-warn);
 }
 
-.matcard-stages .err .ms-h .dot {
+.matrow-stage.err .dot {
   background: var(--p-err);
 }
 
-.matcard-stages .ms-c {
-  font-size: 11.5px;
+.matrow-stage b {
+  flex: none;
+  font-weight: 650;
+}
+
+.matrow-stage .mst-st {
+  min-width: 0;
   color: var(--p-mut);
-  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.matcard-stages .ms-err {
-  font-size: 11.5px;
+.matrow-stage .mst-err {
+  flex: 1;
+  min-width: 0;
   color: var(--p-err);
-  margin-top: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.matcard-stages .ms-a {
+.matrow-stage .mst-a {
   display: flex;
-  gap: 4px;
-  margin-top: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
 }
 
-.matcard-stages .ms-a .btn {
-  font-size: 11px;
-  padding: 2px 7px;
-  height: auto;
-}
-
-/* 展开的结果 */
-.matcard-detail {
-  border-top: 1px dashed var(--p-line);
+/* 展开的三段产物 */
+.matrow-detail {
+  border: 1px dashed var(--p-line);
+  border-radius: 9px;
+  background: var(--p-bg);
   padding: 12px 16px;
-  background: var(--p-soft);
 }
 
-.matcard-detail h4 {
+.matrow-detail h4 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -401,7 +451,7 @@
   font-weight: 700;
 }
 
-.matcard-detail h4:first-child {
+.matrow-detail h4:first-child {
   margin-top: 0;
 }
 
@@ -436,18 +486,15 @@
   font-size: 12px;
 }
 
-/* 卡底动作 */
-.matcard-f {
-  border-top: 1px solid var(--p-line);
-  padding: 11px 16px;
+/* 行底动作（展开体内） */
+.matrow-f {
   display: flex;
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
-  background: var(--p-bg);
 }
 
-.matcard-f .grow {
+.matrow-f .grow {
   flex: 1;
 }
 

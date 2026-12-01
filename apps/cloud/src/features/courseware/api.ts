@@ -4,6 +4,8 @@ import {
   hlsPlaybackResponse,
   sectionContentResponse,
   sectionQuotesResponse,
+  updateCourseThemeResponse,
+  type CourseThemeId,
   type HlsPlayback,
   type SectionContentView,
   type SectionQuotesView,
@@ -37,4 +39,14 @@ export async function getSectionContent(courseId: string, sectionId: string): Pr
 export async function getHlsPlayback(assetId: string): Promise<HlsPlayback> {
   const data = await apiRequest<unknown>(`/v1/admin/content/media-assets/${assetId}/hls`)
   return hlsPlaybackResponse.parse(data).playback
+}
+
+/** 切换课程主题色（预览页与制作台的色板入口）：返回最新课程视图。 */
+export async function updateCourseTheme(courseId: string, theme: CourseThemeId): Promise<CourseThemeId> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/theme`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ theme }),
+  })
+  return updateCourseThemeResponse.parse(data).course.theme
 }

@@ -63,6 +63,8 @@ export const mediaAssetView = z.object({
   jobStatus: jobStatus.nullable(),
   segmentCount: z.number(),
   frameCount: z.number(),
+  /** 首帧缩略图签名地址（关键帧段最早的帧）；还没抽帧时为 null。 */
+  posterUrl: z.string().nullable(),
   /** 三段分析各自的产出与状态。 */
   stages: z.array(mediaAssetStageView),
   createdAt: z.string(),
