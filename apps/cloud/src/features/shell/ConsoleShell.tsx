@@ -71,7 +71,7 @@ export function ConsoleShell({
   nav: ReactNode
   /** 导航之后的附加块（课程切换器）。 */
   navExtra?: ReactNode
-  /** 导航之后的附加链接（运营台入口）。 */
+  /** 侧栏底部 footer 槽（运营台入口等，细分隔线压在版本行上方）。 */
   sidebarExtra?: ReactNode
   crumb: ReactNode
   /** 对话工作台形态：主区通栏全高（WorkbenchSplit 贴顶到底）。 */
@@ -97,7 +97,7 @@ export function ConsoleShell({
           {nav}
           {navExtra}
         </nav>
-        {sidebarExtra}
+        {sidebarExtra ? <footer className="ops-sb-foot">{sidebarExtra}</footer> : null}
         <BuildInfo />
       </aside>
       <div className={chatCenter ? 'wb-col' : undefined}>

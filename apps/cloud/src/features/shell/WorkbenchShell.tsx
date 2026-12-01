@@ -1,12 +1,15 @@
 'use client'
 
 import { usePathname } from 'next/navigation'
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { routes } from '@/lib/routes'
 import { useCourses } from '@/features/content/ui/CoursesProvider'
 import { CourseSwitcher } from '@/features/content/ui/CourseSwitcher'
 import { phaseOfPath, PHASE_LABELS } from '@/features/content/ui/coursePhase'
+import { useSession } from '@/features/accounts/SessionProvider'
 import { ConsoleShell, Crumb, ShellNav } from './ConsoleShell'
+import { isOpsRole } from './ops-role'
 
 /**
  * 工作台外壳：ConsoleShell 的配置（侧栏导航 + 课程切换器 + 运营台入口 + 面包屑）。
@@ -45,6 +48,7 @@ const ICON_OPS = (
 export function WorkbenchShell(props: { children: ReactNode }) {
   const pathname = usePathname()
   const { courses } = useCourses()
+  const { user } = useSession()
 
   const courseId = courseIdOfPath(pathname)
   const onLibrary = pathname.startsWith(routes.workbench.library)
@@ -89,9 +93,12 @@ export function WorkbenchShell(props: { children: ReactNode }) {
         ) : null
       }
       sidebarExtra={
-        <nav className="ops-menu ops-menu--bottom">
-          <ShellNav group="运营" items={[{ key: 'ops', label: '运营控制台', href: routes.ops, icon: ICON_OPS }]} />
-        </nav>
+        user && isOpsRole(user) ? (
+          <Link className="ops-entry" href={routes.ops}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">{ICON_OPS}</svg>
+            运营控制台
+          </Link>
+        ) : null
       }
       crumb={<Crumb items={crumbItems} />}
     >
