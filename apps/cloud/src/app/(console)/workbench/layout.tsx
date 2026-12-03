@@ -1,6 +1,9 @@
+import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { CoursesProvider } from '@/features/content/ui/CoursesProvider'
 import { WorkbenchShell } from '@/features/shell/WorkbenchShell'
+
+export const metadata: Metadata = { title: '生产工作台' }
 
 /**
  * 壳的形态随路径变（课程页是 chat-center 通栏，列表页不是）。壳若被静态

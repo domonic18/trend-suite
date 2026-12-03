@@ -4,8 +4,8 @@ import { THEME_BOOTSTRAP } from '@/features/shell/themeBootstrap'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'trend-suite',
-  description: '趋势套件云端服务',
+  title: { default: '趋势课程', template: '%s · 趋势课程' },
+  description: '把一支授课视频，变成一套完整教材——与制作 Agent 协作的生产工作台。',
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
