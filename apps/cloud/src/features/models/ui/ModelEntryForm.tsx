@@ -16,6 +16,7 @@ import {
 import type { ModelProtocol, ModelPurpose } from '@trend-suite/contracts'
 
 
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -31,6 +32,8 @@ import {
 export const ModelEntryForm = memo(function ModelEntryForm(props: {
   form: EntryForm
   busy: boolean
+  /** 提交失败信息（渲染在表单顶部；成功提示走页面级横幅）。 */
+  error: string | null
   setForm: (next: EntryForm) => void
   onSubmit: (event: React.FormEvent) => void
   onCancel: () => void
@@ -96,11 +99,14 @@ export const ModelEntryForm = memo(function ModelEntryForm(props: {
   }
 
   return (
-    <form
-      className="mb-3.5 rounded-xl border border-line bg-soft px-4 py-3.5"
-      onSubmit={props.onSubmit}
-    >
-      <h4 className="mb-3 text-[14.5px] font-bold">{form.id ? '编辑模型条目' : '新增模型条目'}</h4>
+    <form className="grid" onSubmit={props.onSubmit}>
+      {props.error ? (
+        <div className="mb-3.5">
+          <Alert variant="destructive">
+            <AlertDescription>{props.error}</AlertDescription>
+          </Alert>
+        </div>
+      ) : null}
       <div className="grid gap-x-4 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
         <div className="mb-3.5 grid gap-1.5">
           <Label>名称</Label>

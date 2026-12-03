@@ -109,4 +109,125 @@
   border-top: 1px solid var(--p-line);
   padding-top: 22px;
 }
+/* 子页说明文字（任务模型/ASR 页副标题）与页脚注释 */
+.bind-sub {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: var(--p-mut);
+}
+.settings-note {
+  margin: 10px 2px 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--p-faint);
+}
+/* 主备切换规则提示框（原型 ops-models.html alert-info 形态） */
+.bind-rule {
+  display: flex;
+  gap: 9px;
+  border: 1px solid var(--p-line);
+  border-left: 3px solid var(--p-pri);
+  background: var(--p-pri-soft);
+  border-radius: 9px;
+  padding: 9px 12px;
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--p-mut);
+}
+.bind-rule b {
+  color: var(--p-ink);
+}
+/* 任务模型行式列表：一行一槽位——左任务块、主模型、备用模型、操作 */
+.bind-rows {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--p-bg);
+}
+.bind-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 250px) minmax(210px, 1fr) minmax(210px, 1fr) auto;
+  gap: 14px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--p-line);
+  align-items: start;
+}
+.bind-row:last-child {
+  border-bottom: none;
+}
+.bind-task-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.bind-task-name b {
+  font-size: 13px;
+  color: var(--p-ink);
+}
+.bind-task-desc {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--p-mut);
+}
+.bind-task-key {
+  display: inline-block;
+  margin-top: 4px;
+  font-family: var(--p-font-mono);
+  font-size: 10.5px;
+  color: var(--p-faint);
+  background: var(--p-soft);
+  border: 1px solid var(--p-line);
+  border-radius: 5px;
+  padding: 0 6px;
+}
+.bind-sel {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+}
+.bind-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--p-mut);
+}
+.bind-ops {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  align-content: start;
+}
+.bind-feedback {
+  margin: 0;
+  font-size: 12px;
+  text-align: right;
+}
+.bind-feedback.ok {
+  color: var(--p-acc);
+}
+.bind-feedback.err {
+  color: var(--p-err);
+}
+@media (max-width: 1080px) {
+  .bind-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bind-task {
+    grid-column: 1 / -1;
+  }
+  .bind-ops {
+    grid-column: 1 / -1;
+    justify-items: start;
+  }
+  .bind-feedback {
+    text-align: left;
+  }
+}
 }
