@@ -24,15 +24,17 @@ export default function OpsPage() {
       <Tabs defaultValue="models">
         <header className="settings-head">
           <h1>运营配置</h1>
+          {/* 组切换走分段控件放页头右侧：与内容区的下划线子页签拉开层级
+              （此前两层同样式通栏 tab 叠放，激活项被 flex-1 拉成半页宽） */}
+          <TabsList variant="segment" className="mb-0">
+            <TabsTrigger value="models">
+              <Cpu className="size-4" aria-hidden="true" />模型配置
+            </TabsTrigger>
+            <TabsTrigger value="market">
+              <TrendingUp className="size-4" aria-hidden="true" />行情源
+            </TabsTrigger>
+          </TabsList>
         </header>
-        <TabsList className="mb-[22px]">
-          <TabsTrigger value="models">
-            <Cpu className="size-[17px]" aria-hidden="true" />模型配置
-          </TabsTrigger>
-          <TabsTrigger value="market">
-            <TrendingUp className="size-[17px]" aria-hidden="true" />行情源
-          </TabsTrigger>
-        </TabsList>
         <TabsContent value="models" className="mt-0">
           <OpsModelsPanel canWrite={canWriteOpsConfig(user.role)} />
         </TabsContent>
