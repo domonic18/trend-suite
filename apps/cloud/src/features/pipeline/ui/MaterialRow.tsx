@@ -195,7 +195,7 @@ export function MaterialRow(props: {
         <ChevronDown className="matrow-chev" aria-hidden="true" />
       </button>
 
-      {open ? (
+      {expanded ? (
         <div className="matrow-body">
           {readiness === 'failed' && asset.errorMessage ? (
             <Alert variant="destructive">

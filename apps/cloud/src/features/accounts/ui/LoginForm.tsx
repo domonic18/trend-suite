@@ -40,8 +40,7 @@ export function LoginForm() {
 
   return (
     <form className="max-w-[400px]" onSubmit={onSubmit}>
-      <h1 className="mb-1 text-[21px] font-[650]">登录生产工作台</h1>
-      <p className="mb-6 text-[13.5px] text-mut">浏览器会话 · sessionStorage，不落 Cookie</p>
+      <h1 className="mb-6 text-[21px] font-[650]">登录生产工作台</h1>
 
       {error ? (
         <Alert variant="destructive" className="mb-3.5">
@@ -78,12 +77,6 @@ export function LoginForm() {
       <Button type="submit" className="w-full" disabled={busy}>
         {busy ? '登录中…' : '登录'}
       </Button>
-
-      <p className="mt-[18px] text-[12.5px] leading-[1.9] text-faint">
-        首次使用请联系运营创建 producer 账号；忘记密码由管理员重置。
-        <br />
-        学员入口在官网门户，学员账号看不到本工作台。
-      </p>
     </form>
   )
 }

@@ -1,12 +1,10 @@
 'use client'
 
-import { memo } from 'react'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { ApiError } from '@/features/lib/http'
 import type { ModelEntryView, TaskBindingView } from '@trend-suite/contracts'
 import { saveBinding } from '../api'
 import { PURPOSE_LABELS } from '../providers'
-
 import { TestStatusBadge } from '@/features/lib/TestStatusBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,11 +18,12 @@ import {
 } from '@/components/ui/select'
 
 /**
- * 任务槽位绑定卡（对齐家族 aitech-hub BindingCards/RoleCard 形态）：
- * 一槽一卡，主备下拉纵向对齐；「测试主模型」复用条目测试通道，
- * 结果随条目落库并在卡内徽章内联展示；保存/测试反馈在卡内，不动页面级横幅。
+ * 任务槽位绑定行（原型 ops-models.html「任务模型」页形态）：一行一槽位——
+ * 左任务块（中文名 + 说明文案 + 弱化的英文键），右侧主/备下拉与操作；
+ * 「测试主模型」复用条目测试通道，结果随条目落库并内联徽章展示；
+ * 保存/测试反馈在行内，不动页面级横幅。
  */
-export const ModelBindingCard = memo(function ModelBindingCard(props: {
+export const ModelBindingRow = memo(function ModelBindingRow(props: {
   binding: TaskBindingView
   models: ModelEntryView[]
   canWrite: boolean
@@ -70,18 +69,18 @@ export const ModelBindingCard = memo(function ModelBindingCard(props: {
   const testing = primaryEntry !== null && props.testingIds.has(primaryEntry.id)
 
   return (
-    <div
-      className="rounded-xl border border-line bg-bg px-4 py-3.5"
-      role="group"
-      aria-label={`${props.binding.taskLabel}绑定`}
-    >
-      <div className="flex items-center gap-2 text-sm">
-        <b>{props.binding.taskLabel}</b>
-        <Badge>{PURPOSE_LABELS[props.binding.purpose]}</Badge>
+    <div className="bind-row" role="group" aria-label={`${props.binding.taskLabel}绑定`}>
+      <div className="bind-task">
+        <div className="bind-task-name">
+          <b>{props.binding.taskLabel}</b>
+          <Badge>{PURPOSE_LABELS[props.binding.purpose]}</Badge>
+        </div>
+        <div className="bind-task-desc">{props.binding.description}</div>
+        <code className="bind-task-key">{props.binding.task}</code>
       </div>
-      <div className="mt-1 mb-3 text-xs text-mut">{props.binding.task}</div>
-      <div className="mb-2.5 grid gap-1.5">
-        <Label className="text-[12.5px] text-mut">主模型</Label>
+
+      <div className="bind-sel">
+        <Label className="text-[12px] text-mut">主模型（必选）</Label>
         <Select
           value={primary}
           disabled={!props.canWrite}
@@ -101,9 +100,24 @@ export const ModelBindingCard = memo(function ModelBindingCard(props: {
             ))}
           </SelectContent>
         </Select>
+        <div className="bind-status">
+          <span>连通</span>
+          {primaryEntry ? (
+            <TestStatusBadge
+              testing={testing}
+              result={primaryEntry.lastTestResult}
+              latencyMs={primaryEntry.lastTestLatencyMs}
+              error={primaryEntry.lastTestError}
+              testedAt={primaryEntry.lastTestedAt}
+            />
+          ) : (
+            <span>未选择</span>
+          )}
+        </div>
       </div>
-      <div className="mb-2.5 grid gap-1.5">
-        <Label className="text-[12.5px] text-mut">备用模型</Label>
+
+      <div className="bind-sel">
+        <Label className="text-[12px] text-mut">备用模型（冷却时自动顶上）</Label>
         <Select
           value={backup}
           disabled={!props.canWrite}
@@ -113,7 +127,7 @@ export const ModelBindingCard = memo(function ModelBindingCard(props: {
           }}
         >
           <SelectTrigger className="w-full">
-            <SelectValue placeholder="无备用" />
+            <SelectValue placeholder="不配备用" />
           </SelectTrigger>
           <SelectContent>
             {usable
@@ -126,34 +140,24 @@ export const ModelBindingCard = memo(function ModelBindingCard(props: {
           </SelectContent>
         </Select>
       </div>
-      <div className="flex flex-wrap items-baseline gap-1.5 text-[12.5px] text-mut">
-        <span>主模型连通</span>
-        {primaryEntry ? (
-          <TestStatusBadge
-            testing={testing}
-            result={primaryEntry.lastTestResult}
-            latencyMs={primaryEntry.lastTestLatencyMs}
-            error={primaryEntry.lastTestError}
-            testedAt={primaryEntry.lastTestedAt}
-          />
-        ) : (
-          <span>未选择主模型</span>
-        )}
-      </div>
-      {error ? <p className="mt-1.5 text-[12.5px] text-destructive">{error}</p> : null}
-      {saved && !error ? <p className="mt-1.5 text-[12.5px] text-mut">已保存，下一次任务即生效</p> : null}
+
       {props.canWrite ? (
-        <div className="mt-3 flex justify-end gap-2">
-          <Button
-            variant="outline"
-            disabled={!primary || testing}
-            onClick={() => void props.onTest(primary)}
-          >
-            {testing ? '测试中…' : '测试主模型'}
-          </Button>
-          <Button disabled={busy || !primary} onClick={() => void save()}>
-            {busy ? '保存中…' : '保存'}
-          </Button>
+        <div className="bind-ops">
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!primary || testing}
+              onClick={() => void props.onTest(primary)}
+            >
+              {testing ? '测试中…' : '测试主模型'}
+            </Button>
+            <Button size="sm" disabled={busy || !primary} onClick={() => void save()}>
+              {busy ? '保存中…' : '保存'}
+            </Button>
+          </div>
+          {error ? <p className="bind-feedback err">{error}</p> : null}
+          {saved && !error ? <p className="bind-feedback ok">已保存，下一次任务即生效</p> : null}
         </div>
       ) : null}
     </div>

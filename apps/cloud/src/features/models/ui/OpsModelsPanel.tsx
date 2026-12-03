@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AsrChannelView, ModelEntryView, TaskBindingView } from '@trend-suite/contracts'
 import { Cpu, Plus, Trash2 } from 'lucide-react'
 import { ModelEntryForm } from './ModelEntryForm'
-import { ModelBindingCard } from './ModelBindingCard'
+import { ModelBindingRow } from './ModelBindingRow'
 import { TestStatusBadge } from '@/features/lib/TestStatusBadge'
 import { ApiError } from '@/features/lib/http'
 import {
@@ -30,6 +30,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 
 const EMPTY_FORM: EntryForm = {
@@ -177,19 +179,35 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
 
   return (
     <section>
-      {/* 新增/编辑表单：单一挂载点（此前只在 ASR 区按用途条件渲染，普通条目
+      {/* 新增/编辑走对话框：单一挂载点（此前只在 ASR 区按用途条件渲染，普通条目
           点编辑/新增时 state 变了但无处渲染——「点击没反应」的根因） */}
-      {form ? (
-        <ModelEntryForm
-          form={form}
-          busy={busy}
-          setForm={setForm}
-          onSubmit={submit}
-          onCancel={() => setForm(null)}
-        />
-      ) : null}
+      <Dialog open={form !== null} onOpenChange={(open) => !open && setForm(null)}>
+        <DialogContent className="max-h-[85vh] max-w-[760px] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{form?.id ? '编辑模型条目' : '新增模型条目'}</DialogTitle>
+          </DialogHeader>
+          {form ? (
+            <ModelEntryForm
+              form={form}
+              busy={busy}
+              error={error}
+              setForm={setForm}
+              onSubmit={submit}
+              onCancel={() => setForm(null)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
-      <section className="settings-section">
+      <Tabs defaultValue="entries">
+        <TabsList>
+          <TabsTrigger value="entries">模型条目</TabsTrigger>
+          <TabsTrigger value="bindings">任务模型</TabsTrigger>
+          <TabsTrigger value="asr">ASR 渠道</TabsTrigger>
+        </TabsList>
+
+        {/* ===== 模型条目 ===== */}
+        <TabsContent value="entries" className="mt-4">
           <div className="settings-heading">
             <h3>模型条目</h3>
             {canWrite ? (
@@ -203,6 +221,9 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
             <div className="settings-empty">
               <Cpu className="size-8 text-pri" strokeWidth={1.3} aria-hidden="true" />
               <h4>还没有模型条目</h4>
+              <p className="mb-0 mt-1.5 text-[12.5px]">
+                先在这里新增模型条目，再到「任务模型」页把各槽位绑定到条目。
+              </p>
             </div>
           ) : (
             models.map((entry) => (
@@ -262,27 +283,48 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
               </div>
             ))
           )}
-        </section>
+          <p className="settings-note">
+            连通性测试会真实调用一次（最小请求，需计费）；额度耗尽或连接中断进入冷却，
+            引用该条目的任务自动切备用，冷却结束自动恢复。
+          </p>
+        </TabsContent>
 
-        <section className="settings-section">
-          <div className="card">
-            <div className="mt-3.5 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(280px,1fr))]">
-              {bindings.map((binding) => (
-                <ModelBindingCard
-                  key={binding.task}
-                  binding={binding}
-                  models={models}
-                  canWrite={canWrite}
-                  testingIds={testingIds}
-                  onTest={runTest}
-                  onChanged={refresh}
-                />
-              ))}
+        {/* ===== 任务模型 ===== */}
+        <TabsContent value="bindings" className="mt-4">
+          <div className="settings-heading">
+            <h3>任务模型</h3>
+          </div>
+          <p className="bind-sub">
+            每槽位绑定主模型（必填）与可选备用；备用不可与主模型相同。
+          </p>
+          <div className="bind-rule">
+            <span aria-hidden="true">ⓘ</span>
+            <div>
+              <b>主备切换规则</b>
+              ：主模型额度耗尽或连接中断的冷却期内自动切备用，冷却结束自动恢复；主备皆不可用时任务失败并告警。换绑后当日已生成的产物不会自动重算。
             </div>
           </div>
-        </section>
 
-        <section className="settings-section">
+          <div className="bind-rows">
+            {bindings.map((binding) => (
+              <ModelBindingRow
+                key={binding.task}
+                binding={binding}
+                models={models}
+                canWrite={canWrite}
+                testingIds={testingIds}
+                onTest={runTest}
+                onChanged={refresh}
+              />
+            ))}
+          </div>
+          <p className="settings-note">
+            下拉只列出与槽位用途匹配且启用的条目；主备两次调用均入账用量账本。
+          </p>
+        </TabsContent>
+
+        {/* ===== ASR 渠道 ===== */}
+        <TabsContent value="asr" className="mt-4">
           <div className="settings-heading">
             <h3>ASR 渠道</h3>
             {canWrite ? (
@@ -298,6 +340,7 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
               </Button>
             ) : null}
           </div>
+          <p className="bind-sub">长音频转写与增量转写共用此配置 · 保存即刻生效。</p>
 
           {channel ? (
             <div className="settings-row">
@@ -327,9 +370,10 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
           ) : (
             <div className="empty">ASR 渠道加载中…</div>
           )}
-        </section>
+        </TabsContent>
+      </Tabs>
 
-      {error ? (
+      {error && form === null ? (
         <Alert variant="destructive" className="mb-3.5">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
@@ -364,4 +408,3 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
     </section>
   )
 }
-
