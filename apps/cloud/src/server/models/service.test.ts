@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import {
+  TASK_SLOTS,
   createModelEntry,
   deleteModelEntry,
   getAsrChannel,
@@ -224,8 +225,11 @@ test('任务绑定：主备须含槽位用途（多用途条目可入选），�
   })
   assert.equal(bound.primaryModelId, llmA.id)
   assert.equal(bound.backupModelId, llmB.id)
+  assert.ok(bound.description.length > 0, '槽位带面向运营的说明文案')
 
   const list = await listTaskBindings()
+  assert.equal(list.length, TASK_SLOTS.length)
+  assert.ok(list.every((s) => s.description.length > 0), '全部槽位都有说明文案')
   const slot = list.find((s) => s.task === 'content.section_draft')
   assert.equal(slot?.primaryModelName, 'LLM A')
 

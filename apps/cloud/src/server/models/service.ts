@@ -21,16 +21,22 @@ import { testAsrChannel, testChatModel, testEmbeddingModel, testImageModel } fro
  * 换掉模型密钥等于换掉计费与出流量向，这条口子不交给运营角色。
  */
 
-export const TASK_SLOTS: ReadonlyArray<{ task: string; label: string; purpose: ModelPurpose }> = [
-  { task: 'content.curriculum', label: '课程方案起草', purpose: 'llm' },
-  { task: 'content.case_stocks', label: '案例股清单', purpose: 'llm' },
-  { task: 'content.figure_spec', label: '图示规格', purpose: 'llm' },
-  { task: 'content.widget_spec', label: '课件规格', purpose: 'llm' },
-  { task: 'content.section_draft', label: '节教材起草', purpose: 'llm' },
-  { task: 'rubric_review', label: '节评审', purpose: 'llm' },
-  { task: 'vision.describe', label: '素材理解', purpose: 'vlm' },
-  { task: 'content.figure_generated', label: '装饰图生成', purpose: 'image' },
-  { task: 'student.qa', label: '学员问答', purpose: 'llm' },
+export const TASK_SLOTS: ReadonlyArray<{
+  task: string
+  label: string
+  purpose: ModelPurpose
+  /** 一行说明：这一步在生产流程里做什么（运营台任务模型页展示）。 */
+  description: string
+}> = [
+  { task: 'content.curriculum', label: '课程方案起草', purpose: 'llm', description: '建课第一步：起草课程方案与章节大纲' },
+  { task: 'content.case_stocks', label: '案例股清单', purpose: 'llm', description: '为课程挑选案例股票，供行情图示引用' },
+  { task: 'content.figure_spec', label: '图示规格', purpose: 'llm', description: '生成课件中行情图示的绘制规格' },
+  { task: 'content.widget_spec', label: '课件规格', purpose: 'llm', description: '生成交互课件组件（测验/计算器等）的规格' },
+  { task: 'content.section_draft', label: '节教材起草', purpose: 'llm', description: '撰写每节教材正文，最常调用的槽位' },
+  { task: 'rubric_review', label: '节评审', purpose: 'llm', description: '对成稿教材做评审把关，产出修改意见' },
+  { task: 'vision.describe', label: '素材理解', purpose: 'vlm', description: '素材库视频的理解分析，需视觉模型' },
+  { task: 'content.figure_generated', label: '装饰图生成', purpose: 'image', description: '生成课件装饰配图，需图像生成模型' },
+  { task: 'student.qa', label: '学员问答', purpose: 'llm', description: '回答学员在插件中的提问，按次计费' },
 ]
 
 /** ASR 单条音频时长上限：MiniMax 专有转写接口超过即 400（不截断）。 */
@@ -201,6 +207,7 @@ export async function listTaskBindings(): Promise<TaskBindingView[]> {
     return {
       task: slot.task,
       taskLabel: slot.label,
+      description: slot.description,
       purpose: slot.purpose,
       primaryModelId: primary?.id ?? null,
       primaryModelName: primary?.name ?? null,

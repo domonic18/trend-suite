@@ -73,6 +73,8 @@ export const modelEntryListResponse = z.object({ items: z.array(modelEntryView) 
 export const taskBindingView = z.object({
   task: z.string(),
   taskLabel: z.string(),
+  /** 槽位说明（一行中文，面向运营：这一步在生产流程里做什么、影响什么）。 */
+  description: z.string(),
   purpose: modelPurpose,
   primaryModelId: z.string().nullable(),
   primaryModelName: z.string().nullable(),
