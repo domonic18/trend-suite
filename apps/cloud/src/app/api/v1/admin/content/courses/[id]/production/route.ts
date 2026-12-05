@@ -6,7 +6,7 @@ import { errorResponse, json } from '@/server/lib/http'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-/** GET /v1/admin/content/courses/[id]/production：九步看板（节行 × 9 步格 + job 态）。 */
+/** GET /v1/admin/content/courses/[id]/production：制作看板（节行：状态 + 产物计数 + job 态）。 */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser(req, workbenchRoles)

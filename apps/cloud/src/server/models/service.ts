@@ -34,6 +34,7 @@ export const TASK_SLOTS: ReadonlyArray<{
   { task: 'content.widget_spec', label: '课件规格', purpose: 'llm', description: '生成交互课件组件（测验/计算器等）的规格' },
   { task: 'content.section_draft', label: '节教材起草', purpose: 'llm', description: '撰写每节教材正文，最常调用的槽位' },
   { task: 'rubric_review', label: '节评审', purpose: 'llm', description: '对成稿教材做评审把关，产出修改意见' },
+  { task: 'content.section_agent', label: '节制作 Agent', purpose: 'llm', description: '每节一次 Agent 自主完成全部产物（案例股/图示/课件/正文/评审），生产主力槽位' },
   { task: 'vision.describe', label: '素材理解', purpose: 'vlm', description: '素材库视频的理解分析，需视觉模型' },
   { task: 'content.figure_generated', label: '装饰图生成', purpose: 'image', description: '生成课件装饰配图，需图像生成模型' },
   { task: 'student.qa', label: '学员问答', purpose: 'llm', description: '回答学员在插件中的提问，按次计费' },

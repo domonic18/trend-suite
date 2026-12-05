@@ -18,7 +18,7 @@ export const MIN_MINUTES_PER_LESSON = 8
 export const MAX_POINTS_PER_LESSON = 3
 /** 每课时最少覆盖的教学要点数：低于它说明要点被摊得太薄。 */
 export const MIN_POINTS_PER_LESSON = 1
-/** 课时数绝对上限：九步生产的成本护栏（规模推导之后的兜底，不是目标）。 */
+/** 课时数绝对上限：逐节生产的成本护栏（规模推导之后的兜底，不是目标）。 */
 export const MAX_LESSONS = 40
 /** 目标口径：平均每课时覆盖的要点数。 */
 export const TARGET_POINTS_PER_LESSON = 1.8

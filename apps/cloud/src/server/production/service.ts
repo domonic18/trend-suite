@@ -27,12 +27,11 @@ import {
 import { lastProgressEvent, recordProgressEvent } from '@/server/agent-chat/progress'
 import { ensureCourseThread, insertMessage } from '@/server/agent-chat/repo'
 import * as repo from './repo'
-import { STEP_DEFS, stepDef } from './steps'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 
 /**
- * 九步看板与挂起重试（arch/05 §6）：看板对 producer 本人可读写，
- * admin 兼具 producer 权限（arch/01 角色口径），operator 只读；写动作只动本节待办。
+ * 节级看板与挂起重试（arch/05 §6 节级 Agent）：看板对 producer 本人可读写，
+ * admin 兼具 producer 权限（arch/01 角色口径），operator 只读；写动作只动本节。
  * 停止/继续/重试/同步行情在对话里由 Agent 调用 internal 变体执行（教师意图驱动），
  * 权限已在 sendMessage/answer 时校验；HTTP 端点只剩看板与行情等只读视图。
  */
@@ -50,21 +49,11 @@ export async function getProductionBoard(
 
 /** 看板读取（线程工具复用）：在线程授权语境下调用，不再重复权限校验。 */
 export async function getProductionBoardInternal(courseId: string): Promise<ProductionBoardView> {
-  const [sections, tasks, job, planInput] = await Promise.all([
+  const [sections, job, planInput] = await Promise.all([
     repo.listSections(courseId),
-    repo.listTasks(courseId),
     findJobByCourse({ courseId, kind: JOB_KIND.productionRun }),
     findCoursePlanInput(courseId),
   ])
-  const tasksBySection = new Map<string, Map<number, repo.ProductionTaskRow>>()
-  for (const task of tasks) {
-    let byStep = tasksBySection.get(task.section_id)
-    if (!byStep) {
-      byStep = new Map()
-      tasksBySection.set(task.section_id, byStep)
-    }
-    byStep.set(task.step, task)
-  }
   const stopState = await stopStateOf(courseId, job)
   // 大纲页签的树源：sections 只有叶子节（节标题还带章内课时号前缀），
   // 篇/章层级全在课程目录里——与起草/微调同一份解析口径（文本优先、jsonb 兜底）。
@@ -72,33 +61,20 @@ export async function getProductionBoardInternal(courseId: string): Promise<Prod
   const board: ProductionBoardView = {
     courseId,
     outline,
-    sections: sections.map((section) => {
-      const byStep = tasksBySection.get(section.section_id) ?? new Map()
-      const taskViews = STEP_DEFS.flatMap((def) => {
-        const task = byStep.get(def.n)
-        if (!task) return []
-        return [
-          {
-            step: def.n,
-            key: def.key,
-            label: def.label,
-            status: task.status,
-            attempts: task.attempts,
-            lastError: task.last_error,
-            updatedAt: task.updated_at.toISOString(),
-          },
-        ]
-      })
-      return {
+    sections: await Promise.all(
+      sections.map(async (section) => ({
         sectionId: section.section_id,
         title: section.title,
         order: section.sort_order,
         status: section.status,
-        products: taskViews.filter((t) => t.status === 'done').length,
+        runStatus: section.run_status,
+        runAttempts: section.run_attempts,
+        runLastError: section.run_last_error,
         bodyStatus: section.body_status,
-        tasks: taskViews,
-      }
-    }),
+        counts: await repo.sectionProductCounts(courseId, section.section_id),
+        reviewVerdict: repo.reviewVerdictOf(section),
+      })),
+    ),
     job: job
       ? {
           id: job.id,
@@ -119,9 +95,8 @@ export async function getProductionBoardInternal(courseId: string): Promise<Prod
  * 课程级互斥（arch/05 §6）：本课制作任务在跑时不动节状态。
  *
  * runner 的待产节是**一次性快照**（job 起点读一次）——运行中把节翻回 pending
- * 没人捡，任务收口后这节永远没人做；再点重试也救不回来（步已是 pending，
- * 不可重置）。所以互斥放在课程级：同一课只允许一个制作任务，改节状态必须
- * 等它跑完。
+ * 没人捡，任务收口后这节永远没人做；再点重试也救不回来。所以互斥放在课程级：
+ * 同一课只允许一个制作任务，改节状态必须等它跑完。
  */
 async function assertCourseProductionIdle(courseId: string): Promise<void> {
   const job = await findActiveJobByCourse({ courseId, kind: JOB_KIND.productionRun })
@@ -131,8 +106,8 @@ async function assertCourseProductionIdle(courseId: string): Promise<void> {
 }
 
 /**
- * 节重试（线程工具复用）：重置挂起/失败步并重投 job。
- * 课程级互斥；没有可重试的步抛 409（无副作用——节状态不动）。
+ * 节重试（线程工具复用）：挂起节回 pending（attempts 清零、原因清空）并重投 job。
+ * 课程级互斥；节不在挂起态抛 409（无副作用——节状态不动）。
  */
 export async function retryProductionSectionInternal(
   courseId: string,
@@ -141,14 +116,14 @@ export async function retryProductionSectionInternal(
   const section = await repo.findSection(courseId, sectionId)
   if (!section) throw notFound('节不存在')
   await assertCourseProductionIdle(courseId)
-  const reset = await repo.retrySection(courseId, sectionId)
-  if (reset === 0) {
-    throw new HttpError(409, 'production_not_retryable', '该节没有可重试的挂起/失败步')
+  const reset = await repo.retrySectionRun(courseId, sectionId)
+  if (!reset) {
+    throw new HttpError(409, 'production_not_retryable', '该节不在挂起态，无需重试')
   }
   await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await recordProgressEvent(courseId, 'production', {
     kind: AGENT_EVENT_KIND.sectionRetried,
-    detail: `「${section.title}」已重置挂起/失败步并重新排队制作。`,
+    detail: `「${section.title}」已重新排队制作（从本节重跑，已落库产物会被覆盖更新）。`,
     level: 'info',
     extra: { sectionId },
   })
@@ -170,40 +145,16 @@ export async function getSectionQuotes(
 }
 
 /**
- * 重新同步行情（对话动作）：只重置步骤 2/3 再重投 job——案例股（步骤 1，LLM 付费步）不重跑。
- * 课程级互斥（在跑时不动节状态）；没有可重置的行情步也 409，且不留副作用。
- */
-export async function resyncProductionQuotesInternal(
-  courseId: string,
-  sectionId: string,
-): Promise<void> {
-  const section = await repo.findSection(courseId, sectionId)
-  if (!section) throw notFound('节不存在')
-  await assertCourseProductionIdle(courseId)
-  const reset = await repo.resyncQuoteSteps(courseId, sectionId)
-  if (reset === 0) {
-    throw new HttpError(409, 'production_not_retryable', '行情步尚未产出，无可重新同步的内容')
-  }
-  await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
-  await recordProgressEvent(courseId, 'production', {
-    kind: AGENT_EVENT_KIND.quotesResynced,
-    detail: `「${section.title}」的案例股行情已重新排队同步（案例股不重跑）。`,
-    level: 'info',
-    extra: { sectionId },
-  })
-}
-
-/**
  * 直连同步行情（教师端需求 T21）：右栏 K 线页签的「同步行情」直接拉行情源，
  * 不经 Agent 工作流。
  *
- * 执行点与九步第 2 步同源（`syncQuotesForSection`）——差别只是不经任务队列重投：
- * 教师当场拿到 bars，K 线立刻重画。仍要留痕进对话流（quotes_resynced 事件），
- * 右栏直连也走同一条变更叙事。
+ * 执行点与节内 write_case_stocks 落库后的自动同步同源（`syncQuotesForSection`）
+ * ——差别只是不排队：教师当场拿到 bars，K 线立刻重画。仍要留痕进对话流
+ * （quotes_resynced 事件），右栏直连也走同一条变更叙事。
  *
- * **不设课程级互斥**：重投式 resync 要翻节状态（与 runner 抢同一节），直连取数
- * 不改节与步状态，只按 (code, period, trade_date) 幂等 upsert 行情缓存——与 runner
- * 同时写也是同一份源数据，不会漂移。教师在制作中想看 K 线，不该被挡在门外。
+ * **不设课程级互斥**：直连取数不改节运行状态，只按 (code, period, trade_date)
+ * 幂等 upsert 行情缓存——与 runner 同时写也是同一份源数据，不会漂移。
+ * 教师在制作中想看 K 线，不该被挡在门外。
  *
  * 源不可用 ≠ 失败：逐股记 unavailable、不写 bar、已采到的真实缓存保留，绝不编造。
  */
@@ -250,10 +201,10 @@ export async function syncSectionQuotes(
 // ---------------------------------------------------------------- 停止 / 继续（教师端需求 T21，对话动作）
 
 /**
- * 停止制作（教师端需求 T21）：**步边界**安全中止。
+ * 停止制作（教师端需求 T21）：**工具边界**安全中止。
  *
- * 当前步跑完才停——步内产物不丢；已完成的步成果保留；回灌预算（attempts）不清零，
- * 教师改完内容继续时，重跑的是没做完的步，不重跑已完成的步。
+ * 在途工具落定即停——工具产物要么已落库要么没动笔，不会有半成品；已完成产物
+ * 保留。被停节回 pending，继续时整节重跑、产物覆盖更新。
  */
 export async function stopProductionInternal(courseId: string): Promise<ProductionStopView> {
   const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
@@ -265,41 +216,33 @@ export async function stopProductionInternal(courseId: string): Promise<Producti
     // 还没开跑：直接取消 job，没有任何产物需要保留。
     await cancelJob(job.id)
   } else {
-    // 在跑：置取消请求，runner 在步边界读到后安全中止。
+    // 在跑：置取消请求，runner 在工具边界读到后安全中止。
     await requestCancel(job.id)
   }
   await recordProgressEvent(courseId, 'production', {
     kind: AGENT_EVENT_KIND.productionStopped,
-    detail: point.step
-      ? `已停止：${point.sectionTitle ?? ''}停在第 ${point.step} 步「${point.stepLabel ?? ''}」——已完成的步成果保留，改完可继续`
-      : '已停止：尚未开跑，已停止',
+    detail: point.sectionId
+      ? `已停止：${point.sectionTitle ?? ''}制作中止——已落库的产物保留，改完可继续`
+      : '已停止：本轮尚未有节在跑',
     level: 'info',
     extra: {
       sectionId: point.sectionId,
       sectionTitle: point.sectionTitle,
-      step: point.step,
-      stepKey: point.stepKey,
-      stepLabel: point.stepLabel,
     },
   })
-  // 停止后确认卡接续（需求 T21）：三个选项里「继续/重做」绑定确定性动作，
-  // 由答案处理器执行，不经模型——与方案批准同一红线。
+  // 停止后确认卡接续（需求 T21）：「继续」绑定确定性动作，由答案处理器执行，
+  // 不经模型——与方案批准同一红线。被停节已回 pending，「继续」即从本节重做，
+  // 不再单设「放弃本节重做」选项。
   if (point.sectionId) {
     const thread = await ensureCourseThread(courseId, 'production')
     if (thread) {
       await insertMessage(thread.id, 'question', {
         source: 'server',
         question: {
-          text: `已停在「${point.sectionTitle ?? ''}」第 ${point.step ?? '?'} 步「${point.stepLabel ?? ''}」。接下来怎么处理？`,
+          text: `已停在「${point.sectionTitle ?? ''}」。接下来怎么处理？`,
           options: [
-            { label: '改完继续制作', description: '我先调整内容，之后从停下的步接着跑', action: AGENT_BOUND_ACTION.resumeProduction },
+            { label: '改完继续制作', description: '我先调整内容，之后接着跑其余节', action: AGENT_BOUND_ACTION.resumeProduction },
             { label: '先去调整内容', description: '暂不继续，稍后在对话里吩咐「继续制作」' },
-            {
-              label: '放弃本节重做',
-              description: '重置该节失败/挂起的步，重新排队制作',
-              action: AGENT_BOUND_ACTION.retrySection,
-              sectionId: point.sectionId,
-            },
           ],
           answeredIndex: null,
         },
@@ -310,21 +253,18 @@ export async function stopProductionInternal(courseId: string): Promise<Producti
     stopped: true,
     sectionId: point.sectionId,
     sectionTitle: point.sectionTitle,
-    step: point.step,
-    stepKey: point.stepKey,
-    stepLabel: point.stepLabel,
     at: new Date().toISOString(),
   })
 }
 
 /**
- * 继续制作：接着停下的地方跑，已完成的步不重跑。
+ * 继续制作：接着停下的地方跑（待产节从本节重做，产物覆盖更新）。
  *
  * 三种落点：
  * ① 没有活跃 job（已停完）→ 新入队一个 job（终态 job 不复活）。
- * ② job 在跑但**停止请求还没被 worker 读到**（正走在步边界）→ 撤销停止请求，
+ * ② job 在跑但**停止请求还没被 worker 读到**（正走在工具边界）→ 撤销停止请求，
  *    同一个 job 继续跑。不新建 job：同一课的活跃 job 有唯一索引，
- *    新 worker 起来还会重置孤儿 running 步，可能与旧 worker 抢同一步。
+ *    新 worker 起来还会重置孤儿 running 节，可能与旧 worker 抢同一节。
  * ③ job 确实在跑 → 409（继续无意义）。
  */
 export async function resumeProductionInternal(courseId: string): Promise<void> {
@@ -340,7 +280,7 @@ export async function resumeProductionInternal(courseId: string): Promise<void> 
   await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await recordProgressEvent(courseId, 'production', {
     kind: AGENT_EVENT_KIND.productionResumed,
-    detail: '继续制作：从停下的地方接着跑，已完成的步不重跑。',
+    detail: '继续制作：待产节接着跑，已完成节不重跑。',
     level: 'info',
   })
 }
@@ -350,34 +290,21 @@ export async function resumeProductionInternal(courseId: string): Promise<void> 
 type StopPoint = {
   sectionId: string | null
   sectionTitle: string | null
-  step: number | null
-  stepKey: string | null
-  stepLabel: string | null
 }
 
-/** 当前正在跑的那一步（停在哪）：没有 running 步 = 还没开跑或已停在步边界。 */
+/** 当前正在跑的那节（停在哪）：没有 running 节 = 还没开跑或已停在工具边界。 */
 async function stopPointOf(courseId: string): Promise<StopPoint> {
-  const running = await repo.listRunningTasks(courseId)
-  const task = running[0]
-  if (!task) {
-    return { sectionId: null, sectionTitle: null, step: null, stepKey: null, stepLabel: null }
-  }
-  const section = await repo.findSection(courseId, task.section_id)
-  const def = stepDef(task.step)
-  return {
-    sectionId: task.section_id,
-    sectionTitle: section?.title ?? null,
-    step: task.step,
-    stepKey: def.key,
-    stepLabel: def.label,
-  }
+  const running = await repo.listRunningSections(courseId)
+  const section = running[0]
+  if (!section) return { sectionId: null, sectionTitle: null }
+  return { sectionId: section.section_id, sectionTitle: section.title }
 }
 
 /**
  * 当前是否处于「已停止」状态。
  *
  * 口径：**没有在跑/排队的 job**，且线程里最后一条控制事件是「停止」→ 已停止（可继续）。
- * 取消请求已下达但 runner 还没走到步边界的这一小段时间里，也算「已停止」——
+ * 取消请求已下达但 runner 还没走到工具边界的这一小段时间里，也算「已停止」——
  * 否则按钮刚点完，界面又跳回「正在执行」，教师会以为没点上。
  */
 async function stopStateOf(
@@ -403,9 +330,6 @@ async function stopStateOf(
     stopped: true,
     sectionId: typeof payload.sectionId === 'string' ? payload.sectionId : null,
     sectionTitle: typeof payload.sectionTitle === 'string' ? payload.sectionTitle : null,
-    step: typeof payload.step === 'number' ? payload.step : null,
-    stepKey: typeof payload.stepKey === 'string' ? payload.stepKey : null,
-    stepLabel: typeof payload.stepLabel === 'string' ? payload.stepLabel : null,
     at: event.createdAt.toISOString(),
   })
   return { stopped: true, stop }

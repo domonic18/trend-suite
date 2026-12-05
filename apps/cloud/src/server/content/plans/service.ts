@@ -45,7 +45,7 @@ import * as repo from './repo'
 
 export type PlanActor = SessionUser
 
-/** 九步粒度 = 目录叶子节点（无子节点的节点即一节；篇/卷整卷无分节时它自己就是节）。 */
+/** 生产粒度 = 目录叶子节点（无子节点的节点即一节；篇/卷整卷无分节时它自己就是节）。 */
 function leafSectionNodes(nodes: { id: string; title: string; parentId: string | null }[]): {
   id: string
   title: string
@@ -280,7 +280,7 @@ export async function approvePlan(actor: PlanActor, courseId: string): Promise<P
   }
 
   const conceptMap = content.conceptMap
-  // 九步生产播种：目录叶子节点 = 节（arch/05 §6 粒度），批准事务内幂等预插。
+  // 逐节生产播种：目录叶子节点 = 节（arch/05 §6 粒度），批准事务内幂等预插。
   const leafNodes = leafSectionNodes(content.skeleton.nodes)
   await withTransaction(async (tx) => {
     // 概念落库沿用草案 id（cpt_），保证后续微调 add_alias 能同步更新。

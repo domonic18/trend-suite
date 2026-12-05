@@ -4,10 +4,10 @@ import type { AgentEventKind, AgentPhase } from '@trend-suite/contracts'
 import { ensureCourseThread, insertMessage } from './repo'
 
 /**
- * 制作进度入对话流（arch/08 §4）：九步引擎的步/模型调用事实与停止/继续动作
- * 都以 event 角色写进 production 线程，替代旧的 production_events 表。
+ * 制作进度入对话流（arch/08 §4）：节级生产引擎的节事实与模型调用聚合、
+ * 停止/继续动作都以 event 角色写进 production 线程，替代旧的 production_events 表。
  * 线程不存在时以课程属主名义补建——教师打开制作台即能看到完整留痕。
- * 纪律不变：只记事实（步状态、模型、耗时、token、控制动作），不记模型措辞。
+ * 纪律不变：只记事实（节状态、模型、耗时、token、控制动作），不记模型措辞。
  */
 
 /** 系统事实入对话流；课程不存在（线程建不了）则静默跳过。extra 供服务端查询，契约读取时剥离。 */
@@ -29,17 +29,6 @@ export async function recordProgressEvent(
     level: event.level ?? 'info',
     ...(event.extra ?? {}),
   })
-}
-
-/** 带标题的 TODO 卡入对话流（九步引擎的逐节任务清单）；线程建不了则静默跳过。 */
-export async function recordProgressTodo(
-  courseId: string,
-  phase: AgentPhase,
-  todo: { title: string; items: { content: string; status: 'pending' | 'doing' | 'done' }[] },
-): Promise<void> {
-  const thread = await ensureCourseThread(courseId, phase)
-  if (!thread) return
-  await insertMessage(thread.id, 'todo', { title: todo.title, items: todo.items })
 }
 
 type ProgressEventRow = { payload: Record<string, unknown>; created_at: Date }

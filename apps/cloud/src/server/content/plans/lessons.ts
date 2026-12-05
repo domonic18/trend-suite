@@ -31,7 +31,7 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 
 /**
  * 课时对应的目录节点：有三级节点就用三级；
- * 教师只给了篇/章（没有课时级）时用叶子节点——叶子即九步生产的一节。
+ * 教师只给了篇/章（没有课时级）时用叶子节点——叶子即逐节生产的一节。
  */
 export function lessonNodesOf(outline: CourseOutlineView): CourseOutlineView['nodes'] {
   const level3 = outline.nodes.filter((node) => node.level === 3)
