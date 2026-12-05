@@ -40,16 +40,16 @@ import {
 } from '@/server/production/stream-parse'
 
 /**
- * 生产九步的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
+ * 节级生产的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
  * 我们的 HTTP 调用——密钥不出服务边界、逐次落 ai_runs/ai_usage_events。
  * deepagents 只见到一个会 bindTools 的 chat model；工具 schema 由 langchain 的
  * convertToOpenAITool 归一（zod v3/v4 皆收），双协议 wire 各自序列化。
  */
 
-/** 通道的默认调用超时；各步的真实超时由 steps.ts 的 stepTimeoutMs 给。 */
+/** 通道的默认调用超时；节级 Agent 的真实超时由 limits.ts 的 SECTION_LLM_TIMEOUT_MS 给。 */
 export const DEFAULT_CALL_TIMEOUT_MS = 120_000
 const CALL_TEMPERATURE = 0.2
-/** 通道的默认输出预算；各步的真实预算由 steps.ts 的 stepMaxTokens 给。 */
+/** 通道的默认输出预算；节级 Agent 的真实预算由 limits.ts 的 SECTION_LLM_MAX_TOKENS 给。 */
 export const DEFAULT_MAX_TOKENS = 4096
 /** 可重试失败后的条目冷却：主模型连续失败时备模型顶上（arch/07 §9）。 */
 const COOLDOWN_MS = 60_000
@@ -70,7 +70,7 @@ export type TrendChatModelFields = {
    * 是否走流式（arch/08 §3）：**默认关**。
    *
    * 只有 Agent 对话这条线要流式（正文分片、思考分片、工具调用进行中）。
-   * 生产九步要的是一次性 JSON 产物，开着流式只会多一层分片合并的故障面。
+   * 节级生产要的是一次性 JSON 产物，开着流式只会多一层分片合并的故障面。
    */
   streaming?: boolean
   /** 测试注入：替换 fetch（协议往返单测不打真实网络）。 */
@@ -492,7 +492,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     runManager?: CallbackManagerForLLMRun,
   ): AsyncGenerator<ChatGenerationChunk> {
     if (!this.streaming) {
-      // 非流式通道（生产九步）：退化成一次性结果，行为与 _generate 一致。
+      // 非流式通道（节级生产）：退化成一次性结果，行为与 _generate 一致。
       const result = await this._generate(messages, options)
       const generation = result.generations[0]
       if (!generation) return
