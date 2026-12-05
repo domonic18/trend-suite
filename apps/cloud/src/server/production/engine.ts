@@ -44,15 +44,25 @@ export async function executeStep(task: ProductionTaskRow, section: SectionRow):
   // 步开始即入对话流：教师端制作台据此看到「Agent 正在做什么」。
   await recordStepEvent(task, section.title, 'running')
   await recordSectionTodo(task, section.title)
+  let summary: string | undefined
   try {
-    output = await runStepBody(task, section, def)
+    const result = await runStepBody(task, section, def)
+    output = result.output
+    summary = result.summary
   } finally {
     // 模型调用记成事实行：只记模型、耗时、token，不记模型措辞。
     await recordToolEvents(task, def, section.title)
   }
   await completeStep(task, output)
-  await recordStepEvent(task, section.title, 'done')
+  // done 带产物摘要：教师看得懂「这步产出了什么」，不用去猜一行「完成」。
+  await recordStepEvent(task, section.title, 'done', summary)
   await recordSectionTodo(task, section.title)
+}
+
+type StepBodyResult = {
+  output?: Record<string, unknown> | undefined
+  /** 教师口径的产物摘要（拼进 done 事件 detail）；pure 步不带。 */
+  summary?: string | undefined
 }
 
 /** 单步执行体（产物产出 + 复检），失败抛错由调用方走回灌。 */
@@ -60,59 +70,84 @@ async function runStepBody(
   task: ProductionTaskRow,
   section: SectionRow,
   def: StepDef,
-): Promise<Record<string, unknown> | undefined> {
+): Promise<StepBodyResult> {
   let output: Record<string, unknown> | undefined
+  let summary: string | undefined
   if (def.kind === 'pure') {
     // pure 步产物按步骤键入 checkpoint（读回步按键取前置产物）。
     output = { [def.key]: await runPureStep(def.key, task) }
-  } else if (def.key === 'replay_widget' && !(await replayMarketAvailable(task.course_id, task.section_id))) {
+    return { output }
+  }
+  if (def.key === 'replay_widget' && !(await replayMarketAvailable(task.course_id, task.section_id))) {
     // 降级（arch/06 §5.4）：行情源不可用 → 不产回放课件，步照常 done。
     // 正文步据此不写 :::replay（步骤 6 的提示里没有可用 code）。
-    output = { replay_widget: { skipped: '行情源不可用，本节无回放课件' } }
-  } else {
-    // 第 6 步要知道本节有没有已落库的回放课件（决定正文能否写 :::replay）。
-    const replayCodes = def.key === 'section_draft' ? await replayCodesOf(task) : []
-    await runStepAgent({ task, section, replayCodes })
-    const checkpoint = await getTaskCheckpoint(task.id)
-    if (def.key === 'case_stocks') {
-      // 云端复检 + 落库（arch/06 §5.1）：结构性违例抛错走回灌，与源不可用区分。
-      await persistCaseStocks(task.course_id, task.section_id, checkpoint?.[def.key])
-    } else if (def.key === 'figure_spec') {
-      // 图示复检 + 三路落库（arch/05 §8）：配额越界/证据不接地抛错回灌（验收③）。
-      const product = checkpoint?.[def.key] as { figures?: unknown } | undefined
-      const result = await persistFigures({
-        courseId: task.course_id,
-        sectionId: task.section_id,
-        specs: (Array.isArray(product?.figures) ? product.figures : []) as FigureSpec[],
-      })
-      if (result.issues.length > 0) {
-        throw new Error(formatIssues('图示复检拒绝', result.issues))
-      }
-    } else if (def.key === 'replay_widget' || def.key === 'widgets') {
-      // 课件复检 + 落库（arch/06 §9/§11）：断言不成立 → 一行不落，回灌重写。
-      const product = checkpoint?.[def.key] as { widgets?: unknown } | undefined
-      const result = await persistWidgets({
-        courseId: task.course_id,
-        sectionId: task.section_id,
-        drafts: Array.isArray(product?.widgets) ? product.widgets : [],
-        mode: def.key === 'replay_widget' ? 'replay' : 'batch',
-      })
-      if (result.issues.length > 0) {
-        throw new Error(
-          formatWidgetIssues(def.key === 'replay_widget' ? '回放课件复检拒绝' : '课件复检拒绝', result.issues),
-        )
-      }
-      output = { [def.key]: { persisted: result.persisted, notes: result.notes } }
-    } else if (def.key === 'section_draft') {
-      // 正文复检（arch/06 §2.4）：语法 → 语义全表 → 通过才写 sections.body（验收④）。
-      const product = checkpoint?.[def.key] as { markdown?: unknown } | undefined
-      if (typeof product?.markdown !== 'string' || product.markdown.trim() === '') {
-        throw new Error('正文复检拒绝：产物缺少 markdown 字段')
-      }
-      await recheckSectionDraft(task, product.markdown)
+    return {
+      output: { replay_widget: { skipped: '行情源不可用，本节无回放课件' } },
+      summary: '行情源不可用，未产回放课件',
     }
   }
-  return output
+  // 第 6 步要知道本节有没有已落库的回放课件（决定正文能否写 :::replay）。
+  const replayCodes = def.key === 'section_draft' ? await replayCodesOf(task) : []
+  await runStepAgent({ task, section, replayCodes })
+  const checkpoint = await getTaskCheckpoint(task.id)
+  if (def.key === 'case_stocks') {
+    // 云端复检 + 落库（arch/06 §5.1）：结构性违例抛错走回灌，与源不可用区分。
+    const count = await persistCaseStocks(task.course_id, task.section_id, checkpoint?.[def.key])
+    summary = `案例股 ${count} 只`
+  } else if (def.key === 'figure_spec') {
+    // 图示复检 + 三路落库（arch/05 §8）：配额越界/证据不接地抛错回灌（验收③）。
+    const product = checkpoint?.[def.key] as { figures?: unknown } | undefined
+    const specs = (Array.isArray(product?.figures) ? product.figures : []) as FigureSpec[]
+    const result = await persistFigures({
+      courseId: task.course_id,
+      sectionId: task.section_id,
+      specs,
+    })
+    if (result.issues.length > 0) {
+      throw new Error(formatIssues('图示复检拒绝', result.issues))
+    }
+    summary = figureSummary(specs)
+  } else if (def.key === 'replay_widget' || def.key === 'widgets') {
+    // 课件复检 + 落库（arch/06 §9/§11）：断言不成立 → 一行不落，回灌重写。
+    const product = checkpoint?.[def.key] as { widgets?: unknown } | undefined
+    const result = await persistWidgets({
+      courseId: task.course_id,
+      sectionId: task.section_id,
+      drafts: Array.isArray(product?.widgets) ? product.widgets : [],
+      mode: def.key === 'replay_widget' ? 'replay' : 'batch',
+    })
+    if (result.issues.length > 0) {
+      throw new Error(
+        formatWidgetIssues(def.key === 'replay_widget' ? '回放课件复检拒绝' : '课件复检拒绝', result.issues),
+      )
+    }
+    output = { [def.key]: { persisted: result.persisted, notes: result.notes } }
+    summary =
+      def.key === 'replay_widget'
+        ? `回放课件 ${result.persisted} 份`
+        : `课件 ${result.persisted} 份`
+  } else if (def.key === 'section_draft') {
+    // 正文复检（arch/06 §2.4）：语法 → 语义全表 → 通过才写 sections.body（验收④）。
+    const product = checkpoint?.[def.key] as { markdown?: unknown } | undefined
+    if (typeof product?.markdown !== 'string' || product.markdown.trim() === '') {
+      throw new Error('正文复检拒绝：产物缺少 markdown 字段')
+    }
+    await recheckSectionDraft(task, product.markdown)
+    summary = `正文 ${product.markdown.length} 字`
+  } else if (def.key === 'review') {
+    const product = checkpoint?.[def.key] as { verdict?: unknown } | undefined
+    summary = product?.verdict === 'pass' ? '评审：通过' : '评审：需修改'
+  }
+  return { output, summary }
+}
+
+/** 图示摘要按 kind 计数（「图示 5 张：关键帧 3 · 示意图 2」），零类不列。 */
+function figureSummary(specs: FigureSpec[]): string {
+  const byKind = new Map<string, number>()
+  for (const spec of specs) byKind.set(spec.kind, (byKind.get(spec.kind) ?? 0) + 1)
+  const zh: Record<string, string> = { keyframe: '关键帧', diagram: '示意图', generated: '装饰图' }
+  const parts = [...byKind].map(([kind, count]) => `${zh[kind]} ${count}`)
+  return `图示 ${specs.length} 张${parts.length > 0 ? `：${parts.join(' · ')}` : ''}`
 }
 
 /** 本节已落库的回放课件 code（正文 :::replay 按 code 定位，arch/06 §2.2）。 */
@@ -247,7 +282,8 @@ async function recordStepEvent(
     kind: kind[status],
     detail: `${sectionTitle} · 第 ${def.n} 步「${def.label}」${text[status]}${detail ? `：${detail}` : ''}`,
     level: status === 'done' ? 'ok' : status === 'running' ? 'info' : 'err',
-    extra: { sectionId: task.section_id, step: task.step },
+    // 节/步语义字段进 extra：前端步活动卡按节/步聚类的依据（契约已声明才读得到）。
+    extra: { sectionId: task.section_id, sectionTitle, step: task.step },
   })
 }
 
@@ -284,7 +320,7 @@ async function recordToolEvents(task: ProductionTaskRow, def: StepDef, sectionTi
     detail: parts.join(' · '),
     // 个别失败由主备切换兜底，标 err 只留全败（步级失败另有 step_failed 事件带原因）。
     level: failed.length === fresh.length ? 'err' : 'info',
-    extra: { runIds: fresh.map((run) => run.id), sectionId: task.section_id, step: task.step },
+    extra: { runIds: fresh.map((run) => run.id), sectionId: task.section_id, sectionTitle, step: task.step },
   })
 }
 

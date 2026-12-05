@@ -121,14 +121,15 @@ export function recheckCaseStocks(product: unknown): RecheckedStock[] {
   })
 }
 
-/** 步骤 1 收尾：复检通过 → 整节替换 section_case_stocks。抛 RecheckError 走回灌。 */
+/** 步骤 1 收尾：复检通过 → 整节替换 section_case_stocks。抛 RecheckError 走回灌。返回落库股数。 */
 export async function persistCaseStocks(
   courseId: string,
   sectionId: string,
   product: unknown,
-): Promise<void> {
+): Promise<number> {
   const stocks = recheckCaseStocks(product)
   await repo.replaceCaseStocks(courseId, sectionId, stocks)
+  return stocks.length
 }
 
 // ---------------------------------------------------------------- 步骤 2：行情同步

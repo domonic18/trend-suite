@@ -75,10 +75,15 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
     return
   }
   await jobs.completeJob(job.id)
+  // 小结卡的计数与挂起节：extra 进事件（契约已声明），前端据此渲染每节重试入口。
+  const suspendedSectionIds = pending
+    .filter((_, index) => outcomes[index] === 'suspended')
+    .map((section) => section.section_id)
   await recordProgressEvent(courseId, 'production', {
     kind: AGENT_EVENT_KIND.productionCompleted,
     detail: `本轮制作收尾：${completed}/${pending.length} 节完成${suspended > 0 ? `，${suspended} 节挂起待人工` : ''}。`,
     level: suspended > 0 ? 'info' : 'ok',
+    extra: { completed, total: pending.length, suspendedSectionIds },
   })
 }
 
