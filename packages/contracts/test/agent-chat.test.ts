@@ -7,6 +7,7 @@ import {
   agentStreamResponse,
   agentToolEventView,
   clampAgentPayload,
+  productionStepLabel,
   PRODUCTION_STEP_LABELS,
   sendMessageRequest,
 } from '../src/index'
@@ -185,9 +186,11 @@ test('sectionTitle 超长写入裁剪后仍可读出（契约与写入同口径�
 })
 
 test('九步标签常量齐备（服务端 steps.ts 与前端步活动卡共用）', () => {
+  assert.equal(Object.keys(PRODUCTION_STEP_LABELS).length, 9)
   for (let n = 1; n <= 9; n += 1) {
-    assert.equal(typeof PRODUCTION_STEP_LABELS[n], 'string', `第 ${n} 步有标签`)
+    assert.notEqual(productionStepLabel(n), `第 ${n} 步`, `第 ${n} 步有标签`)
   }
-  assert.equal(PRODUCTION_STEP_LABELS[1], '案例股')
-  assert.equal(PRODUCTION_STEP_LABELS[9], '溯源')
+  assert.equal(productionStepLabel(1), '案例股')
+  assert.equal(productionStepLabel(9), '溯源')
+  assert.equal(productionStepLabel(99), '第 99 步', '越界兜底')
 })

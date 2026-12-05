@@ -58,12 +58,12 @@ test('节间并行交错的事件聚卡后按节成块（节内步升序）', ()
   const cards = items.filter((item) => item.kind === 'stepCard')
   assert.equal(cards.length, 2, '每节一张卡')
   const [a, b] = cards as Extract<typeof items[number], { kind: 'stepCard' }>[]
-  assert.equal(a.sectionId, 'sec_a', '按节首次出现序')
-  assert.equal(b.sectionId, 'sec_b')
-  assert.equal(a.state, 'done')
-  assert.equal(a.events.length, 3, 'model_call 聚进同卡')
-  assert.equal(a.attempt, 0)
-  assert.equal(b.events.length, 2)
+  assert.equal(a!.sectionId, 'sec_a', '按节首次出现序')
+  assert.equal(b!.sectionId, 'sec_b')
+  assert.equal(a!.state, 'done')
+  assert.equal(a!.events.length, 3, 'model_call 聚进同卡')
+  assert.equal(a!.attempt, 0)
+  assert.equal(b!.events.length, 2)
 })
 
 test('回灌重跑同 (节,步)：一次尝试一张卡，失败尝试在成功后折叠弱化', () => {
