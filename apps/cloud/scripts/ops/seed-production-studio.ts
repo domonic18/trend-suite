@@ -1,5 +1,5 @@
 /**
- * 制作台目检种子：给预览演示课补上「九步生产」的中途态，
+ * 制作台目检种子：给预览演示课补上「节级 Agent 生产」的中途态，
  * 让制作台（课时树 + 当前节工作区 + Agent 对话流）有真实数据可看。
  *
  * 只写本机运行期数据（本地库），不入库、不触线上环境。
@@ -22,19 +22,6 @@ const RUNNING_SECTION = '1-2'
 const QUEUED_SECTION = '1-3'
 const JOB_ID = 'job_b3b3b3b3b3b3b3b3'
 
-/** 九步键与中文名（与服务端 STEP_DEFS 同口径，事件流按步留痕用）。 */
-const STEPS: { n: number; key: string; label: string }[] = [
-  { n: 1, key: 'case_stocks', label: '案例股' },
-  { n: 2, key: 'market_sync', label: '行情同步' },
-  { n: 3, key: 'market_readback', label: '行情读回' },
-  { n: 4, key: 'figure_spec', label: '图示' },
-  { n: 5, key: 'replay_widget', label: '回放课件' },
-  { n: 6, key: 'section_draft', label: '正文' },
-  { n: 7, key: 'widgets', label: '其余课件' },
-  { n: 8, key: 'review', label: '评审' },
-  { n: 9, key: 'provenance', label: '溯源' },
-]
-
 const client = new pg.Client({ connectionString: databaseUrl })
 await client.connect()
 try {
@@ -51,29 +38,23 @@ try {
     )
   }
 
-  // 九步任务：三节各九行——完成 / 进行中 / 排队。
-  const statusOf = (sectionId: string, step: number): string => {
-    if (sectionId === DONE_SECTION) return 'done'
-    if (sectionId === RUNNING_SECTION) {
-      if (step <= 5) return 'done'
-      if (step === 6) return 'running'
-      return 'pending'
-    }
-    return 'pending'
-  }
-  for (const sectionId of [DONE_SECTION, RUNNING_SECTION, QUEUED_SECTION]) {
-    for (const step of STEPS) {
-      await client.query(
-        `INSERT INTO production_tasks (id, course_id, section_id, step, status, attempts, updated_at)
-         VALUES ($1, $2, $3, $4, $5, 1, now())
-         ON CONFLICT (course_id, section_id, step) DO NOTHING`,
-        [`pt_${sectionId.replace(/-/g, '')}${step.n}`, COURSE_ID, sectionId, step.n, statusOf(sectionId, step.n)],
-      )
-    }
-  }
+  // 节级运行态：完成 / 制作中 / 排队（run_* 列承载，对外 status 只认 complete）。
   await client.query(
-    `UPDATE sections SET status = 'complete' WHERE course_id = $1 AND section_id = $2`,
+    `UPDATE sections
+     SET status = 'complete', run_status = 'complete', run_attempts = 1, run_heartbeat_at = now(), updated_at = now()
+     WHERE course_id = $1 AND section_id = $2`,
     [COURSE_ID, DONE_SECTION],
+  )
+  await client.query(
+    `UPDATE sections
+     SET run_status = 'running', run_attempts = 2, run_heartbeat_at = now(), updated_at = now()
+     WHERE course_id = $1 AND section_id = $2`,
+    [COURSE_ID, RUNNING_SECTION],
+  )
+  await client.query(
+    `UPDATE sections SET run_status = 'pending', run_attempts = 0, updated_at = now()
+     WHERE course_id = $1 AND section_id = $2`,
+    [COURSE_ID, QUEUED_SECTION],
   )
 
   // 正在跑的那节要有正文与出处——制作台要同步显示「做出来的内容 + 引用的素材」。
@@ -123,7 +104,21 @@ try {
     [COURSE_ID, RUNNING_SECTION, runningBody],
   )
 
-  // 进行中那节的课件卡：从第一节复制三个课件（课件步已产出，断言证明一并带走）。
+  // 案例股（看板节行「案例股 2」有东西可数；K 线页签有行情位）。
+  for (const [code, name, exchange, period, from, to] of [
+    ['600519', '贵州茅台', 'SH', '1w', '2023-01-01', '2023-12-31'],
+    ['000001', '平安银行', 'SZ', '1d', '2024-03-04', '2024-03-15'],
+  ] as const) {
+    await client.query(
+      `INSERT INTO section_case_stocks
+         (id, course_id, section_id, code, name, exchange, period, window_start, window_end, events, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]'::jsonb, '[]'::jsonb)
+       ON CONFLICT (course_id, section_id, code, period) DO NOTHING`,
+      [`cst_${code}`, COURSE_ID, RUNNING_SECTION, code, name, exchange, period, from, to],
+    )
+  }
+
+  // 进行中那节的课件卡：从第一节复制三个课件（断言证明一并带走；源行不存在时静默跳过）。
   const WIDGET_IDS: { from: string; to: string }[] = [
     { from: 'wid_a100000000000001', to: 'wid_b200000000000001' },
     { from: 'wid_a100000000000004', to: 'wid_b200000000000004' },
@@ -157,63 +152,51 @@ try {
     [JOB_ID, COURSE_ID],
   )
 
-  // 事件流：进行中那节的步事件（开始 / 完成）+ 工具卡（模型、耗时、token）。
-  // 这课的事件也由本脚本独占：先清干净再重放，重复跑得到同一份演示。
-  await client.query(`DELETE FROM production_events WHERE course_id = $1`, [COURSE_ID])
+  // 事件流（production_started + 在跑节的模型调用聚合行）——progress 事件都写
+  // production 线程的 agent_messages，production_events 表已停写。
   {
-    for (const step of STEPS.slice(0, 6)) {
-      await client.query(
-        `INSERT INTO production_events (id, course_id, section_id, kind, step, title, payload, created_at)
-         VALUES ($1, $2, $3, 'step', $4, $5, $6::jsonb, now() - ($7 || ' minutes')::interval)`,
-        [
-          `pev_run_${step.n}_a`,
-          COURSE_ID,
-          RUNNING_SECTION,
-          step.n,
-          `第 ${step.n} 步「${step.label}」开始`,
-          JSON.stringify({ status: 'running', stepKey: step.key, stepLabel: step.label }),
-          String(30 - step.n * 4),
-        ],
-      )
-      await client.query(
-        `INSERT INTO production_events (id, course_id, section_id, kind, step, title, payload, created_at)
-         VALUES ($1, $2, $3, 'step', $4, $5, $6::jsonb, now() - ($7 || ' minutes')::interval)`,
-        [
-          `pev_run_${step.n}_b`,
-          COURSE_ID,
-          RUNNING_SECTION,
-          step.n,
-          `第 ${step.n} 步「${step.label}」完成`,
-          JSON.stringify({ status: 'done', stepKey: step.key, stepLabel: step.label }),
-          String(29 - step.n * 4),
-        ],
-      )
-      await client.query(
-        `INSERT INTO production_events (id, course_id, section_id, kind, step, title, payload, created_at)
-         VALUES ($1, $2, $3, 'tool', $4, $5, $6::jsonb, now() - ($7 || ' minutes')::interval)`,
-        [
-          `pev_run_${step.n}_t`,
-          COURSE_ID,
-          RUNNING_SECTION,
-          step.n,
-          `第 ${step.n} 步「${step.label}」调用模型 MiniMax-M2.1`,
-          JSON.stringify({
-            runId: `run_${step.n}`,
-            model: 'MiniMax-M2.1',
-            status: 'ok',
-            latencyMs: 4200 + step.n * 900,
-            tokensIn: 3200 + step.n * 240,
-            tokensOut: 1800 + step.n * 160,
-            stepKey: step.key,
-            stepLabel: step.label,
-          }),
-          String(28 - step.n * 4),
-        ],
-      )
-    }
+    const owner = await client.query<{ owner_id: string }>(
+      `SELECT owner_id FROM courses WHERE id = $1`,
+      [COURSE_ID],
+    )
+    const ownerId = owner.rows[0]?.owner_id
+    if (!ownerId) throw new Error('课程不存在')
+    await client.query(
+      `INSERT INTO agent_threads (id, course_id, phase, status, created_by)
+       VALUES ('thr_seed_studio_0001', $1, 'production', 'open', $2)
+       ON CONFLICT (course_id) WHERE status = 'open' DO NOTHING`,
+      [COURSE_ID, ownerId],
+    )
+    const thread = await client.query<{ id: string }>(
+      `SELECT id FROM agent_threads WHERE course_id = $1 AND status = 'open'`,
+      [COURSE_ID],
+    )
+    const threadId = thread.rows[0]!.id
+    await client.query(`DELETE FROM agent_messages WHERE thread_id = $1`, [threadId])
+    await client.query(
+      `INSERT INTO agent_messages (id, thread_id, role, payload)
+       VALUES
+         ($1, $2, 'event', $3::jsonb),
+         ($4, $2, 'event', $5::jsonb)`,
+      [
+        'am_seed_studio_started',
+        threadId,
+        JSON.stringify({ kind: 'production_started', detail: '本轮制作开始：3 节待产，每节一次 Agent 自主完成全部产物。', level: 'info' }),
+        'am_seed_studio_model',
+        threadId,
+        JSON.stringify({
+          kind: 'model_call',
+          detail: '趋势方向、能量与惯性 · 6 次模型调用（M3.1-Flash） · 总耗时 96.4s · tokens 共 61200 / 8420',
+          level: 'info',
+          runIds: ['run_seed_studio'],
+          sectionId: RUNNING_SECTION,
+          sectionTitle: '趋势方向、能量与惯性',
+        }),
+      ],
+    )
   }
 
-  console.log('[seed-studio] 就绪：课程', COURSE_ID, '· 三节九步 + 事件流')
+  console.log('[seed-studio] 就绪：课程', COURSE_ID, '· 三节运行态 + 事件流')
 } finally {
   await client.end()
 }

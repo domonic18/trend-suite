@@ -28,7 +28,6 @@ const ACTIONS: Record<AgentToolName, string> = {
   [AGENT_TOOL.stopProduction]: '停止制作',
   [AGENT_TOOL.resumeProduction]: '继续制作',
   [AGENT_TOOL.retrySection]: '重试挂起的节',
-  [AGENT_TOOL.resyncQuotes]: '同步案例股行情',
 }
 
 export function toolLabel(tool: string): string {

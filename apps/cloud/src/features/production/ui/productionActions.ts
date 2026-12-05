@@ -7,8 +7,9 @@
  * 但服务端仍把动作留痕进对话流。
  */
 
-type SectionRef = { title: string; sectionId: string }
+type SectionRef = { title: string; sectionId: string; runLastError?: string | null }
 
 export function retrySectionMessage(section: SectionRef): string {
-  return `重试「${section.title}」这一节（sectionId：${section.sectionId}）。`
+  const why = section.runLastError ? `（挂起原因：${section.runLastError}）` : ''
+  return `重试「${section.title}」这一节${why}（sectionId：${section.sectionId}）。`
 }

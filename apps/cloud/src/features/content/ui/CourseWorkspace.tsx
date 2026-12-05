@@ -9,7 +9,7 @@ import { CourseWorkspaceSkeleton } from '@/features/content/ui/OutlineSkeleton'
 import { OutlineStage } from '@/features/content/ui/OutlineStage'
 import { PlanPanel } from '@/features/content/ui/PlanPanel'
 
-/** 制作态按需加载：klinecharts 与九步产物等重依赖只进制作态 chunk——
+/** 制作态按需加载：klinecharts 与课件产物等重依赖只进制作态 chunk——
  * 方案期进课不下载（课程页 First Load 426kB 的主因）。 */
 const ProductionStudio = dynamic(
   () => import('@/features/production/ui/ProductionStudio').then((m) => m.ProductionStudio),

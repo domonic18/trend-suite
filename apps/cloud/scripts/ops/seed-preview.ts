@@ -384,9 +384,9 @@ try {
     [COURSE_ID, ownerId],
   )
   await client.query(
-    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, dsl_version, body, body_status)
-     VALUES ('sec_c3c3c3c3c3c3c3c3', $1, $2, '趋势的定义与判断依据', 1, 'complete', 2, $3, 'draft')
-     ON CONFLICT (course_id, section_id) DO UPDATE SET body = EXCLUDED.body, body_status = 'draft', dsl_version = 2`,
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, run_status, dsl_version, body, body_status)
+     VALUES ('sec_c3c3c3c3c3c3c3c3', $1, $2, '趋势的定义与判断依据', 1, 'complete', 'complete', 2, $3, 'draft')
+     ON CONFLICT (course_id, section_id) DO UPDATE SET body = EXCLUDED.body, body_status = 'draft', dsl_version = 2, status = 'complete', run_status = 'complete'`,
     [COURSE_ID, SECTION_ID, body],
   )
   await client.query(
