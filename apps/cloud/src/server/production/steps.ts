@@ -1,4 +1,5 @@
 import 'server-only'
+import { PRODUCTION_STEP_LABELS } from '@trend-suite/contracts'
 import { DEFAULT_CALL_TIMEOUT_MS, DEFAULT_MAX_TOKENS } from './channel'
 
 /**
@@ -15,16 +16,17 @@ export type StepDef = {
   kind: 'agent' | 'pure'
 }
 
+/** 步标签以契约为单一真相源（前端步活动卡同取 PRODUCTION_STEP_LABELS）。 */
 export const STEP_DEFS: readonly StepDef[] = [
-  { n: 1, key: 'case_stocks', label: '案例股', taskKey: 'content.case_stocks', kind: 'agent' },
-  { n: 2, key: 'market_sync', label: '行情同步', taskKey: null, kind: 'pure' },
-  { n: 3, key: 'market_readback', label: '行情读回', taskKey: null, kind: 'pure' },
-  { n: 4, key: 'figure_spec', label: '图示', taskKey: 'content.figure_spec', kind: 'agent' },
-  { n: 5, key: 'replay_widget', label: '回放课件', taskKey: 'content.widget_spec', kind: 'agent' },
-  { n: 6, key: 'section_draft', label: '正文', taskKey: 'content.section_draft', kind: 'agent' },
-  { n: 7, key: 'widgets', label: '其余课件', taskKey: 'content.widget_spec', kind: 'agent' },
-  { n: 8, key: 'review', label: '评审', taskKey: 'rubric_review', kind: 'agent' },
-  { n: 9, key: 'provenance', label: '溯源', taskKey: null, kind: 'pure' },
+  { n: 1, key: 'case_stocks', label: PRODUCTION_STEP_LABELS[1], taskKey: 'content.case_stocks', kind: 'agent' },
+  { n: 2, key: 'market_sync', label: PRODUCTION_STEP_LABELS[2], taskKey: null, kind: 'pure' },
+  { n: 3, key: 'market_readback', label: PRODUCTION_STEP_LABELS[3], taskKey: null, kind: 'pure' },
+  { n: 4, key: 'figure_spec', label: PRODUCTION_STEP_LABELS[4], taskKey: 'content.figure_spec', kind: 'agent' },
+  { n: 5, key: 'replay_widget', label: PRODUCTION_STEP_LABELS[5], taskKey: 'content.widget_spec', kind: 'agent' },
+  { n: 6, key: 'section_draft', label: PRODUCTION_STEP_LABELS[6], taskKey: 'content.section_draft', kind: 'agent' },
+  { n: 7, key: 'widgets', label: PRODUCTION_STEP_LABELS[7], taskKey: 'content.widget_spec', kind: 'agent' },
+  { n: 8, key: 'review', label: PRODUCTION_STEP_LABELS[8], taskKey: 'rubric_review', kind: 'agent' },
+  { n: 9, key: 'provenance', label: PRODUCTION_STEP_LABELS[9], taskKey: null, kind: 'pure' },
 ] as const
 
 export const STEP_COUNT = STEP_DEFS.length

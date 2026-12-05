@@ -141,7 +141,25 @@ export const agentLimits = {
   toolCount: 20,
   /** 系统事件详情。 */
   eventDetail: 500,
+  /** 步级事件附带的节标题（步活动卡头部用）。 */
+  sectionTitle: 200,
 } as const
+
+/**
+ * 九步引擎的步标签（唯一真相源）：arch/05 §6 的九步——服务端 steps.ts 与
+ * 前端步活动卡头部共用，不再各抄一份。
+ */
+export const PRODUCTION_STEP_LABELS: Record<number, string> = {
+  1: '案例股',
+  2: '行情同步',
+  3: '行情读回',
+  4: '图示',
+  5: '回放课件',
+  6: '正文',
+  7: '其余课件',
+  8: '评审',
+  9: '溯源',
+}
 
 /** TODO 卡单项（agent 标准 todo：pending / doing / done）。 */
 export const agentTodoItem = z.object({
@@ -228,6 +246,14 @@ export const agentMessageView = z.discriminatedUnion('role', [
     kind: z.string().min(1),
     detail: z.string().max(agentLimits.eventDetail).nullable(),
     level: z.enum(['info', 'ok', 'err']),
+    /**
+     * 九步步级事件的语义字段（arch/05 §6；前端步活动卡按节/步聚类的依据）：
+     * 旧事件与 plan 阶段事件无这些键，nullish 兼容。**必须声明**——读侧
+     * `agentMessageView.parse` 会剥离未声明键，漏声明聚类就静默失效。
+     */
+    sectionId: z.string().nullish(),
+    sectionTitle: z.string().max(agentLimits.sectionTitle).nullish(),
+    step: z.number().int().min(1).max(9).nullish(),
   }),
 ])
 
@@ -371,6 +397,9 @@ export function clampAgentPayload(
         ...payload,
         ...(typeof payload.detail === 'string'
           ? { detail: clipText(payload.detail, agentLimits.eventDetail) }
+          : {}),
+        ...(typeof payload.sectionTitle === 'string'
+          ? { sectionTitle: clipText(payload.sectionTitle, agentLimits.sectionTitle) }
           : {}),
       }
   }
