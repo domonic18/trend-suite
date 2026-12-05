@@ -6,7 +6,7 @@ import { type WidgetType } from './widget-types'
  * 断言词表与参数形状（arch/06 §8）：**唯一真相源**。
  *
  * 与 `widget-draft.ts`（v4）的关系：这里的参数形状直接进草稿契约，
- * 模型在 write_step_output 的工具 schema 里**看得见**每个断言要什么形状
+ * 模型在 write_widgets 的工具 schema 里**看得见**每个断言要什么形状
  * （`cardCount` 是 `{min,max}`、`answerUnique` 是 `true`）——端到端实测踩过：
  * 形状只写在提示词散文里，模型看不见就把 `cardCount` 写成字符串
  * `"3-5"`，服务端复检必然拒绝（与图示 params 同一个病根）。

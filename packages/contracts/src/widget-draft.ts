@@ -10,7 +10,7 @@ import { assertionsForType } from './widget-assertions'
 import type { WidgetType } from './widget-types'
 
 /**
- * 课件**草稿**契约（arch/06 §9，zod/v4 子路径）：生产 agent 交给 write_step_output 的形状。
+ * 课件**草稿**契约（arch/06 §9，zod/v4 子路径）：生产 agent 交给 write_widgets / write_replay_widget 的形状。
  *
  * 与 `widgets.ts` 的 v3 spec 的关系：**草稿 = spec 去掉 bars**——
  * 铁律「图表数值不由模型生成」，K 线一律由服务端按 generator+seed 合成，

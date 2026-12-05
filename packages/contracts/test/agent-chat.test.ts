@@ -7,8 +7,7 @@ import {
   agentStreamResponse,
   agentToolEventView,
   clampAgentPayload,
-  productionStepLabel,
-  PRODUCTION_STEP_LABELS,
+  productionSectionRow,
   sendMessageRequest,
 } from '../src/index'
 
@@ -146,8 +145,8 @@ test('流响应带 live：缺 live 即不合格（防止前端又收不到进行
 })
 
 /**
- * 步级事件的语义字段（步活动卡按节/步聚类的依据）：契约必须声明，否则读侧
- * parse 剥离未知键——服务端写了前端也看不见，聚类静默失效。
+ * 节级事件的语义字段：契约必须声明，否则读侧 parse 剥离未知键——服务端写了
+ * 前端也看不见。旧九步事件（kind=step_* 带 step 1..9）只读兼容，照常 parse。
  */
 function eventMessage(payload: Record<string, unknown>) {
   return {
@@ -161,36 +160,57 @@ function eventMessage(payload: Record<string, unknown>) {
   }
 }
 
-test('步级事件暴露 sectionId/sectionTitle/step；旧事件无这些键照常通过', () => {
+test('节级事件暴露 sectionId/sectionTitle；旧事件无这些键照常通过', () => {
   const parsed = agentMessageView.parse(
-    eventMessage({ kind: 'step_running', detail: '第 1 步开始', level: 'info', sectionId: 'sec_1', sectionTitle: '1-1 认识趋势', step: 1 }),
+    eventMessage({ kind: 'section_suspended', detail: '复检拒绝', level: 'err', sectionId: 'sec_1', sectionTitle: '1-1 认识趋势' }),
   )
   assert.equal((parsed as { sectionId?: string }).sectionId, 'sec_1')
   assert.equal((parsed as { sectionTitle?: string }).sectionTitle, '1-1 认识趋势')
-  assert.equal((parsed as { step?: number }).step, 1)
 
   const legacy = agentMessageView.parse(eventMessage({ kind: 'plan_drafted', detail: '方案已生成', level: 'ok' }))
   assert.equal((legacy as { sectionId?: string }).sectionId, undefined)
-  assert.equal((legacy as { step?: number }).step, undefined)
+})
+
+test('旧九步事件（kind=step_* 带 step）只读兼容：parse 通过', () => {
+  const old = agentMessageView.parse(
+    eventMessage({ kind: 'step_done', detail: '第 6 步「正文」完成', level: 'ok', sectionId: 'sec_1', sectionTitle: '1-1', step: 6 }),
+  )
+  assert.equal((old as { step?: number }).step, 6)
 })
 
 test('sectionTitle 超长写入裁剪后仍可读出（契约与写入同口径）', () => {
   const clamped = clampAgentPayload('event', {
-    kind: 'step_done',
+    kind: 'section_suspended',
     detail: 'd',
-    level: 'info',
+    level: 'err',
     sectionTitle: 't'.repeat(agentLimits.sectionTitle + 500),
   })
   const view = agentMessageView.parse(eventMessage(clamped))
   assert.equal((view as { sectionTitle?: string }).sectionTitle?.length, agentLimits.sectionTitle)
 })
 
-test('九步标签常量齐备（服务端 steps.ts 与前端步活动卡共用）', () => {
-  assert.equal(Object.keys(PRODUCTION_STEP_LABELS).length, 9)
-  for (let n = 1; n <= 9; n += 1) {
-    assert.notEqual(productionStepLabel(n), `第 ${n} 步`, `第 ${n} 步有标签`)
-  }
-  assert.equal(productionStepLabel(1), '案例股')
-  assert.equal(productionStepLabel(9), '溯源')
-  assert.equal(productionStepLabel(99), '第 99 步', '越界兜底')
+test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
+  const row = productionSectionRow.parse({
+    sectionId: 'sec_1',
+    title: '1-1 认识趋势',
+    order: 0,
+    status: 'pending',
+    runStatus: 'suspended',
+    runAttempts: 2,
+    runLastError: '三次复检拒绝',
+    bodyStatus: 'draft',
+    counts: { caseStocks: 2, figures: 3, widgets: 4, replayWidgets: 1, bodyChars: 1850 },
+    reviewVerdict: 'needs_work',
+  })
+  assert.equal(row.runStatus, 'suspended')
+  assert.equal(row.counts.caseStocks, 2)
+  // runStatus 空值：还没进过本轮制作
+  const fresh = productionSectionRow.parse({
+    sectionId: 'sec_2', title: '1-2', order: 1, status: 'pending', runStatus: null,
+    runAttempts: 0, runLastError: null, bodyStatus: 'none',
+    counts: { caseStocks: 0, figures: 0, widgets: 0, replayWidgets: 0, bodyChars: 0 },
+    reviewVerdict: null,
+  })
+  assert.equal(fresh.runStatus, null)
+  assert.equal(productionSectionRow.safeParse({ ...row, runStatus: 'archived' }).success, false)
 })

@@ -28,10 +28,8 @@ export const errorCodes = [
   'plan_not_draftable',
   // plan_unresolved：存在未决项（低匹配分节 / 拒绝记录）时批准被挡。
   'plan_unresolved',
-  // 逐节九步生产（arch/05 §6）。
-  // step_out_of_order：跑错序被挡，附「当前应执行第 N 步」。
-  'step_out_of_order',
-  // production_not_retryable：节不在可重试状态（非 pending_manual / failed）。
+  // 节级生产（arch/05 §6）。
+  // production_not_retryable：节不在挂起态 / 本课制作任务在跑，重试被挡。
   'production_not_retryable',
   // production_not_running：没有在跑/排队的制作任务，无「停止」可执行。
   'production_not_running',
