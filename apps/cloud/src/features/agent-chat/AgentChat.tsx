@@ -3,12 +3,21 @@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { productionStepLabel, type AgentMessageView } from '@trend-suite/contracts'
+import { AGENT_EVENT_KIND, productionStepLabel, type AgentMessageView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
 import { TodoPanel } from './TodoPanel'
 import { ToolRows } from './ToolRows'
-import { foldChatItems, latestTodo, runningSteps, type ChatItem } from './foldMessages'
+import {
+  foldChatItems,
+  latestTodo,
+  sectionLedger,
+  splitAttempts,
+  STEP_STATUS_KINDS,
+  type ChatItem,
+  type SectionLedger,
+  type StepEntryState,
+} from './foldMessages'
 import { STATUS_TEXT, chatStatusOf, heartbeatText, type ChatStatus } from './status'
 import { useChatScroll } from './useChatScroll'
 import styles from './agent-chat.module.css'
@@ -82,6 +91,37 @@ export function AgentChat({
   )
   const hiddenCount = messages.length - visibleMessages.length
   const items = useMemo(() => foldChatItems(visibleMessages), [visibleMessages])
+  // 进度 ledger（arch/08 §6，对齐行业 Agent 的 progress ledger）：从**全量**
+  // messages 推导每节九步的最新状态（120 条窗口会把边缘 running / 早期 done
+  // 裁掉）。与流水条目同源不同视图：流水=严格时间序的历史，ledger=按节分组、
+  // 就地更新、完成后保留的进度；在途时置流尾作唯一活动焦点。
+  const ledger = useMemo(() => sectionLedger(messages), [messages])
+  const ledgerRunning = ledger?.runningCount ?? 0
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (ledgerRunning === 0) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [ledgerRunning])
+
+  // ledger 渲染位：在途置流尾；收尾后归档到小结卡（或最后一条步条目）之后，
+  // 后续对话消息照常排在其下——归档不随流尾漂移，也不压住新消息的时间序。
+  const renderedItems = useMemo<RenderItem[]>(() => {
+    if (!ledger) return items
+    let at = items.length
+    if (ledger.runningCount === 0) {
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        const kind = items[i]!.kind
+        if (kind === 'stepEntry' || kind === 'summaryCard') {
+          at = i + 1
+          break
+        }
+      }
+    }
+    const next: RenderItem[] = [...items]
+    next.splice(at, 0, { kind: 'ledger', ledger })
+    return next
+  }, [items, ledger])
   // 线程里有没有「对话」（user/assistant/question）——自动触发的生产只写
   // 系统事件，此时仍显示引导语，告诉教师可以吩咐 Agent（停止/继续/重试）。
   const hasNoDialogue = useMemo(
@@ -89,16 +129,6 @@ export function AgentChat({
     [messages],
   )
   const todo = useMemo(() => latestTodo(messages), [messages])
-
-  // 流尾实时块（arch/08 §6）：从**全量** messages 推导还在跑的步（120 条窗口
-  // 会把边缘 running 裁掉）。节间并行上限 3（arch/05 §6 MAX_SECTIONS_PARALLEL）。
-  const liveSteps = useMemo(() => runningSteps(messages).slice(0, 3), [messages])
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (liveSteps.length === 0) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [liveSteps.length])
 
   const { contentRef, showToBottom, scrollToBottom } = useChatScroll({
     lastSeq,
@@ -224,7 +254,7 @@ export function AgentChat({
             </button>
           ) : null}
 
-          {items.map((item) => {
+          {renderedItems.map((item) => {
             switch (item.kind) {
               case 'events':
                 // key 用组内首条消息 id：下标会随「展开更早的消息」整体位移，
@@ -238,10 +268,20 @@ export function AgentChat({
                     <span>{item.label}</span>
                   </div>
                 )
-              case 'stepCard':
-                return <StepCard key={`step-${item.key}-${item.attempt}`} item={item} onRetry={onRetryStep} retryDisabled={busy || sending} />
+              case 'stepEntry':
+                return <StepEntry key={`step-${item.key}`} item={item} now={now} />
               case 'summaryCard':
                 return <SummaryCard key={`sum-${item.message.id}`} item={item} onRetry={onRetryStep} retryDisabled={busy || sending} />
+              case 'ledger':
+                return (
+                  <LedgerCard
+                    key="ledger"
+                    ledger={item.ledger}
+                    now={now}
+                    onRetry={onRetryStep}
+                    retryDisabled={busy || sending}
+                  />
+                )
               default:
                 return (
                   <MessageRow
@@ -257,27 +297,10 @@ export function AgentChat({
             }
           })}
 
-          {/* 流尾实时块：还在跑的步逐行计时（节间并行至多 3 行）；无在跑步时
-              回退心跳气泡。它在消息流之后，不参与 foldChatItems。 */}
-          {!live && liveSteps.length > 0 ? (
-            <div className={styles.liveSteps}>
-              <div className={styles.liveStepsTitle}>正在进行</div>
-              {liveSteps.map((step) => (
-                <div key={`${step.sectionId}-${step.step}`} className={styles.liveRow}>
-                  <span className={styles.livePulse} aria-hidden="true" />
-                  <span className={styles.liveRowText}>
-                    {step.sectionTitle ?? step.sectionId} · 第 {step.step} 步「
-                    {productionStepLabel(step.step)}」
-                  </span>
-                  <span className={styles.liveElapsed}>{elapsedOf(step.since, now)}</span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
           {/* 进行中轮次（arch/08 §3）：正文逐字出现、工具行先「进行中」后变「完成」、
               思考折叠成「思考中…」。它在消息流之后，不参与 foldChatItems——
-              否则会被 120 条切片裁掉，还会打乱事件组折叠。 */}
+              否则会被 120 条切片裁掉，还会打乱事件组折叠。在跑步的计时由
+              ledger 的 active 行承担，这里不再另画实时块。 */}
           {live ? (
             <div className="msg">
               <span className="m-av">A</span>
@@ -298,7 +321,7 @@ export function AgentChat({
                 <ToolRows tools={live.tools} />
               </div>
             </div>
-          ) : busy && liveSteps.length === 0 ? (
+          ) : busy && ledgerRunning === 0 ? (
             <div className="msg">
               <span className="m-av">A</span>
               <div className="m-body">
@@ -404,7 +427,7 @@ export function AgentChat({
   )
 }
 
-/** 步运行时长（实时块）：m分s秒；时刻无效给空串。 */
+/** 步运行时长（在跑步逐秒跳/终态间隔）：m分s秒；时刻无效给空串。 */
 function elapsedOf(since: Date, now: number): string {
   const start = since.getTime()
   if (Number.isNaN(start)) return ''
@@ -412,6 +435,19 @@ function elapsedOf(since: Date, now: number): string {
   const m = Math.floor(seconds / 60)
   const s = seconds % 60
   return m > 0 ? `已 ${m}m ${s}s` : `已 ${s}s`
+}
+
+/** 终态条目的单行耗时（首事件→终态事件的时刻差）；不足 1 秒或无效给空串。 */
+function spanOf(fromIso: string | null, toIso: string | null): string {
+  if (!fromIso || !toIso) return ''
+  const from = new Date(fromIso).getTime()
+  const to = new Date(toIso).getTime()
+  if (Number.isNaN(from) || Number.isNaN(to)) return ''
+  const seconds = Math.max(0, Math.round((to - from) / 1000))
+  if (seconds < 1) return ''
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return m > 0 ? `${m}m ${s}s` : `${s}s`
 }
 
 /**
@@ -429,91 +465,179 @@ function detailTail(detail: string | null, sectionTitle: string | null, step: nu
   return text.replace(/^[：:\s·]+/, '').trim()
 }
 
-type StepCardItem = Extract<ChatItem, { kind: 'stepCard' }>
+type StepEntryItem = Extract<ChatItem, { kind: 'stepEntry' }>
 type SummaryCardItem = Extract<ChatItem, { kind: 'summaryCard' }>
+type RenderItem = ChatItem | { kind: 'ledger'; ledger: SectionLedger }
 
-/** 步活动卡（arch/08 §6）：一次尝试一张，状态图标 + done 产物摘要 + 模型调用脚注。 */
-function StepCard({
-  item,
-  onRetry,
-  retryDisabled,
-}: {
-  item: StepCardItem
-  onRetry: ((sectionId: string) => void) | undefined
-  retryDisabled: boolean
-}) {
+const STATE_TEXT: Record<StepEntryState | 'idle', string> = {
+  running: '进行中',
+  done: '完成',
+  failed: '失败，回灌重写',
+  pending_manual: '挂起待人工',
+  idle: '未开始',
+}
+
+const LEDGER_CHIP_CLASS: Record<StepEntryState | 'idle', string> = {
+  running: styles.ledgerChipRun ?? '',
+  done: styles.ledgerChipDone ?? '',
+  failed: styles.ledgerChipFail ?? '',
+  pending_manual: styles.ledgerChipPause ?? '',
+  idle: '',
+}
+
+/**
+ * 步条目（arch/08 §6）：一律单行（图标 + 第 N 步·标签 + 节名 + 状态 + 耗时），
+ * 点开展开产物摘要与模型调用脚注；同 (节,步) 的失败尝试收进展开区（尝试史
+ * 不平级成卡）。失败/挂起默认展开——失败不静默。
+ */
+function StepEntry({ item, now }: { item: StepEntryItem; now: number }) {
   const label = productionStepLabel(item.step)
-  // 失败的尝试在后续成功时折叠成一行弱化标记；仍可展开看当时的事件。
-  if (item.superseded) {
-    return (
-      <details className={`${styles.stepCard} ${styles.stepCardMuted}`}>
-        <summary className={styles.stepCardHead}>
-          <span className={styles.stepStateIcon} aria-hidden="true">↻</span>
-          <span>
-            第 {item.attempt + 1} 次尝试失败，已重试
-          </span>
-        </summary>
-        {item.events.map((event) =>
-          event.role === 'event' ? (
-            <div key={event.id} className={`ev ${event.level}`}>
-              {event.detail ?? event.kind}
-            </div>
-          ) : null,
-        )}
-      </details>
-    )
-  }
-
   const state = item.state
   const running = state === 'running'
-  const manual = state === 'pending_manual'
-  const failed = state === 'failed'
-  const stateText = running ? '进行中' : state === 'done' ? '完成' : failed ? '失败，回灌重写' : '挂起待人工'
-  // done 事件的产物摘要（「课件 2 份」等）作卡身正文；running 无摘要。
-  const lastStatus = [...item.events].reverse().find((event) => event.role === 'event')
-  const body = state === 'done' ? detailTail(lastStatus?.detail ?? null, item.sectionTitle, item.step) : ''
-  const calls = item.events
-    .filter((event) => event.role === 'event' && event.kind === 'model_call')
-    .map((event) => detailTail(event.role === 'event' ? (event.detail ?? '') : '', item.sectionTitle, item.step))
-    .filter((text) => text.length > 0)
+  const failed = state === 'failed' || state === 'pending_manual'
+  // 单行耗时：在跑取 step_running 起点逐秒跳；终态取首事件→终态事件的时刻差。
+  const lastStatus = useMemo(
+    () => [...item.events].reverse().find((event) => event.role === 'event' && STEP_STATUS_KINDS.has(event.kind)),
+    [item.events],
+  )
+  const elapsed = running
+    ? elapsedOf(new Date(lastStatus?.createdAt ?? Date.now()), now)
+    : spanOf(item.events[0]?.createdAt ?? null, lastStatus?.createdAt ?? null)
+  const attempts = useMemo(() => splitAttempts(item.events), [item.events])
 
   return (
-    <div
-      className={`${styles.stepCard} ${manual || failed ? styles.stepCardErr : ''} ${running ? styles.stepCardRunning : ''}`}
+    <details
+      className={`${styles.stepEntry} ${state === 'done' ? styles.stepEntryDone : ''} ${failed ? styles.stepEntryErr : ''} ${running ? styles.stepEntryRunning : ''}`}
+      open={failed}
     >
-      <div className={styles.stepCardHead}>
+      <summary className={styles.stepEntryHead}>
         {running ? (
           <span className={styles.livePulse} aria-hidden="true" />
         ) : (
           <span className={`${styles.stepStateIcon} ${state === 'done' ? styles.stepStateOk : ''}`} aria-hidden="true">
-            {state === 'done' ? '✓' : manual ? '⏸' : '↻'}
+            {state === 'done' ? '✓' : state === 'pending_manual' ? '⏸' : '↻'}
           </span>
         )}
-        <span>
+        <span className={styles.stepEntryTitle}>
           第 {item.step} 步「{label}」
         </span>
-        {item.sectionTitle ? <span className={styles.stepCardSection}>{item.sectionTitle}</span> : null}
-        <span className={`${styles.stepCardState} ${manual || failed ? styles.stepCardStateErr : ''}`}>
-          {stateText}
+        {item.sectionTitle ? <span className={styles.stepEntrySection}>{item.sectionTitle}</span> : null}
+        <span className={`${styles.stepEntryState} ${failed ? styles.stepCardStateErr : ''}`}>
+          {STATE_TEXT[state]}
         </span>
+        {elapsed ? <span className={styles.stepEntryElapsed}>{elapsed}</span> : null}
+      </summary>
+      <div className={styles.stepEntryBody}>
+        {attempts.map((group, index) => {
+          const isLast = index === attempts.length - 1
+          return (
+            <div key={index} className={isLast || attempts.length === 1 ? undefined : styles.attemptBlock}>
+              {attempts.length > 1 && !isLast ? (
+                <div className={styles.attemptLabel}>第 {index + 1} 次尝试失败，已重试</div>
+              ) : null}
+              {group.map((event) => {
+                if (event.role !== 'event') return null
+                const text = detailTail(event.detail ?? '', item.sectionTitle, item.step)
+                if (!text) return null
+                return event.kind === AGENT_EVENT_KIND.modelCall ? (
+                  <div key={event.id} className={styles.stepFoot}>
+                    {text}
+                  </div>
+                ) : (
+                  <div key={event.id} className={`ev ${event.level}`}>
+                    {text}
+                  </div>
+                )
+              })}
+            </div>
+          )
+        })}
       </div>
-      {body ? <div className={styles.stepCardBody}>{body}</div> : null}
-      {calls.map((text, index) => (
-        <div key={index} className={styles.stepFoot}>
-          {text}
-        </div>
-      ))}
-      {manual && onRetry ? (
-        <button
-          type="button"
-          className={styles.stepRetry}
-          disabled={retryDisabled}
-          onClick={() => onRetry(item.sectionId)}
-        >
-          重试这一节
-        </button>
-      ) : null}
-    </div>
+    </details>
+  )
+}
+
+/**
+ * 进度 ledger 卡（arch/08 §6，对齐行业 progress ledger）：按节分组的九步
+ * 点阵（就地翻牌：进行中呼吸点、✓、✗、⏸），在跑步逐行计时（原流尾实时块
+ * 并入此处），失败/挂起节带就地重试（仍是对话动作）。完成后保留为归档。
+ */
+function LedgerCard({
+  ledger,
+  now,
+  onRetry,
+  retryDisabled,
+}: {
+  ledger: SectionLedger
+  now: number
+  onRetry: ((sectionId: string) => void) | undefined
+  retryDisabled: boolean
+}) {
+  return (
+    <details className={styles.ledger} open>
+      <summary className={styles.ledgerHead}>
+        <span className={styles.ledgerTitle}>制作进度</span>
+        <span className={styles.ledgerMeta}>
+          {ledger.runningCount > 0 ? `${ledger.runningCount} 步在跑` : '本轮已收尾'}
+        </span>
+      </summary>
+      <div className={styles.ledgerBody}>
+        {ledger.sections.map((section) => {
+          const failedSteps: { step: number; state: StepEntryState }[] = []
+          const activeSteps: { step: number; since: string }[] = []
+          for (const [step, info] of section.steps) {
+            if (info.state === 'running') activeSteps.push({ step, since: info.since })
+            if (info.state === 'failed' || info.state === 'pending_manual') failedSteps.push({ step, state: info.state })
+          }
+          return (
+            <div key={section.sectionId} className={styles.ledgerSection}>
+              <div className={styles.ledgerSectionRow}>
+                <span className={styles.ledgerSectionTitle}>{section.title ?? section.sectionId}</span>
+                {failedSteps.length > 0 && onRetry ? (
+                  <button
+                    type="button"
+                    className={styles.stepRetry}
+                    disabled={retryDisabled}
+                    onClick={() => onRetry(section.sectionId)}
+                  >
+                    重试这一节
+                  </button>
+                ) : null}
+              </div>
+              <div className={styles.ledgerChips}>
+                {Array.from({ length: 9 }, (_, i) => i + 1).map((step) => {
+                  const info = section.steps.get(step)
+                  const chipState = (info?.state ?? 'idle') as StepEntryState | 'idle'
+                  return (
+                    <span
+                      key={step}
+                      className={`${styles.ledgerChip} ${LEDGER_CHIP_CLASS[chipState]}`}
+                      title={`第 ${step} 步「${productionStepLabel(step)}」${STATE_TEXT[chipState]}`}
+                    >
+                      {step}
+                    </span>
+                  )
+                })}
+              </div>
+              {activeSteps.map(({ step, since }) => (
+                <div key={step} className={styles.ledgerActive}>
+                  <span className={styles.livePulse} aria-hidden="true" />
+                  <span className={styles.ledgerActiveText}>
+                    第 {step} 步「{productionStepLabel(step)}」
+                  </span>
+                  <span className={styles.ledgerElapsed}>{elapsedOf(new Date(since), now)}</span>
+                </div>
+              ))}
+              {failedSteps.map(({ step, state }) => (
+                <div key={step} className={styles.ledgerFailedRow}>
+                  第 {step} 步「{productionStepLabel(step)}」{STATE_TEXT[state]}
+                </div>
+              ))}
+            </div>
+          )
+        })}
+      </div>
+    </details>
   )
 }
 
