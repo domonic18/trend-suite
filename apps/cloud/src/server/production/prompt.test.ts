@@ -2,18 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sectionPrompt } from './agent'
 import type { SectionRow } from './repo'
-import { stepDef } from './steps'
 
 /**
- * 提示词与契约的对齐（arch/05 §8 / arch/06 §2）：
- *
- * 端到端实测暴露两类「模型做不到」——
- * 1. 正文步的 `:::think` / `:::warn` **必带 title**、JSON 块的 body 形状，
- *    这些约束只在校验器里，提示词没写 → 模型写不出来，三次回灌后转人工。
- * 2. 图示 params 的形状只写在提示词散文里，草稿 schema 是自由键值对 → 模型看不见。
- *    （第 2 条由 figure-draft.test.ts 守着：形状进了工具 schema。）
- *
- * 本文件守第 1 条：**校验器收口的约束，提示词必须写出来**。
+ * 节系统提示词与工艺的对齐（arch/05 §6 节级 Agent）：
+ * 单提示词只承载全局规矩（节上下文、建议工作顺序、REJECTED/FATAL/CANCELED/SKIPPED
+ * 处置、先查证再动笔）；产物各自的字段级工艺（DSL 容器块形状、图示模板参数、
+ * 课件断言表）在 write_* 工具的 description 与 schema 里（figure-draft.test.ts /
+ * widget-draft.test.ts 守着「模型看得见」），提示词不得复述——两处会漂移。
  */
 
 const SECTION: SectionRow = {
@@ -23,31 +18,56 @@ const SECTION: SectionRow = {
   title: '趋势的定义',
   sort_order: 0,
   status: 'pending',
+  run_status: 'pending',
+  run_attempts: 0,
+  run_last_error: null,
+  run_heartbeat_at: null,
   placeholder: {},
   body_status: 'none',
   created_at: new Date(),
   updated_at: new Date(),
 }
 
-test('正文步提示词写明容器块的必填属性与 JSON 块形状', () => {
-  const prompt = sectionPrompt(stepDef(6), SECTION)
-  assert.ok(prompt.includes(':::think 与 :::warn 必带 title'), 'think/warn 的 title 要求')
-  assert.ok(prompt.includes('variant'), 'warn 的 variant 要求')
-  assert.ok(prompt.includes(':::board 必带 unitId'), 'board 的 unitId 要求')
-  assert.ok(prompt.includes('{"items":[{"num":"1"'), 'cards 的 body 形状')
-  assert.ok(prompt.includes('{"events":[{"date":"YYYY-MM-DD"'), 'timeline 的 body 形状')
-  assert.ok(prompt.includes('一行 JSON'), 'JSON 块 body 必须一行')
+test('节提示词带节上下文与六个产物工具的建议顺序，评审收尾', () => {
+  const prompt = sectionPrompt(SECTION)
+  assert.ok(prompt.includes('course_id=crs_test'), '节上下文带 course_id')
+  assert.ok(prompt.includes('section_id=1-1'), '节上下文带 section_id')
+  for (const tool of [
+    'write_case_stocks',
+    'write_figure_spec',
+    'write_replay_widget',
+    'write_section_draft',
+    'write_widgets',
+    'submit_review',
+  ]) {
+    assert.ok(prompt.includes(tool), `建议顺序提到 ${tool}`)
+  }
+  assert.ok(prompt.includes('最后一个动作'), '评审必须收尾')
 })
 
-test('正文步提示词写明 :::sidenote 的术语来源与正文长度上限', () => {
-  const prompt = sectionPrompt(stepDef(6), SECTION)
-  assert.ok(prompt.includes('list_concepts'), '术语只能取概念表')
-  assert.ok(prompt.includes('1~500 字'), '容器块正文长度上限')
+test('节提示词写明四类控制语义的处置（REJECTED/FATAL/CANCELED/SKIPPED）', () => {
+  const prompt = sectionPrompt(SECTION)
+  assert.ok(prompt.includes('REJECTED'), '拒绝 → 同对话自纠')
+  assert.ok(prompt.includes('FATAL'), '三连拒 → 停止尝试')
+  assert.ok(prompt.includes('CANCELED'), '停止 → 不再调工具')
+  assert.ok(prompt.includes('SKIPPED'), '降级 → 不算失败')
 })
 
-test('图示步提示词不再复述模板参数（形状由工具 schema 给，避免两处漂移）', () => {
-  const prompt = sectionPrompt(stepDef(4), SECTION)
-  assert.ok(prompt.includes('工具 schema'), '指向工具 schema')
-  assert.ok(!prompt.includes('leftCount 4-24'), '参数取值域不再抄进散文')
-  assert.ok(!prompt.includes('rows[{y 0-100'), '参数形状不再抄进散文')
+test('节提示词不复述产物字段工艺（形状在工具 schema，避免两处漂移）', () => {
+  const prompt = sectionPrompt(SECTION)
+  assert.ok(!prompt.includes('leftCount'), '图示模板参数不抄进散文')
+  assert.ok(!prompt.includes(':::think 与 :::warn 必带 title'), '容器块必填属性在工具 description')
+  assert.ok(!prompt.includes('answerUnique'), '课件断言名在工具 description')
+})
+
+test('重试时提示词带上一轮失败原因（checkpointer 续跑前的针对性修正）', () => {
+  const prompt = sectionPrompt(SECTION, 'write_section_draft 连续 3 次复检拒绝：正文引用了不存在的图示')
+  assert.ok(prompt.includes('上一轮运行未完成'), '失败提示块存在')
+  assert.ok(prompt.includes('write_section_draft 连续 3 次复检拒绝'), '失败原因喂回')
+  assert.ok(prompt.includes('已落库的产物不丢'), '覆盖写语义')
+})
+
+test('首轮提示词没有失败块', () => {
+  const prompt = sectionPrompt(SECTION)
+  assert.ok(!prompt.includes('上一轮运行未完成'))
 })

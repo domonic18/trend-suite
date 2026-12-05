@@ -14,13 +14,14 @@ import { buildSkeleton, parseOutline } from '@/server/content/plans/outline'
 import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
-import { listSections, listTasks } from './repo'
+import { listSections } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
 
 /**
- * 验收③ 杀进程续跑：独立 worker 进程跑到一半 SIGKILL，重启后
- * 断点续跑——done 步不重跑（updated_at 不变），running 步被重置后补完。
+ * 验收③ 杀进程续跑（节级 Agent 形态）：独立 worker 进程跑到一半 SIGKILL，重启后
+ * 孤儿 running 节被重置回 pending 整节续跑（同一 checkpointer 线程：对话历史里
+ * 已成功的工具不重做），崩溃前已完成的节原样不动。
  * WORKER_RECLAIM_STALE_SECS=2 注入缩小的心跳超时，避免等真实 120 秒。
  */
 
@@ -57,9 +58,7 @@ before(async () => {
     baseUrl: mock.url,
     apiKey: 'sk-test-key',
   })
-  for (const task of ['content.case_stocks', 'content.figure_spec', 'content.widget_spec', 'content.section_draft', 'rubric_review']) {
-    await updateTaskBinding({ task, primaryModelId: entry.id, backupModelId: null })
-  }
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
 const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
@@ -103,7 +102,7 @@ async function waitFor(
   }
 }
 
-test('验收③ 杀进程续跑：SIGKILL 后重启，done 步不重跑、其余补完', { skip }, async () => {
+test('验收③ 杀进程续跑：SIGKILL 后重启，孤儿节整节续跑、已完成的节不动', { skip }, async () => {
   const teacher = await createAccount({ username: `crash-${randomBytes(4).toString('hex')}`, password: 'correct-horse', role: 'producer' })
   const course = await createCourse(teacher.id, '崩溃课')
   const outline = parseOutline(OUTLINE_TEXT)
@@ -151,17 +150,21 @@ test('验收③ 杀进程续跑：SIGKILL 后重启，done 步不重跑、其余
   // 第一段：慢速 mock 拉开窗口，跑到中途 SIGKILL
   mock.delayMs = 250
   child = await spawnWorker()
-  await waitFor('出现已完成的步', async () => {
+  await waitFor('已有产物落库且节在跑', async () => {
     const rows = await query<{ id: string }>(
-      `SELECT id FROM production_tasks WHERE course_id = $1 AND status = 'done'`, [course.id],
+      `SELECT id FROM section_case_stocks WHERE course_id = $1`, [course.id],
     )
-    const jobs = await query<{ status: string }>(`SELECT status FROM pipeline_jobs WHERE course_id = $1`, [course.id])
-    return rows.length >= 2 && jobs.some((j) => j.status === 'running')
+    const sections = await listSections(course.id)
+    return rows.length > 0 && sections.some((s) => s.run_status === 'running')
   })
-  const snapshot = await query<{ id: string; updated_at: Date }>(
-    `SELECT id, updated_at FROM production_tasks WHERE course_id = $1 AND status = 'done'`, [course.id],
+  // 崩溃前已完成的节：重启后必须原样不动（快照比对 run_attempts / updated_at）。
+  const snapshot = await query<{ id: string; run_attempts: number; updated_at: Date }>(
+    `SELECT id, run_attempts, updated_at FROM sections
+     WHERE course_id = $1 AND run_status = 'complete'`, [course.id],
   )
-  assert.ok(snapshot.length >= 2)
+  const stockIds = await query<{ id: string }>(
+    `SELECT id FROM section_case_stocks WHERE course_id = $1 ORDER BY id`, [course.id],
+  )
   const killed = child
   killed.kill('SIGKILL')
   await new Promise<void>((resolve) => {
@@ -176,21 +179,24 @@ test('验收③ 杀进程续跑：SIGKILL 后重启，done 步不重跑、其余
   child = await spawnWorker()
   await waitFor('全部节完成', async () => {
     const sections = await listSections(course.id)
-    return sections.length > 0 && sections.every((s) => s.status === 'complete')
+    return sections.length > 0 && sections.every((s) => s.status === 'complete' && s.run_status === 'complete')
   })
 
-  // done 步没有重跑：快照里的 updated_at 保持原值
-  const afterRows = await query<{ id: string; status: string; updated_at: Date }>(
-    `SELECT id, status, updated_at FROM production_tasks WHERE course_id = $1`, [course.id],
+  // 崩溃前完成的节没有被重跑：run_attempts 与 updated_at 保持原值。
+  const afterSections = await query<{ id: string; run_attempts: number; updated_at: Date }>(
+    `SELECT id, run_attempts, updated_at FROM sections WHERE course_id = $1`, [course.id],
   )
-  const tasks = await listTasks(course.id)
-  assert.ok(tasks.every((t) => t.status === 'done'), '十八步全部 done')
   for (const shot of snapshot) {
-    const row = afterRows.find((r) => r.id === shot.id)
-    assert.ok(row, '崩溃前 done 步仍在')
-    assert.equal(row?.status, 'done')
-    assert.equal(row?.updated_at.toISOString(), shot.updated_at.toISOString(), `崩溃前完成的步 ${shot.id} 没有被重跑`)
+    const row = afterSections.find((r) => r.id === shot.id)
+    assert.ok(row, '崩溃前完成的节仍在')
+    assert.equal(row?.run_attempts, shot.run_attempts, `崩溃前完成的节 ${shot.id} 没有被重跑`)
+    assert.equal(row?.updated_at.toISOString(), shot.updated_at.toISOString(), `崩溃前完成的节 ${shot.id} 时间戳未变`)
   }
+  // 案例股清单幂等：UNIQUE 约束下不因续跑重写出重复行、原行 id 不变。
+  const afterStockIds = await query<{ id: string }>(
+    `SELECT id FROM section_case_stocks WHERE course_id = $1 ORDER BY id`, [course.id],
+  )
+  assert.deepEqual(afterStockIds.map((r) => r.id), stockIds.map((r) => r.id), '清单行原样（id 不变、无重复）')
 
   child.kill('SIGKILL')
 })

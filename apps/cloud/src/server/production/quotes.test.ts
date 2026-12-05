@@ -15,19 +15,20 @@ import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
 import { cancelJob, enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { HttpError } from '@/server/lib/http'
-import { getSectionQuotes, resyncProductionQuotesInternal, syncSectionQuotes, syncSectionQuotesInternal } from './service'
-import { listSections, listTasks } from './repo'
+import { getSectionQuotes, retryProductionSectionInternal, syncSectionQuotes, syncSectionQuotesInternal } from './service'
+import { listSections } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
 import { fetchQuotes } from '@/server/content/quotes/client'
 import { recheckCaseStocks, readbackQuotes } from '@/server/content/quotes/service'
 
 /**
- * 迭代 5 验收（docs/plan：案例股与行情，数值可核）：
+ * 案例股与行情验收（docs/plan：数值可核），节级 Agent 形态下复验：
  * ① 一节产出的案例股清单与 K 线数值和行情源核对一致（fixture 逐根相等 + 客户端列序防错）
- * ② 停掉行情源重跑 → 占位提示、无编造数值；源恢复后「重新同步行情」补数（不重付步骤 1 LLM）
+ * ② 停掉行情源重跑 → 占位提示、无编造数值，节照常完成；源恢复后「直连同步行情」补数
+ *    （不动节状态、不重付模型调用——行情同步是 write_case_stocks 的确定性副作用）
  * ③ 复权口径声明在契约单一事实源（看板渲染走同一字段，浏览器目检覆盖）
- * 另补：复检归一（1d 深度不足→1w）、事件锚点交易日归一、UNIQUE 幂等、运行中 resync 409。
+ * 另补：复检归一（1d 深度不足→1w）、事件锚点交易日归一、UNIQUE 幂等、课程级互斥（节重试 409）。
  */
 
 const url = testDatabaseUrl()
@@ -56,9 +57,7 @@ before(async () => {
     baseUrl: mock.url,
     apiKey: 'sk-test-key',
   })
-  for (const task of ['content.case_stocks', 'content.figure_spec', 'content.widget_spec', 'content.section_draft', 'rubric_review']) {
-    await updateTaskBinding({ task, primaryModelId: entry.id, backupModelId: null })
-  }
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
 const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
@@ -141,10 +140,8 @@ async function seedApprovedCourse(name: string): Promise<{ teacherId: string; us
 
 async function assertCourseDone(courseId: string): Promise<void> {
   const sections = await listSections(courseId)
-  const tasks = await listTasks(courseId)
   assert.ok(sections.length > 0)
-  assert.ok(sections.every((s) => s.status === 'complete'), '所有节 complete')
-  assert.ok(tasks.every((t) => t.status === 'done'), '所有步 done')
+  assert.ok(sections.every((s) => s.status === 'complete' && s.run_status === 'complete'), '所有节完成')
 }
 
 // ---------------------------------------------------------------- 纯单元：客户端解析
@@ -294,24 +291,6 @@ test('验收① 同步落库逐根一致 + 事件锚点归一交易日 + 读回 
   assert.ok(view.declaration.includes('前复权'))
   assert.ok(view.declaration.includes('不构成投资建议'))
   assert.equal(view.stocks.find((s) => s.code === '600519')?.marketStatus, 'ok')
-
-  // resync 重放：步骤 2/3 重跑、UNIQUE 幂等不增行、步骤 1 不重付（清单行 id 不变）。
-  const beforeIds = await query<{ id: string }>(
-    `SELECT id FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`,
-    [seeded.courseId, seeded.sectionIds[0]],
-  )
-  await resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? '')
-  assert.equal(await runWorkerOnce(workerId()), true)
-  await assertCourseDone(seeded.courseId)
-  const afterBars = await query<{ n: string }>(
-    `SELECT COUNT(*)::int AS n FROM quote_bars WHERE code IN ('600519', '000001')`,
-  )
-  assert.equal(Number(afterBars[0]?.n), 23)
-  const afterIds = await query<{ id: string }>(
-    `SELECT id FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`,
-    [seeded.courseId, seeded.sectionIds[0]],
-  )
-  assert.deepEqual(afterIds.map((r) => r.id), beforeIds.map((r) => r.id))
 })
 
 test('partial：窗口尾部缺根 → 读回 partial（有数但不齐）', { skip }, async () => {
@@ -326,25 +305,28 @@ test('partial：窗口尾部缺根 → 读回 partial（有数但不齐）', { s
   assert.equal(byCode.get('000001')?.marketStatus, 'ok')
 })
 
-test('验收② 源挂掉重跑：占位不编造，节照常完成；源恢复后 resync 补数', { skip }, async () => {
-  // 第二套案例股（不与验收①的缓存撞键）。
-  mock.step1Product = {
-    stocks: [
-      { code: '600036', name: '招商银行', exchange: 'SH', period: '1d', windowStart: '2024-03-04', windowEnd: '2024-03-15', events: [] },
-      { code: '601318', name: '中国平安', exchange: 'SH', period: '1w', windowStart: '2023-01-01', windowEnd: '2023-12-31', events: [] },
-    ],
-  }
-  // 正文锚必须跟着本节案例股换（默认 mock 正文锚的是 600519，会被 stock_not_in_list 复检拦）。
-  mock.step6Product = { markdown: MOCK_DRAFT_FOR_BANKS }
-  let seeded: Awaited<ReturnType<typeof seedApprovedCourse>>
+test('验收② 源挂掉重跑：占位不编造、节照常完成；源恢复后直连同步补数（不重付模型）', { skip }, async () => {
+  const seeded = await seedApprovedCourse('行情断源课')
+  // 第二套案例股（不与验收①的缓存撞键）；正文锚跟着本节案例股换（默认正文锚 600519 会被拦）。
+  mock.overrides = [
+    {
+      courseId: seeded.courseId,
+      tool: 'write_case_stocks',
+      product: {
+        stocks: [
+          { code: '600036', name: '招商银行', exchange: 'SH', period: '1d', windowStart: '2024-03-04', windowEnd: '2024-03-15', events: [] },
+          { code: '601318', name: '中国平安', exchange: 'SH', period: '1w', windowStart: '2023-01-01', windowEnd: '2023-12-31', events: [] },
+        ],
+      },
+    },
+    { courseId: seeded.courseId, tool: 'write_section_draft', product: { markdown: MOCK_DRAFT_FOR_BANKS } },
+  ]
   try {
-    seeded = await seedApprovedCourse('行情断源课')
     quotesMock.failAll = true
     assert.equal(await runWorkerOnce(workerId()), true)
   } finally {
     quotesMock.failAll = false
-    mock.step1Product = null
-    mock.step6Product = null
+    mock.overrides = []
   }
   await assertCourseDone(seeded.courseId)
   const rows = await query<{ n: string }>(
@@ -357,36 +339,40 @@ test('验收② 源挂掉重跑：占位不编造，节照常完成；源恢复�
   assert.ok(view.stocks.every((s) => s.marketStatus === 'unavailable'))
   assert.ok(view.stocks.every((s) => s.bars.length === 0))
 
-  // 源恢复后重同步：步骤 2/3 重跑补数，节复原 complete（completeSectionIfAllDone）。
-  await resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? '')
-  assert.equal(await runWorkerOnce(workerId()), true)
-  await assertCourseDone(seeded.courseId)
+  // 源恢复后右栏直连同步补数：不动节状态、不重付模型调用（行情同步免 LLM）。
+  const runsBefore = await query<{ n: string }>(
+    `SELECT COUNT(*)::int AS n FROM ai_runs r
+     JOIN sections s ON s.id = r.ref_id
+     WHERE r.ref_type = 'production_section' AND s.course_id = $1`,
+    [seeded.courseId],
+  )
+  const result = await syncSectionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? '')
+  assert.ok(result.perStock.every((s) => s.status === 'ok'))
+  const runsAfter = await query<{ n: string }>(
+    `SELECT COUNT(*)::int AS n FROM ai_runs r
+     JOIN sections s ON s.id = r.ref_id
+     WHERE r.ref_type = 'production_section' AND s.course_id = $1`,
+    [seeded.courseId],
+  )
+  assert.equal(runsAfter[0]?.n, runsBefore[0]?.n, '直连同步不新增模型调用')
+
   const afterRows = await query<{ n: string }>(
     `SELECT COUNT(*)::int AS n FROM quote_bars WHERE code IN ('600036', '601318')`,
   )
   assert.equal(Number(afterRows[0]?.n), 23, '恢复后补齐 10 + 13 根')
   const viewAfter = await getSectionQuotes(teacher, seeded.courseId, seeded.sectionIds[0] ?? '')
   assert.ok(viewAfter.stocks.every((s) => s.marketStatus === 'ok'))
-
-  // 步骤 1 是 LLM 付费步：resync 前后清单行不变（不重跑）。
-  const runs = await query<{ n: string }>(
-    `SELECT COUNT(*)::int AS n FROM ai_runs r
-     JOIN production_tasks t ON t.id = r.ref_id
-     WHERE t.course_id = $1 AND t.section_id = $2 AND t.step = 1`,
-    [seeded.courseId, seeded.sectionIds[0]],
-  )
-  assert.ok(Number(runs[0]?.n) >= 1)
 })
 
-test('课程级互斥：本课制作任务在跑时 resync 409 production_not_retryable', { skip }, async () => {
-  const seeded = await seedApprovedCourse('resync互斥课')
+test('课程级互斥：本课还有制作任务排队时，节重试 409 production_not_retryable', { skip }, async () => {
+  const seeded = await seedApprovedCourse('重试互斥课')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(seeded.courseId)
   // 互斥在课程级：runner 的待产节是一次性快照，运行中把节翻回 pending 没人捡，
-  // 任务收口后这节永远没人做——所以本课还有制作任务在跑时不动节状态。
+  // 任务收口后这节永远没人做——所以本课还有制作任务排队/在跑时不动节状态。
   await enqueueJob({ courseId: seeded.courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await assert.rejects(
-    () => resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? ''),
+    () => retryProductionSectionInternal(seeded.courseId, seeded.sectionIds[0] ?? ''),
     (err: unknown) =>
       err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
   )
@@ -397,25 +383,7 @@ test('课程级互斥：本课制作任务在跑时 resync 409 production_not_re
   if (job) await cancelJob(job.id)
 })
 
-test('无可重置的行情步：409 且不动节状态', { skip }, async () => {
-  const seeded = await seedApprovedCourse('resync空转课')
-  assert.equal(await runWorkerOnce(workerId()), true)
-  await assertCourseDone(seeded.courseId)
-  // 步骤 2/3 已是 pending（没有可重置的终态步）→ 拒绝，且节不该被翻回 pending。
-  await query(
-    `UPDATE production_tasks SET status = 'pending' WHERE course_id = $1 AND section_id = $2 AND step IN (2, 3)`,
-    [seeded.courseId, seeded.sectionIds[0]],
-  )
-  await assert.rejects(
-    () => resyncProductionQuotesInternal(seeded.courseId, seeded.sectionIds[0] ?? ''),
-    (err: unknown) =>
-      err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
-  )
-  const sections = await listSections(seeded.courseId)
-  assert.equal(sections[0]?.status, 'complete', '节状态不该因失败的 resync 变回 pending')
-})
-
-test('缓存语义：源再挂时重同步 → 步骤降级 unavailable，已采集的真实缓存保留', { skip }, async () => {
+test('缓存语义：源再挂时直连同步 → 逐股 unavailable，已采集的真实缓存保留', { skip }, async () => {
   const seeded = await seedApprovedCourse('缓存语义课')
   const sectionId = seeded.sectionIds[0] ?? ''
   assert.equal(await runWorkerOnce(workerId()), true)
@@ -423,21 +391,15 @@ test('缓存语义：源再挂时重同步 → 步骤降级 unavailable，已采
 
   quotesMock.failAll = true
   try {
-    await resyncProductionQuotesInternal(seeded.courseId, sectionId)
-    assert.equal(await runWorkerOnce(workerId()), true)
+    const result = await syncSectionQuotesInternal(seeded.courseId, sectionId)
+    assert.ok(result.perStock.length > 0)
+    assert.ok(result.perStock.every((s) => s.status === 'unavailable'))
+    assert.ok(result.perStock.every((s) => (s.reason ?? '').length > 0))
   } finally {
     quotesMock.failAll = false
   }
 
-  // 步骤 2 产物记录逐股 unavailable（同步确实失败了）……
-  const output = await query<{ checkpoint: Record<string, unknown> }>(
-    `SELECT checkpoint FROM production_tasks WHERE course_id = $1 AND section_id = $2 AND step = 2`,
-    [seeded.courseId, sectionId],
-  )
-  const sync = (output[0]?.checkpoint as { market_sync?: { perStock: { status: string }[] } } | undefined)?.market_sync
-  assert.ok(sync)
-  assert.ok(sync.perStock.every((s) => s.status === 'unavailable'))
-  // ……但已采集的真实缓存保留（quote_bars 是缓存，不因一次失败清空，更不编造替代值）。
+  // 已采集的真实缓存保留（quote_bars 是缓存，不因一次失败清空，更不编造替代值）。
   const rows = await query<{ n: string }>(
     `SELECT COUNT(*)::int AS n FROM quote_bars WHERE code IN ('600519', '000001')`,
   )
@@ -529,7 +491,7 @@ test('直连同步行情：制作任务在跑时也能取数（读侧补数不�
   await assertCourseDone(seeded.courseId)
   await query(`DELETE FROM quote_bars WHERE code IN ('600519', '000001')`)
 
-  // 重投式 resync 要翻节状态，会与 runner 抢同一节，所以有课程级互斥；
+  // 节级重试会翻节状态，与 runner 抢同一节，所以有课程级互斥；
   // 直连取数只幂等 upsert 行情缓存，不该被制作中的任务挡住。
   await enqueueJob({ courseId: seeded.courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   const result = await syncSectionQuotesInternal(seeded.courseId, sectionId)

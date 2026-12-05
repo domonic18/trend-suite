@@ -15,15 +15,15 @@ import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { getSectionContent } from '@/server/content/textbook/section-content'
 import * as textbookRepo from '@/server/content/textbook/repo'
-import { retryProductionSectionInternal } from './service'
-import { listSections, listTasks } from './repo'
+import { listSections } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
 
 /**
- * 正文步（验收④）：概念表外术语的正文被复检拦截并说明原因（回灌喂回），
- * 修正后追平落库（body_status='draft'）；content 视图内联证据单元与图示，
- * 事实锚点可回溯（验收②的服务端半边，UI 渲染在浏览器）。
+ * 正文工具（arch/05 §6 节级 Agent）：概念表外术语的正文被复检拦截并说明原因，
+ * 模型同对话自纠（REJECTED → 修正版重写），一次运行内追平落库
+ * （body_status='draft'）；content 视图内联证据单元与图示，事实锚点可回溯
+ * （UI 渲染在浏览器走查）。
  */
 
 const url = testDatabaseUrl()
@@ -53,9 +53,7 @@ before(async () => {
     baseUrl: mock.url,
     apiKey: 'sk-test-key',
   })
-  for (const task of ['content.case_stocks', 'content.figure_spec', 'content.widget_spec', 'content.section_draft', 'rubric_review']) {
-    await updateTaskBinding({ task, primaryModelId: entry.id, backupModelId: null })
-  }
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
 const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
@@ -129,50 +127,39 @@ async function seedApprovedCourse(name: string): Promise<{ teacherId: string; us
   return { teacherId: teacher.id, username, courseId: course.id, sectionIds: sections.map((s) => s.section_id) }
 }
 
-test('验收④ 概念表外术语被拦：拒绝原因可读、回灌追平后正文落库', { skip }, async () => {
+test('概念表外术语被拦：拒绝原因回对话、同对话自纠追平、一次运行完成', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('正文复检课')
+  const sectionId = sectionIds[0] ?? ''
   const unitId = mockUnitIdFor(courseId)
 
-  mock.step6Product = {
-    markdown: BAD_DRAFT.replaceAll('__UNIT__', unitId),
+  // 第一版正文用了概念表外术语「均线」：复检拒绝（term_not_in_concepts + 最近似术语建议），
+  // 第二版（mock 默认合规草稿）落库——同一对话内完成，不烧节级外层重试。
+  mock.rejectFor = {
+    sectionId,
+    tool: 'write_section_draft',
+    times: 1,
+    product: { markdown: BAD_DRAFT.replaceAll('__UNIT__', unitId) },
   }
   try {
     assert.equal(await runWorkerOnce(workerId()), true)
 
-    // 步骤 6 被复检拒绝：worker 单轮内连烧 3 次回灌预算（MAX_ATTEMPTS=3）后挂起，原因落 last_error
-    const tasks = await listTasks(courseId)
-    const draftTasks = tasks.filter((t) => t.step === 6)
-    assert.ok(draftTasks.length >= 1)
-    for (const task of draftTasks) {
-      assert.equal(task.status, 'pending_manual', '回灌预算烧满挂起，绝不静默丢弃')
-      assert.equal(task.attempts, 3)
-      assert.ok(task.last_error?.includes('term_not_in_concepts'), `拒绝原因带错误码：${task.last_error}`)
-      assert.ok(task.last_error?.includes('均线'), '拒绝原因带术语词')
-      assert.ok(task.last_error?.includes('最接近的已收录术语'), '拒绝原因带最近似术语建议')
-    }
-    const sectionRow = await query<{ body_status: string; body: string | null }>(
-      `SELECT body_status, body FROM sections WHERE course_id = $1 AND section_id = $2`,
-      [courseId, sectionIds[0]],
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.status, 'complete', '自纠成功后整节 complete')
+    assert.equal(section?.run_attempts, 1, '拒绝在对话内消化：一次运行完成')
+    assert.equal(section?.body_status, 'draft', '修正后的正文追平落库')
+    const row = await query<{ body: string | null; dsl_version: number | null }>(
+      `SELECT body, dsl_version FROM sections WHERE course_id = $1 AND section_id = $2`,
+      [courseId, sectionId],
     )
-    assert.equal(sectionRow[0]?.body_status, 'none', '被拒正文绝不部分落库')
-    assert.equal(sectionRow[0]?.body, null)
+    assert.equal(row[0]?.dsl_version, DSL_VERSION)
+    assert.ok(!String(row[0]?.body ?? '').includes('均线'), '落库的是修正稿，不是被拒稿')
+    assert.ok(
+      mock.calls.some((call) => JSON.stringify(call.body).includes('均线')),
+      '坏稿确实发到过服务端（拒绝链路真实发生）',
+    )
   } finally {
-    // 注入不泄给后续用例（断言失败也要还原）。
-    mock.step6Product = null
+    mock.rejectFor = null
   }
-
-  // 修正（finally 已换回默认合规草稿）→ 重试追平
-  await retryProductionSectionInternal(courseId, sectionIds[0] ?? '')
-  assert.equal(await runWorkerOnce(workerId()), true)
-  // step6Product 对全部节生效——只重试第一节，追平断言也只看本节任务
-  const afterTasks = (await listTasks(courseId)).filter((t) => t.section_id === sectionIds[0])
-  assert.ok(afterTasks.every((t) => t.status === 'done'), '重试后本节全部追平')
-  const done = await query<{ body_status: string; dsl_version: number | null }>(
-    `SELECT body_status, dsl_version FROM sections WHERE course_id = $1 AND section_id = $2`,
-    [courseId, sectionIds[0]],
-  )
-  assert.equal(done[0]?.body_status, 'draft')
-  assert.equal(done[0]?.dsl_version, DSL_VERSION)
 })
 
 test('content 视图：证据单元内联、图示带签名地址、案例股可回溯（验收②服务端半边）', { skip }, async () => {

@@ -1,39 +1,46 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
-import { buildStepTool } from './agent'
-import type { ProductionTaskRow } from './repo'
+import { buildSectionTools, SectionRunContext } from './tools'
+import type { SectionRow } from './repo'
 
 /**
- * 第 4 步的图示草稿形状（arch/05 §8）：
+ * 图示工具的产物形状（arch/05 §6 节级 Agent，原第 4 步验收）：
  * 端到端实测暴露——草稿 schema 原本是 `params: record<string, unknown>`，
  * 形状只写在提示词散文里，模型看不见就乱填（items 写成对象、leftCount 写成字符串），
- * 服务端复检必然拒绝，三次回灌后转人工。
+ * 服务端复检必然拒绝。
  *
  * 修法：diagram 的 params 就是模板参数形状本身（契约包单一真相源），于是
  * **模型看得见**——这里断言的是「模型收到的那份 JSON schema」。
  */
 
-function step4Task(): ProductionTaskRow {
-  const now = new Date()
-  return {
-    id: 'tsk_test',
-    course_id: 'crs_test',
-    section_id: '1-1',
-    step: 4,
-    status: 'running',
-    attempts: 0,
-    last_error: null,
-    checkpoint: {},
-    heartbeat_at: null,
-    created_at: now,
-    updated_at: now,
-  }
+const SECTION: SectionRow = {
+  id: 'sec_test',
+  course_id: 'crs_test',
+  section_id: '1-1',
+  title: '趋势的定义',
+  sort_order: 0,
+  status: 'pending',
+  run_status: 'pending',
+  run_attempts: 0,
+  run_last_error: null,
+  run_heartbeat_at: null,
+  placeholder: {},
+  body_status: 'none',
+  created_at: new Date(),
+  updated_at: new Date(),
+}
+
+/** 只建工具不调用：schema 检查不触库（ctx.cancelled 只在 func 里走）。 */
+function figureTool() {
+  const ctx = new SectionRunContext({ section: SECTION, jobId: 'job_test' })
+  const tool = buildSectionTools(ctx).find((item) => item.name === 'write_figure_spec')
+  assert.ok(tool, 'write_figure_spec 在节工具集里')
+  return tool!
 }
 
 function toolJsonSchema(): Record<string, unknown> {
-  const tool = buildStepTool(step4Task())
-  const converted = convertToOpenAITool(tool) as unknown as {
+  const converted = convertToOpenAITool(figureTool()) as unknown as {
     function: { parameters: Record<string, unknown> }
   }
   return converted.function.parameters
@@ -50,8 +57,7 @@ test('模型看到的工具 schema 里含模板参数的字段与取值域', () 
 })
 
 test('第一步层就拒掉形状错的图示产物（数组写成对象、数字写成字符串）', () => {
-  const tool = buildStepTool(step4Task())
-  const schema = tool.schema as { safeParse: (v: unknown) => { success: boolean } }
+  const schema = figureTool().schema as { safeParse: (v: unknown) => { success: boolean } }
 
   const itemsAsObject = schema.safeParse({
     product: {

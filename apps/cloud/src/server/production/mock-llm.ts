@@ -3,11 +3,20 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
 
 /**
- * 测试用 mock LLM（openai 协议）：模拟「模型调用 write_step_output 工具 → 返回最终答复」
- * 两轮最小会话。支持按节注入失败与每调用延迟（验收②③用），不打真实网络。
- * 第 1 步产物与 mock 行情源的 fixture 同源（同一份案例股清单）。
- * 步骤 4/6 产物里的 __MOCK_UNIT__ 按提示词里的 course_id 派生确定性 unit id
- * （同 id 多课种子会撞主键）——测试种子用 mockUnitIdFor(courseId) 插 source_units 行。
+ * 测试用 mock LLM（openai 协议）：模拟节级 Agent 的工具调用序列——
+ * 按系统提示词里的节上下文认出 course/section，从对话历史里数已调用过的工具，
+ * 按建议顺序补下一个 write_* 调用；全部调用完 → 最终答复。对话历史驱动、
+ * 无进程内状态：checkpointer 续跑（崩溃恢复/节级重试）天然接得上。
+ *
+ * 注入面（不打真实网络）：
+ * - failSection：提示词含该 sectionId → 上游 500（可重试错误 → 节级重试 → 挂起）。
+ * - needsWorkFor：该节的 submit_review 永远 needs_work → 复检三连拒 FATAL → 挂起。
+ * - rejectFor：该节该工具前 times 次调用给「过 schema、过不了复检」的坏产物
+ *   （可自定义产物）→ 服务端 REJECTED → 模型同对话自纠；times 拉满即三连拒 FATAL。
+ * - delayMs：每次调用人为延迟（拉开停止/崩溃窗口）。
+ *
+ * 产物与 mock 行情源 fixture 同源（同一份案例股清单）；__MOCK_UNIT__ 占位按
+ * course_id 派生确定性 unit id（测试种子用 mockUnitIdFor(courseId) 插 source_units）。
  */
 
 /** 由 course_id 派生的确定性素材证据单元 id（su_ + 16 hex）。 */
@@ -15,28 +24,36 @@ export function mockUnitIdFor(courseId: string): string {
   return `su_${createHash('sha256').update(courseId).digest('hex').slice(0, 16)}`
 }
 
+/** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。 */
+const SCRIPT_ORDER = [
+  'write_case_stocks',
+  'write_figure_spec',
+  'write_replay_widget',
+  'write_section_draft',
+  'write_widgets',
+  'submit_review',
+] as const
+
 export type MockLlm = {
   url: string
   calls: { path: string; body: Record<string, unknown> }[]
-  /** 提示词包含该 sectionId 时上游返回 500（注入失败）。 */
+  /** 提示词包含该 sectionId 时上游返回 500（可重试失败注入）。 */
   failSection: string | null
-  /** 每次调用的人为延迟毫秒数（拉开崩溃窗口）。 */
+  /** 该节的 submit_review 永远 needs_work（三连拒 FATAL 注入）。 */
+  needsWorkFor: string | null
+  /** 该节该工具前 times 次调用给坏产物（REJECTED 自纠 / 三连拒 FATAL 注入）。 */
+  rejectFor: { sectionId: string; tool: string; times: number; product?: unknown } | null
+  /** 按 course+tool 持续覆盖产物（换案例股清单等：正文锚要跟着清单换）。 */
+  overrides: { courseId: string; tool: string; product: unknown }[]
+  /** 每次调用的人为延迟毫秒数（拉开停止/崩溃窗口）。 */
   delayMs: number
-  /** 覆盖第 1 步产物（复检归一/结构性失败用例注入）。 */
-  step1Product: unknown | null
-  /** 覆盖第 6 步产物（正文复检拒绝与回灌追平用例注入）。 */
-  step6Product: unknown | null
-  /** 覆盖第 5 步产物（回放课件复检拒绝用例注入）。 */
-  step5Product: unknown | null
-  /** 覆盖第 7 步产物（课件复检拒绝用例注入）。 */
-  step7Product: unknown | null
   close(): Promise<void>
 }
 
-/** mock 步骤 4/6 产物里的素材证据单元占位：响应前按 course_id 替换为确定性 id。 */
+/** mock 产物里的素材证据单元占位：响应前按 course_id 替换为确定性 id。 */
 const MOCK_UNIT_TOKEN = '__MOCK_UNIT__'
 
-/** 步骤 6 mock 正文：五段骨架 + 证据锚 + 个股锚 + 术语边注，全部过 validator。 */
+/** mock 正文：五段骨架 + 证据锚 + 个股锚 + 术语边注，全部过 validator。 */
 const MOCK_DRAFT_MARKDOWN = [
   `# 1. 趋势的定义`,
   ``,
@@ -60,9 +77,9 @@ const MOCK_DRAFT_MARKDOWN = [
 ].join('\n')
 
 /**
- * 步骤 5 mock 产物：逐根回放课件（迭代 7，arch/06 §2.2）。
- * 案例股与行情 fixture 同源（600519 周线 2023-01-01~2023-12-31，交易日见 mock-quotes），
- * 标注日与判断点日都取真实交易日，揭晓文案含概念词「趋势」——四条必带断言逐条成立。
+ * mock 回放课件（arch/06 §2.2）：案例股与行情 fixture 同源（600519 周线
+ * 2023-01-01~2023-12-31，交易日见 mock-quotes），标注日与判断点日都取真实
+ * 交易日，揭晓文案含概念词「趋势」——四条必带断言逐条成立。
  */
 const MOCK_REPLAY_WIDGET = {
   type: 'bar-replay-decision',
@@ -93,7 +110,7 @@ const MOCK_REPLAY_WIDGET = {
   ],
 }
 
-/** 步骤 7 mock 产物：其余三类课件（术语全部落在概念表「趋势/级别」内）。 */
+/** mock 其余课件：三类（术语全部落在概念表「趋势/级别」内）。 */
 const MOCK_OTHER_WIDGETS = {
   widgets: [
     {
@@ -131,9 +148,10 @@ const MOCK_OTHER_WIDGETS = {
   ],
 }
 
-const STEP_PRODUCTS: Record<number, unknown> = {
-  1: { stocks: FIXTURE_STOCKS },
-  4: {
+/** 好产物（按脚本顺序）：全部过 schema 与服务端复检。 */
+const GOOD_PRODUCTS: Record<string, unknown> = {
+  write_case_stocks: { stocks: FIXTURE_STOCKS },
+  write_figure_spec: {
     figures: [
       { kind: 'keyframe', caption: '讲师手绘趋势线', unitId: MOCK_UNIT_TOKEN, secHint: 30 },
       {
@@ -151,10 +169,55 @@ const STEP_PRODUCTS: Record<number, unknown> = {
       { kind: 'generated', caption: '章节扉页装饰', prompt: '抽象蓝色几何装饰图，金融课程扉页氛围' },
     ],
   },
-  5: { widgets: [MOCK_REPLAY_WIDGET] },
-  6: { markdown: MOCK_DRAFT_MARKDOWN },
-  7: MOCK_OTHER_WIDGETS,
-  8: { verdict: 'pass', notes: '占位评审通过' },
+  write_replay_widget: { widgets: [MOCK_REPLAY_WIDGET] },
+  write_section_draft: { markdown: MOCK_DRAFT_MARKDOWN },
+  write_widgets: MOCK_OTHER_WIDGETS,
+  submit_review: { verdict: 'pass', notes: '占位评审通过' },
+}
+
+/**
+ * 坏产物（过工具 schema、过不了服务端复检）：rejectOnceFor 注入用——
+ * 服务端拒绝原因回到对话，模型下一轮换好产物（自纠）。
+ */
+const BAD_PRODUCTS: Record<string, unknown> = {
+  // 窗口起点晚于终点：复检拒绝（「窗口起点晚于终点」）。
+  write_case_stocks: {
+    stocks: FIXTURE_STOCKS.map((stock, index) =>
+      index === 0
+        ? { ...stock, windowStart: stock.windowEnd, windowEnd: stock.windowStart }
+        : stock,
+    ),
+  },
+  // 引用不存在的素材单元：图示复检拒绝。
+  write_figure_spec: {
+    figures: [{ kind: 'keyframe', caption: '幽灵单元', unitId: 'su_ghost_not_seeded' }],
+  },
+  // 引用不存在的素材单元：回放课件复检拒绝。
+  write_replay_widget: {
+    widgets: [{ ...MOCK_REPLAY_WIDGET, citations: ['su_ghost_not_seeded'], annotations: [] }],
+  },
+  // 证据锚指向不存在的单元：正文复检拒绝（长度过 schema 的 200 字下限）。
+  write_section_draft: {
+    markdown: `${MOCK_DRAFT_MARKDOWN}\n\n补充：这条结论在 [[unit:su_ghost_not_seeded|幽灵锚]] 里有完整演示，值得回看原片。`,
+  },
+  // 引用不存在的素材单元：课件复检拒绝。
+  write_widgets: {
+    widgets: [
+      {
+        type: 'mcq-quiz',
+        citations: ['su_ghost_not_seeded'],
+        assertions: {},
+        question: '幽灵引用的判断题',
+        options: [
+          { id: 'a', label: '高点与低点依次抬升' },
+          { id: 'b', label: '单根 K 线的涨跌' },
+        ],
+        answerId: 'a',
+        conceptRefs: ['趋势'],
+      },
+    ],
+  },
+  submit_review: { verdict: 'needs_work', notes: '占位评审不通过' },
 }
 
 function textOf(content: unknown): string {
@@ -167,15 +230,51 @@ function textOf(content: unknown): string {
   return ''
 }
 
-export async function startMockLlm(): Promise<MockLlm> {
-  const state: { failSection: string | null; delayMs: number; step1Product: unknown | null; step6Product: unknown | null; step5Product: unknown | null; step7Product: unknown | null } = {
-    failSection: null,
-    delayMs: 0,
-    step1Product: null,
-    step6Product: null,
-    step5Product: null,
-    step7Product: null,
+/** 从整段对话里数「已经调用过哪些工具、各几次」（assistant.tool_calls）。 */
+function calledTools(messages: { role?: string; content?: unknown; tool_calls?: unknown }[]): Map<string, number> {
+  const called = new Map<string, number>()
+  for (const message of messages) {
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    for (const call of calls) {
+      const name = (call as { function?: { name?: string } }).function?.name
+      if (typeof name === 'string') called.set(name, (called.get(name) ?? 0) + 1)
+    }
   }
+  return called
+}
+
+/**
+ * 从对话历史里取「成功落库过的工具」：assistant.tool_calls 与 tool 结果按序配对
+ * （mock 一次只发一个调用，顺序配对即可），结果带 REJECTED/FATAL/CANCELED/Error 的
+ * 算未完成——挂起重试/崩溃续跑时要重做的是这些，已成功的绝不重做。
+ * SKIPPED 是确定性终态（如行情不可用回放降级）：算成功，不重做。
+ */
+function succeededTools(messages: { role?: string; content?: unknown; tool_calls?: unknown }[]): Set<string> {
+  const done = new Set<string>()
+  const pending: string[] = []
+  for (const message of messages) {
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    for (const call of calls) {
+      const name = (call as { function?: { name?: string } }).function?.name
+      if (typeof name === 'string') pending.push(name)
+    }
+    if (message.role === 'tool' && pending.length > 0) {
+      const name = pending.shift()
+      const text = textOf(message.content).trim()
+      if (name && !/^(REJECTED|FATAL|CANCELED|Error:)/.test(text)) done.add(name)
+    }
+  }
+  return done
+}
+
+export async function startMockLlm(): Promise<MockLlm> {
+  const state: {
+    failSection: string | null
+    needsWorkFor: string | null
+    rejectFor: { sectionId: string; tool: string; times: number; product?: unknown } | null
+    overrides: { courseId: string; tool: string; product: unknown }[]
+    delayMs: number
+  } = { failSection: null, needsWorkFor: null, rejectFor: null, overrides: [], delayMs: 0 }
   const calls: { path: string; body: Record<string, unknown> }[] = []
 
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -191,20 +290,9 @@ export async function startMockLlm(): Promise<MockLlm> {
     })
   })
 
-  /** 取步骤产物：__MOCK_UNIT__ 占位按提示词里的 course_id 派生确定性 unit id。 */
-  function productFor(step: number, prompt: string): unknown {
-    const override =
-      step === 1
-        ? state.step1Product
-        : step === 5
-          ? state.step5Product
-          : step === 6
-            ? state.step6Product
-            : step === 7
-              ? state.step7Product
-              : null
-    const base = override !== null ? override : (STEP_PRODUCTS[step] ?? {})
-    const courseId = prompt.match(/course_id=([\w-]+)/)?.[1] ?? ''
+  /** 产物：__MOCK_UNIT__ 占位按对话里的 course_id 替换为确定性 id。 */
+  function productFor(tool: string, courseId: string, bad: boolean): unknown {
+    const base = bad ? (BAD_PRODUCTS[tool] ?? {}) : (GOOD_PRODUCTS[tool] ?? {})
     return JSON.parse(JSON.stringify(base).replaceAll(MOCK_UNIT_TOKEN, mockUnitIdFor(courseId)))
   }
 
@@ -213,34 +301,67 @@ export async function startMockLlm(): Promise<MockLlm> {
     calls.push({ path: req.url ?? '', body })
     if (state.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.delayMs))
 
-    const messages = (body.messages ?? []) as { role?: string; content?: unknown }[]
+    const messages = (body.messages ?? []) as {
+      role?: string
+      content?: unknown
+      tool_calls?: unknown
+    }[]
     const last = messages[messages.length - 1]
     const lastRole = typeof last?.role === 'string' ? last.role : ''
-    const prompt = textOf(last?.content)
+    const transcript = messages.map((message) => textOf(message.content)).join('\n')
+    const courseId = transcript.match(/course_id=([\w-]+)/)?.[1] ?? ''
+    const sectionId = transcript.match(/section_id=([\w-]+)/)?.[1] ?? ''
 
     const reply = (payload: unknown): void => {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(payload))
     }
 
-    // 工具结果回传后 → 最终答复；否则 → 要求调用 write_step_output。
-    if (lastRole === 'tool') {
-      reply({
-        choices: [{ message: { content: '第 N 步占位产物已写入。' } }],
-        usage: { prompt_tokens: 10, completion_tokens: 5 },
-      })
-      return
-    }
-
-    if (state.failSection && prompt.includes(state.failSection)) {
+    if (state.failSection && state.failSection === sectionId) {
       res.writeHead(500, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'injected failure' } }))
       return
     }
 
-    const match = prompt.match(/第 (\d+) 步/)
-    const step = match ? Number(match[1]) : 1
-    const product = productFor(step, prompt)
+    const called = calledTools(messages)
+    const succeeded = succeededTools(messages)
+
+    // 上一个工具结果带 FATAL / CANCELED → 不再调用任何工具，直接结束（提示词规矩）。
+    if (lastRole === 'tool' && /FATAL:|CANCELED:/.test(textOf(last?.content))) {
+      reply({
+        choices: [{ message: { content: '收到，本轮到此为止。' } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      })
+      return
+    }
+
+    // 下一个脚本工具：按建议顺序找还没**成功**过的（被拒/被停的不算，续跑要重做）；
+    // 全部成功 → 最终答复。
+    const next = SCRIPT_ORDER.find((tool) => !succeeded.has(tool))
+    if (!next) {
+      reply({
+        choices: [{ message: { content: '本节产物齐备、评审通过，制作完成。' } }],
+        usage: { prompt_tokens: 60, completion_tokens: 20 },
+      })
+      return
+    }
+
+    // 注入一：该工具本节前 N 次调用给坏产物（服务端 REJECTED → 模型自纠；N 拉满即 FATAL）。
+    const inj = state.rejectFor
+    const badCalls = called.get(next) ?? 0
+    const bad = !!inj && inj.sectionId === sectionId && inj.tool === next && badCalls < inj.times
+    // 注入二：评审永远 needs_work（三连拒 FATAL）。
+    const needsWork = state.needsWorkFor === sectionId && next === 'submit_review'
+    // 注入三：按 course+tool 持续覆盖产物（换案例股清单，正文锚跟清单走）。
+    const override = state.overrides.find((item) => item.courseId === courseId && item.tool === next)
+    const product = needsWork
+      ? productFor('submit_review', courseId, true)
+      : bad && inj?.product
+        ? JSON.parse(JSON.stringify(inj.product).replaceAll(MOCK_UNIT_TOKEN, mockUnitIdFor(courseId)))
+        : override
+          ? JSON.parse(JSON.stringify(override.product).replaceAll(MOCK_UNIT_TOKEN, mockUnitIdFor(courseId)))
+          : productFor(next, courseId, bad)
+
     reply({
       choices: [
         {
@@ -248,9 +369,9 @@ export async function startMockLlm(): Promise<MockLlm> {
             content: null,
             tool_calls: [
               {
-                id: 'call_mock_1',
+                id: `call_mock_${called.size + 1}`,
                 type: 'function',
-                function: { name: 'write_step_output', arguments: JSON.stringify({ product }) },
+                function: { name: next, arguments: JSON.stringify({ product }) },
               },
             ],
           },
@@ -273,35 +394,29 @@ export async function startMockLlm(): Promise<MockLlm> {
     set failSection(value: string | null) {
       state.failSection = value
     },
+    get needsWorkFor() {
+      return state.needsWorkFor
+    },
+    set needsWorkFor(value: string | null) {
+      state.needsWorkFor = value
+    },
+    get rejectFor() {
+      return state.rejectFor
+    },
+    set rejectFor(value: { sectionId: string; tool: string; times: number; product?: unknown } | null) {
+      state.rejectFor = value
+    },
+    get overrides() {
+      return state.overrides
+    },
+    set overrides(value: { courseId: string; tool: string; product: unknown }[]) {
+      state.overrides = value
+    },
     get delayMs() {
       return state.delayMs
     },
     set delayMs(value: number) {
       state.delayMs = value
-    },
-    get step1Product() {
-      return state.step1Product
-    },
-    set step1Product(value: unknown | null) {
-      state.step1Product = value
-    },
-    get step6Product() {
-      return state.step6Product
-    },
-    set step6Product(value: unknown | null) {
-      state.step6Product = value
-    },
-    get step5Product() {
-      return state.step5Product
-    },
-    set step5Product(value: unknown | null) {
-      state.step5Product = value
-    },
-    get step7Product() {
-      return state.step7Product
-    },
-    set step7Product(value: unknown | null) {
-      state.step7Product = value
     },
     close: () =>
       new Promise<void>((resolve, reject) => {
