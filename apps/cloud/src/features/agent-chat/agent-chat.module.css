@@ -490,6 +490,161 @@ legend.askBadgeLive {
   white-space: nowrap;
 }
 
+/* ---------------------------------------------------------------- 步活动卡（arch/08 §6）
+   一次尝试一张：头=状态图标+第N步+节名+状态词；身=done 产物摘要；
+   脚=模型调用聚合一行的统计。失败/挂起卡描红并带就地重试。 */
+.stepCard {
+  border: 1px solid var(--p-line);
+  border-radius: var(--r-ctrl);
+  background: var(--p-bg);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.stepCardRunning {
+  border-color: color-mix(in srgb, var(--p-pri) 35%, var(--p-line));
+}
+.stepCardDone {
+  border-color: color-mix(in srgb, var(--p-acc) 40%, var(--p-line));
+}
+.stepCardErr {
+  border-color: color-mix(in srgb, var(--p-err) 40%, var(--p-line));
+  background: var(--p-err-soft);
+}
+.stepCardMuted {
+  opacity: 0.6;
+  padding: 4px 12px;
+}
+.stepCardHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--p-ink);
+  min-width: 0;
+  cursor: default;
+  list-style: none;
+}
+.stepCardMuted > summary::-webkit-details-marker {
+  display: none;
+}
+.stepCardMuted > summary {
+  cursor: pointer;
+}
+.stepCardSection {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--p-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stepCardState {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--p-mut);
+  white-space: nowrap;
+}
+.stepCardStateErr {
+  color: var(--p-err);
+}
+.stepStateIcon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  color: var(--p-mut);
+  font-size: 12px;
+}
+.stepStateOk {
+  color: var(--p-acc);
+}
+.stepCardBody {
+  font-size: 12.5px;
+  color: var(--p-mut);
+}
+.stepFoot {
+  font-size: 11.5px;
+  color: var(--p-faint);
+  font-family: var(--p-font-mono);
+  border-top: 1px dashed var(--p-line);
+  padding-top: 4px;
+  overflow-wrap: anywhere;
+}
+.stepRetry {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--p-pri);
+  background: var(--p-pri-soft);
+  border: 1px solid color-mix(in srgb, var(--p-pri) 30%, transparent);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+.stepRetry:not(:disabled):hover {
+  border-color: var(--p-pri);
+}
+.stepRetry:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- 流尾实时块 */
+.liveSteps {
+  border: 1px dashed color-mix(in srgb, var(--p-pri) 35%, var(--p-line));
+  border-radius: var(--r-ctrl);
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.liveStepsTitle {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--p-faint);
+}
+.liveRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--p-ink);
+  min-width: 0;
+}
+.liveRowText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.liveElapsed {
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+  color: var(--p-faint);
+  font-family: var(--p-font-mono);
+}
+.summaryRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--p-mut);
+  border-top: 1px dashed var(--p-line);
+  padding-top: 6px;
+}
+.summaryRowText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------------------------------------------------------------- 事件组 */
 .evGroup {
   border: 1px dashed var(--p-line);

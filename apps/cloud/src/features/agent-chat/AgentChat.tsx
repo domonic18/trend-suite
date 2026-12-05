@@ -2,13 +2,13 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
-import { useMemo, useRef, useState } from 'react'
-import type { AgentMessageView } from '@trend-suite/contracts'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { productionStepLabel, type AgentMessageView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
 import { TodoPanel } from './TodoPanel'
 import { ToolRows } from './ToolRows'
-import { foldChatItems, latestTodo } from './foldMessages'
+import { foldChatItems, latestTodo, runningSteps, type ChatItem } from './foldMessages'
 import { STATUS_TEXT, chatStatusOf, heartbeatText, type ChatStatus } from './status'
 import { useChatScroll } from './useChatScroll'
 import styles from './agent-chat.module.css'
@@ -40,6 +40,7 @@ export function AgentChat({
   emptyHint,
   emptyAction = null,
   quickChips = [],
+  onRetryStep,
 }: {
   id?: string
   stream: AgentStream
@@ -50,6 +51,12 @@ export function AgentChat({
   /** 空态主行动（如方案页首次打开的「选择素材，开始制作」）；null = 无。 */
   emptyAction?: { label: string; description?: string; onClick: () => void } | null
   quickChips?: string[]
+  /**
+   * 步失败卡/小结卡的「就地重试」入口：仍是**对话动作**——调用方把
+   * retrySectionMessage 说给 Agent（arch/08 §4.1 工作流唯一性），本组件
+   * 不另起执行点。缺省时不渲染重试按钮（方案页无此动作）。
+   */
+  onRetryStep?: (sectionId: string) => void
 }) {
   const { messages, agentBusy, pendingQuestionId, live, error, degraded, lastSeq, send, answer, stop } =
     stream
@@ -82,6 +89,16 @@ export function AgentChat({
     [messages],
   )
   const todo = useMemo(() => latestTodo(messages), [messages])
+
+  // 流尾实时块（arch/08 §6）：从**全量** messages 推导还在跑的步（120 条窗口
+  // 会把边缘 running 裁掉）。节间并行上限 3（arch/05 §6 MAX_SECTIONS_PARALLEL）。
+  const liveSteps = useMemo(() => runningSteps(messages).slice(0, 3), [messages])
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (liveSteps.length === 0) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [liveSteps.length])
 
   const { contentRef, showToBottom, scrollToBottom } = useChatScroll({
     lastSeq,
@@ -207,27 +224,56 @@ export function AgentChat({
             </button>
           ) : null}
 
-          {items.map((item) =>
-            item.kind === 'events' ? (
-              // key 用组内首条消息 id：下标会随「展开更早的消息」整体位移，
-              // 教师展开的事件组会被 React 重建而收起。
-              <EventGroup key={`ev-${item.events[0]?.id ?? 'empty'}`} events={item.events} hasErr={item.hasErr} />
-            ) : item.kind === 'divider' ? (
-              <div key={`div-${item.messageId}`} className={styles.phaseDivider}>
-                <span>{item.label}</span>
-              </div>
-            ) : (
-              <MessageRow
-                key={item.message.id}
-                message={item.message}
-                userName={userName}
-                answeredBy={answeredBy}
-                pendingQuestionId={pendingQuestionId}
-                answering={answeringId === item.message.id}
-                onAnswer={choose}
-              />
-            ),
-          )}
+          {items.map((item) => {
+            switch (item.kind) {
+              case 'events':
+                // key 用组内首条消息 id：下标会随「展开更早的消息」整体位移，
+                // 教师展开的事件组会被 React 重建而收起。
+                return (
+                  <EventGroup key={`ev-${item.events[0]?.id ?? 'empty'}`} events={item.events} hasErr={item.hasErr} />
+                )
+              case 'divider':
+                return (
+                  <div key={`div-${item.messageId}`} className={styles.phaseDivider}>
+                    <span>{item.label}</span>
+                  </div>
+                )
+              case 'stepCard':
+                return <StepCard key={`step-${item.key}-${item.attempt}`} item={item} onRetry={onRetryStep} retryDisabled={busy || sending} />
+              case 'summaryCard':
+                return <SummaryCard key={`sum-${item.message.id}`} item={item} onRetry={onRetryStep} retryDisabled={busy || sending} />
+              default:
+                return (
+                  <MessageRow
+                    key={item.message.id}
+                    message={item.message}
+                    userName={userName}
+                    answeredBy={answeredBy}
+                    pendingQuestionId={pendingQuestionId}
+                    answering={answeringId === item.message.id}
+                    onAnswer={choose}
+                  />
+                )
+            }
+          })}
+
+          {/* 流尾实时块：还在跑的步逐行计时（节间并行至多 3 行）；无在跑步时
+              回退心跳气泡。它在消息流之后，不参与 foldChatItems。 */}
+          {!live && liveSteps.length > 0 ? (
+            <div className={styles.liveSteps}>
+              <div className={styles.liveStepsTitle}>正在进行</div>
+              {liveSteps.map((step) => (
+                <div key={`${step.sectionId}-${step.step}`} className={styles.liveRow}>
+                  <span className={styles.livePulse} aria-hidden="true" />
+                  <span className={styles.liveRowText}>
+                    {step.sectionTitle ?? step.sectionId} · 第 {step.step} 步「
+                    {productionStepLabel(step.step)}」
+                  </span>
+                  <span className={styles.liveElapsed}>{elapsedOf(step.since, now)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           {/* 进行中轮次（arch/08 §3）：正文逐字出现、工具行先「进行中」后变「完成」、
               思考折叠成「思考中…」。它在消息流之后，不参与 foldChatItems——
@@ -252,7 +298,7 @@ export function AgentChat({
                 <ToolRows tools={live.tools} />
               </div>
             </div>
-          ) : busy ? (
+          ) : busy && liveSteps.length === 0 ? (
             <div className="msg">
               <span className="m-av">A</span>
               <div className="m-body">
@@ -355,6 +401,161 @@ export function AgentChat({
         </div>
       </div>
     </aside>
+  )
+}
+
+/** 步运行时长（实时块）：m分s秒；时刻无效给空串。 */
+function elapsedOf(since: Date, now: number): string {
+  const start = since.getTime()
+  if (Number.isNaN(start)) return ''
+  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return m > 0 ? `已 ${m}m ${s}s` : `已 ${s}s`
+}
+
+/**
+ * 事件 detail 的正文尾巴（去掉「节标题 · 第 N 步「标签」+ 状态词」前缀）：
+ * 事件文案由服务端按固定格式拼（engine.ts），卡头已展示节/步，正文只留
+ * 产物摘要 / 模型调用统计。格式变了的旧事件原样展示。
+ */
+function detailTail(detail: string | null, sectionTitle: string | null, step: number): string {
+  if (!detail) return ''
+  const label = productionStepLabel(step)
+  let text = detail
+  const prefix = `${sectionTitle ?? ''} · 第 ${step} 步「${label}」`
+  if (text.startsWith(prefix)) text = text.slice(prefix.length)
+  text = text.replace(/^(完成|开始|失败，回灌重写|挂起待人工)/, '')
+  return text.replace(/^[：:\s·]+/, '').trim()
+}
+
+type StepCardItem = Extract<ChatItem, { kind: 'stepCard' }>
+type SummaryCardItem = Extract<ChatItem, { kind: 'summaryCard' }>
+
+/** 步活动卡（arch/08 §6）：一次尝试一张，状态图标 + done 产物摘要 + 模型调用脚注。 */
+function StepCard({
+  item,
+  onRetry,
+  retryDisabled,
+}: {
+  item: StepCardItem
+  onRetry: ((sectionId: string) => void) | undefined
+  retryDisabled: boolean
+}) {
+  const label = productionStepLabel(item.step)
+  // 失败的尝试在后续成功时折叠成一行弱化标记；仍可展开看当时的事件。
+  if (item.superseded) {
+    return (
+      <details className={`${styles.stepCard} ${styles.stepCardMuted}`}>
+        <summary className={styles.stepCardHead}>
+          <span className={styles.stepStateIcon} aria-hidden="true">↻</span>
+          <span>
+            第 {item.attempt + 1} 次尝试失败，已重试
+          </span>
+        </summary>
+        {item.events.map((event) =>
+          event.role === 'event' ? (
+            <div key={event.id} className={`ev ${event.level}`}>
+              {event.detail ?? event.kind}
+            </div>
+          ) : null,
+        )}
+      </details>
+    )
+  }
+
+  const state = item.state
+  const running = state === 'running'
+  const manual = state === 'pending_manual'
+  const failed = state === 'failed'
+  const stateText = running ? '进行中' : state === 'done' ? '完成' : failed ? '失败，回灌重写' : '挂起待人工'
+  // done 事件的产物摘要（「课件 2 份」等）作卡身正文；running 无摘要。
+  const lastStatus = [...item.events].reverse().find((event) => event.role === 'event')
+  const body = state === 'done' ? detailTail(lastStatus?.detail ?? null, item.sectionTitle, item.step) : ''
+  const calls = item.events
+    .filter((event) => event.role === 'event' && event.kind === 'model_call')
+    .map((event) => detailTail(event.role === 'event' ? (event.detail ?? '') : '', item.sectionTitle, item.step))
+    .filter((text) => text.length > 0)
+
+  return (
+    <div
+      className={`${styles.stepCard} ${manual || failed ? styles.stepCardErr : ''} ${running ? styles.stepCardRunning : ''}`}
+    >
+      <div className={styles.stepCardHead}>
+        {running ? (
+          <span className={styles.livePulse} aria-hidden="true" />
+        ) : (
+          <span className={`${styles.stepStateIcon} ${state === 'done' ? styles.stepStateOk : ''}`} aria-hidden="true">
+            {state === 'done' ? '✓' : manual ? '⏸' : '↻'}
+          </span>
+        )}
+        <span>
+          第 {item.step} 步「{label}」
+        </span>
+        {item.sectionTitle ? <span className={styles.stepCardSection}>{item.sectionTitle}</span> : null}
+        <span className={`${styles.stepCardState} ${manual || failed ? styles.stepCardStateErr : ''}`}>
+          {stateText}
+        </span>
+      </div>
+      {body ? <div className={styles.stepCardBody}>{body}</div> : null}
+      {calls.map((text, index) => (
+        <div key={index} className={styles.stepFoot}>
+          {text}
+        </div>
+      ))}
+      {manual && onRetry ? (
+        <button
+          type="button"
+          className={styles.stepRetry}
+          disabled={retryDisabled}
+          onClick={() => onRetry(item.sectionId)}
+        >
+          重试这一节
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+/** 本轮小结卡（production_completed）：完成计数 + 挂起节逐行重试入口。 */
+function SummaryCard({
+  item,
+  onRetry,
+  retryDisabled,
+}: {
+  item: SummaryCardItem
+  onRetry: ((sectionId: string) => void) | undefined
+  retryDisabled: boolean
+}) {
+  const allDone = item.suspended.length === 0
+  return (
+    <div className={`${styles.stepCard} ${allDone ? styles.stepCardDone : styles.stepCardErr}`}>
+      <div className={styles.stepCardHead}>
+        <span className={`${styles.stepStateIcon} ${allDone ? styles.stepStateOk : ''}`} aria-hidden="true">
+          {allDone ? '✓' : '⏸'}
+        </span>
+        <span>
+          本轮制作收尾
+          {item.completed != null && item.total != null ? `：${item.completed}/${item.total} 节完成` : ''}
+        </span>
+        {allDone ? <span className={styles.stepCardState}>全部完成</span> : null}
+      </div>
+      {item.suspended.map((section) => (
+        <div key={section.sectionId} className={styles.summaryRow}>
+          <span className={styles.summaryRowText}>{section.title ?? section.sectionId} 挂起待人工</span>
+          {onRetry ? (
+            <button
+              type="button"
+              className={styles.stepRetry}
+              disabled={retryDisabled}
+              onClick={() => onRetry(section.sectionId)}
+            >
+              重试
+            </button>
+          ) : null}
+        </div>
+      ))}
+    </div>
   )
 }
 

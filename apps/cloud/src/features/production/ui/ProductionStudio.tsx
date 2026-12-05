@@ -177,6 +177,7 @@ export function ProductionStudio({
         draftingLabel={inFlight ? `正在逐节制作（已完成 ${doneSteps}/${totalSteps} 步）…` : null}
         emptyHint="还没有对话——九步生产的每一步事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
           quickChips={boardReady ? ['看看现在做到哪了', '停止制作', '继续制作', '重试挂起的节'] : []}
+          onRetryStep={retry}
         />
       }
       rail={

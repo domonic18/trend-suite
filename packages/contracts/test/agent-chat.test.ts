@@ -7,6 +7,8 @@ import {
   agentStreamResponse,
   agentToolEventView,
   clampAgentPayload,
+  productionStepLabel,
+  PRODUCTION_STEP_LABELS,
   sendMessageRequest,
 } from '../src/index'
 
@@ -141,4 +143,54 @@ test('流响应带 live：缺 live 即不合格（防止前端又收不到进行
     false,
     'live 是必填字段：漏发要当场报错，而不是静默没流式效果',
   )
+})
+
+/**
+ * 步级事件的语义字段（步活动卡按节/步聚类的依据）：契约必须声明，否则读侧
+ * parse 剥离未知键——服务端写了前端也看不见，聚类静默失效。
+ */
+function eventMessage(payload: Record<string, unknown>) {
+  return {
+    id: 'msg_' + '1'.repeat(16),
+    threadId: 'thr_' + '1'.repeat(16),
+    seq: 1,
+    createdAt: '2026-12-05T00:00:00.000Z',
+    aiRunId: null,
+    role: 'event',
+    ...payload,
+  }
+}
+
+test('步级事件暴露 sectionId/sectionTitle/step；旧事件无这些键照常通过', () => {
+  const parsed = agentMessageView.parse(
+    eventMessage({ kind: 'step_running', detail: '第 1 步开始', level: 'info', sectionId: 'sec_1', sectionTitle: '1-1 认识趋势', step: 1 }),
+  )
+  assert.equal((parsed as { sectionId?: string }).sectionId, 'sec_1')
+  assert.equal((parsed as { sectionTitle?: string }).sectionTitle, '1-1 认识趋势')
+  assert.equal((parsed as { step?: number }).step, 1)
+
+  const legacy = agentMessageView.parse(eventMessage({ kind: 'plan_drafted', detail: '方案已生成', level: 'ok' }))
+  assert.equal((legacy as { sectionId?: string }).sectionId, undefined)
+  assert.equal((legacy as { step?: number }).step, undefined)
+})
+
+test('sectionTitle 超长写入裁剪后仍可读出（契约与写入同口径）', () => {
+  const clamped = clampAgentPayload('event', {
+    kind: 'step_done',
+    detail: 'd',
+    level: 'info',
+    sectionTitle: 't'.repeat(agentLimits.sectionTitle + 500),
+  })
+  const view = agentMessageView.parse(eventMessage(clamped))
+  assert.equal((view as { sectionTitle?: string }).sectionTitle?.length, agentLimits.sectionTitle)
+})
+
+test('九步标签常量齐备（服务端 steps.ts 与前端步活动卡共用）', () => {
+  assert.equal(Object.keys(PRODUCTION_STEP_LABELS).length, 9)
+  for (let n = 1; n <= 9; n += 1) {
+    assert.notEqual(productionStepLabel(n), `第 ${n} 步`, `第 ${n} 步有标签`)
+  }
+  assert.equal(productionStepLabel(1), '案例股')
+  assert.equal(productionStepLabel(9), '溯源')
+  assert.equal(productionStepLabel(99), '第 99 步', '越界兜底')
 })
