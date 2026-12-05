@@ -667,13 +667,6 @@
   font-weight: 400;
 }
 
-/* 九格进度（迷你版） */
-.steps.mini .s {
-  width: 9px;
-  height: 9px;
-  border-radius: 3px;
-}
-
 /* 「产物」页签：运行条 + 本节产物 */
 
 @keyframes studio-pulse {

@@ -41,7 +41,7 @@ export type NextAction = {
 export const PHASE_LABELS: Record<CoursePhaseKey, string> = {
   material: '素材与转写',
   plan: '制作方案',
-  production: '九步生产',
+  production: '逐节生产',
   readiness: '发布就绪度',
 }
 
@@ -120,7 +120,7 @@ function productionPhase(input: CoursePhaseInput, planApproved: boolean): Course
   let hint: string
   if (!planApproved) {
     state = 'todo'
-    hint = '方案批准后开始九步生产'
+    hint = '方案批准后开始逐节生产'
   } else if (input.sectionCount === 0) {
     state = 'active'
     hint = '正在起跑第一节'
@@ -134,8 +134,8 @@ function productionPhase(input: CoursePhaseInput, planApproved: boolean): Course
   return {
     key: 'production',
     label: PHASE_LABELS.production,
-    title: '九步生产',
-    desc: '批准方案后自动逐节起跑；顺序被强制、崩溃可续跑、失败可回灌或挂起。',
+    title: '逐节生产',
+    desc: '批准方案后每节一次 Agent 运行自主产全物；崩溃可续跑、拒绝自纠、三连拒挂起。',
     state,
     hint,
   }
@@ -174,7 +174,7 @@ export function nextActionOf(input: CoursePhaseInput): NextAction {
   if (production.state !== 'done') {
     return {
       phase: 'production',
-      label: input.sectionCount === 0 ? '开始九步生产' : '查看生产进度',
+      label: input.sectionCount === 0 ? '开始逐节生产' : '查看生产进度',
       hint: production.hint,
     }
   }

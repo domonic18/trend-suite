@@ -7,7 +7,7 @@ import {
 } from './figure-params'
 
 /**
- * 图示**草稿**契约（arch/05 §8，zod/v4 子路径）：生产 agent 交给 write_step_output 的形状。
+ * 图示**草稿**契约（arch/05 §8，zod/v4 子路径）：生产 agent 交给 write_figure_spec 的形状。
  *
  * 与 figure-params.ts 的关系：草稿里 diagram 的 params **就是**模板参数形状本身
  * （不是 record<string, unknown>）——模型看得见每个字段与取值域，就不会把

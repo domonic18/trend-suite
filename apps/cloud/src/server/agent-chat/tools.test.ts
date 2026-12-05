@@ -38,14 +38,13 @@ test('方案阶段白名单：起草 / 微调 / 提问 / 清单，批准不在�
   assert.ok(!toolNames.includes('approve_plan'), '批准不经模型执行')
 })
 
-test('制作阶段白名单：看板 / 停止 / 继续 / 重试 / 同步行情 / 提问 / 清单', () => {
+test('制作阶段白名单：看板 / 停止 / 继续 / 重试 / 提问 / 清单', () => {
   const toolNames = names(productionTools(thread) as { name: string }[])
   assert.deepEqual(toolNames, [
     'get_production_status',
     'stop_production',
     'resume_production',
     'retry_section',
-    'resync_quotes',
     'ask_question',
     'todo_write',
   ])

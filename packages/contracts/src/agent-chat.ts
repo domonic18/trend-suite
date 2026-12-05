@@ -31,7 +31,6 @@ export const AGENT_TOOL = {
   stopProduction: 'stop_production',
   resumeProduction: 'resume_production',
   retrySection: 'retry_section',
-  resyncQuotes: 'resync_quotes',
 } as const
 
 export type AgentToolName = (typeof AGENT_TOOL)[keyof typeof AGENT_TOOL]
@@ -55,7 +54,6 @@ export const AGENT_TOOL_WHITELIST: Record<AgentPhase, readonly AgentToolName[]> 
     AGENT_TOOL.stopProduction,
     AGENT_TOOL.resumeProduction,
     AGENT_TOOL.retrySection,
-    AGENT_TOOL.resyncQuotes,
     AGENT_TOOL.askQuestion,
     AGENT_TOOL.todoWrite,
   ],
@@ -100,11 +98,9 @@ export const AGENT_EVENT_KIND = {
   sectionRetried: 'section_retried',
   quotesResynced: 'quotes_resynced',
   modelCall: 'model_call',
-  /** 九步引擎的步级事实（arch/05 §6）：步开始/完成/失败/挂起待人工。 */
-  stepRunning: 'step_running',
-  stepDone: 'step_done',
-  stepFailed: 'step_failed',
-  stepPendingManual: 'step_pending_manual',
+  /** 节级事实（arch/05 §6 节级 Agent）：节挂起待人工 / 节失败（带拒绝原因）。 */
+  sectionSuspended: 'section_suspended',
+  sectionFailed: 'section_failed',
 } as const
 
 export type AgentEventKind = (typeof AGENT_EVENT_KIND)[keyof typeof AGENT_EVENT_KIND]
@@ -141,30 +137,9 @@ export const agentLimits = {
   toolCount: 20,
   /** 系统事件详情。 */
   eventDetail: 500,
-  /** 步级事件附带的节标题（步活动卡头部用）。 */
+  /** 节级事件附带的节标题。 */
   sectionTitle: 200,
 } as const
-
-/**
- * 九步引擎的步标签（唯一真相源）：arch/05 §6 的九步——服务端 steps.ts 与
- * 前端步活动卡头部共用，不再各抄一份。字面量键：按 1..9 索引得确切类型。
- */
-export const PRODUCTION_STEP_LABELS = {
-  1: '案例股',
-  2: '行情同步',
-  3: '行情读回',
-  4: '图示',
-  5: '回放课件',
-  6: '正文',
-  7: '其余课件',
-  8: '评审',
-  9: '溯源',
-} as const
-
-/** 按步号取标签（越界兜底「第 N 步」）：前端动态步号经此取，不做裸索引。 */
-export function productionStepLabel(step: number): string {
-  return PRODUCTION_STEP_LABELS[step as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9] ?? `第 ${step} 步`
-}
 
 /** TODO 卡单项（agent 标准 todo：pending / doing / done）。 */
 export const agentTodoItem = z.object({
@@ -240,7 +215,7 @@ export const agentMessageView = z.discriminatedUnion('role', [
   }),
   agentMessageBase.extend({
     role: z.literal('todo'),
-    /** 卡片标题（九步 TODO 卡=节标题）；无标题的通用任务清单为 null/缺省。 */
+    /** 卡片标题；无标题的通用任务清单为 null/缺省。 */
     title: z.string().min(1).max(agentLimits.todoTitle).nullish(),
     /** 始终渲染线程内最新一份 todo；旧 todo 由前端折叠。 */
     items: z.array(agentTodoItem).min(1).max(agentLimits.todoItemCount),
@@ -252,13 +227,14 @@ export const agentMessageView = z.discriminatedUnion('role', [
     detail: z.string().max(agentLimits.eventDetail).nullable(),
     level: z.enum(['info', 'ok', 'err']),
     /**
-     * 九步步级事件的语义字段（arch/05 §6；前端步活动卡按节/步聚类的依据）：
+     * 节级事件的语义字段（arch/05 §6 节级 Agent；前端按节归组与挂起定位）：
      * 旧事件与 plan 阶段事件无这些键，nullish 兼容。**必须声明**——读侧
-     * `agentMessageView.parse` 会剥离未声明键，漏声明聚类就静默失效。
+     * `agentMessageView.parse` 会剥离未声明键，漏声明前端就收不到。
      */
     sectionId: z.string().nullish(),
     sectionTitle: z.string().max(agentLimits.sectionTitle).nullish(),
-    step: z.number().int().min(1).max(9).nullish(),
+    /** 历史遗留：旧九步事件的步序（1–9），仅读侧兼容声明，新事件不再写。 */
+    step: z.number().int().nullish(),
     /** 本轮小结计数（production_completed 专用；前端小结卡与挂起节重试入口）。 */
     completed: z.number().int().min(0).nullish(),
     total: z.number().int().min(0).nullish(),

@@ -574,7 +574,7 @@ dialog.newc::backdrop{background:rgba(16,24,40,.42)}
 
    <div class="ctpane" id="p-lessons">
     <div class="tnode lv3" data-sec="s1"><span class="lv">1.1</span><span class="tt"><b>通道识别与趋势确认</b><small>已完成 · 6m12s</small><span class="steps mini" style="margin-top:6px"><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span></span></span></div>
-    <div class="tnode lv3 on" data-sec="s2"><span class="lv">1.2</span><span class="tt"><b>趋势方向、能量与惯性</b><small>进行中 · 第 6 步 正文</small><span class="steps mini" style="margin-top:6px"><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s d"></span><span class="s c"></span><span class="s"></span><span class="s"></span><span class="s"></span></span></span></div>
+    <div class="tnode lv3 on" data-sec="s2"><span class="lv">1.2</span><span class="tt"><b>趋势方向、能量与惯性</b><small>制作中 · 案例股 2 · 图示 2 · 正文进行中</small></span></div>
     <div class="tnode lv3" data-sec="s3"><span class="lv">1.3</span><span class="tt"><b>周期机会与趋势主线</b><small>排队中 · 前面 1 节</small><span class="steps mini" style="margin-top:6px"><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span></span></span></div>
     <div class="tnode lv3" data-sec="s4"><span class="lv">2.1</span><span class="tt"><b>从盈亏困惑到方法反思</b><small>排队中</small><span class="steps mini" style="margin-top:6px"><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span></span></span></div>
     <button class="oe-add" style="width:100%;margin-top:8px">＋ 追加一节</button>
@@ -664,7 +664,7 @@ dialog.newc::backdrop{background:rgba(16,24,40,.42)}
     <span class="m-av">A</span>
     <div class="m-body">
      <div class="m-meta">制作 Agent · 19:24</div>
-     <div class="m-text"><p>第 2 节走到<b>第 6 步「正文」</b>，正在写「方向与能量」这一段——写到一半，你随时可以打断我。</p>
+     <div class="m-text"><p>第 2 节正在制作——正文写到「方向与能量」这一段。你随时可以打断我，我会停在<b>工具边界</b>，已落库的产物不丢。</p>
       <div class="planw" style="margin-top:8px">
        <div class="ph">1.2 趋势方向、能量与惯性 <span class="n">6/9</span></div>
        <div class="pw-item done"><span class="tick">✓</span><span>案例股</span><span class="pn">600519</span></div>
@@ -681,14 +681,13 @@ dialog.newc::backdrop{background:rgba(16,24,40,.42)}
     </div>
    </div>
    <div id="stop-card" style="display:none">
-    <div class="ev err">已在第 6 步边界安全停止 · 前 5 步成果保留 · 无部分落库</div>
+    <div class="ev err">已在工具边界安全停止 · 已落库产物保留 · 无部分落库</div>
     <div class="ask err">
-     <div class="qh"><span class="tag err">已停止</span>第 2 节 · 第 6 步「正文」</div>
-     <div class="qt">正文写到一半已保留为草稿。接下来怎么继续？</div>
+     <div class="qh"><span class="tag err">已停止</span>已停在「第 2 节 趋势方向、能量与惯性」</div>
+     <div class="qt">已落库的产物保留，该节回到待产。接下来怎么继续？</div>
      <div class="opts">
-      <button class="opt" type="button" onclick="resumeBuild()"><span class="ok">✓</span><span class="ot"><b>改完这段就继续制作</b><small>从第 6 步续跑，前 5 步成果直接复用</small></span></button>
-      <button class="opt" type="button" onclick="go('outline')"><span class="ok">✓</span><span class="ot"><b>先去右栏改大纲</b><small>改完再回来继续</small></span></button>
-      <button class="opt" type="button"><span class="ok">✓</span><span class="ot"><b>放弃本节重做</b><small>丢弃本节草稿，重新九步</small></span></button>
+      <button class="opt" type="button" onclick="resumeBuild()"><span class="ok">✓</span><span class="ot"><b>改完继续制作</b><small>我先调整内容，之后接着跑其余节</small></span></button>
+      <button class="opt" type="button" onclick="go('outline')"><span class="ok">✓</span><span class="ot"><b>先去调整内容</b><small>暂不继续，稍后在对话里吩咐「继续制作」</small></span></button>
      </div>
     </div>
    </div>
@@ -782,7 +781,7 @@ function go(name){
   if (agent === 'build'){
     document.getElementById('agent-ava').textContent = '制';
     document.getElementById('agent-name').textContent = '制作 Agent';
-    document.getElementById('agent-sub').textContent = '九步逐节生产';
+    document.getElementById('agent-sub').textContent = '逐节 Agent 生产';
   }
   if (location.hash.slice(1) !== name) location.hash = name;
   window.scrollTo({top: 0});

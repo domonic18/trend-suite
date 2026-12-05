@@ -300,14 +300,14 @@ test('选择批准：确定性执行、方案解锁、事件与答案回显落�
     assert.equal(answered.message.label, '批准并解锁制作')
   }
 
-  // 门禁通过：方案锁定基准版、九步任务已播种
+  // 门禁通过：方案锁定基准版、逐节生产运行行已播种（production_tasks 停写）
   const plan = await plansRepo.findApprovedPlan(courseId)
   assert.ok(plan, '批准后应有 approved 方案')
-  const tasks = await query<{ n: string }>(
-    'SELECT COUNT(*) AS n FROM production_tasks WHERE course_id = $1',
+  const sections = await query<{ n: string }>(
+    'SELECT COUNT(*) AS n FROM sections WHERE course_id = $1 AND run_status IS NOT NULL',
     [courseId],
   )
-  assert.ok(Number(tasks[0]?.n ?? 0) > 0, '批准应播种逐节生产任务')
+  assert.ok(Number(sections[0]?.n ?? 0) > 0, '批准应播种逐节生产运行行')
 
   const feed2 = await stream(teacher, courseId, 'plan', 0)
   const event = feed2.messages.find((message) => message.role === 'event')
@@ -520,7 +520,7 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
 
 test('制作台对话：production 期 sendMessage 放开、工具白名单切换、工具事实落流', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话制作课')
-  // 批准方案播种九步任务；本轮只测对话，production_run 先收掉不吃 mock 脚本。
+  // 批准方案播种节级生产；本轮只测对话，production_run 先收掉不吃 mock 脚本。
   await approvePlan(teacher, courseId)
   const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (prod) await cancelJob(prod.id)
@@ -541,7 +541,6 @@ test('制作台对话：production 期 sendMessage 放开、工具白名单切�
     )
     assert.ok(names.includes('get_production_status'), 'production 白名单工具应可见')
     assert.ok(names.includes('stop_production') && names.includes('resume_production') && names.includes('retry_section'), '停止/继续/重试应可见')
-    assert.ok(names.includes('resync_quotes'), '同步行情应可见')
   }
 
   const feed = await stream(teacher, courseId, 'production', 0)

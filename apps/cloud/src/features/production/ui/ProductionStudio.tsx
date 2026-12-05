@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  PRODUCTION_STEP_COUNT,
   type CourseThemeId,
   type ProductionBoardView,
   type SectionContentView,
@@ -22,12 +21,12 @@ import { retrySectionMessage } from './productionActions'
 
 /**
  * 课件制作台（arch/08 chat-center，教师端需求 T21）：与方案页同一形态——
- * 中栏 = 制作 Agent 的真多轮对话（九步事实与逐节 TODO 卡由 worker 写进对话流，
- * 停止/继续/重试是对话动作）；右栏 = 制作工作区（页签：大纲 / 课件 / 配图 /
- * 视频 / K线图 / 练习题 / 互动），宽度可拖拽并持久化。
+ * 中栏 = 制作 Agent 的真多轮对话（节级事实由 worker 写进对话流，停止/继续/
+ * 重试是对话动作）；右栏 = 制作工作区（页签：大纲 / 课件 / 配图 / 视频 /
+ * K线图 / 练习题 / 互动），宽度可拖拽并持久化，制作进度按节呈现。
  *
  * 本组件只做「取数 + 对话流」；右栏呈现与页签在 ProductionWorkspace。
- * 停止制作是**步边界**安全中止：成果保留、回灌预算保留、改完可继续。
+ * 停止制作是**工具边界**安全中止：已落库产物保留，改完可继续。
  */
 
 export function ProductionStudio({
@@ -73,8 +72,8 @@ export function ProductionStudio({
   const running =
     job?.status === 'queued' ||
     job?.status === 'running' ||
-    sections.some((section) => section.tasks.some((task) => task.status === 'running'))
-  /** 停止请求下达后到 worker 走到步边界之间，job 仍是 running——那段时间按「已停止」呈现。 */
+    sections.some((section) => section.runStatus === 'running')
+  /** 停止请求下达后到 worker 走到工具边界之间，job 仍是 running——那段时间按「已停止」呈现。 */
   const stopped = board?.stop != null
   const inFlight = running && !stopped
 
@@ -82,9 +81,7 @@ export function ProductionStudio({
 
   /** 当前展示的节：默认跟随正在跑的那节，教师点选后钉住。 */
   const currentId = useMemo(() => {
-    const runningSection = sections.find((section) =>
-      section.tasks.some((task) => task.status === 'running'),
-    )
+    const runningSection = sections.find((section) => section.runStatus === 'running')
     return (
       pinned ??
       runningSection?.sectionId ??
@@ -98,8 +95,10 @@ export function ProductionStudio({
     [sections, currentId],
   )
 
-  // 正文随生产实时刷新：节产物数或正文状态一变就重取。
-  const contentSig = current ? `${current.sectionId}:${current.products}:${current.bodyStatus}` : ''
+  // 正文随生产实时刷新：节产物计数或正文状态一变就重取。
+  const contentSig = current
+    ? `${current.sectionId}:${JSON.stringify(current.counts)}:${current.bodyStatus}`
+    : ''
   useEffect(() => {
     if (!currentId) {
       setContent(null)
@@ -147,8 +146,8 @@ export function ProductionStudio({
   }, [courseId, currentId])
 
   /**
-   * 同步行情：直连拉取，不经 Agent 工作流——服务端与九步第 2 步同源（拉行情源
-   * 写缓存），差别只是不经任务队列重投；教师当场看到 K 线重画。
+   * 同步行情：直连拉取，不经 Agent 工作流——服务端与节内落库后的自动同步同源
+   * （拉行情源写缓存），差别只是不排队；教师当场看到 K 线重画。
    * 动作仍留痕进对话流（服务端落 quotes_resynced 事件）。
    */
   const syncQuotes = useCallback(() => {
@@ -163,8 +162,7 @@ export function ProductionStudio({
       .finally(() => setSyncingQuotes(false))
   }, [courseId, currentId, syncingQuotes])
 
-  const doneSteps = sections.reduce((sum, section) => sum + section.products, 0)
-  const totalSteps = sections.length * PRODUCTION_STEP_COUNT
+  const completedCount = sections.filter((section) => section.status === 'complete').length
   const boardReady = board != null && sections.length > 0
 
   return (
@@ -174,8 +172,8 @@ export function ProductionStudio({
         <AgentChat
         stream={stream}
         userName={userName}
-        draftingLabel={inFlight ? `正在逐节制作（已完成 ${doneSteps}/${totalSteps} 步）…` : null}
-        emptyHint="还没有对话——九步生产的每一步事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
+        draftingLabel={inFlight ? `正在逐节制作（已完成 ${completedCount}/${sections.length} 节）…` : null}
+        emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
           quickChips={boardReady ? ['看看现在做到哪了', '停止制作', '继续制作', '重试挂起的节'] : []}
           onRetryStep={retry}
         />

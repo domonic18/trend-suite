@@ -1,39 +1,46 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
-import { buildStepTool } from './agent'
-import type { ProductionTaskRow } from './repo'
+import { buildSectionTools, SectionRunContext } from './tools'
+import type { SectionRow } from './repo'
 
 /**
- * 第 5/7 步的课件草稿形状（arch/06 §8）：
+ * 课件工具的产物形状（arch/06 §8，原第 5/7 步验收）：
  * 端到端实测暴露——草稿 schema 原本把 assertions 当自由键值对，模型看不见
- * `cardCount` 要 `{min,max}`，就把 cardCount 写成字符串 `"3-5"`，服务端复检拒绝，
- * 三次回灌后转人工。
+ * `cardCount` 要 `{min,max}`，就把 cardCount 写成字符串 `"3-5"`，服务端复检拒绝。
  *
  * 修法：每类课件的断言表展开成「该类适用的断言 + 参数形状」（契约包单一真相源），
  * 于是**模型看得见**——这里断言的是「模型收到的那份 JSON schema」。
+ * 回放与其余课件在节级拆成两个工具（write_replay_widget / write_widgets），
+ * 类型关前移到工具 schema：写错类型在工具调用当场被拒，错误随工具结果回给模型自纠。
  */
 
-function stepTask(step: number): ProductionTaskRow {
-  const now = new Date()
-  return {
-    id: 'tsk_test',
-    course_id: 'crs_test',
-    section_id: '1-1',
-    step,
-    status: 'running',
-    attempts: 0,
-    last_error: null,
-    checkpoint: {},
-    heartbeat_at: null,
-    created_at: now,
-    updated_at: now,
-  }
+const SECTION: SectionRow = {
+  id: 'sec_test',
+  course_id: 'crs_test',
+  section_id: '1-1',
+  title: '趋势的定义',
+  sort_order: 0,
+  status: 'pending',
+  run_status: 'pending',
+  run_attempts: 0,
+  run_last_error: null,
+  run_heartbeat_at: null,
+  placeholder: {},
+  body_status: 'none',
+  created_at: new Date(),
+  updated_at: new Date(),
 }
 
-function toolJsonSchema(step: number): string {
-  const tool = buildStepTool(stepTask(step))
-  const converted = convertToOpenAITool(tool) as unknown as {
+function widgetTool(name: 'write_widgets' | 'write_replay_widget') {
+  const ctx = new SectionRunContext({ section: SECTION, jobId: 'job_test' })
+  const tool = buildSectionTools(ctx).find((item) => item.name === name)
+  assert.ok(tool, `${name} 在节工具集里`)
+  return tool!
+}
+
+function toolJsonSchema(name: 'write_widgets' | 'write_replay_widget'): string {
+  const converted = convertToOpenAITool(widgetTool(name)) as unknown as {
     function: { parameters: Record<string, unknown> }
   }
   return JSON.stringify(converted.function.parameters)
@@ -60,7 +67,7 @@ function findByKey(node: unknown, key: string): unknown {
 }
 
 test('模型看到的工具 schema 里含断言名与参数形状', () => {
-  const schema = toolJsonSchema(7)
+  const schema = toolJsonSchema('write_widgets')
   assert.ok(schema.includes('cardCount'), 'cardCount 在 schema 里')
   assert.ok(schema.includes('termsInConcepts'), 'termsInConcepts 在 schema 里')
   assert.ok(schema.includes('answerUnique'), 'answerUnique 在 schema 里')
@@ -75,8 +82,9 @@ test('模型看到的工具 schema 里含断言名与参数形状', () => {
 })
 
 test('第一步层就拒掉形状错的断言参数（cardCount 写成字符串）', () => {
-  const tool = buildStepTool(stepTask(7))
-  const schema = tool.schema as { safeParse: (v: unknown) => { success: boolean } }
+  const schema = widgetTool('write_widgets').schema as {
+    safeParse: (v: unknown) => { success: boolean }
+  }
 
   const cards = [
     { front: '趋势是什么？', back: '价格的运行方向', conceptRef: '趋势' },
@@ -133,9 +141,9 @@ test('第一步层就拒掉形状错的断言参数（cardCount 写成字符串�
   assert.equal(ok.success, true, '形状对就过')
 })
 
-// 生产实案（预发/生产实测）：回放步曾共用通用课件清单，模型写了 kline-annotator
-// 第一层照常放行，复检连拒三次转人工。类型关前移到工具 schema——写错类型在
-// 工具调用当场被拒，错误随工具结果回给模型自纠，不再烧整轮回灌。
+// 生产实案（预发/生产实测）：回放曾混进通用课件清单，模型写了 kline-annotator
+// 第一层照常放行，复检连拒转人工。节级拆工具后类型关在 schema 里收口——
+// write_replay_widget 只收 bar-replay-decision，write_widgets 拒收回放类。
 const REPLAY_DRAFT = {
   type: 'bar-replay-decision',
   citations: ['su_0123456789abcdef'],
@@ -167,26 +175,28 @@ const WRONG_TYPE_DRAFT = {
   solution: { trendline: { startIdx: 0, endIdx: 5 } },
 }
 
-function safeParseStep(step: number, product: unknown): { success: boolean } {
-  const tool = buildStepTool(stepTask(step))
-  const schema = tool.schema as { safeParse: (v: unknown) => { success: boolean } }
+function safeParseTool(
+  name: 'write_widgets' | 'write_replay_widget',
+  product: unknown,
+): { success: boolean } {
+  const schema = widgetTool(name).schema as { safeParse: (v: unknown) => { success: boolean } }
   return schema.safeParse({ product })
 }
 
-test('第 5 步类型关前移：回放步只收 bar-replay-decision，第 7 步拒收回放类', () => {
+test('类型关前移：回放工具只收 bar-replay-decision，其余课件工具拒收回放类', () => {
   assert.equal(
-    safeParseStep(5, { widgets: [REPLAY_DRAFT] }).success,
+    safeParseTool('write_replay_widget', { widgets: [REPLAY_DRAFT] }).success,
     true,
-    '回放步收 bar-replay-decision',
+    '回放工具收 bar-replay-decision',
   )
   assert.equal(
-    safeParseStep(5, { widgets: [WRONG_TYPE_DRAFT] }).success,
+    safeParseTool('write_replay_widget', { widgets: [WRONG_TYPE_DRAFT] }).success,
     false,
-    '回放步写 kline-annotator → 第一层就拒',
+    '回放工具写 kline-annotator → 第一层就拒',
   )
   assert.equal(
-    safeParseStep(7, { widgets: [REPLAY_DRAFT] }).success,
+    safeParseTool('write_widgets', { widgets: [REPLAY_DRAFT] }).success,
     false,
-    '第 7 步写 bar-replay-decision → 第一层就拒',
+    'write_widgets 写 bar-replay-decision → 第一层就拒',
   )
 })

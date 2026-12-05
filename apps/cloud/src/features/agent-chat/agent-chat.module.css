@@ -491,7 +491,7 @@ legend.askBadgeLive {
 }
 
 /* ---------------------------------------------------------------- 小结卡（production_completed）
-   与步条目同族：头=状态图标+计数；挂起节逐行带就地重试。 */
+   头=状态图标+完成计数；挂起节逐行带就地重试。 */
 .stepCard {
   border: 1px solid var(--p-line);
   border-radius: var(--r-ctrl);
@@ -527,9 +527,6 @@ legend.askBadgeLive {
   color: var(--p-mut);
   white-space: nowrap;
 }
-.stepCardStateErr {
-  color: var(--p-err);
-}
 .stepStateIcon {
   flex: none;
   width: 16px;
@@ -539,14 +536,6 @@ legend.askBadgeLive {
 }
 .stepStateOk {
   color: var(--p-acc);
-}
-.stepFoot {
-  font-size: 11.5px;
-  color: var(--p-faint);
-  font-family: var(--p-font-mono);
-  border-top: 1px dashed var(--p-line);
-  padding-top: 4px;
-  overflow-wrap: anywhere;
 }
 .stepRetry {
   align-self: flex-start;
@@ -567,129 +556,6 @@ legend.askBadgeLive {
   cursor: not-allowed;
 }
 
-/* ---------------------------------------------------------------- 进度 ledger 卡（arch/08 §6）
-   按节分组的九步点阵，就地翻牌；在跑步逐行计时；失败节带就地重试。
-   完成后保留为归档（progress ledger 共识：清单不能做完就消失）。 */
-.ledger {
-  border: 1px dashed color-mix(in srgb, var(--p-pri) 35%, var(--p-line));
-  border-radius: var(--r-ctrl);
-  padding: 8px 12px;
-}
-.ledger:not([open]) > *:not(summary) {
-  display: none;
-}
-.ledgerHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: var(--p-faint);
-}
-.ledgerHead::-webkit-details-marker {
-  display: none;
-}
-.ledgerMeta {
-  margin-left: auto;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--p-pri);
-}
-.ledgerBody {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 8px;
-}
-.ledgerSection {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-.ledgerSectionRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.ledgerSectionTitle {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--p-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ledgerChips {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.ledgerChip {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-family: var(--p-font-mono);
-  color: var(--p-faint);
-  border: 1px solid var(--p-line);
-  background: transparent;
-  flex: none;
-}
-.ledgerChipDone {
-  color: var(--p-acc);
-  border-color: color-mix(in srgb, var(--p-acc) 45%, var(--p-line));
-  background: color-mix(in srgb, var(--p-acc) 12%, transparent);
-}
-.ledgerChipRun {
-  color: var(--p-pri);
-  border-color: color-mix(in srgb, var(--p-pri) 45%, var(--p-line));
-  background: var(--p-pri-soft);
-  animation: badgePulse 1.2s ease-in-out infinite;
-}
-.ledgerChipFail {
-  color: var(--p-err);
-  border-color: color-mix(in srgb, var(--p-err) 45%, var(--p-line));
-  background: var(--p-err-soft);
-}
-.ledgerChipPause {
-  color: var(--p-warn);
-  border-color: color-mix(in srgb, var(--p-warn) 45%, var(--p-line));
-  background: color-mix(in srgb, var(--p-warn) 12%, transparent);
-}
-.ledgerActive {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--p-ink);
-  min-width: 0;
-}
-.ledgerActiveText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ledgerElapsed {
-  margin-left: auto;
-  flex: none;
-  font-size: 11.5px;
-  color: var(--p-faint);
-  font-family: var(--p-font-mono);
-}
-.ledgerFailedRow {
-  font-size: 12px;
-  color: var(--p-err);
-}
 .summaryRow {
   display: flex;
   align-items: center;
@@ -704,91 +570,6 @@ legend.askBadgeLive {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* ---------------------------------------------------------------- 步条目（arch/08 §6）
-   严格时间序的单行折叠条目：头=状态图标+第N步·标签+节名+状态+耗时，
-   展开=产物摘要/模型调用脚注/尝试史。失败与挂起默认展开。 */
-.stepEntry {
-  border: 1px solid var(--p-line);
-  border-radius: var(--r-ctrl);
-  background: var(--p-bg);
-  padding: 6px 12px;
-  min-width: 0;
-}
-.stepEntryRunning {
-  border-color: color-mix(in srgb, var(--p-pri) 35%, var(--p-line));
-}
-.stepEntryDone {
-  border-color: color-mix(in srgb, var(--p-acc) 30%, var(--p-line));
-}
-.stepEntryErr {
-  border-color: color-mix(in srgb, var(--p-err) 40%, var(--p-line));
-  background: var(--p-err-soft);
-}
-.stepEntry > summary {
-  list-style: none;
-}
-.stepEntry > summary::-webkit-details-marker {
-  display: none;
-}
-.stepEntry:not([open]) > *:not(summary) {
-  display: none;
-}
-.stepEntryHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--p-ink);
-  min-width: 0;
-  cursor: pointer;
-  user-select: none;
-}
-.stepEntryTitle {
-  font-weight: 600;
-  white-space: nowrap;
-  flex: none;
-}
-.stepEntrySection {
-  font-size: 12px;
-  color: var(--p-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.stepEntryState {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--p-mut);
-  white-space: nowrap;
-  flex: none;
-}
-.stepEntryElapsed {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--p-faint);
-  font-family: var(--p-font-mono);
-  white-space: nowrap;
-}
-.stepEntryBody {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--p-line);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12.5px;
-}
-.attemptBlock {
-  border-top: 1px dashed var(--p-line);
-  padding-top: 6px;
-}
-.attemptLabel {
-  font-size: 11.5px;
-  color: var(--p-err);
-  margin-bottom: 2px;
 }
 
 /* ---------------------------------------------------------------- 事件组 */

@@ -11,7 +11,7 @@ export const JOB_KIND = {
   mediaStage: 'media_stage',
   /** 方案起草（教师要目录、概念图与术语）。 */
   curriculumDraft: 'curriculum_draft',
-  /** 内容生产九步（arch/05 §6）。 */
+  /** 逐节内容生产（arch/05 §6）。 */
   productionRun: 'production_run',
   /** 会话任务（arch/08 §3，工作单元是线程）。 */
   agentChat: 'agent_chat',
@@ -28,7 +28,7 @@ export const ASSET_JOB_KINDS = [JOB_KIND.ingest, JOB_KIND.mediaStage] as const
 
 export type AssetJobKind = (typeof ASSET_JOB_KINDS)[number]
 
-/** 其余 kind 一律由 Agent 入队（方案起草、九步生产、会话运行）。 */
+/** 其余 kind 一律由 Agent 入队（方案起草、逐节生产、会话运行）。 */
 export type AgentJobKind = Exclude<JobKind, AssetJobKind>
 
 /**

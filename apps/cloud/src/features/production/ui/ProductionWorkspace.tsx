@@ -14,7 +14,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import Link from 'next/link'
 import { useEffect, useMemo, useState } from 'react'
 import {
-  PRODUCTION_STEP_COUNT,
   buildOutlineTree,
   type CourseThemeId,
   type OutlineNodeView,
@@ -36,6 +35,7 @@ import { KlineChart } from '@/features/courseware/ui/KlineChart'
  * 制作台右栏工作区（arch/08 §6）：页签 = 课件元素类别（大纲 / 课件 / 配图 /
  * 视频 / K线图 / 练习题 / 互动）；头部给标题、状态标与制作进度；页签状态本地
  * 持久化。只呈现产物与微调入口——工作交互都在左栏对话流。
+ * 制作进度按节呈现（arch/05 §6 节级 Agent）：节行 = 标题 + 状态 + 产物计数。
  */
 
 
@@ -51,20 +51,24 @@ const FIGURE_KINDS: ReadonlyArray<{ kind: FigureView['kind']; label: string }> =
   { kind: 'generated', label: '装饰图' },
 ]
 
-export function stepClass(status: string): string {
-  if (status === 'done') return 'd'
-  if (status === 'running') return 'r'
-  if (status === 'pending_manual' || status === 'failed') return 'w'
-  return ''
+export function sectionStateOf(section: ProductionSectionRow): string {
+  if (section.status === 'complete') return '已完成'
+  if (section.runStatus === 'running') return '制作中'
+  if (section.runStatus === 'suspended') return '挂起待人工'
+  if (section.runStatus === 'pending' && section.runAttempts > 0) return '推进中'
+  return '排队中'
 }
 
-export function sectionStateOf(section: ProductionBoardView['sections'][number]): string {
-  if (section.status === 'complete') return '已完成'
-  if (section.tasks.some((task) => task.status === 'running')) return '进行中'
-  if (section.tasks.some((task) => task.status === 'pending_manual' || task.status === 'failed'))
-    return '挂起待人工'
-  if (section.products > 0) return '推进中'
-  return '排队中'
+/** 节行副标：产物计数一行（案例股 / 图示 / 课件 / 正文），零项不列。 */
+export function sectionCountsText(section: ProductionSectionRow): string {
+  const { counts } = section
+  const parts: string[] = []
+  if (counts.caseStocks > 0) parts.push(`案例股 ${counts.caseStocks}`)
+  if (counts.figures > 0) parts.push(`图示 ${counts.figures}`)
+  const widgets = counts.widgets + counts.replayWidgets
+  if (widgets > 0) parts.push(`课件 ${widgets}`)
+  if (counts.bodyChars > 0) parts.push(`正文 ${counts.bodyChars} 字`)
+  return parts.length > 0 ? parts.join(' · ') : '待产'
 }
 
 export function ProductionWorkspace({
@@ -118,7 +122,7 @@ export function ProductionWorkspace({
 
   const sections = board?.sections ?? []
   const boardReady = board != null && sections.length > 0
-  const runningTask = current?.tasks.find((task) => task.status === 'running') ?? null
+  const runningSection = current?.runStatus === 'running'
 
   // 大纲页签的树：sections 只有叶子节（标题带章内课时号前缀），篇/章层级
   // 在 board.outline——按 parentId 归拢成树，脱离树上下文的「1. 2. 1.」序号才读得懂。
@@ -158,9 +162,7 @@ export function ProductionWorkspace({
   }
 
   function sectionRow(section: ProductionSectionRow) {
-    const suspended = section.tasks.some(
-      (task) => task.status === 'pending_manual' || task.status === 'failed',
-    )
+    const suspended = section.runStatus === 'suspended'
     return (
       <div key={section.sectionId}>
         <button
@@ -171,13 +173,11 @@ export function ProductionWorkspace({
           <span className="tt">
             <b>{section.title}</b>
             <small>
-              {sectionStateOf(section)} · {section.products}/{PRODUCTION_STEP_COUNT} 步
+              {sectionStateOf(section)} · {sectionCountsText(section)}
             </small>
-            <span className="steps mini" style={{ marginTop: 6 }}>
-              {section.tasks.map((task) => (
-                <span key={task.step} className={`s ${stepClass(task.status)}`} />
-              ))}
-            </span>
+            {suspended && section.runLastError ? (
+              <small className="err">{section.runLastError}</small>
+            ) : null}
           </span>
         </button>
         {suspended ? (
@@ -210,13 +210,9 @@ export function ProductionWorkspace({
     )
   }
 
-  const doneSteps = sections.reduce((sum, section) => sum + section.products, 0)
-  const totalSteps = sections.length * PRODUCTION_STEP_COUNT
-  const progressPct = totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0
-  const suspendedCount = sections.filter((section) =>
-    section.tasks.some((task) => task.status === 'pending_manual' || task.status === 'failed'),
-  ).length
-  const allComplete = sections.length > 0 && sections.every((section) => section.status === 'complete')
+  const completedCount = sections.filter((section) => section.status === 'complete').length
+  const progressPct = sections.length > 0 ? Math.round((completedCount / sections.length) * 100) : 0
+  const suspendedCount = sections.filter((section) => section.runStatus === 'suspended').length
 
 
   /** 视频/出处页签：本节引用的素材按份分组，段内时间范围可回溯原视频并可回放。 */
@@ -253,7 +249,7 @@ export function ProductionWorkspace({
 
   const counts: Record<WorkspaceTabKey, string | null> = {
     outline: sections.length > 0 ? String(sections.length) : null,
-    artifact: current ? `${current.products}/${PRODUCTION_STEP_COUNT}` : null,
+    artifact: current && current.counts.bodyChars > 0 ? `${current.counts.bodyChars} 字` : null,
     figures:
       content && content.figures.length > 0 ? String(content.figures.length) : null,
     video: content && content.units.length > 0 ? String(content.units.length) : null,
@@ -312,10 +308,8 @@ export function ProductionWorkspace({
                 <>
                   <div className="dh">
                     <b>{current.title}</b>
-                    <Badge className={`tag ${runningTask ? 'processing' : current.status === 'complete' ? 'ready' : 'gray'}`}>
-                      {runningTask
-                        ? `生成中 · 第 ${runningTask.step}/${PRODUCTION_STEP_COUNT} 步`
-                        : sectionStateOf(current)}
+                    <Badge className={`tag ${runningSection ? 'processing' : current.status === 'complete' ? 'ready' : 'gray'}`}>
+                      {runningSection ? '制作中' : sectionStateOf(current)}
                     </Badge>
                     <span className="right">
                       <Button variant="link" size="sm" asChild>
@@ -325,6 +319,9 @@ export function ProductionWorkspace({
                       </Button>
                     </span>
                   </div>
+                  {current.runStatus === 'suspended' && current.runLastError ? (
+                    <p className="note err">挂起原因：{current.runLastError}</p>
+                  ) : null}
                   {content ? (
                     <>
                       <DslRenderer content={content} />
@@ -476,9 +473,12 @@ export function ProductionWorkspace({
               <div className="th">
                 大纲 <span className="grow" />
                 <span className="tag gray">
-                  {sections.filter((s) => s.status === 'complete').length}/{sections.length} 完成
+                  {completedCount}/{sections.length} 完成
                 </span>
               </div>
+              {suspendedCount > 0 ? (
+                <p className="note err">{suspendedCount} 节挂起待人工——在节行上重试。</p>
+              ) : null}
               {outlineGroups.map((group, groupIndex) => {
                 const partId = group.part?.id
                 const partTitle = group.part?.title

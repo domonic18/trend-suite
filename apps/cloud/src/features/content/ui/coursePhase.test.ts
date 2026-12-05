@@ -91,7 +91,7 @@ test('方案已批准但还没起跑：下一步开始生产', () => {
   })
   const next = nextActionOf(state)
   assert.equal(next.phase, 'production')
-  assert.equal(next.label, '开始九步生产')
+  assert.equal(next.label, '开始逐节生产')
   assert.equal(courseStatusTagOf(state).text, '待生产')
 })
 

@@ -1,23 +1,17 @@
 import 'server-only'
 import { AGENT_EVENT_KIND } from '@trend-suite/contracts'
-import { executeStep, handleStepError } from './engine'
+import { executeSection, type SectionOutcome } from './engine'
 import { recordProgressEvent } from '@/server/agent-chat/progress'
-import {
-  claimNextStep,
-  completeSectionIfAllDone,
-  findSection,
-  listSections,
-  resetRunningTasks,
-  type SectionRow,
-} from './repo'
+import { findSection, listSections, resetRunningSections } from './repo'
 import { MAX_SECTIONS_PARALLEL } from './limits'
 import * as jobs from '@/server/pipeline/jobs/repo'
 import type { PipelineJobRow } from '@/server/pipeline/jobs/repo'
 
 /**
- * production_run job 执行器（arch/05 §6）：崩溃先重置孤儿 running 行，
- * 节间并行（上限 MAX_SECTIONS_PARALLEL）互不阻塞；一节挂起不影响他节。
- * done 步天然跳过（claimNextStep 只认领 pending）——重投即断点续跑。
+ * production_run job 执行器（arch/05 §6 节级 Agent）：崩溃先重置孤儿 running 节
+ * （整节重跑，产物按工具原子落库、覆盖写——不会产生半成品），节间并行
+ * （上限 MAX_SECTIONS_PARALLEL）互不阻塞；一节挂起不影响他节。
+ * complete 节天然跳过（只跑 status=pending）——重投即断点续跑。
  */
 
 export async function runProductionRun(job: PipelineJobRow): Promise<void> {
@@ -32,8 +26,8 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
     return
   }
 
-  const reset = await resetRunningTasks(courseId)
-  if (reset > 0) console.log(`[production] 课程 ${courseId} 重置孤儿 running 步 ${reset} 个`)
+  const reset = await resetRunningSections(courseId)
+  if (reset > 0) console.log(`[production] 课程 ${courseId} 重置孤儿 running 节 ${reset} 个`)
 
   const sections = await listSections(courseId)
   const pending = sections.filter((section) => section.status === 'pending')
@@ -44,7 +38,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
   // 本轮起点入对话流：教师在制作台一眼看到「这轮要产几节」。
   await recordProgressEvent(courseId, 'production', {
     kind: AGENT_EVENT_KIND.productionStarted,
-    detail: `本轮制作开始：${pending.length} 节待产，九步逐节推进。`,
+    detail: `本轮制作开始：${pending.length} 节待产，每节一次 Agent 自主完成全部产物。`,
     level: 'info',
   })
   const outcomes = await mapPool(pending, MAX_SECTIONS_PARALLEL, (section) =>
@@ -54,7 +48,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
   const completed = outcomes.filter((o) => o === 'completed').length
   const suspended = outcomes.filter((o) => o === 'suspended').length
   const stopped = outcomes.filter((o) => o === 'stopped').length
-  // 停止是教师主动动作：job 记 canceled（不是失败），成果与回灌预算保留，可继续。
+  // 停止是教师主动动作：job 记 canceled（不是失败），成果保留，可继续。
   // 只要有节被停下，整轮就不是「成功」——已跑完的节仍留在库里。
   if (stopped > 0) {
     await jobs.cancelJob(job.id)
@@ -64,12 +58,12 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
     await jobs.failJob({
       jobId: job.id,
       code: 'production_suspended',
-      message: `全部 ${suspended} 节挂起（失败或预算触线），请在看板重试`,
+      message: `全部 ${suspended} 节挂起（复检三连拒或预算触线），请在看板重试`,
       retryable: false,
     })
     await recordProgressEvent(courseId, 'production', {
       kind: AGENT_EVENT_KIND.productionFailed,
-      detail: `本轮制作全部挂起：${suspended} 节失败或预算触线，重试后可续跑。`,
+      detail: `本轮制作全部挂起：${suspended} 节失败，重试后可续跑。`,
       level: 'err',
     })
     return
@@ -88,33 +82,25 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
 }
 
 /**
- * 单节逐步跑（arch/05 §6）。
- *
- * 停止是**步边界**安全中止：当前步跑完才停（步内产物不丢），已完成的步成果保留，
- * 回灌预算（attempts）不清零——教师改完内容继续时，重跑的不是已完成的步。
+ * 单节执行（含节级自动重试）：executeSection 返回 retryable 表示已回 pending，
+ * 立即重跑（checkpointer 续跑同一段对话）；节行每次从库里取最新——重试原因与
+ * attempts 计数以库为准，不能用 job 起点的旧快照。
  */
 async function runProductionSection(
   jobId: string,
   courseId: string,
-  section: SectionRow,
-): Promise<'completed' | 'suspended' | 'stopped'> {
+  section: SectionSnapshot,
+): Promise<Exclude<SectionOutcome, 'retryable'>> {
   for (;;) {
     if (await jobs.isCancelRequested(jobId)) return 'stopped'
-    const task = await claimNextStep(courseId, section.section_id)
-    if (!task) break
-    try {
-      await executeStep(task, section)
-    } catch (err) {
-      const outcome = await handleStepError(task, err, section.title)
-      if (outcome === 'pending_manual') return 'suspended'
-    }
+    const fresh = await findSection(courseId, section.section_id)
+    if (!fresh) return 'suspended'
+    const outcome = await executeSection(fresh, jobId)
+    if (outcome !== 'retryable') return outcome
   }
-  // 九步全 done 即翻 complete（幂等）：覆盖重同步/重试后的复原，以及
-  // 第 9 步与节翻转之间崩溃的窗口（completeStep 的两段写非同一事务）。
-  await completeSectionIfAllDone(courseId, section.section_id)
-  const final = await findSection(courseId, section.section_id)
-  return final?.status === 'complete' ? 'completed' : 'suspended'
 }
+
+type SectionSnapshot = Awaited<ReturnType<typeof listSections>>[number]
 
 /** 节间并行：固定 worker 池，单节异常冒泡由 job 层整体重试。 */
 async function mapPool<T, R>(

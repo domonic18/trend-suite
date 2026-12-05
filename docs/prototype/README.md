@@ -11,7 +11,7 @@
 - **共享样式底座 + 页面级少量内联**（不逐页复制内联——复制发散会导致页面拼接错乱）：
   - `assets/tokens.css`：全局设计 token（三族色板 / 字体 / 圆角 / 行情红涨绿跌）
   - `assets/family-portal.css`：门户族底座（玻璃吸顶导航 / home-hero / 能力图文 / page-hero + auth-card / account 面板 / 浅色页脚）
-  - `assets/family-teacher.css`：教师工作台底座（旅程步进器 / 告警条 / 节卡片九步格 / 任务计划卡 / rubric / 工具卡，浅色；shell 复用 family-ops）
+  - `assets/family-teacher.css`：教师工作台底座（旅程步进器 / 告警条 / 节卡片状态与产物计数 / 任务计划卡 / rubric / 工具卡，浅色；shell 复用 family-ops）
   - `assets/family-agent.css`：教师端 Agent 协作层（`chat-center` 中置对话三栏 + 旧参考页 `has-agent` / 阶段条 / 单一主行动 / Agent rail / 消息与计划(todos) / 工具卡 / AskQuestion 确认卡 / HITL 决策卡 / 产物树 / 审核分栏与就绪度）
   - `assets/family-ops.css`：运营控制台底座（后台管理布局：侧栏 + 顶栏面包屑 + 面卡表格，浅色门户色板）
   - `assets/family-dsh.css`：dsh 客户端族底座（三栏 + 右栏 + 底部终端行 + 引用芯片 + 额度 pill + 明暗两套主题变量）
@@ -52,7 +52,7 @@
 | [teacher-studio](teacher-studio.html) | **教师工作台（新稿·待评审）**：按教师期望重做的四屏一条主流程——**我的课程**（课程卡带状态/进度/唯一下一步）→ **素材库**（全局素材库 + 归属课程；每份素材拆成**逐字稿 / 关键帧 / 视频理解**三段，每段各有查看·重新生成·删除结果；理解未完成会挡住智能规划并指向「重跑理解」）→ **课程大纲**（新建课程弹窗内勾选素材 → 「创建课程并生成大纲」→ Agent 对话流梳理素材成大纲；大纲逐行可编辑，每行带匹配度与出处明细（素材名 + 时间码 + 要点））→ **课件制作**（批准大纲后逐节制作，Agent 对话流同步产出，正文段落选中即改，**可随时停止**并从停止点改完继续）。URL 深链：`#courses` / `#library` / `#outline` / `#build` / `#new`。流程：`h_brief` · `c_upload` · `a_section` |
 | [teacher-login](teacher-login.html) | 登录（分屏）：零安装零密钥、会话 sessionStorage、邀请码开户指引；说明 Agent 执行可见与确认动作内嵌。 |
 | [teacher-workbench](teacher-workbench.html) | **所有课程**：极简课程卡列表 + 新建课程；点开即进入教材；**无 Agent rail**。流程：`h_brief` |
-| [teacher-course-center](teacher-course-center.html) | **课程中心**：一门课收在一页——左侧课程栏（切课）+ 竖排阶段轨（素材与转写 / 制作方案 / 九步生产 / 发布就绪度，各带状态点与一句说明）+ 常驻「下一步该干什么」。阶段轨即导航，不再另设页签。流程：`h_brief` · `c_upload` |
+| [teacher-course-center](teacher-course-center.html) | **课程中心**：一门课收在一页——左侧课程栏（切课）+ 竖排阶段轨（素材与转写 / 制作方案 / 逐节生产 / 发布就绪度，各带状态点与一句说明）+ 常驻「下一步该干什么」。阶段轨即导航，不再另设页签。流程：`h_brief` · `c_upload` |
 | [teacher-material](teacher-material.html) | **原始数据**：上传视频 → 解析 → ASR 逐字稿 + 关键帧。单一大拖拽区（断点续传、自动转写）；视频列表四态（完成 / 转写中 / 排队 / 失败）；完成项展示转写管道、逐字稿（时间戳 / 说话人 / `[[unit]]` 锚）与关键帧缩略图；页脚「用这份逐字稿生成教材」跳 `teacher-textbook`。流程：`c_upload` |
 | [teacher-textbook](teacher-textbook.html) | **教材**：三栏。左章节/单元结构树（状态点、版本、生成中）；中为**单元文档卡**——三页签：成品（渲染后的 HTML 教材：目标卡 / 定义 / 关键帧讲师截图 / 原片片段 / 对比卡 / 案例股 K 线标注与逐根回放 / 讲师原话 / 练习 / 溯源注记，段级「让 Agent 改」）/ 源文件（1.1.md DSL 与 1.1.html 预览切换）/ 本单元产物（点开回到成品并定位）；右为 **Agent 侧栏（单流对话）**——整卷计划卡（章状态 / 评审分 / 耗时）、工具调用卡、skill 调用、diff、HITL 应用确认、流式输出，产出以 chip 跳回中间栏页签。流程：`a_section` / `c_readiness` |
 | [teacher-edit](teacher-edit.html) | **教材轻量编辑**（对应需求「教材轻量编辑」场景）：渲染教材上**选中即改**，不绕对话。浮动工具条：加粗 / 斜体 / 下划线 / 颜色 / 字号 / 对齐 / 清除格式 + 撤销重做（快照栈，脏计数 `n 处未保存`）；右侧检查器显示段落来源 unit 与「改动将触发轻校验」。**图片**：选中后可删除或替换——素材库 / 库内搜索 / 本地上传，替换留痕新旧素材 ID 并可回退原图。**K 线属性**：代码 / 周期（日线·周线）/ 起始时间 / 采集状态（已采集 / 部分 / 未采集），未采集降级为显式占位并可「去采集」，改代码或周期后重校验。**校验边界**：事实段「锚保护」只可改样式，正文直改被拒；保存跑轻校验并提示内容指纹失效（`approval_stale`）。流程：`a_section` / `c_readiness` |

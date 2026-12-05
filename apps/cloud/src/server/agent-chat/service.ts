@@ -174,7 +174,7 @@ async function runBoundAction(
       await approvePlan(actor, courseId)
       await insertMessage(thread.id, 'event', {
         kind: AGENT_EVENT_KIND.planApproved,
-        detail: '方案已批准并锁定为基准版，制作已解锁（九步生产从第一节开始）。',
+        detail: '方案已批准并锁定为基准版，制作已解锁（每节一次 Agent 自主完成全部产物）。',
         level: 'ok',
       })
     } else if (action === AGENT_BOUND_ACTION.revisePlan) {
