@@ -132,3 +132,61 @@ test('第一步层就拒掉形状错的断言参数（cardCount 写成字符串�
   })
   assert.equal(ok.success, true, '形状对就过')
 })
+
+// 生产实案（预发/生产实测）：回放步曾共用通用课件清单，模型写了 kline-annotator
+// 第一层照常放行，复检连拒三次转人工。类型关前移到工具 schema——写错类型在
+// 工具调用当场被拒，错误随工具结果回给模型自纠，不再烧整轮回灌。
+const REPLAY_DRAFT = {
+  type: 'bar-replay-decision',
+  citations: ['su_0123456789abcdef'],
+  assertions: {},
+  code: '600519',
+  window: { from: '2024-01-02', to: '2024-03-01' },
+  annotations: [
+    { unitId: 'su_0123456789abcdef', atMs: 1000, kind: 'structure', d: '2024-01-05', label: '放量上攻' },
+  ],
+  decisions: [
+    {
+      atDate: '2024-01-03',
+      question: '这一根之后趋势延续还是反转？',
+      options: [{ label: '延续' }, { label: '反转' }],
+      correct: '延续',
+      revealText: '趋势延续，重心继续上移。',
+      unitId: 'su_0123456789abcdef',
+      atMs: 1000,
+    },
+  ],
+}
+
+const WRONG_TYPE_DRAFT = {
+  type: 'kline-annotator',
+  citations: ['su_0123456789abcdef'],
+  assertions: {},
+  data: { generator: 'uptrend', seed: 1, bars: 40 },
+  task: '标注趋势线',
+  solution: { trendline: { startIdx: 0, endIdx: 5 } },
+}
+
+function safeParseStep(step: number, product: unknown): { success: boolean } {
+  const tool = buildStepTool(stepTask(step))
+  const schema = tool.schema as { safeParse: (v: unknown) => { success: boolean } }
+  return schema.safeParse({ product })
+}
+
+test('第 5 步类型关前移：回放步只收 bar-replay-decision，第 7 步拒收回放类', () => {
+  assert.equal(
+    safeParseStep(5, { widgets: [REPLAY_DRAFT] }).success,
+    true,
+    '回放步收 bar-replay-decision',
+  )
+  assert.equal(
+    safeParseStep(5, { widgets: [WRONG_TYPE_DRAFT] }).success,
+    false,
+    '回放步写 kline-annotator → 第一层就拒',
+  )
+  assert.equal(
+    safeParseStep(7, { widgets: [REPLAY_DRAFT] }).success,
+    false,
+    '第 7 步写 bar-replay-decision → 第一层就拒',
+  )
+})

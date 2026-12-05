@@ -252,10 +252,11 @@ async function recordStepEvent(
 }
 
 /**
- * 模型调用记成事实行：只记模型、耗时、token，不记模型措辞。
- *
+ * 模型调用聚合成一行事实：只记次数、模型、总耗时、总 token，不记模型措辞。
  * ai_runs 里没有 prompt/response 列——措辞无从取，也不该由我们复述。
- * 同一次调用只记一行（runId 去重：重跑同一步时旧的行不重复记）。
+ * 不逐次刷：一步 agent 循环动辄几十次调用，逐次写会把步事实淹没（生产实案：
+ * 一次回放步 24 次调用刷 24 行同质事件，对话流没法读；逐次明细在用量账本
+ * `ai_runs` 里按 runId 可查）。按未记 run 去重后聚合，回灌的每次尝试各一行。
  */
 async function recordToolEvents(task: ProductionTaskRow, def: StepDef, sectionTitle: string): Promise<void> {
   if (def.kind !== 'agent') return
@@ -264,20 +265,27 @@ async function recordToolEvents(task: ProductionTaskRow, def: StepDef, sectionTi
   const recorded = new Set(
     await recordedToolRunIds(task.course_id, 'production', runs.map((run) => run.id)),
   )
-  for (const run of runs) {
-    if (recorded.has(run.id)) continue
-    const parts = [`第 ${def.n} 步「${def.label}」`, `模型 ${run.model}`]
-    if (run.latency_ms != null) parts.push(`${(run.latency_ms / 1000).toFixed(1)}s`)
-    if (run.tokens_in != null || run.tokens_out != null) {
-      parts.push(`tokens ${run.tokens_in ?? 0} / ${run.tokens_out ?? 0}`)
-    }
-    await recordProgressEvent(task.course_id, 'production', {
-      kind: AGENT_EVENT_KIND.modelCall,
-      detail: parts.join(' · '),
-      level: run.status === 'failed' ? 'err' : 'info',
-      extra: { runId: run.id, sectionId: task.section_id, step: task.step },
-    })
-  }
+  const fresh = runs.filter((run) => !recorded.has(run.id))
+  if (fresh.length === 0) return
+  const models = [...new Set(fresh.map((run) => run.model))]
+  const totalMs = fresh.reduce((sum, run) => sum + (run.latency_ms ?? 0), 0)
+  const tokensIn = fresh.reduce((sum, run) => sum + (run.tokens_in ?? 0), 0)
+  const tokensOut = fresh.reduce((sum, run) => sum + (run.tokens_out ?? 0), 0)
+  const failed = fresh.filter((run) => run.status === 'failed')
+  const parts = [
+    `${sectionTitle} · 第 ${def.n} 步「${def.label}」`,
+    `${fresh.length} 次模型调用（${models.join('、')}）`,
+    `总耗时 ${(totalMs / 1000).toFixed(1)}s`,
+    `tokens 共 ${tokensIn} / ${tokensOut}`,
+  ]
+  if (failed.length > 0) parts.push(`${failed.length} 次失败`)
+  await recordProgressEvent(task.course_id, 'production', {
+    kind: AGENT_EVENT_KIND.modelCall,
+    detail: parts.join(' · '),
+    // 个别失败由主备切换兜底，标 err 只留全败（步级失败另有 step_failed 事件带原因）。
+    level: failed.length === fresh.length ? 'err' : 'info',
+    extra: { runIds: fresh.map((run) => run.id), sectionId: task.section_id, step: task.step },
+  })
 }
 
 // ---------------------------------------------------------------- pure 步（确定性，不走模型）

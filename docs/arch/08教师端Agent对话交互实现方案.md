@@ -77,6 +77,8 @@ agentStreamResponse   = { messages, cursor, agentBusy, pendingQuestionId, live }
 
 事件 `kind` 在契约里仍是**开放字符串**（`z.string().min(1)`）：前端遇到没登记的旧事件不该整帧崩掉；但**写**路径按 `AgentEventKind` 穷举（`recordSystemEvent` 的入参即该类型），新增事件必须先登记。
 
+`model_call`（九步引擎的模型调用事实）**按步聚合成一行**：一步 agent 循环动辄几十次调用，逐次刷事件会把步事实淹没（生产实案：一次回放步 24 次调用刷 24 行同质事件，教师没法读）。一行只记节名 / 步名 / 次数 / 模型 / 总耗时 / 总 token，payload 带 `runIds` 数组供去重与对账（逐次明细在用量账本 `ai_runs` 按 runId 可查）；回灌的每次尝试各一行。个别失败由主备切换兜底不标 err，全败才标（步级失败另有 `step_failed` 事件带原因）。
+
 端点（`producer` + 课程属主校验，会话鉴权同既有）：
 
 | 端点 | 方法 | 行为 |

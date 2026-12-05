@@ -3,7 +3,7 @@ import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres'
 import { createDeepAgent } from 'deepagents'
 import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
-import { figureDraftProduct, widgetDraftList } from '@trend-suite/contracts'
+import { batchWidgetDraftList, figureDraftProduct, replayWidgetDraftList } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
 import { getEnv } from '@/env'
 import {
@@ -56,16 +56,17 @@ const figureSpecProduct = (): z.ZodType => figureDraftProduct
 // 步骤 5/7 课件（迭代 7，arch/06 §9）：草稿 schema 直接取契约包的 v4 定义
 // （单一真相源——模型侧字段名与 v3 spec 逐字一致，服务端物化时才逐字段映射）。
 // 草稿里**没有** K 线数值：铁律「图表数值不由模型生成」，数值由生成器按 seed 复算。
-const widgetProduct = (): z.ZodType => widgetDraftList
-
+// 两步清单**分开**：回放步只收 bar-replay-decision、其余步收 10 类——类型关前移
+// 到第一层（生产实案：通用清单放进回放步，模型写了 kline-annotator 照常入库成
+// checkpoint，复检连拒三次转人工；写错类型要在工具调用当场被拒，模型才能自纠）。
 const STEP_PRODUCT_SCHEMAS: Record<string, z.ZodType> = {
   case_stocks: caseStockProduct(),
   figure_spec: figureSpecProduct(),
-  replay_widget: widgetProduct(),
+  replay_widget: replayWidgetDraftList,
   section_draft: z.object({
     markdown: z.string().min(200).max(30_000),
   }),
-  widgets: widgetProduct(),
+  widgets: batchWidgetDraftList,
   review: z.object({
     verdict: z.enum(['pass', 'needs_work']),
     notes: z.string(),
@@ -138,7 +139,7 @@ export function sectionPrompt(
   if (def.key === 'replay_widget') {
     // 迭代 7 真实工艺（arch/06 §2.2/§8/§9）：逐根回放课件 = 真实行情上的判断点。
     return [
-      `课程生产第 ${def.n} 步「${def.label}」。为本节制作 1~2 份**逐根回放**课件（type 固定为 bar-replay-decision）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。`,
+      `课程生产第 ${def.n} 步「${def.label}」。为本节制作 1~2 份**逐根回放**课件（type 固定为 bar-replay-decision——工具 schema 也只收这一类，写其它类型会被工具当场拒绝）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。`,
       ...head,
       `动笔前先用 list_case_stocks 查本节案例股（代码/周期/窗口）、search_source_units 查可引的素材单元、list_trading_days 查该股在案例窗内的**真实交易日**、list_concepts 查术语表。`,
       `回放课件的规矩：`,
