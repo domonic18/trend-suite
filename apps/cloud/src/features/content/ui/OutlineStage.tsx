@@ -143,14 +143,36 @@ export function OutlineStage({
     void act(() => tweakPlan(courseId, op))
   }
 
+  /**
+   * 发起草意图（统一入口）：消息进方案线程留痕 → 乐观置位「Agent 在途」并
+   * 清掉失败态 → **立即对齐一次**。不立即刷的话本页没有任何「在跑」的本地
+   * 状态，轮询落在 idle 60s 一档——点完重试页面停在旧状态最长一分钟，
+   * 骨架图出不来（生产实案：重试后只有退出重进才看到生成中）。
+   */
+  async function sendDraftIntent(text: string): Promise<void> {
+    await sendAgentMessage(courseId, 'plan', text)
+    setAgent((prev) => ({ busy: true, lastRunFailed: null }))
+    void refresh()
+  }
+
+  /** 失败横幅与失败卡上的重试按钮：发起草意图，发失败要浮出来（不能吞）。 */
+  function retryDraft(message: string, notice: string): void {
+    setBusy(true)
+    setError(null)
+    sendDraftIntent(message)
+      .then(() => setNotice(notice))
+      .catch((err: unknown) =>
+        setError(err instanceof ApiError ? err.message : '重试失败，请稍后再试'),
+      )
+      .finally(() => setBusy(false))
+  }
+
   /** 重新生成 = 打回重起草：意见（可空）作为教师消息进方案线程，Agent 据此重起草。 */
   async function regenerate() {
     setBusy(true)
     setError(null)
     try {
-      await sendAgentMessage(
-        courseId,
-        'plan',
+      await sendDraftIntent(
         feedback.trim().length > 0
           ? `重新生成大纲：${feedback.trim()}`
           : '重新生成大纲（按课程目标与已选素材重新起草）',
@@ -165,36 +187,24 @@ export function OutlineStage({
     }
   }
 
-/** 模型侧失败后的重试：重发一条起草意图（留痕进线程），轮次重新起跑。 */
-  async function retryAfterRunFailure() {
-    setBusy(true)
-    setError(null)
-    try {
-      await sendAgentMessage(
-        courseId,
-        'plan',
-        '上一次大纲生成因模型调用失败中断。请继续按课程目标与已选素材起草课程大纲。',
-      )
-      setAgent((prev) => ({ ...prev, lastRunFailed: null }))
-      setNotice('已重新发起起草。')
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '重试失败，请稍后再试')
-    } finally {
-      setBusy(false)
-    }
+  /** 模型侧失败后的重试：重发一条起草意图（留痕进线程），轮次重新起跑。 */
+  function retryAfterRunFailure(): void {
+    retryDraft(
+      '上一次大纲生成因模型调用失败中断。请继续按课程目标与已选素材起草课程大纲。',
+      '已重新发起起草。',
+    )
   }
 
   function confirmAssets(assets: MediaAssetView[]) {
     const list = assets.map((asset) => `${asset.fileName}（id：${asset.id}）`).join('、')
-    void sendAgentMessage(
-      courseId,
-      'plan',
+    setBusy(true)
+    setError(null)
+    sendDraftIntent(
       `已从素材库选择 ${assets.length} 份素材开始制作：${list}。请用这些素材重新起草课程方案。`,
     )
       .then(() => setNotice('素材已更新，Agent 会按新素材重新起草。'))
-      .catch((err: unknown) =>
-        setError(err instanceof ApiError ? err.message : '素材更新失败'),
-      )
+      .catch((err: unknown) => setError(err instanceof ApiError ? err.message : '素材更新失败'))
+      .finally(() => setBusy(false))
   }
 
   /** 确认大纲：置 plan_ack_at + 给 Agent 交接消息，课程页随即切到对话工作区。 */
@@ -398,11 +408,7 @@ export function OutlineStage({
                         size="sm"
                         disabled={busy}
                         className="px-0"
-                        onClick={() =>
-                          void sendAgentMessage(courseId, 'plan', failureAction.message).catch(() =>
-                            undefined,
-                          )
-                        }
+                        onClick={() => retryDraft(failureAction.message, '已重新发起起草。')}
                       >
                         {failureAction.label}
                       </Button>
