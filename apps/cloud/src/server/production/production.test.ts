@@ -427,14 +427,22 @@ test('进度入对话流：步事实按序留痕、模型调用只记事实、�
   const seqs = events.map((row) => Number(row.seq))
   assert.deepEqual([...seqs].sort((a, b) => a - b), seqs, '事件按 seq 有序')
 
-  // 模型调用事实：只记模型/耗时/token，不记模型措辞（payload 无文本字段）。
+  // 模型调用事实按步聚合一行：不逐次刷屏（一步内几十次调用曾把对话流刷满），
+  // 只记次数/模型/总耗时/总 token，不记模型措辞；runIds 数组供去重。
   const modelCalls = events.filter((row) => row.payload.kind === 'model_call')
   assert.ok(modelCalls.length > 0, '模型调用留痕')
-  assert.ok(modelCalls.every((row) => typeof row.payload.runId === 'string'), '带 runId 供去重')
   assert.ok(
-    modelCalls.every((row) => /模型 /.test(String(row.payload.detail))),
-    '事实行带模型名',
+    modelCalls.every(
+      (row) => Array.isArray(row.payload.runIds) && (row.payload.runIds as string[]).length > 0,
+    ),
+    '带 runIds 数组供去重',
   )
+  assert.ok(
+    modelCalls.every((row) => /模型调用/.test(String(row.payload.detail))),
+    '聚合行带调用次数与模型名',
+  )
+  const stepKeys = modelCalls.map((row) => `${row.payload.sectionId}/${row.payload.step}`)
+  assert.equal(new Set(stepKeys).size, stepKeys.length, '按步聚合：一步至多一行')
 
   // 停止点推导：没有在跑的 job 时再停止被挡，看板无停止点。
   await assert.rejects(

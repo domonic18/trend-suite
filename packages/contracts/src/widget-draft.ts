@@ -240,8 +240,25 @@ export const widgetDraft = z.discriminatedUnion('type', [
 ])
 export type WidgetDraft = z.infer<typeof widgetDraft>
 
-/** 步骤产物：课件草稿数组（步骤 5 回放、步骤 7 其余）。 */
-export const widgetDraftList = z.object({
-  widgets: z.array(widgetDraft).min(1).max(6),
+/**
+ * 步骤 5/7 的产物清单**分开给 schema**（生产实案：回放步曾共用通用清单，模型
+ * 写了 kline-annotator 第一层照常放行，复检连拒三次转人工——类型约束必须
+ * 让模型在工具 schema 里看得见，写错类型在工具调用当场被拒并自纠）。
+ */
+type WidgetDraftOption = (typeof widgetDraft.options)[number]
+
+const replayOption = widgetDraft.options.find(
+  (option) => option.shape.type.value === 'bar-replay-decision',
+)!
+const batchOptions = widgetDraft.options.filter((option) => option !== replayOption)
+
+/** 步骤 5（回放）：只收 bar-replay-decision。 */
+export const replayWidgetDraftList = z.object({
+  widgets: z.array(replayOption).min(1).max(6),
 })
-export type WidgetDraftList = z.infer<typeof widgetDraftList>
+/** 步骤 7（其余课件）：收除回放外的 10 类。 */
+export const batchWidgetDraftList = z.object({
+  widgets: z.array(
+    z.discriminatedUnion('type', batchOptions as [WidgetDraftOption, ...WidgetDraftOption[]]),
+  ).min(1).max(6),
+})

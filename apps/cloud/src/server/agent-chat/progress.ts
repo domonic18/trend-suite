@@ -63,7 +63,10 @@ export async function lastProgressEvent(
   return { kind: row.kind, payload: row.payload, createdAt: row.created_at }
 }
 
-/** 线程里已记过的模型调用 runId（同一次调用不记两张卡，重跑步时去重）。 */
+/**
+ * 线程里已记过的模型调用 runId（同一次调用不重复聚合；重跑步时去重）。
+ * 兼容两代形状：逐次事件的标量 `runId` 与聚合事件的 `runIds` 数组。
+ */
 export async function recordedToolRunIds(
   courseId: string,
   phase: AgentPhase,
@@ -71,11 +74,20 @@ export async function recordedToolRunIds(
 ): Promise<string[]> {
   if (runIds.length === 0) return []
   const rows = await query<{ run_id: string }>(
-    `SELECT DISTINCT m.payload->>'runId' AS run_id
-       FROM agent_messages m
-       JOIN agent_threads t ON t.id = m.thread_id
-      WHERE t.course_id = $1 AND t.phase = $2 AND t.status = 'open' AND m.role = 'event'
-        AND m.payload ? 'runId' AND m.payload->>'runId' = ANY($3::text[])`,
+    `SELECT DISTINCT run_id FROM (
+       SELECT m.payload->>'runId' AS run_id
+         FROM agent_messages m
+         JOIN agent_threads t ON t.id = m.thread_id
+        WHERE t.course_id = $1 AND t.phase = $2 AND t.status = 'open' AND m.role = 'event'
+          AND m.payload ? 'runId' AND m.payload->>'runId' = ANY($3::text[])
+       UNION ALL
+       SELECT jsonb_array_elements_text(m.payload->'runIds') AS run_id
+         FROM agent_messages m
+         JOIN agent_threads t ON t.id = m.thread_id
+        WHERE t.course_id = $1 AND t.phase = $2 AND t.status = 'open' AND m.role = 'event'
+          AND jsonb_typeof(m.payload->'runIds') = 'array'
+          AND m.payload->'runIds' ?| $3::text[]
+     ) ids`,
     [courseId, phase, runIds],
   )
   return rows.map((row) => row.run_id).filter((id): id is string => !!id)
