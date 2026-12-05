@@ -147,9 +147,9 @@ export const agentLimits = {
 
 /**
  * 九步引擎的步标签（唯一真相源）：arch/05 §6 的九步——服务端 steps.ts 与
- * 前端步活动卡头部共用，不再各抄一份。
+ * 前端步活动卡头部共用，不再各抄一份。字面量键：按 1..9 索引得确切类型。
  */
-export const PRODUCTION_STEP_LABELS: Record<number, string> = {
+export const PRODUCTION_STEP_LABELS = {
   1: '案例股',
   2: '行情同步',
   3: '行情读回',
@@ -159,6 +159,11 @@ export const PRODUCTION_STEP_LABELS: Record<number, string> = {
   7: '其余课件',
   8: '评审',
   9: '溯源',
+} as const
+
+/** 按步号取标签（越界兜底「第 N 步」）：前端动态步号经此取，不做裸索引。 */
+export function productionStepLabel(step: number): string {
+  return PRODUCTION_STEP_LABELS[step as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9] ?? `第 ${step} 步`
 }
 
 /** TODO 卡单项（agent 标准 todo：pending / doing / done）。 */
@@ -254,6 +259,10 @@ export const agentMessageView = z.discriminatedUnion('role', [
     sectionId: z.string().nullish(),
     sectionTitle: z.string().max(agentLimits.sectionTitle).nullish(),
     step: z.number().int().min(1).max(9).nullish(),
+    /** 本轮小结计数（production_completed 专用；前端小结卡与挂起节重试入口）。 */
+    completed: z.number().int().min(0).nullish(),
+    total: z.number().int().min(0).nullish(),
+    suspendedSectionIds: z.array(z.string()).nullish(),
   }),
 ])
 

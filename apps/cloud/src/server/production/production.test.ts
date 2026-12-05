@@ -444,6 +444,31 @@ test('进度入对话流：步事实按序留痕、模型调用只记事实、�
   const stepKeys = modelCalls.map((row) => `${row.payload.sectionId}/${row.payload.step}`)
   assert.equal(new Set(stepKeys).size, stepKeys.length, '按步聚合：一步至多一行')
 
+  // done 事件带产物摘要：教师看得懂「这步产出了什么」（案例股/课件/正文字数）。
+  assert.ok(
+    doneEvents.some((row) => /案例股 \d+ 只|课件 \d+ 份|正文 \d+ 字|评审：/.test(String(row.payload.detail))),
+    'done 事件带产物摘要',
+  )
+  // 步级事件的 extra 带节标题（前端步活动卡按节聚类的依据，契约已声明才读得到）。
+  const stepKinded = events.filter((row) =>
+    ['step_running', 'step_done', 'step_failed', 'step_pending_manual', 'model_call'].includes(
+      String(row.payload.kind),
+    ),
+  )
+  assert.ok(stepKinded.length > 0)
+  assert.ok(
+    stepKinded.every(
+      (row) => typeof row.payload.sectionTitle === 'string' && String(row.payload.sectionTitle).length > 0,
+    ),
+    '步事件 extra 带节标题',
+  )
+  // 本轮小结：production_completed 的 extra 带完成计数与挂起节（小结卡数据源）。
+  const summary = events.find((row) => row.payload.kind === 'production_completed')
+  assert.ok(summary, '有本轮收尾事件')
+  assert.equal(summary?.payload.completed, 2, '两节全部完成')
+  assert.equal(summary?.payload.total, 2)
+  assert.deepEqual(summary?.payload.suspendedSectionIds, [])
+
   // 停止点推导：没有在跑的 job 时再停止被挡，看板无停止点。
   await assert.rejects(
     () => stopProductionInternal(courseId),
