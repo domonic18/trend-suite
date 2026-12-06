@@ -1,5 +1,10 @@
 import 'server-only'
-import { AGENT_EVENT_KIND, friendlyModelError, type AgentEventKind } from '@trend-suite/contracts'
+import {
+  AGENT_EVENT_KIND,
+  friendlyModelError,
+  humanizeSectionFailure,
+  type AgentEventKind,
+} from '@trend-suite/contracts'
 import { LlmError } from '@/server/content/agents/llm'
 import { recordProgressEvent } from '@/server/agent-chat/progress'
 import { MAX_SECTION_ATTEMPTS } from './limits'
@@ -30,31 +35,6 @@ export type SectionOutcome = 'completed' | 'suspended' | 'stopped' | 'retryable'
 export type SectionStream = {
   threadId: string | null
   hub: SectionLiveHub
-}
-
-/**
- * 节失败文案的教师口径（arch/08 §6）：内部码与工具名不进对话流。
- * 工具名换工序名、剥结构化码前缀（issue_code@L12 与断言名）——给模型的精确原因
- * 原样留在 last_error（重试提示词用它自纠），教师事件只看人话。
- */
-const SECTION_TOOL_LABELS: Record<string, string> = {
-  write_case_stocks: '选定案例股',
-  write_figure_spec: '绘制图示',
-  write_replay_widget: '生成回放课件',
-  write_section_draft: '撰写正文',
-  write_widgets: '生成课件',
-  submit_review: '收尾自检',
-}
-
-export function humanizeSectionFailure(raw: string): string {
-  let text = raw
-  for (const [name, label] of Object.entries(SECTION_TOOL_LABELS)) {
-    text = text.replaceAll(name, label)
-  }
-  text = text.replace(/^(FATAL|REJECTED): /, '')
-  // 复检拒绝行的结构化前缀：`issue_code@L12（中文说明）` → `中文说明`。
-  text = text.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+(@L\d+)?（/g, '（')
-  return text.replaceAll('复检拒绝', '未通过检查').replaceAll('needs_work', '需返工')
 }
 
 export async function executeSection(
