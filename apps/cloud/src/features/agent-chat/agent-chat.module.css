@@ -100,49 +100,120 @@
   margin-bottom: 4px;
 }
 
-/* ---------------------------------------------------------------- TODO 面板 */
-.todoPanel {
-  margin: 8px 14px 0;
-  border: 1px solid var(--p-line);
-  border-radius: var(--r-panel);
-  background: var(--p-soft);
-  overflow: hidden;
+/* ------------------------------------------------------- 活动行（arch/08 v9 §6，对齐原型 .arow）
+   思考/读取/检索/写入/动作统一折叠行：箭头 + 状态框（进行中=转圈、完成=✓、失败=✕）
+   + 人话标签 + 耗时。箭头只在可展开行（details summary）出现，平铺行留等宽空位对齐。 */
+.aList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0;
 }
-.todoPanel > summary {
-  cursor: pointer;
-  list-style: none;
+.aRow {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  font-size: 13px;
-  color: var(--p-ink);
-  user-select: none;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--p-mut);
 }
-.todoPanel > summary::-webkit-details-marker {
+.aChev {
+  flex: none;
+  width: 11px;
+  font-size: 9px;
+  color: var(--p-faint);
+}
+.aRowDetail > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.aRowDetail > summary::-webkit-details-marker {
   display: none;
 }
-.todoPanel > summary::before {
+.aRowDetail > summary:hover {
+  background: var(--p-soft);
+  color: var(--p-ink);
+}
+.aRowDetail > summary .aChev::before {
   content: '▸';
+}
+.aRowDetail[open] > summary .aChev::before {
+  content: '▾';
+}
+.aIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border: 1.3px solid var(--p-acc);
+  border-radius: 4px;
+  color: var(--p-acc);
+  font-size: 9px;
+}
+.aIcon::after {
+  content: '✓';
+}
+.aIconRun {
+  border-color: var(--p-pri);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: aSpin 0.9s linear infinite;
+}
+.aIconRun::after {
+  content: '';
+}
+.aIconErr {
+  border-color: var(--p-err);
+  color: var(--p-err);
+}
+.aIconErr::after {
+  content: '✕';
+}
+.aText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aTextCur::after {
+  content: '▍';
+  color: var(--p-pri);
+  animation: aBlink 1s steps(2) infinite;
+}
+.aArgs {
   color: var(--p-faint);
+}
+.aErr {
+  color: var(--p-err);
+}
+.aMeta {
+  flex: none;
+  margin-left: auto;
+  padding-left: 12px;
+  font-family: var(--p-font-mono);
   font-size: 11px;
-  transition: transform 0.15s ease;
-}
-.todoPanel[open] > summary::before {
-  transform: rotate(90deg);
-}
-.todoSummaryText {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-weight: 600;
-}
-.todoSummaryText small {
   color: var(--p-faint);
-  font-weight: 400;
 }
-.todoPanel .atodo {
-  margin: 0 12px 10px;
+.aDetail {
+  margin: 2px 0 6px 19px;
+  padding: 4px 0 4px 12px;
+  border-left: 1px solid var(--p-line);
+  font-size: 12.5px;
+  color: var(--p-mut);
+}
+.aDetail p {
+  margin: 0 0 4px;
+}
+@keyframes aSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes aBlink {
+  50% {
+    opacity: 0;
+  }
 }
 
 /* ---------------------------------------------------------------- 确认卡 */
@@ -340,117 +411,95 @@ legend.askBadgeLive {
   color: var(--p-mut);
 }
 
-/* ---------------------------------------------------------------- 工具行（对齐 Sasan ToolRow） */
-.toolRows {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 2px;
-}
-.toolRow {
-  min-width: 0;
-}
-.toolHead {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0 8px;
-  max-width: 100%;
-  padding: 3px 6px;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.6;
-  text-align: start;
-  color: var(--p-mut);
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.toolHead:hover {
-  background: var(--p-soft);
-  color: var(--p-ink);
-}
-.toolHead:focus-visible {
-  outline: 2px solid var(--p-pri);
-}
-.toolIcon {
-  width: 14px;
-  height: 14px;
-  align-self: center;
-  flex: none;
-}
-.toolSummary {
-  color: var(--p-faint);
-}
-.chevron {
-  color: var(--p-faint);
-}
-.toolRow .toolDetail {
-  margin: 4px 0 4px 12px;
-  padding-left: 12px;
-  border-left: 1px solid var(--p-line);
-  font-size: 12px;
-  color: var(--p-faint);
-}
-.toolDetail summary {
-  cursor: pointer;
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-.toolStatus {
-  margin-left: auto;
-}
-.toolBody {
-  margin: 6px 0;
-  padding: 8px 12px;
-  background: var(--p-soft);
-  border: 1px solid var(--p-line);
-  border-radius: 8px;
-  font-family: var(--p-font-mono);
-  font-size: 12px;
-  max-height: 260px;
-  overflow: auto;
-  white-space: pre-wrap;
-}
-
-/* ---------------------------------------------------------------- 思考过程（折叠块） */
-.think {
-  border-left: 2px solid var(--p-line);
-  margin: 0 0 8px;
-}
-.thinkSummary {
-  cursor: pointer;
-  list-style: none;
+/* ---------------------------------------------------------- 在途 Working 行（对齐原型 .wline）
+   插在计划与活动行之间：转圈 + Working + 秒表 + 停止钮。 */
+.working {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
+  margin: 2px 0 6px;
   font-size: 12.5px;
+  font-weight: 600;
+  color: var(--p-ink);
+}
+.workingSpin {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 1.8px solid var(--p-pri);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: aSpin 0.9s linear infinite;
+}
+.workingTime {
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  font-weight: 400;
   color: var(--p-faint);
-  padding: 2px 8px;
-  border-radius: 6px;
+}
+.workingStop {
+  margin-left: 4px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--p-mut);
+  background: var(--p-bg);
+  border: 1px solid var(--p-line);
+  border-radius: 7px;
+  padding: 2.5px 10px;
+  cursor: pointer;
+}
+.workingStop:not(:disabled):hover {
+  color: var(--p-pri);
+  border-color: var(--p-pri);
+}
+.workingStop:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* ---------------------------------------------------------- 收口块的工作折叠（对齐原型 .workd）
+   块收口后计划+活动行折成一颗胶囊「工作了 X · N 步」，展开可回看。 */
+.worked {
+  margin: 2px 0 6px;
+}
+.worked > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  list-style: none;
+  border: 1px solid var(--p-line);
+  border-radius: 999px;
+  padding: 3px 12px;
+  background: var(--p-soft);
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  color: var(--p-faint);
   user-select: none;
 }
-.thinkSummary::-webkit-details-marker {
+.worked > summary::-webkit-details-marker {
   display: none;
 }
-.thinkSummary::before {
-  content: '✻';
-  font-size: 11px;
+.worked > summary::before {
+  content: '▸';
+  font-size: 9px;
 }
-.thinkSummary:hover {
+.worked[open] > summary::before {
+  content: '▾';
+}
+.worked[open] > summary {
+  margin-bottom: 4px;
+}
+.worked > summary b {
   color: var(--p-mut);
-  background: var(--p-soft);
+  font-weight: 600;
 }
-.thinkBody {
-  padding: 6px 12px;
-  font-size: 13px;
-  color: var(--p-mut);
-}
-.thinkBody .markdown {
-  font-size: 13px;
+/* 胶囊内的中间叙述：压小降灰——回看时是过程，不是终稿 */
+.workedText {
+  margin: 4px 0;
+  padding-left: 4px;
+  font-size: 12.5px;
   color: var(--p-mut);
 }
 
@@ -459,14 +508,6 @@ legend.askBadgeLive {
 .liveText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-/* 「思考中…」前的呼吸点：折叠着，但看得出还在想 */
-.livePulse {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--p-pri);
-  animation: badgePulse 1.2s ease-in-out infinite;
 }
 
 /* ---------------------------------------------------------------- 阶段分隔 */
@@ -491,7 +532,7 @@ legend.askBadgeLive {
 }
 
 /* ---------------------------------------------------------------- 小结卡（production_completed）
-   头=状态图标+完成计数；挂起节逐行带就地重试。 */
+   头=状态图标+服务端算好的完成文案；挂起节的重试钮挂在对应 note 行上。 */
 .stepCard {
   border: 1px solid var(--p-line);
   border-radius: var(--r-ctrl);
@@ -537,8 +578,9 @@ legend.askBadgeLive {
 .stepStateOk {
   color: var(--p-acc);
 }
-.stepRetry {
-  align-self: flex-start;
+/* note 行上的就地重试（节挂起/失败，retryable）：轻量胶囊，不打断留痕节奏 */
+.noteRetry {
+  margin-left: 8px;
   font: inherit;
   font-size: 12px;
   cursor: pointer;
@@ -546,30 +588,14 @@ legend.askBadgeLive {
   background: var(--p-pri-soft);
   border: 1px solid color-mix(in srgb, var(--p-pri) 30%, transparent);
   border-radius: 999px;
-  padding: 4px 12px;
+  padding: 2px 10px;
 }
-.stepRetry:not(:disabled):hover {
+.noteRetry:not(:disabled):hover {
   border-color: var(--p-pri);
 }
-.stepRetry:disabled {
+.noteRetry:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.summaryRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--p-mut);
-  border-top: 1px dashed var(--p-line);
-  padding-top: 6px;
-}
-.summaryRowText {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------- 事件组 */
@@ -684,7 +710,8 @@ legend.askBadgeLive {
   resize: none;
   overflow-y: auto;
 }
-/* 发送/停止：主流 Agent 圆形图标钮（发送=主色实底箭头；停止=中性实底方块） */
+/* 发送/停止：主流 Agent 圆形图标钮（发送=主色实底箭头；停止=中性实底方块）。
+   图标色用 --p-bg 不用 #fff：深色下 --p-pri/--p-ink 都翻亮，白图标会隐形。 */
 .sendBtn,
 .stopBtn {
   flex: none;
@@ -699,7 +726,7 @@ legend.askBadgeLive {
 }
 
 .sendBtn {
-  color: #fff;
+  color: var(--p-bg);
   background: var(--p-pri);
   box-shadow: var(--p-sh-sm);
 }
@@ -721,7 +748,7 @@ legend.askBadgeLive {
 }
 
 .stopBtn {
-  color: #fff;
+  color: var(--p-bg);
   background: var(--p-ink);
 }
 

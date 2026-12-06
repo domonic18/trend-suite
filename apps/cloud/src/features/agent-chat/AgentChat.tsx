@@ -1,14 +1,22 @@
 'use client'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
-
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { AgentMessageView } from '@trend-suite/contracts'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { AgentEventView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
-import { TodoPanel } from './TodoPanel'
-import { ToolRows } from './ToolRows'
-import { foldChatItems, latestTodo, type ChatItem } from './foldMessages'
+import { PlanList } from './PlanList'
+import { ActivityRows } from './ActivityRows'
+import {
+  answersOf,
+  foldEvents,
+  formatDuration,
+  hasDialogue,
+  type ActivityRow,
+  type FoldItem,
+  type RunBlock,
+  type RunEntry,
+} from './fold-events'
 import { STATUS_TEXT, chatStatusOf, heartbeatText, type ChatStatus } from './status'
 import { useChatScroll } from './useChatScroll'
 import styles from './agent-chat.module.css'
@@ -26,14 +34,31 @@ const BADGE_CLASS: Record<ChatStatus, string> = {
   failed: styles.badge_failed ?? '',
 }
 
+type AnsweredBy = Map<string, { optionIndex: number; label: string; note: string | null }>
+
 /**
- * 中置对话流（arch/08 §6，对齐 SasanImmersive RunWorkspace/transcript）：
- * 面包屑 + 状态徽章 + 页首 TODO 面板 + 消息流（markdown、事件折叠、确认卡）
- * + 快捷指令 + composer（Enter 发送、IME 保护、发送/停止合一）。
- * 滚动跟随三件套：贴底才跟随、上翻不抢、待答卡定向滚动。
- * 对话流回归纯对话（arch/05 §6 节级 Agent）：制作进度全部由右栏看板按节呈现，
- * 流里只剩对话、一般事件、小结卡与「工作中」心跳。
- * 数据层由调用方持有（useAgentStream）——右栏以 lastSeq 联动重取。
+ * 「已被后续提问取代」只适用于模型中断卡（对应服务端 409 防过期）：
+ * 审阅卡等 server 卡绑定确定性动作，无论后面来了几张新卡都可补答——
+ * 两节并行各自发卡时，先到的那张不能被取代说明杀掉唯一入口。
+ */
+function isSuperseded(
+  event: Extract<AgentEventView, { kind: 'ask' }>,
+  answered: boolean,
+  pendingAskId: string | null,
+): boolean {
+  return !answered && event.source === 'agent' && pendingAskId !== event.id
+}
+
+/**
+ * 中置对话流（arch/08 v9 §6，主流 Agent 消息流形态）：面包屑 + 状态徽章 +
+ * 事件流（fold(events) ⊕ live 推导）+ composer（Enter 发送、IME 保护、
+ * 发送/停止合一）。
+ *
+ * 事件按 runId 折成 Assistant 轮次块：块内 = 执行计划（TODO 勾选清单）+
+ * 活动行（思考 / 工具统一可折叠）+ 中间叙述 + 确认卡；收口块活动段折叠成
+ * 「工作了 X · N 步」，在途块带 Working 行（流式正文 + 停止）。
+ * 系统留痕相邻折叠；挂起节就地重试。数据层由调用方持有（useAgentStream）
+ * ——右栏以 lastSeq 联动重取。
  */
 export function AgentChat({
   stream,
@@ -54,13 +79,12 @@ export function AgentChat({
   emptyAction?: { label: string; description?: string; onClick: () => void } | null
   quickChips?: string[]
   /**
-   * 小结卡的「就地重试」入口：仍是**对话动作**——调用方把
-   * retrySectionMessage 说给 Agent（arch/08 §4.1 工作流唯一性），本组件
-   * 不另起执行点。缺省时不渲染重试按钮（方案页无此动作）。
+   * 挂起 / 失败节的「就地重试」入口：仍是**对话动作**——调用方把动作说给
+   * Agent（工作流唯一性），本组件不另起执行点。缺省时不渲染重试按钮。
    */
   onRetryStep?: (sectionId: string) => void
 }) {
-  const { messages, agentBusy, pendingQuestionId, live, error, degraded, lastSeq, send, answer, stop } =
+  const { events, alive, pendingAskId, live, error, degraded, lastSeq, send, answer, stop } =
     stream
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -69,48 +93,27 @@ export function AgentChat({
   const [actionError, setActionError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  const busy = agentBusy || draftingLabel != null
-  const status = chatStatusOf({
-    agentBusy,
-    drafting: draftingLabel != null,
-    pendingQuestionId,
-    messages,
-  })
-  // 长线程不整屏渲染：默认只渲染最近 120 条，更早的按需展开（arch/08 §6）。
+  const busy = alive || draftingLabel != null
+  const status = chatStatusOf({ alive, drafting: draftingLabel != null, pendingAskId, events })
+  // 长线程不整屏渲染：默认只渲染最近 120 条事件，更早的按需展开。
   const [visibleCount, setVisibleCount] = useState(120)
-  const visibleMessages = useMemo(
-    () => (messages.length > visibleCount ? messages.slice(-visibleCount) : messages),
-    [messages, visibleCount],
+  const visibleEvents = useMemo(
+    () => (events.length > visibleCount ? events.slice(-visibleCount) : events),
+    [events, visibleCount],
   )
-  const hiddenCount = messages.length - visibleMessages.length
-  const items = useMemo(() => foldChatItems(visibleMessages), [visibleMessages])
-  // 线程里有没有「对话」（user/assistant/question）——自动触发的生产只写
-  // 系统事件，此时仍显示引导语，告诉教师可以吩咐 Agent（停止/继续/重试）。
-  const hasNoDialogue = useMemo(
-    () => !messages.some((m) => m.role === 'user' || m.role === 'assistant' || m.role === 'question'),
-    [messages],
-  )
-  const todo = useMemo(() => latestTodo(messages), [messages])
+  const hiddenCount = events.length - visibleEvents.length
+  const items = useMemo(() => foldEvents(visibleEvents, live), [visibleEvents, live])
+  // 线程里有没有「对话」（user/assistant/ask）——自动触发的生产只写系统
+  // 留痕，此时仍显示引导语，告诉教师可以吩咐 Agent（停止/继续/重试）。
+  const noDialogue = useMemo(() => !hasDialogue(events), [events])
+  // 确认卡锁定与附言依据：answer 事件回指（全量事件算，不受渲染窗口影响）。
+  const answeredBy = useMemo(() => answersOf(events), [events])
 
   const { contentRef, showToBottom, scrollToBottom } = useChatScroll({
     lastSeq,
     busy,
-    pending: pendingQuestionId !== null,
+    pending: pendingAskId !== null,
   })
-
-  // 确认卡锁定与附言依据：answer 行回指
-  const answeredBy = useMemo(() => {
-    const index = new Map<string, { optionIndex: number; note: string | null }>()
-    for (const message of messages) {
-      if (message.role === 'answer') {
-        index.set(message.questionMessageId, {
-          optionIndex: message.optionIndex,
-          note: message.note ?? null,
-        })
-      }
-    }
-    return index
-  }, [messages])
 
   function autoGrow() {
     const el = textareaRef.current
@@ -146,11 +149,11 @@ export function AgentChat({
     }
   }
 
-  async function choose(messageId: string, optionIndex: number, note: string) {
-    setAnsweringId(messageId)
+  async function choose(askId: string, optionIndex: number, note: string) {
+    setAnsweringId(askId)
     setActionError(null)
     try {
-      await answer(messageId, optionIndex, note || undefined)
+      await answer(askId, optionIndex, note || undefined)
     } catch (err) {
       setActionError((err as Error).message)
     } finally {
@@ -160,6 +163,124 @@ export function AgentChat({
 
   // 发送/停止二合一：agent 在途且输入为空 → 停止；否则发送
   const stopMode = busy && !text.trim()
+
+  const askCard = (event: Extract<AgentEventView, { kind: 'ask' }>) => {
+    const known = answeredBy.get(event.id)
+    const answered = known !== undefined
+    return (
+      <QuestionCard
+        question={event.question}
+        options={event.options}
+        locked={answered}
+        selectedIndex={answered ? known.optionIndex : null}
+        selectedNote={answered ? known.note : null}
+        answering={answeringId === event.id}
+        superseded={isSuperseded(event, answered, pendingAskId)}
+        pending={!answered && pendingAskId === event.id}
+        onAnswer={(optionIndex, note) => choose(event.id, optionIndex, note)}
+      />
+    )
+  }
+
+  const noteLine = (event: Extract<AgentEventView, { kind: 'note' }>) => (
+    <div className={`ev ${event.level}`}>
+      {event.text}
+      {event.retryable && event.sectionId && onRetryStep ? (
+        <button
+          type="button"
+          className={styles.noteRetry}
+          disabled={busy || sending}
+          onClick={() => onRetryStep(event.sectionId!)}
+        >
+          重试
+        </button>
+      ) : null}
+    </div>
+  )
+
+  const assistantMeta = (event: AgentEventView, sectionTitle: string | null) => (
+    <div className="m-meta">
+      制作 Agent
+      {sectionTitle ? (
+        <span className={styles.sectionTag} title={sectionTitle}>
+          {sectionTitle}
+        </span>
+      ) : null}
+      {' · '}
+      {clockOf(event.createdAt)}
+    </div>
+  )
+
+  function renderItem(item: FoldItem, index: number) {
+    switch (item.kind) {
+      case 'user':
+        return (
+          <div key={item.event.id} className="msg user">
+            <span className="m-av">师</span>
+            <div className="m-body">
+              <div className="m-meta">{userName} · {clockOf(item.event.createdAt)}</div>
+              <div className="m-text">
+                <p>{item.event.text}</p>
+              </div>
+            </div>
+          </div>
+        )
+      case 'run':
+        // key 用块首事件位置：下标会随「展开更早的事件」整体位移。
+        return (
+          <RunBlockView
+            key={`run-${item.block.runId}-${index}`}
+            block={item.block}
+            answeredBy={answeredBy}
+            pendingAskId={pendingAskId}
+            answeringId={answeringId}
+            onAnswer={choose}
+            onRetry={onRetryStep}
+            retryDisabled={busy || sending}
+            onStop={async () => void stopRun()}
+            stopping={stopping}
+          />
+        )
+      case 'assistant':
+        return (
+          <div key={item.event.id} className="msg">
+            <span className="m-av">A</span>
+            <div className="m-body">
+              {assistantMeta(item.event, item.event.sectionTitle)}
+              <div className="m-text">
+                <ChatMarkdown text={item.event.text} />
+              </div>
+            </div>
+          </div>
+        )
+      case 'ask':
+        return (
+          <div key={item.event.id} className="msg">
+            <span className="m-av">A</span>
+            <div className="m-body">
+              {assistantMeta(item.event, item.event.sectionTitle)}
+              {askCard(item.event)}
+            </div>
+          </div>
+        )
+      case 'answer':
+        return <AnswerLine key={item.event.id} event={item.event} />
+      case 'note':
+        return <div key={item.event.id}>{noteLine(item.event)}</div>
+      case 'notes':
+        return (
+          <NoteGroup key={`notes-${item.events[0]?.id ?? index}`} events={item.events} hasErr={item.hasErr} />
+        )
+      case 'divider':
+        return (
+          <div key={`div-${item.eventId}`} className={styles.phaseDivider}>
+            <span>{item.label}</span>
+          </div>
+        )
+      case 'summary':
+        return <SummaryCard key={`sum-${item.event.id}`} event={item.event} />
+    }
+  }
 
   return (
     <aside className="agent-rail" aria-label="制作 Agent 对话">
@@ -174,8 +295,6 @@ export function AgentChat({
         </span>
       </div>
 
-      <TodoPanel todo={todo} />
-
       <div className="agent-body">
         <div className={styles.content} ref={contentRef}>
           {error ? (
@@ -185,7 +304,7 @@ export function AgentChat({
               </AlertDescription>
             </Alert>
           ) : null}
-          {hasNoDialogue && !busy ? (
+          {noDialogue && !busy ? (
             <div className="agent-empty">
               {emptyAction ? (
                 <button type="button" className="agent-empty-card" onClick={emptyAction.onClick}>
@@ -216,61 +335,11 @@ export function AgentChat({
             </button>
           ) : null}
 
-          {items.map((item) => {
-            switch (item.kind) {
-              case 'events':
-                // key 用组内首条消息 id：下标会随「展开更早的消息」整体位移，
-                // 教师展开的事件组会被 React 重建而收起。
-                return (
-                  <EventGroup key={`ev-${item.events[0]?.id ?? 'empty'}`} events={item.events} hasErr={item.hasErr} />
-                )
-              case 'divider':
-                return (
-                  <div key={`div-${item.messageId}`} className={styles.phaseDivider}>
-                    <span>{item.label}</span>
-                  </div>
-                )
-              case 'summaryCard':
-                return <SummaryCard key={`sum-${item.message.id}`} item={item} onRetry={onRetryStep} retryDisabled={busy || sending} />
-              default:
-                return (
-                  <MessageRow
-                    key={item.message.id}
-                    message={item.message}
-                    userName={userName}
-                    answeredBy={answeredBy}
-                    pendingQuestionId={pendingQuestionId}
-                    answering={answeringId === item.message.id}
-                    onAnswer={choose}
-                  />
-                )
-            }
-          })}
+          {items.map(renderItem)}
 
-          {/* 进行中轮次（arch/08 §3）：正文逐字出现、工具行先「进行中」后变「完成」、
-              思考折叠成「思考中…」。它在消息流之后，不参与 foldChatItems——
-              否则会被 120 条切片裁掉，还会打乱事件组折叠。 */}
-          {live ? (
-            <div className="msg">
-              <span className="m-av">A</span>
-              <div className="m-body">
-                {live.thinking ? (
-                  <details className={styles.think}>
-                    <summary className={styles.thinkSummary}>
-                      <span className={styles.livePulse} aria-hidden="true" />
-                      思考中…
-                    </summary>
-                  </details>
-                ) : null}
-                {live.text ? (
-                  <div className="m-text">
-                    <p className={`streaming ${styles.liveText}`}>{live.text}</p>
-                  </div>
-                ) : null}
-                <ToolRows tools={live.tools} />
-              </div>
-            </div>
-          ) : busy ? (
+          {/* live 没并进任何块（run_started 还没进窗口）时 fold 已补流尾块；
+              既无事件也无 live 但任务在途（起草队列等），给一行心跳。 */}
+          {!live && busy && items.length === 0 ? (
             <div className="msg">
               <span className="m-av">A</span>
               <div className="m-body">
@@ -376,64 +445,309 @@ export function AgentChat({
   )
 }
 
-type SummaryCardItem = Extract<ChatItem, { kind: 'summaryCard' }>
+// ---------------------------------------------------------------- 轮次块
 
-/** 本轮小结卡（production_completed）：完成计数 + 挂起节逐行重试入口。 */
-function SummaryCard({
-  item,
+/** 块内「工作段」：连续的 plan / 活动行归成一段（在途块平铺呈现）。 */
+type WorkSegment = {
+  kind: 'work'
+  plan: Extract<RunEntry, { kind: 'plan' }> | null
+  rows: ActivityRow[]
+}
+/** 块内非活动条目（叙述 / 确认卡 / 留痕）：按时间序散落在流里。 */
+type LooseEntry = Exclude<RunEntry, { kind: 'plan' } | { kind: 'activity' }>
+type BlockSegment = WorkSegment | LooseEntry
+
+function segmentOf(entries: RunEntry[]): BlockSegment[] {
+  const segments: BlockSegment[] = []
+  for (const entry of entries) {
+    const last = segments[segments.length - 1]
+    if (entry.kind === 'plan' || entry.kind === 'activity') {
+      if (last && last.kind === 'work') {
+        if (entry.kind === 'plan') last.plan = entry
+        else last.rows.push(entry.row)
+        continue
+      }
+      segments.push({
+        kind: 'work',
+        plan: entry.kind === 'plan' ? entry : null,
+        rows: entry.kind === 'activity' ? [entry.row] : [],
+      })
+      continue
+    }
+    segments.push(entry)
+  }
+  return segments
+}
+
+function RunBlockView({
+  block,
+  answeredBy,
+  pendingAskId,
+  answeringId,
+  onAnswer,
   onRetry,
   retryDisabled,
+  onStop,
+  stopping,
 }: {
-  item: SummaryCardItem
+  block: RunBlock
+  answeredBy: AnsweredBy
+  pendingAskId: string | null
+  answeringId: string | null
+  onAnswer: (askId: string, optionIndex: number, note: string) => void
   onRetry: ((sectionId: string) => void) | undefined
   retryDisabled: boolean
+  onStop: () => void
+  stopping: boolean
 }) {
-  const allDone = item.suspended.length === 0
-  return (
-    <div className={`${styles.stepCard} ${allDone ? styles.stepCardDone : styles.stepCardErr}`}>
-      <div className={styles.stepCardHead}>
-        <span className={`${styles.stepStateIcon} ${allDone ? styles.stepStateOk : ''}`} aria-hidden="true">
-          {allDone ? '✓' : '⏸'}
-        </span>
-        <span>
-          本轮制作收尾
-          {item.completed != null && item.total != null ? `：${item.completed}/${item.total} 节完成` : ''}
-        </span>
-        {allDone ? <span className={styles.stepCardState}>全部完成</span> : null}
+  const open = block.ended === null
+  const segments = segmentOf(block.entries)
+  const elapsed = useElapsed(block.startedAt, block.liveActive)
+  const ctx = {
+    block,
+    answeredBy,
+    pendingAskId,
+    answeringId,
+    onAnswer,
+    onRetry,
+    retryDisabled,
+  }
+  // 收口块整段折叠（原型 .workd）：计划 + 活动行 + 中间叙述收进一颗胶囊
+  // （时间序，展开可回看），终稿（最后一条叙述）与确认卡留在流里。
+  // 没有活动内容的收口轮（纯对话回复）不折——正文就是交付物。
+  const hasWork = block.entries.some((entry) => entry.kind === 'plan' || entry.kind === 'activity')
+  if (!open && hasWork) {
+    const lastText = block.entries.reduce(
+      (acc, entry, index) => (entry.kind === 'assistant' ? index : acc),
+      -1,
+    )
+    const inside: RunEntry[] = []
+    const outside: LooseEntry[] = []
+    block.entries.forEach((entry, index) => {
+      if (entry.kind === 'plan' || entry.kind === 'activity') inside.push(entry)
+      else if (entry.kind === 'assistant' && index !== lastText) inside.push(entry)
+      else outside.push(entry)
+    })
+    return (
+      <div className="msg">
+        <span className="m-av">A</span>
+        <div className="m-body">
+          <BlockMeta block={block} />
+          <details className={styles.worked}>
+            <summary>
+              工作了 {formatDuration(block.durationMs)} · <b>{block.steps} 步</b>
+            </summary>
+            <CapsuleContent entries={inside} />
+          </details>
+          {outside.map((entry, index) => renderEntry(entry, index, ctx))}
+        </div>
       </div>
-      {item.suspended.map((section) => (
-        <div key={section.sectionId} className={styles.summaryRow}>
-          <span className={styles.summaryRowText}>{section.title ?? section.sectionId} 挂起待人工</span>
-          {onRetry ? (
+    )
+  }
+  return (
+    <div className="msg">
+      <span className="m-av">A</span>
+      <div className="m-body">
+        <BlockMeta block={block} />
+        {segments.map((segment, index) => {
+          if (segment.kind !== 'work') {
+            return renderEntry(segment, index, ctx)
+          }
+          // 收口纯对话轮：无折叠（hasWork=false 才会走到这），活动行平铺。
+          if (!open) {
+            return (
+              <div key={`work-${index}`}>
+                {segment.plan ? (
+                  <PlanList title={segment.plan.plan.title} items={segment.plan.plan.items} />
+                ) : null}
+                <ActivityRows rows={segment.rows} />
+              </div>
+            )
+          }
+          // 在途块：计划前置（流内活挂件），Working 行在活动行之上，当前行实时翻转。
+          return (
+            <div key={`work-${index}`}>
+              {segment.plan ? (
+                <PlanList title={segment.plan.plan.title} items={segment.plan.plan.items} />
+              ) : null}
+              {block.liveActive && index === segments.length - 1 ? (
+                <div className={styles.working}>
+                  <span className={styles.workingSpin} aria-hidden="true" />
+                  Working
+                  {elapsed ? <span className={styles.workingTime}>{elapsed}</span> : null}
+                  <button
+                    type="button"
+                    className={styles.workingStop}
+                    onClick={onStop}
+                    disabled={stopping}
+                  >
+                    ⏹ 停止
+                  </button>
+                </div>
+              ) : null}
+              <ActivityRows rows={segment.rows} />
+            </div>
+          )
+        })}
+        {block.liveText ? (
+          <div className="m-text">
+            <p className={`streaming ${styles.liveText}`}>{block.liveText}</p>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function BlockMeta({ block }: { block: RunBlock }) {
+  return (
+    <div className="m-meta">
+      制作 Agent
+      {block.sectionTitle ? (
+        <span className={styles.sectionTag} title={block.sectionTitle}>
+          {block.sectionTitle}
+        </span>
+      ) : null}
+      {' · '}
+      {clockOf(block.startedAt)}
+    </div>
+  )
+}
+
+/** 收口胶囊内容：计划 + 活动行 + 中间叙述，严格时间序（展开可回看）。 */
+function CapsuleContent({ entries }: { entries: RunEntry[] }) {
+  const nodes: ReactNode[] = []
+  let rows: ActivityRow[] = []
+  const flush = (key: string) => {
+    if (rows.length === 0) return
+    nodes.push(<ActivityRows key={key} rows={rows} />)
+    rows = []
+  }
+  for (const [index, entry] of entries.entries()) {
+    if (entry.kind === 'activity') {
+      rows.push(entry.row)
+      continue
+    }
+    flush(`rows-${index}`)
+    if (entry.kind === 'plan') {
+      nodes.push(
+        <PlanList key={`plan-${index}`} title={entry.plan.title} items={entry.plan.items} />,
+      )
+    } else if (entry.kind === 'assistant') {
+      nodes.push(
+        <div key={`text-${index}`} className={styles.workedText}>
+          <ChatMarkdown text={entry.event.text} />
+        </div>,
+      )
+    }
+  }
+  flush('rows-end')
+  return <>{nodes}</>
+}
+
+function renderEntry(
+  entry: LooseEntry,
+  index: number,
+  ctx: {
+    block: RunBlock
+    answeredBy: AnsweredBy
+    pendingAskId: string | null
+    answeringId: string | null
+    onAnswer: (askId: string, optionIndex: number, note: string) => void
+    onRetry: ((sectionId: string) => void) | undefined
+    retryDisabled: boolean
+  },
+) {
+  switch (entry.kind) {
+    case 'assistant':
+      return (
+        <div key={`a-${entry.event.id}`} className="m-text">
+          <ChatMarkdown text={entry.event.text} />
+        </div>
+      )
+    case 'ask': {
+      const known = ctx.answeredBy.get(entry.event.id)
+      const answered = known !== undefined
+      return (
+        <QuestionCard
+          key={`ask-${entry.event.id}`}
+          question={entry.event.question}
+          options={entry.event.options}
+          locked={answered}
+          selectedIndex={answered ? known.optionIndex : null}
+          selectedNote={answered ? known.note : null}
+          answering={ctx.answeringId === entry.event.id}
+          superseded={isSuperseded(entry.event, answered, ctx.pendingAskId)}
+          pending={!answered && ctx.pendingAskId === entry.event.id}
+          onAnswer={(optionIndex, note) => ctx.onAnswer(entry.event.id, optionIndex, note)}
+        />
+      )
+    }
+    case 'answer': {
+      // 同块的确认卡已折叠成「历史提问 + 已选」：answer 行不重复渲染。
+      const askInBlock = ctx.block.entries.some(
+        (candidate) => candidate.kind === 'ask' && candidate.event.id === entry.event.askId,
+      )
+      if (askInBlock) return null
+      return <AnswerLine key={`ans-${entry.event.id}`} event={entry.event} />
+    }
+    case 'note':
+      return (
+        <div key={`n-${entry.event.id}`} className={`ev ${entry.event.level}`}>
+          {entry.event.text}
+          {entry.event.retryable && entry.event.sectionId && ctx.onRetry ? (
             <button
               type="button"
-              className={styles.stepRetry}
-              disabled={retryDisabled}
-              onClick={() => onRetry(section.sectionId)}
+              className={styles.noteRetry}
+              disabled={ctx.retryDisabled}
+              onClick={() => ctx.onRetry!(entry.event.sectionId!)}
             >
               重试
             </button>
           ) : null}
         </div>
-      ))}
+      )
+    default:
+      return null
+  }
+}
+
+// ---------------------------------------------------------------- 散件
+
+function AnswerLine({ event }: { event: Extract<AgentEventView, { kind: 'answer' }> }) {
+  return (
+    <div className="ans">
+      已选：<b>{event.label}</b>
+      {event.note ? <span className={styles.ansNote}>（附言：{event.note}）</span> : null}
     </div>
   )
 }
 
-function EventGroup({
+/** 本轮制作收尾（production_completed）：文案自带完成计数与挂起提示。 */
+function SummaryCard({ event }: { event: Extract<AgentEventView, { kind: 'note' }> }) {
+  const ok = event.level === 'ok'
+  return (
+    <div className={`${styles.stepCard} ${ok ? styles.stepCardDone : styles.stepCardErr}`}>
+      <div className={styles.stepCardHead}>
+        <span className={`${styles.stepStateIcon} ${ok ? styles.stepStateOk : ''}`} aria-hidden="true">
+          {ok ? '✓' : '⏸'}
+        </span>
+        <span>{event.text}</span>
+      </div>
+    </div>
+  )
+}
+
+function NoteGroup({
   events,
   hasErr,
 }: {
-  events: AgentMessageView[]
+  events: Extract<AgentEventView, { kind: 'note' }>[]
   hasErr: boolean
 }) {
   if (events.length === 1) {
     const event = events[0]!
-    return (
-      <div className={`ev ${event.role === 'event' ? event.level : 'info'}`}>
-        {event.role === 'event' ? (event.detail ?? event.kind) : ''}
-      </div>
-    )
+    return <div className={`ev ${event.level}`}>{event.text}</div>
   }
   // 大组（重试循环可产生几十条）即使含失败也默认折叠——摘要行已标红，
   // 展开是用户的选择；小组含失败仍默认展开（失败不静默）。
@@ -441,16 +755,14 @@ function EventGroup({
   return (
     <details className={`${styles.evGroup} ${hasErr ? styles.evGroupOpen : ''}`} open={openByDefault}>
       <summary className={styles.evSummary}>
-        <span className={styles.evCount}>{events.length} 条系统事件</span>
-        {hasErr ? <span className={styles.evErrTag}>含失败</span> : null}
+        <span className={styles.evCount}>{events.length} 条系统留痕</span>
+        {hasErr ? <span className={styles.evErrTag}>含异常</span> : null}
       </summary>
-      {events.map((event) =>
-        event.role === 'event' ? (
-          <div key={event.id} className={`ev ${event.level}`}>
-            {event.detail ?? event.kind}
-          </div>
-        ) : null,
-      )}
+      {events.map((event) => (
+        <div key={event.id} className={`ev ${event.level}`}>
+          {event.text}
+        </div>
+      ))}
     </details>
   )
 }
@@ -461,103 +773,17 @@ function clockOf(iso: string): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-function MessageRow({
-  message,
-  userName,
-  answeredBy,
-  pendingQuestionId,
-  answering,
-  onAnswer,
-}: {
-  message: AgentMessageView
-  userName: string
-  answeredBy: Map<string, { optionIndex: number; note: string | null }>
-  pendingQuestionId: string | null
-  answering: boolean
-  onAnswer: (messageId: string, optionIndex: number, note: string) => void
-}) {
-  switch (message.role) {
-    case 'user':
-      return (
-        <div className="msg user">
-          <span className="m-av">师</span>
-          <div className="m-body">
-            <div className="m-meta">{userName} · {clockOf(message.createdAt)}</div>
-            <div className="m-text">
-              <p>{message.text}</p>
-            </div>
-          </div>
-        </div>
-      )
-    case 'assistant':
-      // 空回复占位（无正文无思考无工具）不渲染——它只是服务端消费输入的记号，
-      // 对教师可见的是那条「本轮模型没有产出回复」的系统事件。
-      if (!message.text && !message.thinking && message.tools.length === 0) return null
-      return (
-        <div className="msg">
-          <span className="m-av">A</span>
-          <div className="m-body">
-            <div className="m-meta">
-              制作 Agent
-              {message.sectionTitle ? (
-                <span className={styles.sectionTag} title={message.sectionTitle}>
-                  {message.sectionTitle}
-                </span>
-              ) : null}
-              {' · '}
-              {clockOf(message.createdAt)}
-            </div>
-            {message.thinking ? (
-              <details className={styles.think}>
-                <summary className={styles.thinkSummary}>思考过程</summary>
-                <div className={styles.thinkBody}>
-                  <ChatMarkdown text={message.thinking} />
-                </div>
-              </details>
-            ) : null}
-            {message.text ? (
-              <div className="m-text">
-                <ChatMarkdown text={message.text} />
-              </div>
-            ) : null}
-            <ToolRows tools={message.tools} />
-          </div>
-        </div>
-      )
-    case 'question': {
-      const known = answeredBy.get(message.id)
-      const answeredIndex = message.question.answeredIndex ?? known?.optionIndex ?? null
-      return (
-        <div className="msg">
-          <span className="m-av">A</span>
-          <div className="m-body">
-            <QuestionCard
-              question={message.question.text}
-              options={message.question.options}
-              locked={answeredIndex !== null}
-              selectedIndex={answeredIndex}
-              selectedNote={answeredIndex !== null ? (known?.note ?? null) : null}
-              answering={answering}
-              superseded={answeredIndex === null && pendingQuestionId !== message.id}
-              pending={answeredIndex === null && pendingQuestionId === message.id}
-              onAnswer={(optionIndex, note) => onAnswer(message.id, optionIndex, note)}
-            />
-          </div>
-        </div>
-      )
-    }
-    case 'answer':
-      return (
-        <div className="ans">
-          已选：<b>{message.label}</b>
-          {message.note ? <span className={styles.ansNote}>（附言：{message.note}）</span> : null}
-        </div>
-      )
-    case 'todo':
-      return null // TodoPanel 渲染最新一份
-    case 'event':
-      return (
-        <div className={`ev ${message.level}`}>{message.detail ?? message.kind}</div>
-      )
-  }
+/** 在途块的 Working 行计时：1 秒一跳，块收口即停。 */
+function useElapsed(startedAt: string, active: boolean): string | null {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  if (!active) return null
+  const start = new Date(startedAt).getTime()
+  if (Number.isNaN(start)) return null
+  const ms = Math.max(0, now - start)
+  return ms >= 1000 ? formatDuration(ms) : null
 }

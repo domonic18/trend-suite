@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   type CourseThemeId,
-  type ProductionBoardView,
+  type ProductionWorkspaceView,
   type SectionContentView,
   type SectionQuotesView,
 } from '@trend-suite/contracts'
@@ -14,16 +14,16 @@ import { listAssets } from '@/features/pipeline/api'
 import { AgentChat } from '@/features/agent-chat/AgentChat'
 import { useAgentStream } from '@/features/agent-chat/useAgentStream'
 import { WorkbenchSplit } from '@/features/shell/WorkbenchSplit'
-import { getProductionBoard, syncSectionQuotes } from '../api'
+import { getProductionWorkspace, syncSectionQuotes } from '../api'
 import { getSectionContent, getSectionQuotes } from '@/features/courseware/api'
 import { ProductionWorkspace } from './ProductionWorkspace'
 import { retrySectionMessage } from './productionActions'
 
 /**
  * 课件制作台（arch/08 chat-center，教师端需求 T21）：与方案页同一形态——
- * 中栏 = 制作 Agent 的真多轮对话（节级事实由 worker 写进对话流，停止/继续/
- * 重试是对话动作）；右栏 = 制作工作区（页签：大纲 / 课件 / 配图 / 视频 /
- * K线图 / 练习题 / 互动），宽度可拖拽并持久化，制作进度按节呈现。
+ * 中栏 = 制作 Agent 的真多轮对话（transcript 单源：节级事实、停止/继续/重试
+ * 都是对话流事件）；右栏 = 制作工作区（页签：大纲 / 课件 / 配图 / 视频 /
+ * K线图 / 练习题 / 互动），宽度可拖拽并持久化，节状态与总体百分比按节呈现。
  *
  * 本组件只做「取数 + 对话流」；右栏呈现与页签在 ProductionWorkspace。
  * 停止制作是**工具边界**安全中止：已落库产物保留，改完可继续。
@@ -36,7 +36,7 @@ export function ProductionStudio({
   courseId: string
   userName?: string
 }) {
-  const [board, setBoard] = useState<ProductionBoardView | null>(null)
+  const [workspace, setWorkspace] = useState<ProductionWorkspaceView | null>(null)
   const [pinned, setPinned] = useState<string | null>(null)
   const [content, setContent] = useState<SectionContentView | null>(null)
   const [quotes, setQuotes] = useState<SectionQuotesView | null>(null)
@@ -48,9 +48,9 @@ export function ProductionStudio({
   const [theme, setTheme] = useState<CourseThemeId>('classic')
   const stream = useAgentStream(courseId, 'production')
 
-  const refreshBoard = useCallback(async () => {
+  const refreshWorkspace = useCallback(async () => {
     try {
-      setBoard(await getProductionBoard(courseId))
+      setWorkspace(await getProductionWorkspace(courseId))
       setError(null)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '制作台加载失败')
@@ -58,8 +58,8 @@ export function ProductionStudio({
   }, [courseId])
 
   useEffect(() => {
-    void refreshBoard()
-  }, [refreshBoard])
+    void refreshWorkspace()
+  }, [refreshWorkspace])
 
   useEffect(() => {
     void listAssets(courseId)
@@ -67,17 +67,12 @@ export function ProductionStudio({
       .catch(() => undefined)
   }, [courseId])
 
-  const job = board?.job ?? null
-  const sections = board?.sections ?? []
-  const running =
-    job?.status === 'queued' ||
-    job?.status === 'running' ||
-    sections.some((section) => section.runStatus === 'running')
-  /** 停止请求下达后到 worker 走到工具边界之间，job 仍是 running——那段时间按「已停止」呈现。 */
-  const stopped = board?.stop != null
-  const inFlight = running && !stopped
+  const sections = workspace?.sections ?? []
+  /** 节在跑或对话流有活性（服务端算的事件新鲜度）都算制作在途。 */
+  const inFlight =
+    sections.some((section) => section.runStatus === 'running') || stream.alive
 
-  usePolling(refreshBoard, POLL_MS.active)
+  usePolling(refreshWorkspace, POLL_MS.active)
 
   /** 当前展示的节：默认跟随正在跑的那节，教师点选后钉住。 */
   const currentId = useMemo(() => {
@@ -162,25 +157,28 @@ export function ProductionStudio({
       .finally(() => setSyncingQuotes(false))
   }, [courseId, currentId, syncingQuotes])
 
-  const completedCount = sections.filter((section) => section.status === 'complete').length
-  const boardReady = board != null && sections.length > 0
+  const ready = workspace != null && sections.length > 0
 
   return (
     <WorkbenchSplit
       storageKey="wb.ws.w.production"
       main={
         <AgentChat
-        stream={stream}
-        userName={userName}
-        draftingLabel={inFlight ? `正在逐节制作（已完成 ${completedCount}/${sections.length} 节）…` : null}
-        emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
-          quickChips={boardReady ? ['看看现在做到哪了', '停止制作', '继续制作', '重试挂起的节'] : []}
+          stream={stream}
+          userName={userName}
+          draftingLabel={
+            inFlight
+              ? `正在逐节制作（已完成 ${workspace?.completed ?? 0}/${workspace?.total ?? sections.length} 节）…`
+              : null
+          }
+          emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
+          quickChips={ready ? ['看看现在做到哪了', '停止制作', '继续制作', '重试挂起的节'] : []}
           onRetryStep={retry}
         />
       }
       rail={
         <ProductionWorkspace
-          board={board}
+          workspace={workspace}
           courseId={courseId}
           current={current}
           currentId={currentId}
