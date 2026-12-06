@@ -300,3 +300,33 @@ test('会话任务按线程归属：同课两个线程各一个任务，互不�
   const found = await jobs.findActiveJobByThread({ threadId: 'thr_' + 'b'.repeat(16), kind: JOB_KIND.agentChat })
   assert.equal(found?.id, prodJob.id)
 })
+
+test('分车道认领：chat 车道只拿对话任务，主车道跳过对话任务', { skip }, async (t) => {
+  const teacher = await createAccount({
+    username: `queue-lane-${Math.random().toString(36).slice(2, 8)}`,
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '分车道课')
+  // 清掉早前用例遗留的 queued/running 对话与生产任务：认领是全队列 FIFO，
+  // 不清会让车道拿到别用例的旧单。
+  await query(
+    `DELETE FROM pipeline_jobs WHERE kind IN ($1, $2) AND status IN ('queued','running')`,
+    [JOB_KIND.agentChat, JOB_KIND.productionRun],
+  )
+  const prod = await jobs.enqueueJob({ courseId: course.id, kind: JOB_KIND.productionRun, origin: 'agent' })
+  const chat = await jobs.enqueueJob({ courseId: course.id, kind: JOB_KIND.agentChat, origin: 'agent', threadId: 'thr_' + 'c'.repeat(16) })
+  t.after(() => query('DELETE FROM pipeline_jobs WHERE id IN ($1, $2)', [prod.id, chat.id]))
+
+  // chat 车道：即使对话任务更晚入队也先拿到它（生产整轮占着主车道时对话随到随跑）。
+  const chatLane = await jobs.claimJob('worker-chat', { kinds: [JOB_KIND.agentChat] })
+  assert.equal(chatLane?.id, chat.id)
+
+  // 主车道：跳过对话任务，拿生产任务。
+  const mainLane = await jobs.claimJob('worker-main', { excludeKinds: [JOB_KIND.agentChat] })
+  assert.equal(mainLane?.id, prod.id)
+
+  // 两车道都拿完之后队列空。
+  assert.equal(await jobs.claimJob('worker-chat', { kinds: [JOB_KIND.agentChat] }), null)
+  assert.equal(await jobs.claimJob('worker-main', { excludeKinds: [JOB_KIND.agentChat] }), null)
+})

@@ -606,6 +606,18 @@ legend.askBadgeLive {
   padding: 1px 8px;
   font-size: 11px;
 }
+/* 并行节的 assistant 气泡徽标（arch/08 §6）：节标题小 chip，分辨气泡归属。 */
+.sectionTag {
+  background: var(--p-acc-soft);
+  color: var(--p-acc);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .evGroupOpen {
   border-color: color-mix(in srgb, var(--p-err) 40%, var(--p-line));
 }

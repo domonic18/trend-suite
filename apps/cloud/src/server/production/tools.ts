@@ -18,6 +18,7 @@ import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
 import { completeSectionRun, sectionProductCounts, type SectionRow } from './repo'
+import type { SectionTodoTracker } from './todo'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
@@ -35,14 +36,17 @@ export class SectionRunContext {
   readonly courseId: string
   readonly sectionId: string
   readonly jobId: string
+  /** 制作清单托管（arch/08 §6）：引擎在无课程线程时为 null，工具状态流转缺席。 */
+  readonly todo: SectionTodoTracker | null
   private rejects = new Map<string, number>()
   /** FATAL 后由 runSectionAgent 读取：节挂起原因。 */
   fatalReason: string | null = null
 
-  constructor(fields: { section: SectionRow; jobId: string }) {
+  constructor(fields: { section: SectionRow; jobId: string; todo?: SectionTodoTracker }) {
     this.courseId = fields.section.course_id
     this.sectionId = fields.section.section_id
     this.jobId = fields.jobId
+    this.todo = fields.todo ?? null
   }
 
   /** 取消请求是否已下达（每个工具入口检查一次）。 */
@@ -205,8 +209,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       schema: z.object({ product: schema }) as never,
       func: async (input: { product?: unknown }) => {
         if (await ctx.cancelled()) return CANCELED
+        await ctx.todo?.start(name)
         try {
           const result = await run(input.product)
+          await ctx.todo?.done(name)
           ctx.accept(name)
           return result
         } catch (err) {

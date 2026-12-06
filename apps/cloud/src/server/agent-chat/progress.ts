@@ -1,13 +1,14 @@
 import 'server-only'
-import { query, queryOne } from '@/server/lib/db'
+import { queryOne } from '@/server/lib/db'
 import type { AgentEventKind, AgentPhase } from '@trend-suite/contracts'
 import { ensureCourseThread, insertMessage } from './repo'
 
 /**
- * 制作进度入对话流（arch/08 §4）：节级生产引擎的节事实与模型调用聚合、
- * 停止/继续动作都以 event 角色写进 production 线程，替代旧的 production_events 表。
+ * 制作进度入对话流（arch/08 §4）：节级生产引擎的节事实、停止/继续动作都以
+ * event 角色写进 production 线程，替代旧的 production_events 表。
  * 线程不存在时以课程属主名义补建——教师打开制作台即能看到完整留痕。
- * 纪律不变：只记事实（节状态、模型、耗时、token、控制动作），不记模型措辞。
+ * 纪律不变：只记事实（节状态、控制动作），不记模型措辞；模型调用过程由
+ * 节 Agent 逐迭代落 assistant 消息承载（arch/08 §6）。
  */
 
 /** 系统事实入对话流；课程不存在（线程建不了）则静默跳过。extra 供服务端查询，契约读取时剥离。 */
@@ -50,34 +51,4 @@ export async function lastProgressEvent(
   )
   if (!row) return null
   return { kind: row.kind, payload: row.payload, createdAt: row.created_at }
-}
-
-/**
- * 线程里已记过的模型调用 runId（同一次调用不重复聚合；重跑步时去重）。
- * 兼容两代形状：逐次事件的标量 `runId` 与聚合事件的 `runIds` 数组。
- */
-export async function recordedToolRunIds(
-  courseId: string,
-  phase: AgentPhase,
-  runIds: string[],
-): Promise<string[]> {
-  if (runIds.length === 0) return []
-  const rows = await query<{ run_id: string }>(
-    `SELECT DISTINCT run_id FROM (
-       SELECT m.payload->>'runId' AS run_id
-         FROM agent_messages m
-         JOIN agent_threads t ON t.id = m.thread_id
-        WHERE t.course_id = $1 AND t.phase = $2 AND t.status = 'open' AND m.role = 'event'
-          AND m.payload ? 'runId' AND m.payload->>'runId' = ANY($3::text[])
-       UNION ALL
-       SELECT jsonb_array_elements_text(m.payload->'runIds') AS run_id
-         FROM agent_messages m
-         JOIN agent_threads t ON t.id = m.thread_id
-        WHERE t.course_id = $1 AND t.phase = $2 AND t.status = 'open' AND m.role = 'event'
-          AND jsonb_typeof(m.payload->'runIds') = 'array'
-          AND m.payload->'runIds' ?| $3::text[]
-     ) ids`,
-    [courseId, phase, runIds],
-  )
-  return rows.map((row) => row.run_id).filter((id): id is string => !!id)
 }

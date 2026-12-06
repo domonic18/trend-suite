@@ -497,7 +497,16 @@ function MessageRow({
         <div className="msg">
           <span className="m-av">A</span>
           <div className="m-body">
-            <div className="m-meta">制作 Agent · {clockOf(message.createdAt)}</div>
+            <div className="m-meta">
+              制作 Agent
+              {message.sectionTitle ? (
+                <span className={styles.sectionTag} title={message.sectionTitle}>
+                  {message.sectionTitle}
+                </span>
+              ) : null}
+              {' · '}
+              {clockOf(message.createdAt)}
+            </div>
             {message.thinking ? (
               <details className={styles.think}>
                 <summary className={styles.thinkSummary}>思考过程</summary>

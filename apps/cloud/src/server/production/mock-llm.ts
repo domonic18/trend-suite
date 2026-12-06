@@ -317,6 +317,66 @@ export async function startMockLlm(): Promise<MockLlm> {
       res.end(JSON.stringify(payload))
     }
 
+    /** 流式回放（body.stream=true）：语义不变，拆成 SSE 增量帧——正文拆两片、
+     *  工具参数拆三片（大 JSON 分片合并是生产侧必须活下来的形态）。 */
+    const streamReply = (
+      outcome: { text: string; usage?: { prompt_tokens: number; completion_tokens: number } } | {
+        toolCall: { id: string; name: string; argsJson: string }
+        usage?: { prompt_tokens: number; completion_tokens: number }
+      },
+    ): void => {
+      const frames: string[] = []
+      const push = (payload: unknown): void => {
+        frames.push(`data: ${JSON.stringify(payload)}\n\n`)
+      }
+      if ('text' in outcome) {
+        const mid = Math.ceil(outcome.text.length / 2)
+        push({
+          choices: [{ delta: { reasoning_content: '先看一下这节要做哪些产物，再按顺序逐个落库。' } }],
+        })
+        push({ choices: [{ delta: { content: outcome.text.slice(0, mid) } }] })
+        if (outcome.text.length > mid) push({ choices: [{ delta: { content: outcome.text.slice(mid) } }] })
+        push({ choices: [{ delta: {}, finish_reason: 'stop' }] })
+      } else {
+        push({
+          choices: [{ delta: { reasoning_content: '按建议顺序，下一个该落的产物还没落，调用写入工具。' } }],
+        })
+        push({ choices: [{ delta: { content: '下一步：按建议顺序把还没落库的产物写入。' } }] })
+        push({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: outcome.toolCall.id,
+                    type: 'function',
+                    function: { name: outcome.toolCall.name, arguments: '' },
+                  },
+                ],
+              },
+            },
+          ],
+        })
+        const args = outcome.toolCall.argsJson
+        const size = Math.max(1, Math.ceil(args.length / 3))
+        for (let i = 0; i < args.length; i += size) {
+          push({
+            choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(i, i + size) } }] } }],
+          })
+        }
+        push({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
+      }
+      push({
+        choices: [],
+        usage: outcome.usage ?? { prompt_tokens: 120, completion_tokens: 40 },
+      })
+      frames.push('data: [DONE]\n\n')
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(frames.join(''))
+    }
+    const streaming = body.stream === true
+
     if (state.failSection && state.failSection === sectionId) {
       res.writeHead(500, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'injected failure' } }))
@@ -328,8 +388,13 @@ export async function startMockLlm(): Promise<MockLlm> {
 
     // 上一个工具结果带 FATAL / CANCELED → 不再调用任何工具，直接结束（提示词规矩）。
     if (lastRole === 'tool' && /FATAL:|CANCELED:/.test(textOf(last?.content))) {
+      const text = '收到，本轮到此为止。'
+      if (streaming) {
+        streamReply({ text })
+        return
+      }
       reply({
-        choices: [{ message: { content: '收到，本轮到此为止。' } }],
+        choices: [{ message: { content: text } }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },
       })
       return
@@ -339,8 +404,13 @@ export async function startMockLlm(): Promise<MockLlm> {
     // 全部成功 → 最终答复。
     const next = SCRIPT_ORDER.find((tool) => !succeeded.has(tool))
     if (!next) {
+      const text = '本节产物齐备、评审通过，制作完成。'
+      if (streaming) {
+        streamReply({ text, usage: { prompt_tokens: 60, completion_tokens: 20 } })
+        return
+      }
       reply({
-        choices: [{ message: { content: '本节产物齐备、评审通过，制作完成。' } }],
+        choices: [{ message: { content: text } }],
         usage: { prompt_tokens: 60, completion_tokens: 20 },
       })
       return
@@ -362,16 +432,25 @@ export async function startMockLlm(): Promise<MockLlm> {
           ? JSON.parse(JSON.stringify(override.product).replaceAll(MOCK_UNIT_TOKEN, mockUnitIdFor(courseId)))
           : productFor(next, courseId, bad)
 
+    const toolCall = {
+      id: `call_mock_${called.size + 1}`,
+      name: next,
+      argsJson: JSON.stringify({ product }),
+    }
+    if (streaming) {
+      streamReply({ toolCall })
+      return
+    }
     reply({
       choices: [
         {
           message: {
-            content: null,
+            content: '下一步：按建议顺序把还没落库的产物写入。',
             tool_calls: [
               {
-                id: `call_mock_${called.size + 1}`,
+                id: toolCall.id,
                 type: 'function',
-                function: { name: next, arguments: JSON.stringify({ product }) },
+                function: { name: toolCall.name, arguments: toolCall.argsJson },
               },
             ],
           },

@@ -189,6 +189,42 @@ test('sectionTitle 超长写入裁剪后仍可读出（契约与写入同口径�
   assert.equal((view as { sectionTitle?: string }).sectionTitle?.length, agentLimits.sectionTitle)
 })
 
+/**
+ * assistant 消息的节标识（arch/08 §6）：生产期逐迭代落库的气泡带 sectionTitle，
+ * 前端渲染节徽标。契约必须声明（读侧 parse 否则剥离）且写入裁剪同口径。
+ */
+function assistantMessage(payload: Record<string, unknown>) {
+  return {
+    id: 'msg_' + '2'.repeat(16),
+    threadId: 'thr_' + '2'.repeat(16),
+    seq: 1,
+    createdAt: '2026-12-06T00:00:00.000Z',
+    aiRunId: 'air_' + '2'.repeat(16),
+    role: 'assistant',
+    text: '开始选定案例股。',
+    tools: [],
+    ...payload,
+  }
+}
+
+test('assistant 消息暴露 sectionTitle（节徽标）；方案期消息无此键照常通过', () => {
+  const parsed = agentMessageView.parse(assistantMessage({ sectionTitle: '1-1 认识趋势' }))
+  assert.equal((parsed as { sectionTitle?: string }).sectionTitle, '1-1 认识趋势')
+
+  const planMessage = agentMessageView.parse(assistantMessage({}))
+  assert.equal((planMessage as { sectionTitle?: string }).sectionTitle, undefined)
+})
+
+test('assistant 的 sectionTitle 超长写入裁剪后仍可读出', () => {
+  const clamped = clampAgentPayload('assistant', {
+    text: 'ok',
+    tools: [],
+    sectionTitle: '节'.repeat(agentLimits.sectionTitle + 100),
+  })
+  const view = agentMessageView.parse(assistantMessage(clamped))
+  assert.equal((view as { sectionTitle?: string }).sectionTitle?.length, agentLimits.sectionTitle)
+})
+
 test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
   const row = productionSectionRow.parse({
     sectionId: 'sec_1',

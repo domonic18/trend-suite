@@ -223,25 +223,3 @@ export async function countSectionRuns(courseId: string, sectionId: string): Pro
   )
   return Number(row?.count ?? 0)
 }
-
-export type TaskRunRow = {
-  id: string
-  model: string
-  status: string
-  tokens_in: number | null
-  tokens_out: number | null
-  latency_ms: number | null
-  summary: string | null
-  created_at: Date
-}
-
-/** 节运行的模型调用记录（对话流事实行：模型、耗时、token）。 */
-export function listSectionAiRuns(sectionId: string): Promise<TaskRunRow[]> {
-  return query<TaskRunRow>(
-    `SELECT id, model, status, tokens_in, tokens_out, latency_ms, summary, created_at
-       FROM ai_runs
-      WHERE ref_type = 'production_section' AND ref_id = $1
-      ORDER BY created_at ASC`,
-    [sectionId],
-  )
-}

@@ -277,6 +277,12 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
     )
     assert.ok(events.length >= 1, 'section_suspended 事件落流')
     assert.equal(events[0]?.payload.sectionTitle, suspended.title)
+    // 教师口径（arch/08 §6）：事件是人话——工序名与「已完成的部分已保留」在场，
+    // 内部码与工具名不在场（精确原因只进 last_error 供重试提示词自纠）。
+    const detail = String(events[0]?.payload.detail ?? '')
+    assert.match(detail, /收尾自检/, '失败工序用人话')
+    assert.match(detail, /已完成的部分已保留/, '挂起事件带成果保留说明')
+    assert.doesNotMatch(detail, /[a-z]{2,}_[a-z]{2,}/, '事件不带内部码或工具名')
 
     // 小结卡：完成 1 挂起 1，挂起节 id 进 extra。
     const summary = await query<{ payload: Record<string, unknown> }>(
@@ -511,7 +517,7 @@ test('继续制作：worker 还在工具边界收尾时继续——撤销停止�
   await assertCourseDone(courseId)
 })
 
-test('进度入对话流：节级事实按序留痕、模型调用按节聚合、九步事件不再出现', { skip }, async () => {
+test('进度入对话流：assistant 逐迭代留痕、制作清单流转、live 用后即清', { skip }, async () => {
   const { courseId } = await seedApprovedCourse('事件课')
   assert.equal(await runWorkerOnce(workerId()), true)
 
@@ -520,40 +526,67 @@ test('进度入对话流：节级事实按序留痕、模型调用按节聚合�
     [courseId],
   )
   assert.ok(thread.length > 0, 'production 线程已建')
-  const rows = await query<{ role: string; payload: Record<string, unknown>; seq: string }>(
-    `SELECT role, payload, seq FROM agent_messages WHERE thread_id = $1 ORDER BY seq ASC`,
-    [thread[0]!.id],
+  const threadId = thread[0]!.id
+  const rows = await query<{ role: string; payload: Record<string, unknown>; seq: string; ai_run_id: string | null }>(
+    `SELECT role, payload, seq, ai_run_id FROM agent_messages WHERE thread_id = $1 ORDER BY seq ASC`,
+    [threadId],
   )
   const events = rows.filter((row) => row.role === 'event')
   assert.ok(events.length > 0, '有进度事实')
   const seqs = events.map((row) => Number(row.seq))
   assert.deepEqual([...seqs].sort((a, b) => a - b), seqs, '事件按 seq 有序')
 
-  // 九步事件词表已拆除：任何 step_* 事件都不再产生。
+  // 九步事件词表已拆除：任何 step_* 事件都不再产生；model_call 聚合行也退场
+  // （arch/08 §6：模型调用过程由 assistant 逐迭代消息承载，不再有 tokens 聚合行）。
   const stepKinds = events.filter((row) => String(row.payload.kind).startsWith('step_'))
   assert.deepEqual(stepKinds, [], 'step_* 事件不再写入')
+  const modelCalls = events.filter((row) => row.payload.kind === 'model_call')
+  assert.deepEqual(modelCalls, [], 'model_call 聚合行不再写入')
 
   // 本轮起点：production_started 带节级文案。
   const started = events.find((row) => row.payload.kind === 'production_started')
   assert.ok(started, '有本轮起点事件')
   assert.match(String(started?.payload.detail ?? ''), /每节一次/)
 
-  // 模型调用事实按节聚合一行：只记次数/模型/总耗时/总 token；runIds 数组供去重。
-  const modelCalls = events.filter((row) => row.payload.kind === 'model_call')
-  assert.ok(modelCalls.length > 0, '模型调用留痕')
-  assert.ok(
-    modelCalls.every(
-      (row) => Array.isArray(row.payload.runIds) && (row.payload.runIds as string[]).length > 0,
-    ),
-    '带 runIds 数组供去重',
+  // assistant 逐迭代留痕（arch/08 §6 主流形态）：并行节的气泡带节徽标（sectionTitle）、
+  // 工具行、模型调用账目（ai_run_id）。两节都应有带节标识的消息。
+  const assistantRows = rows.filter((row) => row.role === 'assistant')
+  assert.ok(assistantRows.length > 0, 'assistant 消息已逐迭代落库')
+  const withSection = assistantRows.filter(
+    (row) => typeof row.payload.sectionTitle === 'string' && String(row.payload.sectionTitle).length > 0,
   )
+  assert.ok(withSection.length > 0, 'assistant 消息带节标识（sectionTitle）')
   assert.ok(
-    modelCalls.every((row) => /模型调用/.test(String(row.payload.detail))),
-    '聚合行带调用次数与模型名',
+    assistantRows.every((row) => Array.isArray(row.payload.tools)),
+    'assistant 消息带工具行（可为空数组）',
   )
-  const keys = modelCalls.map((row) => String(row.payload.sectionId))
-  assert.ok(modelCalls.every((row) => typeof row.payload.sectionTitle === 'string'), '节级 extra 带节标题')
-  assert.equal(new Set(keys).size, keys.length, '按节聚合：一节至多一行（单次尝试）')
+  const withTools = assistantRows.filter(
+    (row) => Array.isArray(row.payload.tools) && (row.payload.tools as unknown[]).length > 0,
+  )
+  assert.ok(withTools.length > 0, '有带工具行的 assistant 消息')
+  assert.ok(
+    assistantRows.every((row) => typeof row.ai_run_id === 'string' && row.ai_run_id.length > 0),
+    'assistant 消息挂模型调用账目',
+  )
+
+  // 制作清单（引擎托管，不经模型）：每节一份，收口时全部工序 done。
+  const todoRows = rows.filter((row) => row.role === 'todo')
+  assert.ok(todoRows.length > 0, 'todo 制作清单已落流')
+  assert.ok(
+    todoRows.every((row) => typeof row.payload.title === 'string' && /制作清单$/.test(String(row.payload.title))),
+    '清单卡带节标题',
+  )
+  const latestTodo = todoRows[todoRows.length - 1]!
+  const items = latestTodo.payload.items as { content: string; status: string }[]
+  assert.equal(items.length, 7, '七道固定工序')
+  assert.ok(items.every((item) => item.status === 'done'), '收口清单全部 done')
+
+  // live 行用后即清：轮次结束后生产行（`${threadId}#production`）不存在。
+  const liveRows = await query<{ thread_id: string }>(
+    `SELECT thread_id FROM agent_live_turns WHERE thread_id = $1`,
+    [`${threadId}#production`],
+  )
+  assert.equal(liveRows.length, 0, '生产行的 live 已清')
 
   // 本轮小结：production_completed 的 extra 带完成计数与挂起节（小结卡数据源）。
   const summary = events.find((row) => row.payload.kind === 'production_completed')

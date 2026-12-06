@@ -36,7 +36,7 @@ import {
   type AgentThreadRow,
 } from './repo'
 import { notifyCourseActivity, waitForCourseActivity } from './activity'
-import { readLiveTurn } from './live'
+import { mergeLiveTurns, productionLiveKey, readLiveTurn } from './live'
 
 /**
  * 会话服务（arch/08 §4）：sendMessage / answerQuestion / stream。
@@ -231,11 +231,14 @@ async function snapshotOf(threadId: string | null, cursor: number): Promise<Agen
       live: null,
     })
   }
-  const [rows, busy, pending, live] = await Promise.all([
+  // 双行合并（arch/08 §6）：方案期对话行 ∪ 生产行（节 Agent 写 `${threadId}#production`）。
+  // 教师制作中提问时，Agent 回答与生产工具行同屏；两边都不在（无在途轮次）则为 null。
+  const [rows, busy, pending, chatLive, productionLive] = await Promise.all([
     listMessagesFrom(threadId, cursor),
     hasBusyAgentJob(threadId),
     unansweredQuestion(threadId),
     readLiveTurn(threadId),
+    readLiveTurn(productionLiveKey(threadId)).catch(() => null),
   ])
   const nextCursor = rows.length > 0 ? Number(rows[rows.length - 1]!.seq) : cursor
   return agentStreamResponse.parse({
@@ -243,7 +246,7 @@ async function snapshotOf(threadId: string | null, cursor: number): Promise<Agen
     cursor: nextCursor,
     agentBusy: busy,
     pendingQuestionId: pending?.id ?? null,
-    live,
+    live: mergeLiveTurns(chatLive, productionLive),
   })
 }
 

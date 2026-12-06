@@ -28,7 +28,7 @@ import { DslRenderer } from '@/features/courseware/ui/DslRenderer'
 import { FigureCard } from '@/features/courseware/ui/FigureCard'
 import { ThemePicker } from '@/features/courseware/ui/ThemePicker'
 import { WidgetHost } from '@/features/courseware/ui/widgets/WidgetHost'
-import type { FigureView } from '@trend-suite/contracts'
+import { humanizeSectionFailure, type FigureView } from '@trend-suite/contracts'
 import { KlineChart } from '@/features/courseware/ui/KlineChart'
 
 /**
@@ -176,7 +176,7 @@ export function ProductionWorkspace({
               {sectionStateOf(section)} · {sectionCountsText(section)}
             </small>
             {suspended && section.runLastError ? (
-              <small className="err">{section.runLastError}</small>
+              <small className="err">{humanizeSectionFailure(section.runLastError)}</small>
             ) : null}
           </span>
         </button>
@@ -300,7 +300,13 @@ export function ProductionWorkspace({
         ) : (
           <>
             {boardReady ? (
-              <Progress className="ws-prog" value={progressPct} aria-label="课件制作完成进度" />
+              <div className="ws-prog-row">
+                <Progress className="ws-prog" value={progressPct} aria-label="课件制作完成进度" />
+                <span className="ws-prog-num">
+                  {progressPct}% · 已完成 {completedCount}/{sections.length} 节
+                  {suspendedCount > 0 ? ` · ${suspendedCount} 节挂起` : ''}
+                </span>
+              </div>
             ) : null}
 
             <TabsContent value="artifact" className="mt-0">
@@ -320,7 +326,7 @@ export function ProductionWorkspace({
                     </span>
                   </div>
                   {current.runStatus === 'suspended' && current.runLastError ? (
-                    <p className="note err">挂起原因：{current.runLastError}</p>
+                    <p className="note err">挂起原因：{humanizeSectionFailure(current.runLastError)}</p>
                   ) : null}
                   {content ? (
                     <>

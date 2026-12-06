@@ -199,15 +199,29 @@ export async function enqueueJob(input: EnqueueJobInput): Promise<PipelineJobRow
   })
 }
 
-/** 认领一个到期任务：到期且未取消的 queued 任务。 */
-export async function claimJob(workerId: string): Promise<PipelineJobRow | null> {
+/** 认领一个到期任务：到期且未取消的 queued 任务；kind 过滤供分车道认领用。 */
+export async function claimJob(
+  workerId: string,
+  opts: { kinds?: JobKind[]; excludeKinds?: JobKind[] } = {},
+): Promise<PipelineJobRow | null> {
   return withTransaction(async (client) => {
+    const params: unknown[] = []
+    const conds = ["status = 'queued'", 'available_at <= now()', 'NOT cancel_requested']
+    if (opts.kinds) {
+      params.push(opts.kinds)
+      conds.push(`kind = ANY($${params.length}::text[])`)
+    }
+    if (opts.excludeKinds) {
+      params.push(opts.excludeKinds)
+      conds.push(`NOT (kind = ANY($${params.length}::text[]))`)
+    }
     const claimed = await client.query<PipelineJobRow>(
       `SELECT ${COLUMNS} FROM pipeline_jobs
-       WHERE status = 'queued' AND available_at <= now() AND NOT cancel_requested
+       WHERE ${conds.join(' AND ')}
        ORDER BY available_at ASC, created_at ASC
        LIMIT 1
        FOR UPDATE SKIP LOCKED`,
+      params,
     )
     const row = claimed.rows[0]
     if (!row) return null

@@ -90,3 +90,31 @@ export type ProductionSectionRow = z.infer<typeof productionSectionRow>
 export type ProductionBoardView = z.infer<typeof productionBoardView>
 export type ProductionBoardResponse = z.infer<typeof productionBoardResponse>
 export type ProductionStopView = z.infer<typeof productionStopView>
+
+// ---------------------------------------------------------------- 失败文案的教师口径归一
+
+/**
+ * 节失败文案的教师口径（前后端同源）：内部码与工具名不进教师可见面——
+ * 对话流事件、看板挂起原因、重试消息都先过这里。工具名换工序名、剥结构化码
+ * 前缀（issue_code@L12 与断言名）；给模型的精确原因原样留在 run_last_error
+ * （重试提示词用它自纠），教师只看人话。
+ */
+export const SECTION_TOOL_LABELS: Record<string, string> = {
+  write_case_stocks: '选定案例股',
+  write_figure_spec: '绘制图示',
+  write_replay_widget: '生成回放课件',
+  write_section_draft: '撰写正文',
+  write_widgets: '生成课件',
+  submit_review: '收尾自检',
+}
+
+export function humanizeSectionFailure(raw: string): string {
+  let text = raw
+  for (const [name, label] of Object.entries(SECTION_TOOL_LABELS)) {
+    text = text.replaceAll(name, label)
+  }
+  text = text.replace(/^(FATAL|REJECTED): /, '')
+  // 复检拒绝行的结构化前缀：`issue_code@L12（中文说明）` → `中文说明`。
+  text = text.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+(@L\d+)?（/g, '（')
+  return text.replaceAll('复检拒绝', '未通过检查').replaceAll('needs_work', '需返工')
+}
