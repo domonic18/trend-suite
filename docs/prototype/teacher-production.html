@@ -1,346 +1,576 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>逐节生产 · 总论卷 · 生产工作台</title>
-<link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/family-portal.css"><link rel="stylesheet" href="assets/family-ops.css"><link rel="stylesheet" href="assets/family-teacher.css"><link rel="stylesheet" href="assets/family-agent.css">
+<title>制作 · Codex 形态（重设计稿 v9）</title>
 <style>
-.steps .s{position:relative;cursor:default}
-.srow .sright .r2{font-size:10px;color:#9aa3b8;margin-top:2px}
-</style></head><body><svg style="display:none" xmlns="http://www.w3.org/2000/svg">
-<symbol id="i-book" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M20 17H6.5A2.5 2.5 0 0 0 4 19.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-<symbol id="i-plan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7v5l3.5 2" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></symbol>
-<symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-<symbol id="i-check-c" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 12.2l2.4 2.4 4.6-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-<symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v7a2.5 2.5 0 0 1-2.5 2.5H9l-4.2 3.4c-.5.4-.8.2-.8-.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
-<symbol id="i-run" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor"/></symbol>
-<symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h7l5 5v13H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13 3v5h5M9 13h6M9 17h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
-<symbol id="i-send" viewBox="0 0 24 24"><path d="M4 11.5L20 4l-4.5 16-4-6.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M11.5 13.5L20 4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-<symbol id="i-paperclip" viewBox="0 0 24 24"><path d="M9 12.5l6.2-6.2a3 3 0 1 1 4.2 4.2l-8.1 8.1a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
-<symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
-<symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
-<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
-<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V10a6 6 0 1 1 12 0v6l1.5 2h-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3L22 20H2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 9v5M12 17.2v.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2.5h8A1.5 1.5 0 0 1 21 9v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
-<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-</svg>
-<div class="ops-app has-agent">
+/* =====================================================================
+   制作工作台 · Codex 形态 v9 —— 布局裁定：
+   左栏 = 现有工作台菜单原样不动（我的课程 / 素材库 / 当前课程 / 运营控制台），
+          不新增任务列表；任务组织收进中栏的任务头。
+   中栏 = 主流 Agent 消息流——只有一种消息块形态，不设计不同卡片：
+          · 动手前先制定执行计划：TODO 勾选清单置于全部活动行之前，
+            随进度勾选；轮完成后随段折叠，展开可回看。
+          · 思考 / 读取文件 / 调用工具统一为可折叠活动行（Codex 形态）：
+            每行 = ▸ + 状态图标（spinner→✓）+ 动作文字 + 耗时；展开显示
+            内容详情（思考文本 / 文件摘录 / 调用参数与结果）；当前活动行
+            自动展开，完成后整段折叠「工作了 X · N 步」。
+          · 执行 = 流式正文（中间叙述与终稿同形态，带光标）。
+          · 所有与用户的确认（审阅批准 / 素材缺口 / 权限）统一用主流 Agent
+            执行中确认方式：问题 + 编号选项 + 输入框直答；解决后原位折叠成
+            一行「✓ 你选择了…」。没有审阅卡 / 提问卡等不同卡片。
+   右栏 = Codex 式工作区，但按教师的内容类型组织——内容型页签
+          （大纲 / 正文 / 图示 / K线 / 案例 / 课件），每签直接呈现对应内容
+          且可编辑；不用文件目录树。Agent 在写的内容自动切到对应页签并带
+          徽标；教师直接编辑走同一校验并留痕进对话。
 
-<aside class="ops-sb">
- <a class="ops-brand" href="index.html"><span class="mk">趋</span><span><b>趋势课程</b><small>生产工作台</small></span></a>
- <nav class="ops-menu">
-  <div class="ops-g">课程</div>
-  <a class="ops-i" href="teacher-workbench.html"><svg><use href="#i-book"/></svg>所有课程</a>
-  <div class="sb-course" data-sb-course>
-   <button class="sbc-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="切换课程">
-    <span class="dot-run"></span>
-    <span class="sbc-t"><b>总论卷</b><small>生产中 · 3/6 章</small></span>
-    <svg class="sbc-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-   </button>
-   <div class="sbc-pop" role="menu" aria-label="切换课程">
-    <div class="sbc-h">切换课程</div>
-    <button class="sbc-i on" type="button" role="menuitemradio" aria-checked="true" data-dot="dot-run" data-name="总论卷" data-meta="生产中 · 3/6 章">
-     <span class="dot-run"></span><span class="sbc-t"><b>总论卷</b><small>6 章 · 26 节 · 生产中</small></span><svg class="sbc-chk" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <button class="sbc-i" type="button" role="menuitemradio" aria-checked="false" data-dot="dot-idle" data-name="筹码分布卷" data-meta="草稿 · 暂无章节">
-     <span class="dot-idle"></span><span class="sbc-t"><b>筹码分布卷</b><small>空课程 · 未上传素材</small></span><svg class="sbc-chk" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <button class="sbc-i" type="button" role="menuitemradio" aria-checked="false" data-dot="dot-ok" data-name="趋势交易基础" data-meta="已发布 · 22 节">
-     <span class="dot-ok"></span><span class="sbc-t"><b>趋势交易基础</b><small>6 章 · 22 节 · 已发布</small></span><svg class="sbc-chk" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <div class="sbc-f"><a href="teacher-workbench.html">＋ 新建课程</a></div>
-   </div>
-  </div>
-  <div class="ops-g">当前课程</div>
-  <a class="ops-i" href="teacher-material.html"><svg><use href="#i-run"/></svg>原始数据</a>
-  <a class="ops-i" href="teacher-textbook.html"><svg><use href="#i-file"/></svg>教材<span class="cnt">3/6</span></a>
-  <div class="ops-g">用量</div>
-  <a class="ops-i" href="ops-usage.html"><svg><use href="#i-board"/></svg>用量与成本</a>
- </nav>
- <div class="ops-user"><span class="ava">周</span><span><span class="un">周老师</span><br><span class="ur">producer</span></span><a class="out" href="teacher-login.html">退出</a></div>
-</aside>
+   视觉：近无彩色；唯一动画 = Working、活动行 spinner、在途光标。
+   ===================================================================== */
+:root{
+  --bg:#ffffff; --bg-soft:#f7f7f8; --bg-hover:#f1f1f3; --bg-side:#fbfbfc;
+  --line:#e8e8ea; --line-2:#d8d8dc;
+  --ink:#101014; --ink-2:#5a5c66; --ink-3:#9c9ea8;
+  --ok:#177a45; --err:#c23a3a; --warn:#a9770f; --run:#3157c4;
+  --add:#e9f6ef; --add-ink:#177a45; --del:#fdeeee; --del-ink:#c23a3a;
+  --sans:-apple-system,"SF Pro Text","PingFang SC","Helvetica Neue","Segoe UI",sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font:14px/1.65 var(--sans);color:var(--ink);background:var(--bg);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 
-<div class="wb-col">
-<header class="ops-top">
- <span><a href="teacher-workbench.html" style="color:var(--p-mut)">所有课程</a></span><span class="sep">/</span><b>总论卷 · 逐节生产</b>
- <span class="right">
-  <span class="agent-pill"><i class="dot-run"></i>Agent 运行中 · 3 节并行</span>
-  <a href="index.html" class="note">原型索引</a>
- </span>
+.app{display:grid;grid-template-rows:52px minmax(0,1fr);height:100vh}
+
+/* ---------- 顶栏：课程 / 环境 ---------- */
+.top{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:9px;font-size:13.5px;font-weight:650}
+.brand .mk{width:22px;height:22px;border-radius:6px;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:11px}
+.sel{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);border:1px solid var(--line-2);border-radius:8px;padding:4px 10px}
+.sel::after{content:"▾";font-size:9px;color:var(--ink-3)}
+.top .grow{flex:1}
+
+/* ---------- 三栏 ---------- */
+.split{display:grid;grid-template-columns:224px minmax(0,1fr) 520px;min-height:0}
+
+/* ============ 左栏：现有工作台菜单（原样不动） ============ */
+.nav{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--bg-side)}
+.nav .grp{font-size:11px;font-weight:650;color:var(--ink-3);letter-spacing:.04em;padding:14px 16px 5px}
+.ni{display:flex;align-items:center;gap:9px;width:calc(100% - 12px);margin:0 6px 1px;text-align:left;font-size:13px;color:var(--ink-2);border-radius:8px;padding:7px 10px}
+.ni:hover{background:var(--bg-hover)}
+.ni.on{background:var(--bg-soft);color:var(--ink);font-weight:600}
+.ni svg{width:14px;height:14px;stroke:currentColor;flex:none;stroke-width:1.7;fill:none}
+.nav .grow{flex:1}
+.nav .foot{border-top:1px solid var(--line);padding:10px 12px}
+.opslink{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--ink-2);border-radius:8px;padding:7px 10px;width:100%;text-align:left}
+.opslink:hover{background:var(--bg-hover)}
+.opslink svg{width:14px;height:14px;stroke:currentColor;stroke-width:1.7;fill:none}
+
+/* ============ 中栏：任务 transcript ============ */
+/* ============ 中栏：对话流（主流 Agent 消息流形态） ============
+   v7 重构要点：
+   ① 严格时间序单流——一切过程元素按发生顺序出现在流里，没有钉死的看板；
+   ② 进行中的活动行实时可见（spinner → ✓ 原地翻转），不藏进「展开原始活动」；
+   ③ 完成后整段活动折叠成一行「工作了 X · N 步」，终稿与变更 chips 留在流里；
+   ④ 计划 = 流内活挂件，Agent 更新时原地刷新（同 Claude Code todo）；
+   ⑤ 交互卡（审阅 / 提问）解决后折叠成一行留痕；
+   ⑥ 中间叙述（动作前的一两句人话）作为正文流式出现，思考默认折叠。 */
+.tcol{display:flex;flex-direction:column;min-height:0}
+.thead{display:flex;align-items:center;gap:9px;padding:12px 30px;border-bottom:1px solid var(--line)}
+.thead b{font-size:14.5px;font-weight:700}
+.st-pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--run);border:1px solid color-mix(in srgb,var(--run) 30%,#fff);border-radius:999px;padding:2.5px 10px}
+.st-pill i{width:6px;height:6px;border-radius:50%;background:var(--run);animation:pulse 1.6s ease infinite}
+.thead .sel{font-size:11.5px;padding:3px 9px}
+.thead .grow{flex:1}
+
+.tscroll{flex:1;min-height:0;overflow-y:auto;padding:16px 30px 12px}
+.thread{max-width:760px;margin:0 auto}
+
+/* 用户消息：右对齐气泡（主流聊天形态） */
+.msg.u{display:flex;justify-content:flex-end;margin:18px 0 4px}
+.msg.u .bub{max-width:82%;background:var(--bg-soft);border-radius:16px 16px 5px 16px;padding:9px 14px;font-size:14px;line-height:1.6}
+
+/* Assistant 消息块：头像 + 名称 + 流内容 */
+.msg.a{display:grid;grid-template-columns:24px minmax(0,1fr);gap:10px;margin:14px 0}
+.msg.a .av{width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;font-size:10.5px;display:grid;place-items:center;margin-top:1px}
+.msg.a .nm{font-size:12px;font-weight:650;color:var(--ink-2);margin-bottom:6px}
+.msg.a .nm .tmat{font:11px var(--mono);color:var(--ink-3);font-weight:400;margin-left:7px}
+
+/* 活动行：思考 / 读取文件 / 调用工具统一为可折叠行（Codex 形态）
+   行 = ▸ 折叠箭头 + 状态图标（spinner→✓）+ 动作文字 + 耗时；
+   展开显示内容详情（思考文本 / 文件摘录 / 调用参数与结果） */
+.alist{margin:6px 0}
+.arow{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);padding:3px 0}
+.arow .chev{width:11px;font-size:9px;color:var(--ink-3);flex:none}
+details.arow-d>summary{list-style:none;cursor:pointer;border-radius:6px}
+details.arow-d>summary::-webkit-details-marker{display:none}
+details.arow-d>summary:hover{background:var(--bg-hover)}
+details.arow-d>summary .chev::before{content:"▸"}
+details.arow-d[open]>summary .chev::before{content:"▾"}
+.arow .ic{width:14px;height:14px;border:1.3px solid var(--ok);border-radius:4px;color:var(--ok);display:grid;place-items:center;font-size:8px;flex:none}
+.arow .ic::after{content:"✓"}
+.arow.run .ic{border-color:var(--run);border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
+.arow.run .ic::after{content:""}
+.arow .txt{min-width:0}
+.arow .mt{margin-left:auto;font:11px var(--mono);color:var(--ink-3);flex:none;padding-left:12px}
+.arow .txt.cur::after{content:"▍";color:var(--run);animation:blink 1s steps(2) infinite}
+.adet{margin:2px 0 8px 19px;padding:7px 12px;background:var(--bg-soft);border-radius:0 8px 8px 0;font:12px/1.8 var(--mono);color:var(--ink-3);white-space:pre-wrap}
+.adet b{color:var(--ink-2);font-weight:600}
+.adet .cur::after{content:"▍";color:var(--ink-3);animation:blink 1s steps(2) infinite}
+
+/* 完成态：整段活动折叠成一行（Codex「Worked for…」） */
+details.workd{margin:2px 0 8px}
+details.workd>summary{display:inline-flex;align-items:center;gap:7px;font:12px var(--mono);color:var(--ink-3);cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:999px;padding:3px 12px;background:var(--bg-side)}
+details.workd>summary::-webkit-details-marker{display:none}
+details.workd>summary::before{content:"▸";font-size:9px}
+details.workd[open]>summary::before{content:"▾"}
+details.workd>summary b{color:var(--ink-2);font-weight:600}
+
+/* 进行态：Working 行（与完成态同一位置，收尾后原位变换） */
+.wline{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;font-weight:600;color:var(--ink);margin:2px 0 6px}
+.wline .sp{width:13px;height:13px;border:1.8px solid var(--run);border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
+.wline .tm{font:12px var(--mono);color:var(--ink-3);font-weight:400}
+.wline .stop{font-size:11.5px;color:var(--ink-2);border:1px solid var(--line-2);border-radius:7px;padding:2.5px 10px;background:#fff;margin-left:4px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes blink{50%{opacity:0}}
+
+/* 计划：TODO 勾选清单（Codex / Claude Code 形态——Agent 动手前制定，
+   置于全部活动行之前，随进度勾选；进行中项蓝点脉冲） */
+.todo{margin:6px 0 8px;padding:2px 0 2px 12px;border-left:2px solid var(--line)}
+.todo .th{font-size:11.5px;font-weight:650;color:var(--ink-2);margin-bottom:5px}
+.todo .th span{font:11px var(--mono);color:var(--ink-3);font-weight:400;margin-left:8px}
+.todo ul{list-style:none;display:flex;flex-direction:column;gap:1px}
+.todo li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);padding:2px 0}
+.todo li i{width:14px;height:14px;border:1.4px solid var(--line-2);border-radius:4px;flex:none;display:grid;place-items:center;font-size:9px;font-style:normal}
+.todo li.done{color:var(--ink-3)}
+.todo li.done i{background:var(--ink);border-color:var(--ink)}
+.todo li.done i::after{content:"✓";color:#fff}
+.todo li.cur{color:var(--ink);font-weight:550}
+.todo li.cur i{border-color:var(--run)}
+.todo li.cur i::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--run);animation:pulse 1.6s ease infinite}
+
+/* 终稿 / 中间叙述：流式正文 */
+.prose{font-size:14px;color:var(--ink);line-height:1.7}
+.prose p{margin:4px 0 8px}
+.prose .cur::after{content:"▍";color:var(--run);animation:blink 1s steps(2) infinite}
+.macts{display:flex;gap:14px;font-size:11px;color:var(--ink-3);margin-top:4px}
+
+/* 变更 chips */
+.fchanges{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+.fchip{display:inline-flex;align-items:center;gap:5px;font:11px var(--mono);border:1px solid var(--line-2);border-radius:6px;padding:2px 8px;color:var(--ink-2)}
+.fchip:hover{border-color:var(--ink-3)}
+.fchip b{font-weight:600;color:var(--run)}
+.fchip.ok b{color:var(--ok)}
+
+/* 统一确认：主流 Agent 执行中确认（Claude Code / Codex 的 AskUserQuestion 形态）
+   —— 问题 + 编号选项 + 直答；审阅批准、素材缺口、权限确认全用同一形态；
+   解决后在原位折叠成一行「✓ 你选择了…」 */
+.confirm{border:1px solid var(--line-2);border-radius:10px;margin:10px 0 2px;background:var(--bg-side);padding:10px 14px 9px}
+.confirm .cq{font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:7px}
+.confirm .cq .q{color:var(--run);font-weight:700;margin-right:7px}
+.copt{display:flex;align-items:baseline;gap:7px;width:100%;text-align:left;padding:5px 8px;border-radius:7px;font-size:13px;color:var(--ink-2)}
+.copt:hover{background:var(--bg-hover);color:var(--ink)}
+.copt.sel{background:var(--bg-hover);color:var(--ink)}
+.copt .pt{width:11px;color:var(--run);font-size:11px;flex:none}
+.copt b{font-weight:600;white-space:nowrap}
+.copt .desc{font-size:12px;color:var(--ink-3)}
+.confirm .chint2{font-size:11px;color:var(--ink-3);margin-top:5px;padding-left:8px}
+.res{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink-3);margin:2px 0 6px 34px}
+.res::before{content:"✓";color:var(--ok);font-weight:700}
+.btn{font-size:12.5px;border-radius:8px;padding:6px 14px;border:1px solid var(--line-2);color:var(--ink-2)}
+.btn:hover{border-color:var(--ink-3)}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}
+.checks{display:flex;align-items:center;gap:7px;font:11.5px var(--mono);color:var(--ok);margin:6px 0 2px}
+.checks i{width:13px;height:13px;border:1.4px solid var(--ok);border-radius:4px;display:grid;place-items:center;font-size:8px;flex:none}
+.checks i::after{content:"✓"}
+
+/* 系统留痕行（教师在工作区的直改等） */
+.sys{display:flex;align-items:center;gap:7px;font:11.5px var(--mono);color:var(--ink-3);padding:3px 0 3px 34px;margin:6px 0}
+.sys svg{width:12px;height:12px;stroke:var(--ink-3);flex:none}
+
+/* ---------- composer ---------- */
+.czone{border-top:1px solid var(--line);padding:12px 30px 14px}
+.cwrap{max-width:740px;margin:0 auto}
+.chips{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.chips button{font-size:12px;color:var(--ink-2);border:1px solid var(--line-2);border-radius:999px;padding:4px 12px}
+.chips button:hover{border-color:var(--ink);color:var(--ink)}
+.composer{border:1px solid var(--line-2);border-radius:16px;padding:10px 12px 8px;box-shadow:0 2px 10px rgba(16,16,20,.03)}
+.composer:focus-within{border-color:var(--ink-3)}
+.composer textarea{display:block;width:100%;min-height:46px;border:none;outline:none;resize:none;background:transparent;font:14px var(--sans);color:var(--ink)}
+.composer textarea::placeholder{color:var(--ink-3)}
+.cbar{display:flex;align-items:center;gap:8px;margin-top:4px}
+.cbar .sel{font-size:11.5px;padding:3px 9px}
+.cbar .grow{flex:1}
+.send{width:30px;height:30px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center}
+.send svg{width:14px;height:14px;stroke:#fff}
+.chint{font-size:11px;color:var(--ink-3);margin:7px 2px 0}
+
+/* ============ 右栏：工作区（内容型页签 · 每签可编辑） ============ */
+.ws{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line)}
+.ws-tabs{display:flex;align-items:flex-end;gap:2px;padding:6px 10px 0;border-bottom:1px solid var(--line)}
+.wtab{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-3);border:1px solid transparent;border-bottom:none;border-radius:9px 9px 0 0;padding:6px 11px;white-space:nowrap}
+.wtab:hover{color:var(--ink-2)}
+.wtab.on{color:var(--ink);font-weight:600;background:var(--bg-side);border-color:var(--line)}
+.wtab .cnt{font:10.5px var(--mono);color:var(--ink-3);font-weight:400}
+.wtab .w{display:inline-flex;align-items:center;font-size:9px;border-radius:4px;padding:1px 5px;color:#fff}
+.wtab .w.writing{background:var(--run)}
+.wtab .w.diffn{background:var(--warn)}
+@keyframes pulse{50%{opacity:.3}}
+.ed{display:flex;flex-direction:column;min-height:0;flex:1}
+.ed .h{display:flex;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--line)}
+.ed .h .path{font-size:12.5px;color:var(--ink-2)}
+.ed .h .path b{color:var(--ink);font-weight:600}
+.ed .h .grow{flex:1}
+.mode{font-size:11.5px;color:var(--ink-2);border:1px solid var(--line-2);border-radius:7px;padding:3px 10px}
+.mode.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ed .body{flex:1;min-height:0;overflow-y:auto}
+.face{display:none}
+.face.on{display:block}
+/* 正文预览（Agent 写到一半：末段在途光标） */
+.pvv{padding:16px 18px}
+.pvv .t{font-size:16px;font-weight:700;margin-bottom:10px}
+.pvv p{font-size:13px;line-height:1.85;color:#2a2c33;margin:0 0 10px}
+.pvv .fig-ph{border:1px dashed var(--line-2);border-radius:10px;padding:14px;margin:10px 0;color:var(--ink-3);font-size:11.5px;text-align:center}
+.cur-cursor{color:var(--run);animation:blink 1s steps(2) infinite}
+/* 面内通用列表 */
+.fl{padding:12px 14px}
+.fr{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;font-size:13px}
+.fr b{font-weight:600}
+.fr .sub{font-size:11.5px;color:var(--ink-3)}
+.fr .grow{flex:1}
+.fr .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.fr.ok .dot{background:var(--ok)}
+.fr.run .dot{background:var(--run);animation:pulse 1.6s ease infinite}
+.fr.wait .dot{background:var(--warn)}
+.fr.que .dot{background:var(--line-2)}
+.mini{font-size:11.5px;color:var(--ink-2);border:1px solid var(--line-2);border-radius:7px;padding:3px 9px;white-space:nowrap}
+.mini:hover{border-color:var(--ink-3)}
+/* 图示卡 */
+.gal{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 14px}
+.gcard{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.gph{height:104px;background:var(--bg-soft);display:grid;place-items:center;color:var(--ink-3);font-size:11px;border-bottom:1px solid var(--line);text-align:center;padding:0 10px}
+.gm{padding:8px 10px;font-size:12px;color:var(--ink-3);display:flex;flex-direction:column;gap:6px}
+.gm b{font-size:12.5px;color:var(--ink)}
+.gm .ga{display:flex;gap:6px}
+/* K线 */
+.kv{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.kchart{width:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
+.krow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--ink-2)}
+.krow .grow{flex:1}
+.knote{font-size:11.5px;color:var(--ink-3);margin:0}
+/* 课件卡 */
+.wl{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.wc{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:13px}
+.wc .ic{width:26px;height:26px;border-radius:7px;background:var(--bg-soft);display:grid;place-items:center;font-size:12px;flex:none}
+.wc b{font-weight:600}
+.wc .sub{font-size:11.5px;color:var(--ink-3)}
+.wc .ok{font:11px var(--mono);color:var(--ok);white-space:nowrap}
+.wc .grow{flex:1}
+.ed .fa{display:flex;gap:8px;align-items:center;padding:9px 14px;border-top:1px solid var(--line);background:var(--bg-side)}
+.ed .fa .note{font-size:11px;color:var(--ink-3);margin-left:auto}
+</style></head><body>
+<div class="app">
+
+<header class="top">
+  <span class="brand"><span class="mk">趋</span>总论卷</span>
+  <button class="sel">制作 Agent · 自动（产物可写）</button>
+  <span class="grow"></span>
+  <span style="font:11px var(--mono);color:var(--ink-3)">教材 3/6 章 · 33%</span>
 </header>
-<main class="ops-main">
 
- <div class="ops-ph">
-  <div><div class="t">逐节生产 <span class="tag run" style="vertical-align:2px">运行中</span></div></div>
-  <div class="a"><button class="btn sm"><svg style="width:12px;height:12px"><use href="#i-pause"/></svg> 暂停生产</button></div>
- </div>
+<div class="split">
 
- <div class="stage-tabs" aria-label="内容生产">
-  <a href="teacher-assets.html">内容资产</a>
-  <a href="teacher-production.html" class="on">逐节生产</a>
-  <a href="teacher-compose.html">编排预览</a>
- </div>
-
- <div class="ops-card" id="todo">
-  <div class="h"><div><b>需要你处理 · 2</b></div><span class="tag warn">2 项</span></div>
-  <div class="b" style="padding-top:2px">
-   <div class="choice-row"><span class="tag warn">挂起</span><b>第 4 章 · 证据不足</b><a class="btn sm" href="#int-ch4" style="margin-left:auto">补充素材</a></div>
-   <div class="choice-row"><span class="tag warn">待裁决</span><b>术语 · 假突破 / 诱多</b><a class="btn sm" href="#int-term" style="margin-left:auto">去裁决</a></div>
-  </div>
- </div>
-
- <div class="ops-card">
-  <div class="h"><div><b>生产概览</b></div><span class="tag gray">12:18 更新</span></div>
-  <div class="b" style="padding-top:4px">
-   <div class="board-summary">
-    <span class="tag run">33% · 2/6 节完成</span>
-    <span class="tag ok">已完成 2</span>
-    <span class="tag run">制作中 1</span>
-    <span class="tag warn">挂起 1</span>
-    <span class="tag gray">排队 2</span>
-   </div>
-   <div class="health" style="margin-top:10px;padding-top:9px;border-top:1px solid #eef1f6">
-    <span class="st st-ok"><i></i>worker 4/4 健康</span>
-    <span class="note">队列 2</span>
-    <span class="meter" title="组织预算 34%"><i style="width:34%"></i></span>
-    <span class="note">预算 34%</span>
-   </div>
-  </div>
- </div>
-
- <!-- 逐节看板 -->
- <div class="ops-card">
-  <div class="h"><div><b>逐节进度</b><small>点开一行看本节详情</small></div>
-   </div>
-  <div class="b" style="padding-top:6px">
-
-   <div class="srow">
-    <div class="smeta"><b>第 1 章 什么是趋势</b><span>ch-01 · 案例股 2 · 图示 3 · 课件 4 · 正文 2140 字</span></div>
-        <div class="sright"><span class="tag ok">已完成</span><div class="r2"><a href="teacher-textbook.html" style="color:var(--p-pri)">教材</a> · <a href="student-course.html" style="color:var(--p-pri)">预览</a></div></div>
-   </div>
-
-   <div class="srow">
-    <div class="smeta"><b>第 2 章 趋势的阻尼运动</b><span>ch-02 · 案例股 3 · 图示 2 · 课件 5 · 正文 1892 字</span></div>
-        <div class="sright"><span class="tag ok">已完成</span><div class="r2"><a href="teacher-textbook.html" style="color:var(--p-pri)">教材</a> · <a href="student-course.html" style="color:var(--p-pri)">预览</a></div></div>
-   </div>
-
-   <div class="srow sel" id="ch03">
-    <div class="smeta"><b>第 3 章 均线与多空分界</b><span>ch-03 · 案例股 2 · 图示 1 · 复检拒绝自纠 2/3</span></div>
-        <div class="sright"><span class="tag run">制作中</span><div class="r2">12:26 重试</div></div>
-   </div>
-
-   <details class="drawer">
-    <summary class="dh"><span class="tag err">复检拒绝</span><b>第 3 章 · 图示 · 第 2 次拒绝（自纠中）</b><span class="st"><span class="tag run">12:26 自纠</span></span></summary>
-    <div class="dg">
-     <div class="kv"><b>原因</b>标注用了旧术语「均线组」，术语表已归一为「均线束」；断言未通过。已落库产物保留，拒绝原因回到对话由 Agent 自纠，连拒 3 次整节挂起。</div>
+  <!-- ============ 左：现有工作台菜单（原样不动） ============ -->
+  <aside class="nav">
+    <div class="grp">工作台</div>
+    <button class="ni"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>我的课程</button>
+    <button class="ni"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>素材库</button>
+    <div class="grp">当前课程</div>
+    <button class="ni on"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/></svg>总论卷</button>
+    <button class="ni"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13z"/></svg>精读卷</button>
+    <div class="grow"></div>
+    <div class="foot">
+      <button class="opslink"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>运营控制台</button>
     </div>
-    <div class="log">12:12  绘制图示 → 未通过自检：标注术语「均线组」需归一为「均线束」<br>12:18  按术语表重写图示 → 重新提交检查</div>
-    <div class="ia"><button class="btn sm pri">立即重试</button><button class="btn sm">转人工待办</button></div>
-   </details>
+  </aside>
 
-   <div class="srow susp" id="ch04">
-    <div class="smeta"><b>第 4 章 周线级别判断</b><span>ch-04 · 案例股 2 · 缺 2 段素材，整节挂起</span></div>
-    <div class="sright"><span class="tag warn">挂起</span><div class="r2"><a href="#int-ch4" style="color:var(--p-pri)">补素材</a></div></div>
-   </div>
+  <!-- ============ 中：对话流（主流 Agent 消息流） ============ -->
+  <section class="tcol">
+    <div class="thead">
+      <b>制作第 1–3 章</b>
+      <span class="st-pill"><i></i>进行中</span>
+      <button class="sel">尝试 1</button>
+      <span class="grow"></span>
+      <span style="font:11px var(--mono);color:var(--ink-3)">12-06 11:38 开始</span>
+    </div>
+    <div class="tscroll"><div class="thread">
 
-   <div class="srow queue" id="ch05">
-    <div class="smeta"><b>第 5 章 筹码密集与发散</b><span>ch-05 · 待产</span></div>
-    <div class="sright"><span class="tag gray">排队 #1</span></div>
-   </div>
+      <!-- 用户：任务下发（右对齐气泡） -->
+      <div class="msg u"><div class="bub">开始制作。先做第 1–3 章，术语以术语表为准，图示优先用素材关键帧。</div></div>
 
-   <div class="srow queue" id="ch06">
-    <div class="smeta"><b>第 6 章 综合研判框架</b><span>ch-06 · 待产</span></div>
-    <div class="sright"><span class="tag gray">排队 #2</span></div>
-   </div>
+      <!-- Assistant 历史轮：第 1 章（完成后整段折叠：计划 + 全部活动行，展开可回看） -->
+      <div class="msg a"><div class="av">趋</div><div>
+        <div class="nm">制作 Agent<span class="tmat">11:42</span></div>
+        <details class="workd"><summary>工作了 3 分 12 秒 · <b>7 步</b></summary>
+          <div class="todo">
+            <div class="th">执行计划 · 第 1 章<span>7/7</span></div>
+            <ul>
+              <li class="done"><i></i>选定案例股</li>
+              <li class="done"><i></i>拉取行情</li>
+              <li class="done"><i></i>绘制图示</li>
+              <li class="done"><i></i>生成回放课件</li>
+              <li class="done"><i></i>撰写正文</li>
+              <li class="done"><i></i>生成课件</li>
+              <li class="done"><i></i>收尾自检 → 交你审阅</li>
+            </ul>
+          </div>
+          <div class="alist">
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">思考 6 秒</span><span class="mt">0:06</span></summary><div class="adet">先读课程规范与术语表锁定口径，再按素材单元的覆盖情况挑 1–2 只案例股；图示优先取关键帧，不够才程序绘制。</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">读取课程规范 / 术语表</span><span class="mt">0:06</span></summary><div class="adet"><b>术语表</b> · 36 条
+「均线组」→ 统一用「均线束」；「回调」＝ 趋势内回撤，不含反转
+<b>课程规范</b> · 每章 1500–2500 字 · 图示 ≥ 1 · 案例必须是真实行情</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">检索素材单元 · 142 → 过滤 38</span><span class="mt">0:11</span></summary><div class="adet"><b>查询</b> 均线 · 趋势 · 案例讲解
+<b>命中</b> 142 个单元 → 按第 1 章覆盖过滤 38 个</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">选定案例股 · 万科A / 贵州茅台</span><span class="mt">0:19</span></summary><div class="adet"><b>依据</b> 素材讲解提及频次 + 行情完整度
+<b>→</b> 万科A（000002）/ 贵州茅台（600519）</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">拉取行情 · 2024-03 →（两股）</span><span class="mt">0:31</span></summary><div class="adet"><b>参数</b> 日线 · 前复权 · 2024-03 →
+<b>→</b> 2 股 × 96 根 · 缺口 0</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入图示 × 2（关键帧）</span><span class="mt">0:58</span></summary><div class="adet"><b>来源</b> 素材关键帧 #14（11:02 讲师画面）
+<b>→</b> 第 1 章 · 图 1-1 / 1-2</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入第 1 章正文 · 2140 字</span><span class="mt">1:44</span></summary><div class="adet"><b>→</b> 2140 字 · 52 个内容块 · 术语与表一致</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">生成课件 × 4 · 断言全证明</span><span class="mt">2:40</span></summary><div class="adet"><b>→</b> 4 份 · 断言 12/12 证明</div></details>
+          </div>
+        </details>
+        <div class="prose"><p><b>第 1 章完成，等你审阅。</b>正文 2140 字，图示 2 张（关键帧），课件 4 份；要点全部取自素材第 2、7 段讲解，无推断补写。</p></div>
+        <div class="fchanges">
+          <button class="fchip ok"><b>✓</b>正文 · 2140 字</button>
+          <button class="fchip ok"><b>✓</b>图示 × 2</button>
+          <button class="fchip ok"><b>✓</b>课件 × 4</button>
+        </div>
+        <div class="macts"><span>⧉ 复制</span><span>↻ 重试此轮</span></div>
+      </div></div>
 
-  </div>
- </div>
+      <!-- 第 1 章确认已解决：原位折叠成一行 -->
+      <div class="res">你批准合入第 1 章 · 11:44 —— 后续打回将以新尝试重做本章</div>
 
- <div class="ops-card">
-  <div class="h"><div><b>新素材待决策</b></div><span class="tag warn">1</span></div>
-  <div class="b" style="padding-top:4px">
-   <div class="choice-row"><span class="tag blue">总论-05.mp4</span><span class="note">已转写 · 可用于第 4 章</span><span class="note" style="margin-left:auto">只补这节影响 2 节</span></div>
-   <div class="row" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-    <button class="btn pri">只补这节</button>
-    <button class="btn">重做骨架</button>
-    <button class="btn">只入库</button>
-   </div>
-  </div>
- </div>
+      <!-- 第 2 章完成：终稿 + 变更 + 统一确认（执行中确认，同一形态） -->
+      <div class="msg a"><div class="av">趋</div><div>
+        <div class="nm">制作 Agent<span class="tmat">12:02</span></div>
+        <details class="workd"><summary>工作了 4 分 03 秒 · <b>5 步</b></summary>
+          <div class="todo">
+            <div class="th">执行计划 · 第 2 章<span>5/5</span></div>
+            <ul>
+              <li class="done"><i></i>检索证据单元</li>
+              <li class="done"><i></i>改写正文</li>
+              <li class="done"><i></i>重绘图示</li>
+              <li class="done"><i></i>新增课件</li>
+              <li class="done"><i></i>收尾自检 → 交你审阅</li>
+            </ul>
+          </div>
+          <div class="alist">
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">思考 9 秒</span><span class="mt">0:09</span></summary><div class="adet">「阻尼」一节的类比偏拟人化，改用量能视角重写；图示换两段真实行情对照。先检索带量能讲解的证据单元，再动笔。</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">读取第 2 章初稿 · 自检标注 3 处</span><span class="mt">0:11</span></summary><div class="adet"><b>初稿</b> 1860 字 · 自检标注「类比偏拟人化」3 处
+<b>位置</b> 第 2 段 / 第 5 段 / 图 2-1 说明</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">检索「阻尼 / 回调 / 量能」素材单元 · 11 个</span><span class="mt">0:19</span></summary><div class="adet"><b>查询</b> 阻尼 · 回调 · 量能
+<b>命中</b> 11 个单元 · 全部带时间码出处</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">改写第 2 章正文 · +180/−96</span><span class="mt">1:47</span></summary><div class="adet"><b>→</b> +180/−96 · 类比换为量能叙述 · 引用证据单元 6 个</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">重绘图示 fig-02-01 · 两段行情对照</span><span class="mt">2:12</span></summary><div class="adet"><b>→</b> 两段真实行情对照（关键帧 + 程序绘制）</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">新增课件 × 5 · 断言全证明</span><span class="mt">3:30</span></summary><div class="adet"><b>→</b> 5 份 · 断言 12/12 证明</div></details>
+          </div>
+        </details>
+        <div class="prose"><p><b>第 2 章完成，等你审阅。</b>「阻尼」一节类比重写为量能视角，图示换两段真实行情对照。</p></div>
+        <div class="checks"><i></i>收尾自检通过 · 12 项断言全证明 · 术语与表一致</div>
+        <div class="fchanges">
+          <button class="fchip"><b>M</b>正文 · +180/−96</button>
+          <button class="fchip"><b>M</b>图示 fig-02-01</button>
+          <button class="fchip"><b>A</b>课件 × 5</button>
+        </div>
+        <div class="confirm">
+          <div class="cq"><span class="q">?</span>批准合入第 2 章吗？</div>
+          <button class="copt sel"><span class="pt">❯</span><b>1. 批准合入</b><span class="desc">合入后可随时打回，以新尝试重做</span></button>
+          <button class="copt"><span class="pt"></span><b>2. 打回（说原因）</b><span class="desc">原因回喂给 Agent 重做本章</span></button>
+          <div class="chint2">回车确认 · 也可直接在输入框回答 · 点变更条目在右侧看 diff</div>
+        </div>
+      </div></div>
 
- <details class="toolcard" style="margin-top:14px">
-  <summary><span class="tname">节级工艺与常见坑</span><span class="targs">教师视角 · 与对话流工具行同一套说法</span></summary>
-  <div class="tout">
-   <table class="mini-tbl">
-    <tr><th>步</th><th>目标</th><th>常见坑</th></tr>
-    <tr><td>1 选定案例股</td><td>落本节案例股清单与周期口径</td><td>清单未落库就写正文 → 正文被拒，先落清单</td></tr>
-    <tr><td>2 拉取行情</td><td>同步课程级日/周 K 数据</td><td>日线源只回溯到 2024-03，讲更早年份必须用周线</td></tr>
-    <tr><td>3 绘制图示</td><td>选型落图，供正文引用</td><td>标注术语要与术语表归一；配额 diagram ≤2 / keyframe ≤6</td></tr>
-    <tr><td>4 生成回放课件</td><td>落唯一回放课件（趋势判断回放）</td><td>正文回放标记按课件代码解析，代码错则检查失败</td></tr>
-    <tr><td>5 撰写正文</td><td>写有据正文，段落挂数据引用</td><td>引用未落库图示、非交易日标注都会被拒</td></tr>
-    <tr><td>6 生成课件</td><td>补齐白名单并证明断言</td><td>未通过检查时按给出的原因改，不盲改配置</td></tr>
-    <tr><td>7 收尾自检</td><td>终检通过后按产物落库</td><td>连续 3 次未通过检查整节挂起待人工，已完成部分保留</td></tr>
-   </table>
-  </div>
- </details>
+      <!-- 用户追问（对话车道插队即时回答，不带工具） -->
+      <div class="msg u"><div class="bub">第 3 章现在做到哪了？</div></div>
+      <div class="msg a"><div class="av">趋</div><div>
+        <div class="nm">制作 Agent<span class="tmat">12:19</span></div>
+        <div class="prose"><p>正在写正文（计划 4/7），图示与回放课件已落。它正在写的正文已在右侧「正文」页签打开，可实时看。</p></div>
+      </div></div>
 
-</main>
+      <!-- 第 4 章缺证据：同一确认形态提问 -->
+      <div class="msg a"><div class="av">趋</div><div>
+        <div class="nm">制作 Agent<span class="tmat">12:21</span></div>
+        <div class="prose"><p>第 4 章「周线级别判断」缺 2 段讲解素材——证据单元里没有覆盖这个主题的讲解，继续做只能靠推断补写，可能不忠实于你的素材。</p></div>
+        <div class="confirm">
+          <div class="cq"><span class="q">?</span>第 4 章的素材缺口怎么处理？</div>
+          <button class="copt sel"><span class="pt">❯</span><b>1. 等我补素材再继续</b><span class="desc">该章挂起，补齐后自动从断点续跑</span></button>
+          <button class="copt"><span class="pt"></span><b>2. 用现有素材做，正文注明缺口</b><span class="desc">按现有证据写，缺口显式标注</span></button>
+          <div class="chint2">回车选择 · 也可直接在输入框回答 · 其余章不受影响</div>
+        </div>
+      </div></div>
+
+      <!-- 系统留痕：教师在工作区的直改 -->
+      <div class="sys"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M4 20h4L20 8l-4-4L4 16v4z"/></svg>你在工作区编辑了第 3 章正文（1 处）· 轻校验通过 · 已同步给 Agent</div>
+
+      <!-- Assistant 进行中（流尾）：计划前置 TODO → 活动行实时可见（当前行展开）→ 流式正文 -->
+      <div class="msg a"><div class="av">趋</div><div>
+        <div class="nm">制作 Agent</div>
+        <div class="prose"><p>第 4 章已挂起等你补素材；第 3 章证据充足，继续做。先定计划，再逐项执行：</p></div>
+        <div class="todo">
+          <div class="th">执行计划 · 第 3 章<span>4/7</span></div>
+          <ul>
+            <li class="done"><i></i>选定案例股</li>
+            <li class="done"><i></i>拉取行情</li>
+            <li class="done"><i></i>绘制图示</li>
+            <li class="done"><i></i>生成回放课件</li>
+            <li class="cur"><i></i>撰写正文</li>
+            <li><i></i>生成课件</li>
+            <li><i></i>收尾自检 → 交你审阅</li>
+          </ul>
+        </div>
+        <div class="wline"><span class="sp"></span>Working<span class="tm">2 分 05 秒</span><button class="stop">⏹ 停止</button></div>
+        <div class="alist">
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">读取术语表</span><span class="mt">0:09</span></summary><div class="adet"><b>术语表</b> · 36 条
+「均线组」→「均线束」；「分形」＝ 相邻高低点结构</div></details>
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">选定案例股 · 万科A / 贵州茅台</span><span class="mt">0:12</span></summary><div class="adet"><b>依据</b> 素材讲解提及频次 + 行情完整度
+<b>→</b> 万科A（000002）/ 贵州茅台（600519）</div></details>
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">拉取行情 · 日线 2024-03 →</span><span class="mt">0:31</span></summary><div class="adet"><b>参数</b> 日线 · 前复权 · 2024-03 →
+<b>→</b> 2 股 × 96 根 · 缺口 0</div></details>
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入图示 fig-03-01</span><span class="mt">0:44</span></summary><div class="adet"><b>来源</b> 素材关键帧 #21（14:20 讲师画面）
+<b>→</b> 第 3 章 · 图 3-1 均线束标注</div></details>
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入回放课件 · 断言 8/8</span><span class="mt">1:02</span></summary><div class="adet"><b>→</b> 逐根回放 · 12 根 · 3 个决策点 · 断言 8/8 证明</div></details>
+          <details class="arow-d" open><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">思考 8 秒</span><span class="mt">1:10</span></summary><div class="adet">第 4 章周线素材缺证据，已挂起问教师；第 3 章证据充足，继续按计划写正文。术语以术语表为准，「均线组」统一为「均线束」；3.2 收敛段用万科A 2024-04 的缩量回踩做对照。</div></details>
+          <details class="arow-d" open><summary class="arow run"><span class="chev"></span><span class="ic"></span><span class="txt cur">写入第 3 章正文 · 912 字</span><span class="mt">进行中</span></summary><div class="adet">3.1 均线束的定义 → 486 字 ✓
+3.2 多空的分界尺 → 426 字 <span class="cur"></span></div></details>
+        </div>
+        <div class="prose"><p>图示和回放课件已经落了，现在写 3.2 的收敛段——右侧「正文」页签可实时看<span class="cur">▍</span></p></div>
+      </div></div>
+
+    </div></div>
+
+    <!-- composer -->
+    <div class="czone"><div class="cwrap">
+      <div class="chips">
+        <button>批准第 2 章并继续 4–6 章</button>
+        <button>把第 2 章图示换回上一版</button>
+        <button>统一术语为「均线束」</button>
+      </div>
+      <div class="composer">
+        <textarea placeholder="给制作 Agent 发消息：追问、指示、或回答它的提问…"></textarea>
+        <div class="cbar">
+          <button class="sel">＋ 引用文件</button>
+          <button class="sel">自动（产物可写）</button>
+          <span class="grow"></span>
+          <button class="send" title="发送"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
+        </div>
+      </div>
+      <div class="chint">Enter 发送 · 重试 = 新尝试 · 停止在写入边界生效，已落文件保留</div>
+    </div></div>
+  </section>
+
+  <!-- ============ 右：工作区（内容型页签 · 每签可编辑） ============ -->
+  <aside class="ws">
+    <div class="ws-tabs">
+      <button class="wtab" data-f="outline">大纲</button>
+      <button class="wtab on" data-f="body">正文<span class="w writing">写入中</span></button>
+      <button class="wtab" data-f="fig">图示<span class="cnt">2</span></button>
+      <button class="wtab" data-f="kline">K线<span class="w diffn">新</span></button>
+      <button class="wtab" data-f="case">案例<span class="cnt">2</span></button>
+      <button class="wtab" data-f="widget">课件<span class="cnt">4</span></button>
+    </div>
+    <div class="ed">
+      <div class="h">
+        <button class="sel">第 3 章 ▾</button>
+        <span class="path" id="wst"><b>3.2 均线束：多空的分界尺</b></span>
+        <span class="grow"></span>
+        <button class="mode on">预览</button>
+        <button class="mode">Diff</button>
+        <button class="mode">编辑</button>
+      </div>
+      <div class="body">
+
+        <!-- 正文：Agent 写到一半（在途光标），可切编辑 -->
+        <div class="face on" data-f="body"><div class="pvv">
+          <div class="t">3.2 均线束：多空的分界尺</div>
+          <p>均线束是把多条均线归成一组的看盘工具：短期组反映近期成本，长期组反映趋势基底。两组的开口与缠绕，刻画了趋势的加速与休整。</p>
+          <div class="fig-ph">图示 fig-03-01 · 均线束开口 —— 在「图示」页签可替换 / 重绘</div>
+          <p>本节用 2024 年 3–9 月万科A 的两段行情做逐根回放：</p>
+          <p style="border-left:2px solid var(--run);padding-left:10px;color:var(--ink)">第一段 4 至 6 月的收敛三角形里，短期组率先走平，而长期组仍维持上行开口<span class="cur-cursor">▍</span></p>
+        </div></div>
+
+        <!-- 大纲：章列表，行内改名 -->
+        <div class="face" data-f="outline"><div class="fl">
+          <div class="fr ok"><span class="dot"></span><b>第 1 章 什么是趋势</b><span class="sub">已合入 · 7 产物</span><span class="grow"></span><button class="mini">✎ 改名</button></div>
+          <div class="fr wait"><span class="dot"></span><b>第 2 章 趋势的阻尼运动</b><span class="sub">待审阅 · +180/−96</span><span class="grow"></span><button class="mini">✎ 改名</button></div>
+          <div class="fr run"><span class="dot"></span><b>第 3 章 均线束</b><span class="sub">写入中 · 正文 912 字</span><span class="grow"></span><button class="mini">✎ 改名</button></div>
+          <div class="fr que"><span class="dot"></span><b>第 4 章 周线级别</b><span class="sub">等你答复素材缺口</span><span class="grow"></span><button class="mini">✎ 改名</button></div>
+          <div class="fr que"><span class="dot"></span><b>第 5–6 章 …</b><span class="sub">排队</span><span class="grow"></span><button class="mini">✎ 改名</button></div>
+          <p class="knote" style="margin-top:8px">行内改名 / 拖动排序 · 改动经同一校验并留痕进对话。</p>
+        </div></div>
+
+        <!-- 图示：绘制图 + 讲师截图卡，替换 / 重绘 -->
+        <div class="face" data-f="fig"><div class="gal">
+          <div class="gcard"><div class="gph">▨ 均线束开口 · 程序绘制示意</div><div class="gm"><b>fig-03-01</b><span>正文 3.2 引用</span><div class="ga"><button class="mini">重绘</button><button class="mini">改标注</button></div></div></div>
+          <div class="gcard"><div class="gph">▶ 关键帧 #14 · 03:12 讲师截图</div><div class="gm"><b>讲师原话截图</b><span>出处 unit-12 · 可定位原片</span><div class="ga"><button class="mini">替换</button><button class="mini">截取它帧</button></div></div></div>
+        </div></div>
+
+        <!-- K线：行情图 + 参数可改 -->
+        <div class="face" data-f="kline"><div class="kv">
+          <svg class="kchart" viewBox="0 0 520 190" id="ksvg"></svg>
+          <div class="krow">
+            <span class="mini">万科A · 000002</span><span class="mini">日线 ▾</span><span class="mini">2024-03-04 →</span><span class="mini">前复权 ▾</span>
+            <span class="grow"></span><span style="font:11px var(--mono);color:var(--ok)">已采集 · 142 根</span>
+          </div>
+          <p class="knote">改代码 / 周期 / 区间 → 重新采集并自动重校验；数值只来自行情源，模型不手写 K 线。</p>
+        </div></div>
+
+        <!-- 案例：案例股列表，可更换 -->
+        <div class="face" data-f="case"><div class="fl">
+          <div class="fr ok"><span class="dot"></span><b>万科A</b><span class="sub">000002 · 日线/周线 · 收敛→突破对照</span><span class="grow"></span><button class="mini">更换</button></div>
+          <div class="fr ok"><span class="dot"></span><b>贵州茅台</b><span class="sub">600519 · 日线 · 趋势基底示例</span><span class="grow"></span><button class="mini">更换</button></div>
+          <p class="knote" style="margin-top:8px">更换案例 → 相关图示 / 课件 / K 线自动重生成并重新校验。</p>
+        </div></div>
+
+        <!-- 课件：课件卡，预览 / 编辑 -->
+        <div class="face" data-f="widget"><div class="wl">
+          <div class="wc"><span class="ic">▶</span><span><b>回放课件</b><div class="sub">bar-replay-decision · 逐根回放先判断</div></span><span class="grow"></span><span class="ok">断言 8/8 ✓</span><button class="mini">预览</button><button class="mini">编辑</button></div>
+          <div class="wc"><span class="ic">?</span><span><b>选择题 × 2</b><div class="sub">mcq-quiz · 随堂练</div></span><span class="grow"></span><span class="ok">4/4 ✓</span><button class="mini">预览</button><button class="mini">编辑</button></div>
+          <div class="wc"><span class="ic">⑂</span><span><b>情景分支</b><div class="sub">branching-scenario · 加速或休整</div></span><span class="grow"></span><span class="ok">3/3 ✓</span><button class="mini">预览</button><button class="mini">编辑</button></div>
+          <p class="knote">课件编辑 = 改参数与题面 · 断言重证明通过才入库。</p>
+        </div></div>
+
+      </div>
+      <div class="fa"><button class="btn" id="wsedit">✎ 直接编辑本章正文</button><span class="note">与 Agent 同一条校验 · 改动留痕进对话</span></div>
+    </div>
+  </aside>
+
 </div>
-
-<!-- ================= Agent 面板 ================= -->
-<aside class="agent-rail" aria-label="制作 Agent">
- <input class="atab-in" type="radio" name="atab" id="atab-chat" checked>
- <input class="atab-in" type="radio" name="atab" id="atab-run">
- <input class="atab-in" type="radio" name="atab" id="atab-files">
-
- <div class="agent-head">
-  <span class="agent-ava">制</span>
-  <div class="agent-id"><b>制作 Agent</b><small>逐节生产 · 思考 / 工具 / 清单全程可见</small></div>
-  <span class="agent-live"><i class="dot-run"></i>运行中</span>
- </div>
-
- <div class="agent-tabs">
-  <label for="atab-chat">对话</label>
-  <label for="atab-run">执行<span class="n">4</span></label>
-  <label for="atab-files">产物<span class="n">24</span></label>
- </div>
-
- <div class="agent-body">
-  <div class="agent-pane pane-chat">
-
-   <div class="msg">
-    <span class="m-av">A</span>
-    <div class="m-body">
-     <div class="m-meta">制作 Agent · 12:18</div>
-     <div class="m-text"><p>第 1、2 章已完成。第 3 章图示重写中；第 4 章缺素材挂起；第 5、6 章排队。</p></div>
-     <div class="planw">
-      <div class="ph">第 3 章 · 制作清单 <span class="n">2/7 完成</span></div>
-      <div class="pw-item done"><span class="tick">✓</span><span>选定案例股</span></div>
-      <div class="pw-item done"><span class="tick">✓</span><span>拉取行情</span></div>
-      <div class="pw-item doing"><span class="tick"></span><span>绘制图示</span><span class="pn">重写中</span></div>
-      <div class="pw-item"><span class="tick"></span><span>生成回放课件</span></div>
-      <div class="pw-item"><span class="tick"></span><span>撰写正文</span></div>
-      <div class="pw-item"><span class="tick"></span><span>生成课件</span></div>
-      <div class="pw-item"><span class="tick"></span><span>收尾自检</span></div>
-     </div>
-    </div>
-   </div>
-
-   <div class="msg user">
-    <span class="m-av">周</span>
-    <div class="m-body"><div class="m-meta">你 · 12:19</div><div class="m-text"><p>第 3 章卡在哪？会影响后面的节吗？</p></div></div>
-   </div>
-
-   <div class="msg">
-    <span class="m-av">A</span>
-    <div class="m-body">
-     <div class="m-meta">制作 Agent · 第 3 章 · 12:19</div>
-     <div class="m-text"><p>卡在「图示」：标注用了旧术语「均线组」，断言未过。只重跑本节这一步，前两步的产物不动；其他节不受影响。</p></div>
-
-     <details>
-      <summary style="cursor:pointer;font-size:12px;color:var(--p-mut)">思考过程 <span class="note">14s</span></summary>
-      <div class="m-think">图示断言没过，是标注术语没跟术语表归一。术语表里「均线组」已归一为「均线束」——只需要按「均线束」重画这一张图，正文和案例股清单都不用动。</div>
-     </details>
-
-     <div class="tool-group">
-      <details class="tool"><summary><span class="tn">读取文件</span><span class="ta">第 3 章 · 正文草稿</span><span class="ts">0.2s</span></summary></details>
-      <details class="tool"><summary><span class="tn">选定案例股</span><span class="ta">万科A · 贵州茅台 · 日/周线</span><span class="ts">0.4s</span></summary></details>
-      <details class="tool"><summary><span class="tn">绘制图示</span><span class="ta">均线与多空分界 · 第 2 次未通过自检</span><span class="ts">6.8s</span></summary><div class="tbody">未通过自检：标注用了旧术语「均线组」。已按术语表归一为「均线束」重写，重新提交检查。</div></details>
-      <details class="tool"><summary><span class="tn">生成回放课件</span><span class="ta">待图示通过后进行</span></summary></details>
-     </div>
-    </div>
-   </div>
-
-   <!-- 第 4 章挂起：内联待办 -->
-   <div class="interrupt warn" id="int-ch4">
-    <div class="ih"><span class="tag warn">需要你处理</span> 第 4 章证据不足 · Agent 已挂起</div>
-    <div class="it">缺 2 段「周线级别判断」讲解</div>
-    <p>补素材入库后<b>自动恢复</b>，已完成 3 步不重跑。</p>
-    <div class="ia"><a class="btn pri sm" href="teacher-material.html">补充素材</a><button class="btn sm">改用现有素材</button></div>
-   </div>
-
-   <!-- 术语冲突：内联待办 -->
-   <div class="interrupt" id="int-term">
-    <div class="ih"><span class="tag warn">等待你裁决</span> 概念归一冲突 · 假突破 / 诱多</div>
-    <div class="it">保留名将作为正文与课件的校验基准</div>
-    <div class="ia"><button class="btn pri sm">保留「假突破」</button><button class="btn sm">保留「诱多」</button></div>
-   </div>
-
-  </div>
-
-  <!-- 执行页签：子代理树 -->
-  <div class="agent-pane pane-run">
-   <div class="run-head">
-    <div class="rh"><span class="agent-ava" style="width:22px;height:22px;font-size:10px">制</span>编排 Agent · 逐节调度<span class="st"><span class="tag run">运行中</span></span></div>
-    <div class="rm"><span>并行 3/4</span><span>队列 2</span><span>worker 4/4</span><span>预算 34%</span></div>
-   </div>
-   <div class="run-node">
-    <div class="nh"><b>主 Agent</b><span class="st"><span class="tag run">调度中</span></span></div>
-    <div class="nm"><span>task ×6</span><span>max_concurrency=4</span><span>checkpoint · cloud DB</span></div>
-   </div>
-   <div class="run-sub">
-    <div class="run-node">
-     <div class="nh"><b>ch-01 逐节子代理</b><span class="st"><span class="tag ok">完成</span></span></div>
-     <div class="nm"><span>9/9</span><span>8.8</span><span>42m18s</span></div>
-    </div>
-    <div class="run-node">
-     <div class="nh"><b>ch-02 逐节子代理</b><span class="st"><span class="tag ok">完成</span></span></div>
-     <div class="nm"><span>9/9</span><span>8.6</span><span>51m02s</span></div>
-    </div>
-    <div class="run-node">
-     <div class="nh"><b>ch-03 逐节子代理</b><span class="st"><span class="tag err">重写中 2/3</span></span></div>
-     <div class="nm"><span>3/9</span><span>18.4k tokens</span><span>4m12s</span></div>
-     <div class="steps mini"><span class="s d">1</span><span class="s d">2</span><span class="s d">3</span><span class="s c">4</span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span><span class="s"></span></div>
-    </div>
-    <div class="run-node">
-     <div class="nh"><b>ch-04 逐节子代理</b><span class="st"><span class="tag warn">挂起</span></span></div>
-     <div class="nm"><span>3/9</span><span>进度保留</span><span>等待素材</span></div>
-    </div>
-    <div class="run-node">
-     <div class="nh"><b>ch-05 · ch-06</b><span class="st"><span class="tag gray">排队</span></span></div>
-     <div class="nm"><span>slot 释放后启动</span><span>0/9</span></div>
-    </div>
-   </div>
-  </div>
-
-  <!-- 产物页签 -->
-  <div class="agent-pane pane-files">
-   <div class="filetree">
-    <div class="fh"><svg style="width:13px;height:13px"><use href="#i-folder"/></svg>workspace / TC-ZONGLUN / sections<span class="n">24 files</span></div>
-    <div class="file folder"><svg><use href="#i-folder"/></svg><span class="fn">ch-01/</span><span class="fs">完成</span></div>
-    <div class="file"><svg><use href="#i-file"/></svg><span class="fn">article.md</span><span class="fm"><span class="tag ok">v7</span></span></div>
-    <div class="file"><svg><use href="#i-file"/></svg><span class="fn">figures/</span><span class="fs">3</span></div>
-    <div class="file"><svg><use href="#i-file"/></svg><span class="fn">widgets/</span><span class="fs">5</span></div>
-    <div class="file"><svg><use href="#i-file"/></svg><span class="fn">review.json</span><span class="fs">8.8</span></div>
-    <div class="file folder"><svg><use href="#i-folder"/></svg><span class="fn">ch-03/</span><span class="fm"><span class="tag err">3/9</span></span></div>
-    <div class="file"><svg><use href="#i-file"/></svg><span class="fn">figures/fig-03-04.spec</span><span class="fs">失败</span></div>
-    <div class="file"><svg><use href="#i-file"/></svg><span class="fn">run.log</span><span class="fs">12:18</span></div>
-    <div class="file folder"><svg><use href="#i-folder"/></svg><span class="fn">ch-04/</span><span class="fs">挂起</span></div>
-    <div class="file folder"><svg><use href="#i-folder"/></svg><span class="fn">ch-05/ · ch-06/</span><span class="fs">空</span></div>
-   </div>
-   <div class="file-preview"># ch-03 / figures / fig-03-04.spec
-attempt: 2
-status: failed
-assert: figure_label_term
-expected: 均线束
-actual: 均线组
-retry_at: 12:26</div>
-  </div>
- </div>
-
- <div class="agent-foot">
-  <div class="agent-context"><span>上下文</span><span class="meter"><i style="width:62%"></i></span><span>62% · 22.6k / 36k</span></div>
-  <div class="quick"><button>第 3 章怎么了</button><button>暂停第 5 章</button><button>补素材后会自动恢复吗</button></div>
-  <div class="composer">
-   <textarea placeholder="问我进度，或要求暂停 / 重跑某一节…"></textarea>
-   <div class="cr">
-    <button class="ic-btn" title="附加素材"><svg><use href="#i-paperclip"/></svg></button>
-    <button class="ic-btn" title="引用产物"><svg><use href="#i-at"/></svg></button>
-    <span class="grow"></span><span class="kbd">⌘↵</span>
-    <button class="send" title="发送"><svg><use href="#i-send"/></svg></button>
-   </div>
-  </div>
- </div>
-</aside>
-
-</div><script src="assets/sb-course.js" defer></script>
+</div>
+<script>
+// 页签切换：每个内容型页签对应一个可编辑面
+const TITLES={outline:'课程大纲 · 6 章',body:'3.2 均线束：多空的分界尺',fig:'第 3 章 · 图示 2 张',kline:'第 3 章 · 案例 K 线',case:'第 3 章 · 案例 2 只',widget:'第 3 章 · 课件 4 份'}
+const EDITS={outline:'✎ 直接编辑大纲',body:'✎ 直接编辑本章正文',fig:'✎ 编辑图示标注',kline:'✎ 修改 K 线参数',case:'✎ 更换案例',widget:'✎ 编辑课件'}
+document.querySelectorAll('.wtab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.wtab').forEach(x=>x.classList.toggle('on',x===t))
+  const f=t.dataset.f
+  document.querySelectorAll('.face').forEach(x=>x.classList.toggle('on',x.dataset.f===f))
+  document.getElementById('wst').innerHTML='<b>'+TITLES[f]+'</b>'
+  document.getElementById('wsedit').textContent=EDITS[f]
+}))
+// K 线示意：确定性伪随机蜡烛（红涨绿跌）
+;(function(){
+  const svg=document.getElementById('ksvg');let x=14,y=92
+  const rnd=i=>{const v=Math.sin(i*12.9898)*43758.5453;return v-Math.floor(v)}
+  let out=''
+  for(let i=0;i<31;i++){
+    const drift=i<16?-1.2:2.4, o=y
+    y=Math.max(30,Math.min(150,y+drift+(rnd(i)*14-7)))
+    const c=y, up=c<o, col=up?'#c23a3a':'#177a45'
+    const hi=Math.min(o,c)-3-rnd(i+40)*5, lo=Math.max(o,c)+3+rnd(i+80)*5
+    out+=`<line x1="${x+3.5}" y1="${hi}" x2="${x+3.5}" y2="${lo}" stroke="${col}"/><rect x="${x}" y="${Math.min(o,c)}" width="7" height="${Math.max(2.5,Math.abs(c-o))}" fill="${col}"/>`
+    x+=16
+  }
+  svg.innerHTML=out
+})()
+</script>
 </body></html>
