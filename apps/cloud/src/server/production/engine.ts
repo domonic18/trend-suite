@@ -54,7 +54,7 @@ export function humanizeSectionFailure(raw: string): string {
   text = text.replace(/^(FATAL|REJECTED): /, '')
   // 复检拒绝行的结构化前缀：`issue_code@L12（中文说明）` → `中文说明`。
   text = text.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+(@L\d+)?（/g, '（')
-  return text
+  return text.replaceAll('复检拒绝', '未通过检查').replaceAll('needs_work', '需返工')
 }
 
 export async function executeSection(

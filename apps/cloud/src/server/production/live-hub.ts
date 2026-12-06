@@ -50,19 +50,19 @@ export class SectionLiveHub {
       this.segments.set(sectionId, segment)
       this.dirty = true
     }
-    const hub = this
+    const current = segment
     return {
-      addText(chunk: string) {
+      addText: (chunk: string) => {
         if (chunk.length === 0) return
-        segment!.text += chunk
-        hub.dirty = true
+        current.text += chunk
+        this.dirty = true
       },
-      addThinking(chunk: string) {
+      addThinking: (chunk: string) => {
         if (chunk.length === 0) return
-        segment!.thinking += chunk
-        hub.dirty = true
+        current.thinking += chunk
+        this.dirty = true
       },
-      startTool(runId: string, name: string, argsSummary: string) {
+      startTool: (runId: string, name: string, argsSummary: string) => {
         const row: AgentToolEventView = {
           name,
           // 教师视角的「参数」其实是节：并行节的工具行靠前缀分辨归属。
@@ -70,17 +70,17 @@ export class SectionLiveHub {
           latencyMs: null,
           status: 'running',
         }
-        hub.toolIndex.set(runId, { sectionId, index: segment!.tools.length })
-        segment!.tools.push(row)
-        hub.dirty = true
+        this.toolIndex.set(runId, { sectionId, index: current.tools.length })
+        current.tools.push(row)
+        this.dirty = true
       },
-      endTool(runId: string, status: 'ok' | 'err', latencyMs: number) {
-        const loc = hub.toolIndex.get(runId)
+      endTool: (runId: string, status: 'ok' | 'err', latencyMs: number) => {
+        const loc = this.toolIndex.get(runId)
         if (!loc) return
-        const target = hub.segments.get(loc.sectionId)?.tools[loc.index]
+        const target = this.segments.get(loc.sectionId)?.tools[loc.index]
         if (!target) return
-        hub.segments.get(loc.sectionId)!.tools[loc.index] = { ...target, latencyMs, status }
-        hub.dirty = true
+        this.segments.get(loc.sectionId)!.tools[loc.index] = { ...target, latencyMs, status }
+        this.dirty = true
       },
     }
   }
