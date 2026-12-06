@@ -63,7 +63,7 @@
 <header class="ops-top">
  <span><a href="teacher-workbench.html" style="color:var(--p-mut)">所有课程</a></span><span class="sep">/</span><b>总论卷 · 逐节生产</b>
  <span class="right">
-  <span class="agent-pill"><i class="dot-run"></i>Agent 运行中 · 3/4 并行</span>
+  <span class="agent-pill"><i class="dot-run"></i>Agent 运行中 · 3 节并行</span>
   <a href="index.html" class="note">原型索引</a>
  </span>
 </header>
@@ -92,10 +92,10 @@
   <div class="h"><div><b>生产概览</b></div><span class="tag gray">12:18 更新</span></div>
   <div class="b" style="padding-top:4px">
    <div class="board-summary">
-    <span class="tag gray">6 节 · 54 步</span>
-    <span class="tag ok">已完成 24</span>
-    <span class="tag run">进行中 1</span>
-    <span class="tag warn">待处理 2</span>
+    <span class="tag run">33% · 2/6 节完成</span>
+    <span class="tag ok">已完成 2</span>
+    <span class="tag run">制作中 1</span>
+    <span class="tag warn">挂起 1</span>
     <span class="tag gray">排队 2</span>
    </div>
    <div class="health" style="margin-top:10px;padding-top:9px;border-top:1px solid #eef1f6">
@@ -109,7 +109,7 @@
 
  <!-- 逐节看板 -->
  <div class="ops-card">
-  <div class="h"><div><b>逐节进度</b><small>点开一行看子代理上下文</small></div>
+  <div class="h"><div><b>逐节进度</b><small>点开一行看本节详情</small></div>
    </div>
   <div class="b" style="padding-top:6px">
 
@@ -133,7 +133,7 @@
     <div class="dg">
      <div class="kv"><b>原因</b>标注用了旧术语「均线组」，术语表已归一为「均线束」；断言未通过。已落库产物保留，拒绝原因回到对话由 Agent 自纠，连拒 3 次整节挂起。</div>
     </div>
-    <div class="log">12:12  cloud_figure_write(fig-03-04) → ok<br>12:14  assert figure_label_term → fail: 均线组 ≠ 均线束<br>12:18  cloud_figure_delete(fig-03-04) → 按原因重写</div>
+    <div class="log">12:12  绘制图示 → 未通过自检：标注术语「均线组」需归一为「均线束」<br>12:18  按术语表重写图示 → 重新提交检查</div>
     <div class="ia"><button class="btn sm pri">立即重试</button><button class="btn sm">转人工待办</button></div>
    </details>
 
@@ -168,19 +168,17 @@
  </div>
 
  <details class="toolcard" style="margin-top:14px">
-  <summary><span class="tname">节级工艺与常见坑</span><span class="targs">与生产端技能包同一份契约</span></summary>
+  <summary><span class="tname">节级工艺与常见坑</span><span class="targs">教师视角 · 与对话流工具行同一套说法</span></summary>
   <div class="tout">
    <table class="mini-tbl">
-    <tr><th>步</th><th>目标</th><th>工具</th><th>常见坑</th></tr>
-    <tr><td>1 案例股</td><td>落本节案例股清单与周期口径</td><td class="num">cloud_case_stocks_write</td><td>清单未落库就写正文 → 400 stock_not_in_list</td></tr>
-    <tr><td>2 行情同步</td><td>同步课程级日/周 K 缓存</td><td class="num">cloud_quotes_sync</td><td>日线源只回溯到 2024-03，讲更早年份必须用周线</td></tr>
-    <tr><td>3 行情读回</td><td>正文价格/成交量只取读回 bar</td><td class="num">cloud_quotes_read</td><td>禁止绕道外部行情源；数字对不上等于未 grounded</td></tr>
-    <tr><td>4 图示</td><td>选型落 figureId，供正文引用</td><td class="num">cloud_figure_write</td><td>配额 diagram ≤2 / keyframe ≤6；写错要删不要覆盖</td></tr>
-    <tr><td>5 回放课件</td><td>落唯一回放课件（bar-replay-decision）</td><td class="num">cloud_widget_write</td><td>正文 :::replay 按 code 解析，code 错则断言失败</td></tr>
-    <tr><td>6 正文</td><td>写 grounded 正文，段落挂 [[unit:]]</td><td class="num">cloud_section_article_write</td><td>引用未落库图示/非交易日标注会被拒（400）</td></tr>
-    <tr><td>7 其余课件</td><td>补齐白名单并证明断言</td><td class="num">cloud_widget_write</td><td>409 assertion_unproven：按 failed 断言改，不盲改 spec</td></tr>
-    <tr><td>8 评审</td><td>rubric 十维自评，approve / reject</td><td class="num">cloud_section_preview</td><td>reject 后重写步骤要重新上报 attempt；≤3 轮</td></tr>
-    <tr><td>9 溯源</td><td>上报 section_draft / widget_spec / rubric_review</td><td class="num">cloud_provenance</td><td>token/latency 严禁估算；拿不到留空</td></tr>
+    <tr><th>步</th><th>目标</th><th>常见坑</th></tr>
+    <tr><td>1 选定案例股</td><td>落本节案例股清单与周期口径</td><td>清单未落库就写正文 → 正文被拒，先落清单</td></tr>
+    <tr><td>2 拉取行情</td><td>同步课程级日/周 K 数据</td><td>日线源只回溯到 2024-03，讲更早年份必须用周线</td></tr>
+    <tr><td>3 绘制图示</td><td>选型落图，供正文引用</td><td>标注术语要与术语表归一；配额 diagram ≤2 / keyframe ≤6</td></tr>
+    <tr><td>4 生成回放课件</td><td>落唯一回放课件（趋势判断回放）</td><td>正文回放标记按课件代码解析，代码错则检查失败</td></tr>
+    <tr><td>5 撰写正文</td><td>写有据正文，段落挂数据引用</td><td>引用未落库图示、非交易日标注都会被拒</td></tr>
+    <tr><td>6 生成课件</td><td>补齐白名单并证明断言</td><td>未通过检查时按给出的原因改，不盲改配置</td></tr>
+    <tr><td>7 收尾自检</td><td>终检通过后按产物落库</td><td>连续 3 次未通过检查整节挂起待人工，已完成部分保留</td></tr>
    </table>
   </div>
  </details>
@@ -196,7 +194,7 @@
 
  <div class="agent-head">
   <span class="agent-ava">制</span>
-  <div class="agent-id"><b>制作 Agent</b><small>逐节编排 · 4 个子代理</small></div>
+  <div class="agent-id"><b>制作 Agent</b><small>逐节生产 · 思考 / 工具 / 清单全程可见</small></div>
   <span class="agent-live"><i class="dot-run"></i>运行中</span>
  </div>
 
@@ -215,13 +213,14 @@
      <div class="m-meta">制作 Agent · 12:18</div>
      <div class="m-text"><p>第 1、2 章已完成。第 3 章图示重写中；第 4 章缺素材挂起；第 5、6 章排队。</p></div>
      <div class="planw">
-      <div class="ph">执行计划 <span class="n">write_todos · 2/6 完成</span></div>
-      <div class="pw-item done"><span class="tick">✓</span><span>第 1 章 · 制作 + 评审</span><span class="pn">8.8</span></div>
-      <div class="pw-item done"><span class="tick">✓</span><span>第 2 章 · 制作 + 评审</span><span class="pn">8.6</span></div>
-      <div class="pw-item doing"><span class="tick"></span><span>第 3 章 · 图示重写 2/3</span><span class="pn">3/9</span></div>
-      <div class="pw-item"><span class="tick"></span><span>第 4 章 · 等待补素材</span><span class="pn">3/9</span></div>
-      <div class="pw-item"><span class="tick"></span><span>第 5 章 · 队列 #1</span><span class="pn">0/9</span></div>
-      <div class="pw-item"><span class="tick"></span><span>第 6 章 · 队列 #2</span><span class="pn">0/9</span></div>
+      <div class="ph">第 3 章 · 制作清单 <span class="n">2/7 完成</span></div>
+      <div class="pw-item done"><span class="tick">✓</span><span>选定案例股</span></div>
+      <div class="pw-item done"><span class="tick">✓</span><span>拉取行情</span></div>
+      <div class="pw-item doing"><span class="tick"></span><span>绘制图示</span><span class="pn">重写中</span></div>
+      <div class="pw-item"><span class="tick"></span><span>生成回放课件</span></div>
+      <div class="pw-item"><span class="tick"></span><span>撰写正文</span></div>
+      <div class="pw-item"><span class="tick"></span><span>生成课件</span></div>
+      <div class="pw-item"><span class="tick"></span><span>收尾自检</span></div>
      </div>
     </div>
    </div>
@@ -234,22 +233,19 @@
    <div class="msg">
     <span class="m-av">A</span>
     <div class="m-body">
-     <div class="m-meta">制作 Agent · 12:19</div>
-     <div class="m-text"><p>卡在「图示」：标注用了旧术语「均线组」，断言未过。只重跑本节第 4 步，前 3 步不动；其他节不受影响。</p></div>
+     <div class="m-meta">制作 Agent · 第 3 章 · 12:19</div>
+     <div class="m-text"><p>卡在「图示」：标注用了旧术语「均线组」，断言未过。只重跑本节这一步，前两步的产物不动；其他节不受影响。</p></div>
 
-     <div class="task">
-      <div class="th"><b>逐节子代理 · 第 3 章</b><span class="st"><span class="tag run">运行中</span></span></div>
-      <div class="tb">
-       <div class="steps mini"><span class="s d" title="案例股">1</span><span class="s d" title="行情同步">2</span><span class="s d" title="行情读回">3</span><span class="s c" title="图示 · 重写中">4</span><span class="s" title="回放课件">5</span><span class="s" title="正文">6</span><span class="s" title="其余课件">7</span><span class="s" title="评审">8</span><span class="s" title="溯源">9</span></div>
-       <div class="meta"><span>18.4k tokens</span><span>4m12s</span><span>attempt 2/3</span><span>cloud_figure_write</span></div>
-      </div>
-     </div>
+     <details>
+      <summary style="cursor:pointer;font-size:12px;color:var(--p-mut)">思考过程 <span class="note">14s</span></summary>
+      <div class="m-think">图示断言没过，是标注术语没跟术语表归一。术语表里「均线组」已归一为「均线束」——只需要按「均线束」重画这一张图，正文和案例股清单都不用动。</div>
+     </details>
 
      <div class="tool-group">
-      <div class="tg-h">最近工具调用 · 本节</div>
-      <details class="tool"><summary><span class="tn">cloud_glossary_read</span><span class="ta">{"scope":"section"}</span><span class="ts">0.4s</span></summary><div class="tbody">{"terms":26,"canonical":{"均线束":["均线组"]}}</div></details>
-      <details class="tool"><summary><span class="tn">cloud_figure_write</span><span class="ta">{"figure":"fig-03-04","attempt":2}</span><span class="ts">6.8s</span></summary><div class="tbody">{"ok":false,"assert":"figure_label_term","detail":"均线组 ≠ 均线束"}</div></details>
-      <details class="tool"><summary><span class="tn">cloud_figure_delete</span><span class="ta">{"figure":"fig-03-04"}</span><span class="ts">0.6s</span></summary><div class="tbody">{"ok":true,"retry_scheduled":"12:26"}</div></details>
+      <details class="tool"><summary><span class="tn">读取文件</span><span class="ta">第 3 章 · 正文草稿</span><span class="ts">0.2s</span></summary></details>
+      <details class="tool"><summary><span class="tn">选定案例股</span><span class="ta">万科A · 贵州茅台 · 日/周线</span><span class="ts">0.4s</span></summary></details>
+      <details class="tool"><summary><span class="tn">绘制图示</span><span class="ta">均线与多空分界 · 第 2 次未通过自检</span><span class="ts">6.8s</span></summary><div class="tbody">未通过自检：标注用了旧术语「均线组」。已按术语表归一为「均线束」重写，重新提交检查。</div></details>
+      <details class="tool"><summary><span class="tn">生成回放课件</span><span class="ta">待图示通过后进行</span></summary></details>
      </div>
     </div>
    </div>
