@@ -17,7 +17,7 @@ export type DiagramTemplate = z.infer<typeof diagramTemplate>
 
 export const figureView = z.object({
   id: z.string().regex(idShape.figure),
-  /** 课程内大纲展示号（如 '1-1'），与 productionBoardView.sectionId 同口径。 */
+  /** 课程内大纲展示号（如 '1-1'），与 productionWorkspaceView 的节行 sectionId 同口径。 */
   sectionId: z.string().min(1),
   kind: figureKind,
   caption: z.string().min(1),

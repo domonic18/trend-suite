@@ -12,7 +12,7 @@ import {
   courseThemeIds,
   COURSE_THEMES,
   planAckResponse,
-  productionBoardView,
+  productionWorkspaceView,
   submitPlanInputRequest,
   processingStep,
   processingSteps,
@@ -74,23 +74,26 @@ test('加工阶段序列与 arch/05 §3.7 一致（管线会写入的阶段都�
   }
 })
 
-test('productionBoardView：大纲页签的树源（outline）缺省为空数组', () => {
+test('productionWorkspaceView：大纲页签的树源（outline）缺省为空数组；总体进度百分比封顶', () => {
   const base = {
     courseId: 'crs_0123456789abcdef',
     sections: [],
-    job: null,
-    stop: null,
+    completed: 0,
+    total: 0,
+    pct: 0,
   }
   // 老响应没有 outline 字段也能过（.default([])）——没有目录树的课回退平铺。
-  assert.deepEqual(productionBoardView.parse(base).outline, [])
-  const board = productionBoardView.parse({
+  assert.deepEqual(productionWorkspaceView.parse(base).outline, [])
+  const workspace = productionWorkspaceView.parse({
     ...base,
     outline: [
       { id: 'n1', title: '第一篇 总论', level: 1, parentId: null },
       { id: 'n2', title: '第一章 什么是趋势', level: 2, parentId: 'n1' },
     ],
   })
-  assert.equal(board.outline[1]?.parentId, 'n1')
+  assert.equal(workspace.outline[1]?.parentId, 'n1')
+  // 百分比越界即坏数据（前端进度条直接崩）
+  assert.equal(productionWorkspaceView.safeParse({ ...base, pct: 101 }).success, false)
 })
 
 
