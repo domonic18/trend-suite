@@ -143,12 +143,18 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
   }
 }
 
-/** 本迭代内最新的模型调用账目（assistant 消息挂 ai_run_id 用；与 channel 的 refType 同键）。 */
-async function latestSectionAiRunId(sectionId: string, since: Date): Promise<string | null> {
+/**
+ * 迭代消息挂账（FIFO 消费制）：节内模型调用严格按序，flush 顺序与之一致，
+ * 取本节最早未消费的 ai_run 即当前迭代——不比墙钟（JS 毫秒与 PG 微秒有偏斜，
+ * `created_at >= since` 在并行节交错时会漏配）。
+ */
+async function takeSectionAiRunId(sectionId: string, used: Set<string>): Promise<string | null> {
   const row = await queryOne<{ id: string }>(
-    `SELECT id FROM ai_runs WHERE ref_type = 'production_section' AND ref_id = $1 AND created_at >= $2
-     ORDER BY created_at DESC LIMIT 1`,
-    [sectionId, since],
+    `SELECT id FROM ai_runs
+     WHERE ref_type = 'production_section' AND ref_id = $1 AND NOT (id = ANY($2::text[]))
+     ORDER BY created_at ASC
+     LIMIT 1`,
+    [sectionId, [...used]],
   )
   return row?.id ?? null
 }
@@ -160,7 +166,6 @@ type IterationBuffer = {
   tools: AgentToolEventView[]
   /** 工具 run_id → 在 tools 里的下标（结束事件按 run_id 配对）。 */
   toolIndex: Map<string, number>
-  startedAt: Date
 }
 
 /**
@@ -211,6 +216,7 @@ export async function runSectionAgent(fields: {
     : null
   const threadId = fields.threadId ?? null
 
+  const usedRuns = new Set<string>()
   const flushIteration = async (buffer: IterationBuffer): Promise<void> => {
     // 没跑完的工具行（中断时刻在途）不落库——只有结果行才值得留痕。
     const tools = buffer.tools.filter((tool) => tool.status !== 'running')
@@ -218,7 +224,8 @@ export async function runSectionAgent(fields: {
       buffer.text.length > 0 || buffer.thinking.length > 0 || tools.length > 0
     if (!hasContent) return
     if (!threadId) return
-    const aiRunId = await latestSectionAiRunId(section.id, buffer.startedAt).catch(() => null)
+    const aiRunId = await takeSectionAiRunId(section.id, usedRuns).catch(() => null)
+    if (aiRunId) usedRuns.add(aiRunId)
     await insertMessage(
       threadId,
       'assistant',
@@ -237,7 +244,6 @@ export async function runSectionAgent(fields: {
     thinking: '',
     tools: [],
     toolIndex: new Map(),
-    startedAt: new Date(),
   }
   const toolStart = new Map<string, number>()
   try {
@@ -248,7 +254,7 @@ export async function runSectionAgent(fields: {
       if (ev.event === 'on_chat_model_start') {
         // 迭代边界：上一轮的正文/工具收口落库，开新缓冲。
         await flushIteration(buffer)
-        buffer = { text: '', thinking: '', tools: [], toolIndex: new Map(), startedAt: new Date() }
+        buffer = { text: '', thinking: '', tools: [], toolIndex: new Map() }
       } else if (ev.event === 'on_chat_model_stream') {
         const chunk = (ev.data as { chunk?: BaseMessage } | undefined)?.chunk
         if (chunk) {
