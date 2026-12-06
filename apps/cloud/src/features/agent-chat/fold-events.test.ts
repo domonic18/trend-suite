@@ -1,0 +1,177 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { AgentEventView, AgentLiveTurnView } from '@trend-suite/contracts'
+import { answersOf, foldEvents, hasDialogue, type RunBlock } from './fold-events'
+
+/**
+ * 渲染前折叠（arch/08 v9）：transcript 单源——runId 归块、plan ⊕ plan_item
+ * 推导勾选、live 并进未收口块、留痕折叠与特殊行升级，全在这里定形。
+ */
+
+let seq = 0
+const threadId = 'thr_0000000000000001'
+const runA = 'run_000000000000000a'
+const runB = 'run_000000000000000b'
+
+function ev(kind: AgentEventView['kind'], payload: Record<string, unknown>, runId: string | null = null): AgentEventView {
+  seq += 1
+  return {
+    id: `evt_${String(seq).padStart(16, '0')}`,
+    threadId,
+    seq,
+    runId,
+    createdAt: `2026-12-06T10:${String(seq % 60).padStart(2, '0')}:00.000Z`,
+    aiRunId: null,
+    kind,
+    ...payload,
+  } as AgentEventView
+}
+
+function user(text: string): AgentEventView {
+  return ev('user_message', { text })
+}
+
+function note(text: string, extra: Record<string, unknown> = {}): AgentEventView {
+  return ev('note', { noteKind: 'plan_tweaked', text, level: 'info', sectionId: null, sectionTitle: null, retryable: false, ...extra })
+}
+
+function tool(callId: string, label: string, extra: Record<string, unknown> = {}): AgentEventView {
+  return ev('tool_call', { callId, name: 'write_x', label, op: 'write', argsSummary: null, resultSummary: null, ok: true, durationMs: 1000, sectionTitle: null, ...extra }, runA)
+}
+
+function live(partial: Partial<AgentLiveTurnView> = {}): AgentLiveTurnView {
+  return { runId: runA, text: '', thinking: '', tools: [], updatedAt: '2026-12-06T10:00:00.000Z', ...partial }
+}
+
+test('production 轮次归块：run_started → plan → 活动行 → 叙述 → run_ended → 审阅卡', () => {
+  const items = foldEvents([
+    user('开始制作'),
+    ev('run_started', { runKind: 'production', sectionId: 'sec_1', sectionTitle: '趋势的定义' }, runA),
+    ev('plan', { title: '趋势的定义 · 制作清单', items: [{ id: 'item-1', label: '选定案例股' }, { id: 'item-2', label: '撰写正文' }] }, runA),
+    ev('plan_item', { itemId: 'item-1', state: 'done' }, runA),
+    tool('c1', '选定案例股'),
+    ev('assistant_message', { text: '本节完成。', sectionTitle: '趋势的定义' }, runA),
+    ev('run_ended', { outcome: 'completed', summary: null }, runA),
+    ev('ask', { question: '审阅通过吗？', options: [{ label: '审阅通过', description: null }, { label: '重做本节', description: null }], source: 'server', sectionId: 'sec_1', sectionTitle: '趋势的定义' }, runA),
+  ])
+
+  assert.deepEqual(items.map((item) => item.kind), ['user', 'run'])
+  const block = (items[1] as { block: RunBlock }).block
+  assert.equal(block.sectionTitle, '趋势的定义')
+  assert.equal(block.runKind, 'production')
+  assert.equal(block.ended?.outcome ?? null, 'completed')
+  assert.equal(block.steps, 1)
+  assert.equal(block.durationMs, 1000)
+  // 块内时间序：清单在前、审阅卡在 run_ended 之后仍在块内
+  assert.deepEqual(block.entries.map((entry) => entry.kind), ['plan', 'activity', 'assistant', 'ask'])
+  const plan = block.entries[0]!
+  assert.ok(plan.kind === 'plan')
+  assert.deepEqual(plan.plan.items.map((item) => item.state), ['done', 'pending'])
+})
+
+test('plan 整单替换在原位，plan_item 打到最新一份清单', () => {
+  const items = foldEvents([
+    ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+    ev('plan', { title: null, items: [{ id: 'i1', label: '读方案' }] }, runA),
+    ev('plan_item', { itemId: 'i1', state: 'done' }, runA),
+    ev('plan', { title: '第二版', items: [{ id: 'i2', label: '重新起草' }, { id: 'i3', label: '自检' }] }, runA),
+    ev('plan_item', { itemId: 'i2', state: 'active' }, runA),
+  ])
+  const block = (items[0] as { block: RunBlock }).block
+  const plans = block.entries.filter((entry) => entry.kind === 'plan')
+  assert.equal(plans.length, 1, '同 run 的第二份清单原位替换，不另起一行')
+  const plan = plans[0]!
+  assert.ok(plan.kind === 'plan')
+  assert.equal(plan.plan.title, '第二版')
+  assert.deepEqual(plan.plan.items.map((item) => [item.label, item.state]), [
+    ['重新起草', 'active'],
+    ['自检', 'pending'],
+  ])
+})
+
+test('live 并进未收口的同 runId 块：流式正文 + 在途行（callId 去重）', () => {
+  const items = foldEvents(
+    [
+      ev('run_started', { runKind: 'production', sectionId: 's', sectionTitle: '甲' }, runA),
+      tool('c1', '选定案例股'),
+    ],
+    live({
+      text: '正在写正文…',
+      thinking: '先想一下',
+      tools: [
+        { callId: 'c1', name: 'write_x', label: '选定案例股', op: 'write', argsSummary: null, status: 'ok', durationMs: 1000, sectionTitle: null },
+        { callId: 'c2', name: 'write_y', label: '撰写正文', op: 'write', argsSummary: '2140 字', status: 'running', durationMs: null, sectionTitle: null },
+      ],
+    }),
+  )
+  const block = (items[0] as { block: RunBlock }).block
+  assert.equal(block.liveActive, true)
+  assert.equal(block.liveText, '正在写正文…')
+  const rows = block.entries.filter((entry) => entry.kind === 'activity').map((entry) => (entry.kind === 'activity' ? entry.row : undefined))
+  // 事件行 c1 在前；live 的 c1 已收口（去重丢弃）、c2 在途补进来；live 思考行垫后
+  assert.deepEqual(rows.map((row) => [row?.callId, row?.live, row?.status]), [
+    ['c1', false, 'ok'],
+    [null, true, 'running'],
+    ['c2', true, 'running'],
+  ])
+})
+
+test('live 没有可并的块时在流尾补进行中块；收口块不吞 live', () => {
+  const closed = foldEvents(
+    [
+      ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+      ev('run_ended', { outcome: 'completed', summary: null }, runA),
+    ],
+    live({ runId: runA, text: '新的一轮' }),
+  )
+  assert.deepEqual(closed.map((item) => item.kind), ['run', 'run'])
+  assert.equal((closed[0] as { block: RunBlock }).block.liveActive, false)
+  assert.equal((closed[1] as { block: RunBlock }).block.liveText, '新的一轮')
+})
+
+test('相邻留痕折叠成组；挂起可重试与收尾小结单独成行', () => {
+  const items = foldEvents([
+    note('已微调分节粒度'),
+    note('方案已重新起草', { level: 'ok' }),
+    note('「甲」连续 3 次未通过。已完成的部分已保留', { noteKind: 'section_suspended', level: 'err', retryable: true, sectionId: 's1', sectionTitle: '甲' }),
+    note('本轮制作收尾：2/3 节完成，1 节挂起待人工。', { noteKind: 'production_completed', level: 'ok' }),
+  ])
+  assert.deepEqual(items.map((item) => item.kind), ['notes', 'note', 'summary'])
+  const group = items[0]!
+  assert.ok(group.kind === 'notes')
+  assert.equal(group.events.length, 2)
+  assert.equal(group.hasErr, false)
+  const retryable = items[1]!
+  assert.ok(retryable.kind === 'note')
+  assert.equal(retryable.event.retryable, true)
+})
+
+test('plan_approved 前插阶段分界；user/assistant 散消息平铺', () => {
+  const items = foldEvents([
+    user('批准吧'),
+    ev('assistant_message', { text: '好的。', sectionTitle: null }),
+    note('方案已批准并锁定为基准版。', { noteKind: 'plan_approved', level: 'ok' }),
+  ])
+  assert.deepEqual(items.map((item) => item.kind), ['user', 'assistant', 'divider', 'note'])
+})
+
+test('answersOf 回指锁卡；hasDialogue 识别对话', () => {
+  const ask = ev('ask', { question: 'q', options: [{ label: 'A', description: null }, { label: 'B', description: null }], source: 'server', sectionId: null, sectionTitle: null }, runA)
+  const answer = ev('answer', { askId: ask.id, optionIndex: 1, label: 'B', note: '再想想' }, runA)
+  const index = answersOf([ask, answer])
+  assert.deepEqual(index.get(ask.id), { optionIndex: 1, label: 'B', note: '再想想' })
+  assert.equal(hasDialogue([ask]), true)
+  assert.equal(hasDialogue([note('x')]), false)
+})
+
+test('两轮各自归块，位置随首个事件', () => {
+  const items = foldEvents([
+    ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+    ev('run_ended', { outcome: 'completed', summary: null }, runA),
+    user('再来'),
+    ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runB),
+    ev('assistant_message', { text: '第二轮', sectionTitle: null }, runB),
+  ])
+  assert.deepEqual(items.map((item) => item.kind), ['run', 'user', 'run'])
+  assert.equal((items[2] as { block: RunBlock }).block.liveActive, false)
+})

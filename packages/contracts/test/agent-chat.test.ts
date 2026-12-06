@@ -1,17 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  agentEventView,
   agentLimits,
+  agentLiveToolView,
   agentLiveTurnView,
-  agentMessageView,
   agentStreamResponse,
-  agentToolEventView,
   clampAgentPayload,
   productionSectionRow,
   sendMessageRequest,
 } from '../src/index'
 
-/** 契约与写入同口径：写入上限 = 契约上限（写入侧裁剪，读取侧校验）。 */
+/**
+ * 契约与写入同口径（arch/08 v9 §2）：事件日志是消息流唯一真相源——写入上限 =
+ * 契约上限（写入侧裁剪，读取侧校验）。两边说岔时，一条超长事件会让整段对话
+ * 读不出来。
+ */
+
 test('教师输入上限：契约与写入请求同一常量', () => {
   assert.equal(sendMessageRequest.parse({ text: 'x'.repeat(agentLimits.userText) }).text.length, agentLimits.userText)
   assert.equal(
@@ -20,70 +25,97 @@ test('教师输入上限：契约与写入请求同一常量', () => {
   )
 })
 
-test('超长教师输入写入后仍可读出（此前写入 20000、契约 2000，整段对话读不出来）', () => {
-  const clamped = clampAgentPayload('user', { text: 'x'.repeat(agentLimits.userText + 500) })
-  const view = agentMessageView.parse({
-    id: 'msg_' + '0'.repeat(16),
+function eventBase(payload: Record<string, unknown>) {
+  return {
+    id: 'evt_' + '0'.repeat(16),
     threadId: 'thr_' + '0'.repeat(16),
     seq: 1,
-    createdAt: '2026-01-01T00:00:00.000Z',
+    runId: null,
+    createdAt: '2026-12-06T00:00:00.000Z',
     aiRunId: null,
-    role: 'user',
-    ...clamped,
-  })
-  assert.equal((view as { text: string }).text.length, agentLimits.userText)
+    ...payload,
+  }
+}
+
+test('超长教师输入写入后仍可读出（此前写入 20000、契约 2000，整段对话读不出来）', () => {
+  const clamped = clampAgentPayload('user_message', { text: 'x'.repeat(agentLimits.userText + 500) })
+  const view = agentEventView.parse(eventBase({ kind: 'user_message', ...clamped }))
+  assert.equal(view.kind === 'user_message' ? view.text.length : 0, agentLimits.userText)
 })
 
 test('裁剪后长度不超过上限，且截断处有省略号', () => {
-  const clamped = clampAgentPayload('event', { kind: 'x', detail: 'x'.repeat(600), level: 'info' })
-  assert.equal((clamped as { detail: string }).detail, 'x'.repeat(499) + '…')
+  const clamped = clampAgentPayload('note', {
+    noteKind: 'plan_drafted',
+    text: 'x'.repeat(600),
+    level: 'info',
+    sectionId: null,
+    sectionTitle: null,
+    retryable: false,
+  })
+  assert.equal((clamped as { text: string }).text, 'x'.repeat(499) + '…')
 })
 
-test('event 详情按上限裁剪（写入不再各自 slice）', () => {
-  const clamped = clampAgentPayload('event', { kind: 'x', detail: 'd'.repeat(900), level: 'info' })
-  assert.equal((clamped as { detail: string }).detail.length, agentLimits.eventDetail)
+test('系统留痕文本按上限裁剪（写入不再各自 slice）', () => {
+  const clamped = clampAgentPayload('note', {
+    noteKind: 'section_failed',
+    text: 'd'.repeat(900),
+    level: 'err',
+    sectionId: null,
+    sectionTitle: null,
+    retryable: false,
+  })
+  assert.equal((clamped as { text: string }).text.length, agentLimits.noteText)
 })
 
-test('确认卡选项：个数与文案长度都收敛到契约上限', () => {
-  const clamped = clampAgentPayload('question', {
+test('确认卡：问题文案与选项个数、标签、说明都收敛到契约上限', () => {
+  const clamped = clampAgentPayload('ask', {
+    question: 'q'.repeat(3000),
+    options: Array.from({ length: 9 }, () => ({ label: 'l'.repeat(100), description: 'd'.repeat(500) })),
     source: 'agent',
-    question: {
-      text: 'q'.repeat(3000),
-      options: Array.from({ length: 9 }, () => ({ label: 'l'.repeat(100), description: 'd'.repeat(500) })),
-      answeredIndex: null,
-    },
+    sectionId: null,
+    sectionTitle: null,
   })
-  const question = (clamped as { question: { text: string; options: { label: string; description: string }[] } }).question
-  assert.equal(question.text.length, agentLimits.questionText)
-  assert.equal(question.options.length, agentLimits.optionCount)
-  assert.equal(question.options[0]!.label.length, agentLimits.optionLabel)
-  assert.equal(question.options[0]!.description.length, agentLimits.optionDescription)
+  const ask = clamped as unknown as { question: string; options: { label: string; description: string }[] }
+  assert.equal(ask.question.length, agentLimits.questionText)
+  assert.equal(ask.options.length, agentLimits.optionCount)
+  assert.equal(ask.options[0]!.label.length, agentLimits.optionLabel)
+  assert.equal(ask.options[0]!.description.length, agentLimits.optionDescription)
 })
 
-test('工具事件：条数与参数摘要收敛到契约上限', () => {
-  const clamped = clampAgentPayload('assistant', {
-    text: 'ok',
-    tools: Array.from({ length: 30 }, () => ({ name: 'get_plan', argsSummary: 'a'.repeat(400), latencyMs: 1, status: 'ok' })),
+test('工具行：工序名 / 摘要 / 节标题收敛到契约上限', () => {
+  const clamped = clampAgentPayload('tool_call', {
+    callId: 'run_1',
+    name: 'n'.repeat(200),
+    label: 'l'.repeat(200),
+    op: 'write',
+    argsSummary: 'a'.repeat(500),
+    resultSummary: 'r'.repeat(500),
+    ok: true,
+    durationMs: 1,
+    sectionTitle: 't'.repeat(agentLimits.sectionTitle + 100),
   })
-  const tools = (clamped as { tools: { argsSummary: string }[] }).tools
-  assert.equal(tools.length, agentLimits.toolCount)
-  assert.equal(tools[0]!.argsSummary.length, agentLimits.toolArgs)
+  const tool = clamped as { name: string; label: string; argsSummary: string; resultSummary: string; sectionTitle: string }
+  assert.equal(tool.name.length, agentLimits.toolName)
+  assert.equal(tool.label.length, agentLimits.toolLabel)
+  assert.equal(tool.argsSummary.length, agentLimits.toolArgs)
+  assert.equal(tool.resultSummary.length, agentLimits.toolArgs)
+  assert.equal(tool.sectionTitle.length, agentLimits.sectionTitle)
 })
 
-test('TODO 卡：标题与单项内容收敛到契约上限', () => {
-  const clamped = clampAgentPayload('todo', {
+test('执行计划：标题与清单条数、单项标签收敛到契约上限', () => {
+  const clamped = clampAgentPayload('plan', {
     title: 't'.repeat(500),
-    items: Array.from({ length: 20 }, () => ({ content: 'c'.repeat(400), status: 'pending' })),
+    items: Array.from({ length: 20 }, () => ({ id: 'i', label: 'c'.repeat(400) })),
   })
-  const todo = clamped as { title: string; items: { content: string }[] }
-  assert.equal(todo.title.length, agentLimits.todoTitle)
-  assert.equal(todo.items.length, agentLimits.todoItemCount)
-  assert.equal(todo.items[0]!.content.length, agentLimits.todoItem)
+  const plan = clamped as { title: string; items: { label: string }[] }
+  assert.equal(plan.title.length, agentLimits.planTitle)
+  assert.equal(plan.items.length, agentLimits.planItemCount)
+  assert.equal(plan.items[0]!.label.length, agentLimits.planItemLabel)
 })
 
 test('回答附言收敛到契约上限；非字符串说明归一为 null', () => {
   const clamped = clampAgentPayload('answer', {
-    questionMessageId: 'msg_1',
+    askId: 'evt_' + '1'.repeat(16),
     optionIndex: 0,
     label: 'l'.repeat(100),
     note: 'n'.repeat(2000),
@@ -93,27 +125,30 @@ test('回答附言收敛到契约上限；非字符串说明归一为 null', () 
   assert.equal(answer.note.length, agentLimits.answerNote)
 })
 
-/**
- * 「进行中」状态（arch/08 §3 流式口径）：契约里必须先有 live 与 running，
- * 否则 zod strip 掉未知键——服务端发了前端也收不到。
- */
-test('工具事件状态含 running（进行中的调用）', () => {
-  const running = agentToolEventView.parse({
+test('在途工具行状态含 running；结束后只认 ok / err', () => {
+  const running = agentLiveToolView.parse({
+    callId: 'run_1',
     name: 'get_plan',
-    argsSummary: '',
-    latencyMs: null,
+    label: '读取方案',
+    op: 'read',
+    argsSummary: null,
     status: 'running',
+    durationMs: null,
+    sectionTitle: null,
   })
   assert.equal(running.status, 'running')
-  assert.equal(agentToolEventView.safeParse({ ...running, status: 'done' }).success, false)
+  assert.equal(agentLiveToolView.safeParse({ ...running, status: 'done' }).success, false)
 })
 
 test('live 形状：正文/思考/工具三件套，缺一不可', () => {
   const live = agentLiveTurnView.parse({
+    runId: null,
     text: '好的，我来查方案',
     thinking: '先看课程资料',
-    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
-    updatedAt: '2026-11-30T00:00:00.000Z',
+    tools: [
+      { callId: 'run_1', name: 'get_plan', label: '读取方案', op: 'read', argsSummary: null, status: 'running', durationMs: null, sectionTitle: null },
+    ],
+    updatedAt: '2026-12-06T00:00:00.000Z',
   })
   assert.equal(live.text, '好的，我来查方案')
   assert.equal(live.thinking, '先看课程资料')
@@ -122,107 +157,97 @@ test('live 形状：正文/思考/工具三件套，缺一不可', () => {
   assert.equal(agentLiveTurnView.safeParse({ ...live, text: 'x'.repeat(agentLimits.assistantText + 1) }).success, false)
 })
 
-test('流响应带 live：缺 live 即不合格（防止前端又收不到进行中状态）', () => {
-  const live = {
-    text: '好的',
-    thinking: '',
-    tools: [],
-    updatedAt: '2026-11-30T00:00:00.000Z',
-  }
+test('流响应带 alive / pendingAskId / live：缺字段即不合格', () => {
   const parsed = agentStreamResponse.parse({
-    messages: [],
+    events: [],
     cursor: 0,
-    agentBusy: true,
-    pendingQuestionId: null,
-    live,
+    alive: true,
+    pendingAskId: null,
+    live: { runId: null, text: '好的', thinking: '', tools: [], updatedAt: '2026-12-06T00:00:00.000Z' },
   })
   assert.equal(parsed.live?.text, '好的')
+  assert.equal(parsed.alive, true)
   assert.equal(
-    agentStreamResponse.safeParse({ messages: [], cursor: 0, agentBusy: true, pendingQuestionId: null }).success,
+    agentStreamResponse.safeParse({ events: [], cursor: 0, alive: true, pendingAskId: null }).success,
     false,
     'live 是必填字段：漏发要当场报错，而不是静默没流式效果',
   )
 })
 
-/**
- * 节级事件的语义字段：契约必须声明，否则读侧 parse 剥离未知键——服务端写了
- * 前端也看不见。旧九步事件（kind=step_* 带 step 1..9）只读兼容，照常 parse。
- */
-function eventMessage(payload: Record<string, unknown>) {
-  return {
-    id: 'msg_' + '1'.repeat(16),
-    threadId: 'thr_' + '1'.repeat(16),
-    seq: 1,
-    createdAt: '2026-12-05T00:00:00.000Z',
-    aiRunId: null,
-    role: 'event',
-    ...payload,
-  }
-}
-
-test('节级事件暴露 sectionId/sectionTitle；旧事件无这些键照常通过', () => {
-  const parsed = agentMessageView.parse(
-    eventMessage({ kind: 'section_suspended', detail: '复检拒绝', level: 'err', sectionId: 'sec_1', sectionTitle: '1-1 认识趋势' }),
+test('留痕行暴露 sectionId/sectionTitle/retryable（就地重试入口的依据）', () => {
+  const parsed = agentEventView.parse(
+    eventBase({
+      kind: 'note',
+      noteKind: 'section_suspended',
+      text: '挂起待人工：收尾自检未通过。已完成的部分已保留',
+      level: 'err',
+      sectionId: 'sec_1',
+      sectionTitle: '1-1 认识趋势',
+      retryable: true,
+    }),
   )
-  assert.equal((parsed as { sectionId?: string }).sectionId, 'sec_1')
-  assert.equal((parsed as { sectionTitle?: string }).sectionTitle, '1-1 认识趋势')
+  assert.ok(parsed.kind === 'note')
+  assert.equal(parsed.sectionId, 'sec_1')
+  assert.equal(parsed.sectionTitle, '1-1 认识趋势')
+  assert.equal(parsed.retryable, true)
 
-  const legacy = agentMessageView.parse(eventMessage({ kind: 'plan_drafted', detail: '方案已生成', level: 'ok' }))
-  assert.equal((legacy as { sectionId?: string }).sectionId, undefined)
-})
-
-test('旧九步事件（kind=step_* 带 step）只读兼容：parse 通过', () => {
-  const old = agentMessageView.parse(
-    eventMessage({ kind: 'step_done', detail: '第 6 步「正文」完成', level: 'ok', sectionId: 'sec_1', sectionTitle: '1-1', step: 6 }),
+  const plain = agentEventView.parse(
+    eventBase({ kind: 'note', noteKind: 'plan_drafted', text: '方案已生成', level: 'ok', sectionId: null, sectionTitle: null, retryable: false }),
   )
-  assert.equal((old as { step?: number }).step, 6)
+  assert.ok(plain.kind === 'note')
+  assert.equal(plain.sectionId, null)
 })
 
 test('sectionTitle 超长写入裁剪后仍可读出（契约与写入同口径）', () => {
-  const clamped = clampAgentPayload('event', {
-    kind: 'section_suspended',
-    detail: 'd',
+  const clamped = clampAgentPayload('note', {
+    noteKind: 'section_suspended',
+    text: 'd',
     level: 'err',
     sectionTitle: 't'.repeat(agentLimits.sectionTitle + 500),
+    sectionId: null,
+    retryable: false,
   })
-  const view = agentMessageView.parse(eventMessage(clamped))
-  assert.equal((view as { sectionTitle?: string }).sectionTitle?.length, agentLimits.sectionTitle)
+  const view = agentEventView.parse(eventBase({ kind: 'note', ...clamped }))
+  assert.ok(view.kind === 'note')
+  assert.equal(view.sectionTitle?.length, agentLimits.sectionTitle)
 })
 
-/**
- * assistant 消息的节标识（arch/08 §6）：生产期逐迭代落库的气泡带 sectionTitle，
- * 前端渲染节徽标。契约必须声明（读侧 parse 否则剥离）且写入裁剪同口径。
- */
-function assistantMessage(payload: Record<string, unknown>) {
-  return {
-    id: 'msg_' + '2'.repeat(16),
-    threadId: 'thr_' + '2'.repeat(16),
-    seq: 1,
-    createdAt: '2026-12-06T00:00:00.000Z',
-    aiRunId: 'air_' + '2'.repeat(16),
-    role: 'assistant',
-    text: '开始选定案例股。',
-    tools: [],
-    ...payload,
-  }
-}
+test('assistant 叙述暴露 sectionTitle（并行节分辨）；方案期消息无此键照常通过', () => {
+  const parsed = agentEventView.parse(
+    eventBase({ kind: 'assistant_message', text: '开始选定案例股。', sectionTitle: '1-1 认识趋势' }),
+  )
+  assert.ok(parsed.kind === 'assistant_message')
+  assert.equal(parsed.sectionTitle, '1-1 认识趋势')
 
-test('assistant 消息暴露 sectionTitle（节徽标）；方案期消息无此键照常通过', () => {
-  const parsed = agentMessageView.parse(assistantMessage({ sectionTitle: '1-1 认识趋势' }))
-  assert.equal((parsed as { sectionTitle?: string }).sectionTitle, '1-1 认识趋势')
-
-  const planMessage = agentMessageView.parse(assistantMessage({}))
-  assert.equal((planMessage as { sectionTitle?: string }).sectionTitle, undefined)
+  const planMessage = agentEventView.parse(
+    eventBase({ kind: 'assistant_message', text: '好的，我来起草方案。', sectionTitle: null }),
+  )
+  assert.ok(planMessage.kind === 'assistant_message')
+  assert.equal(planMessage.sectionTitle, null)
 })
 
-test('assistant 的 sectionTitle 超长写入裁剪后仍可读出', () => {
-  const clamped = clampAgentPayload('assistant', {
-    text: 'ok',
-    tools: [],
-    sectionTitle: '节'.repeat(agentLimits.sectionTitle + 100),
-  })
-  const view = agentMessageView.parse(assistantMessage(clamped))
-  assert.equal((view as { sectionTitle?: string }).sectionTitle?.length, agentLimits.sectionTitle)
+test('轮次边界事件：run_started 带 runKind / sectionId，run_ended 带 outcome', () => {
+  const started = agentEventView.parse(
+    eventBase({
+      kind: 'run_started',
+      runKind: 'production',
+      sectionId: 'sec_1',
+      sectionTitle: '1-1 认识趋势',
+      runId: 'run_' + '1'.repeat(16),
+    }),
+  )
+  assert.ok(started.kind === 'run_started')
+  assert.equal(started.runKind, 'production')
+  const ended = agentEventView.parse(
+    eventBase({ kind: 'run_ended', outcome: 'suspended', summary: '收尾自检未通过', runId: 'run_' + '1'.repeat(16) }),
+  )
+  assert.ok(ended.kind === 'run_ended')
+  assert.equal(ended.outcome, 'suspended')
+  assert.equal(agentEventView.safeParse(eventBase({ kind: 'run_ended', outcome: 'paused' })).success, false)
+})
+
+test('事件判别键封闭：未登记 kind 读不过（词表是唯一真相源）', () => {
+  assert.equal(agentEventView.safeParse(eventBase({ kind: 'step_done', detail: '第 6 步' })).success, false)
 })
 
 test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {

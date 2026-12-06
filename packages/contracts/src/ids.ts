@@ -25,6 +25,8 @@ export const idPrefix = {
   productionEvent: 'pev',
   thread: 'thr',
   agentMessage: 'msg',
+  agentEvent: 'evt',
+  agentRun: 'run',
   marketSource: 'mqs',
 } as const
 
@@ -51,6 +53,8 @@ export const idShape = {
   productionEvent: /^pev_[0-9a-f]{16}$/,
   thread: /^thr_[0-9a-f]{16}$/,
   agentMessage: /^msg_[0-9a-f]{16}$/,
+  agentEvent: /^evt_[0-9a-f]{16}$/,
+  agentRun: /^run_[0-9a-f]{16}$/,
   marketSource: /^mqs_[0-9a-f]{16}$/,
 } as const
 

@@ -17,7 +17,7 @@ import {
   buildOutlineTree,
   type CourseThemeId,
   type OutlineNodeView,
-  type ProductionBoardView,
+  type ProductionWorkspaceView,
   type ProductionSectionRow,
   type SectionContentView,
   type SectionQuotesView,
@@ -72,7 +72,7 @@ export function sectionCountsText(section: ProductionSectionRow): string {
 }
 
 export function ProductionWorkspace({
-  board,
+  workspace,
   courseId,
   current,
   currentId,
@@ -88,7 +88,7 @@ export function ProductionWorkspace({
   syncingQuotes = false,
   quotesError = null,
 }: {
-  board: ProductionBoardView | null
+  workspace: ProductionWorkspaceView | null
   courseId: string
   /** 当前展示的节（父组件按「跟随正在跑的节 + 教师钉住」推导，父组件也用它取正文与行情）。 */
   current: ProductionSectionRow | null
@@ -120,13 +120,13 @@ export function ProductionWorkspace({
     window.localStorage.setItem(storageKeys.workspaceTab('production'), next)
   }
 
-  const sections = board?.sections ?? []
-  const boardReady = board != null && sections.length > 0
+  const sections = workspace?.sections ?? []
+  const ready = workspace != null && sections.length > 0
   const runningSection = current?.runStatus === 'running'
 
   // 大纲页签的树：sections 只有叶子节（标题带章内课时号前缀），篇/章层级
-  // 在 board.outline——按 parentId 归拢成树，脱离树上下文的「1. 2. 1.」序号才读得懂。
-  const outlineNodes = useMemo(() => board?.outline ?? [], [board])
+  // 在 workspace.outline——按 parentId 归拢成树，脱离树上下文的「1. 2. 1.」序号才读得懂。
+  const outlineNodes = useMemo(() => workspace?.outline ?? [], [workspace])
   const [closedNodes, setClosedNodes] = useState<string[]>([])
   const outlineGroups = useMemo(() => buildOutlineTree(outlineNodes), [outlineNodes])
   const sectionByNodeId = useMemo(
@@ -210,8 +210,6 @@ export function ProductionWorkspace({
     )
   }
 
-  const completedCount = sections.filter((section) => section.status === 'complete').length
-  const progressPct = sections.length > 0 ? Math.round((completedCount / sections.length) * 100) : 0
   const suspendedCount = sections.filter((section) => section.runStatus === 'suspended').length
 
 
@@ -293,21 +291,19 @@ export function ProductionWorkspace({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : null}
-        {!board ? (
+        {!workspace ? (
           <div className="empty">制作台加载中…</div>
-        ) : !boardReady ? (
+        ) : !ready ? (
           <div className="empty">还没有节。</div>
         ) : (
           <>
-            {boardReady ? (
-              <div className="ws-prog-row">
-                <Progress className="ws-prog" value={progressPct} aria-label="课件制作完成进度" />
-                <span className="ws-prog-num">
-                  {progressPct}% · 已完成 {completedCount}/{sections.length} 节
-                  {suspendedCount > 0 ? ` · ${suspendedCount} 节挂起` : ''}
-                </span>
-              </div>
-            ) : null}
+            <div className="ws-prog-row">
+              <Progress className="ws-prog" value={workspace.pct} aria-label="课件制作完成进度" />
+              <span className="ws-prog-num">
+                {workspace.pct}% · 已完成 {workspace.completed}/{workspace.total} 节
+                {suspendedCount > 0 ? ` · ${suspendedCount} 节挂起` : ''}
+              </span>
+            </div>
 
             <TabsContent value="artifact" className="mt-0">
               {current ? (
@@ -479,7 +475,7 @@ export function ProductionWorkspace({
               <div className="th">
                 大纲 <span className="grow" />
                 <span className="tag gray">
-                  {completedCount}/{sections.length} 完成
+                  {workspace.completed}/{workspace.total} 完成
                 </span>
               </div>
               {suspendedCount > 0 ? (

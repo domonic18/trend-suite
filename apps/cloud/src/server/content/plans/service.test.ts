@@ -305,15 +305,15 @@ test('微调：右栏直连也要在对话流里留痕（plan_tweaked 事件）'
   assert.equal(tweaked.version, 2)
 
   // 留痕是硬要求：改了什么、当前版本，都要在对话流里查得到。
-  const rows = await query<{ kind: string; detail: string }>(
-    `SELECT payload->>'kind' AS kind, payload->>'detail' AS detail
-       FROM agent_messages WHERE thread_id = $1 AND role = 'event' ORDER BY seq ASC`,
+  const rows = await query<{ noteKind: string; text: string }>(
+    `SELECT payload->>'noteKind' AS "noteKind", payload->>'text' AS text
+       FROM agent_events WHERE thread_id = $1 AND kind = 'note' ORDER BY seq ASC`,
     [thread.id],
   )
-  const tweakedEvents = rows.filter((row) => row.kind === 'plan_tweaked')
+  const tweakedEvents = rows.filter((row) => row.noteKind === 'plan_tweaked')
   assert.equal(tweakedEvents.length, 1, '右栏微调要留一条 plan_tweaked 事件')
-  assert.ok(tweakedEvents[0]!.detail.includes('子节'), tweakedEvents[0]!.detail)
-  assert.ok(tweakedEvents[0]!.detail.includes('v2'), tweakedEvents[0]!.detail)
+  assert.ok(tweakedEvents[0]!.text.includes('子节'), tweakedEvents[0]!.text)
+  assert.ok(tweakedEvents[0]!.text.includes('v2'), tweakedEvents[0]!.text)
 })
 
 test('微调：只有目录原文（目录树还没落库）也能微调——起草与微调看同一棵目录', { skip }, async () => {

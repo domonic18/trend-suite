@@ -22,15 +22,15 @@ export function sendAgentMessage(
   )
 }
 
-/** 回答确认卡（选项下标 + 可选附言）；确定性动作由服务端按所选选项执行。 */
+/** 回答确认卡（选项下标 + 可选附言）；选项绑定的确定性动作由服务端执行，不经模型。 */
 export function answerAgentQuestion(
   courseId: string,
-  messageId: string,
+  askId: string,
   optionIndex: number,
   note?: string,
 ): Promise<AnswerQuestionResponse> {
   return apiRequest<AnswerQuestionResponse>(
-    `/v1/admin/content/courses/${courseId}/agent/messages/${messageId}/answer`,
+    `/v1/admin/content/courses/${courseId}/agent/messages/${askId}/answer`,
     { method: 'POST', body: JSON.stringify(note ? { optionIndex, note } : { optionIndex }) },
   )
 }
@@ -46,7 +46,7 @@ export function stopAgentRun(
   )
 }
 
-/** 增量拉取线程消息（cursor=0 首拉全量）——SSE 失联时的降级通道。 */
+/** 增量拉取线程事件（cursor=0 首拉全量）——SSE 失联时的降级通道。 */
 export function streamAgent(
   courseId: string,
   phase: AgentPhase,
@@ -61,7 +61,7 @@ export function streamAgent(
  * 打开 SSE 事件流（arch/08 §3 主通道）：会话令牌只走 Authorization 头，
  * 原生 EventSource 带不了头——用 fetch 流式读取，返回供手写 SSE 解析的 body。
  *
- * 断线重连按 SSE 规范带 Last-Event-ID（游标口径：消息 seq）；服务端优先取
+ * 断线重连按 SSE 规范带 Last-Event-ID（游标口径：事件 seq）；服务端优先取
  * 查询串 cursor，缺省时取该头——两条路带的都是同一个 seq，不存在两套口径。
  */
 export async function openAgentEvents(

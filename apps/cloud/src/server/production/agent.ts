@@ -1,12 +1,18 @@
 import 'server-only'
-import type { BaseMessage } from '@langchain/core/messages'
-import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres'
 import { createDeepAgent } from 'deepagents'
-import type { AgentToolEventView } from '@trend-suite/contracts'
+import { type BaseMessage } from '@langchain/core/messages'
+import {
+  AGENT_EVENT_KIND,
+  SECTION_TOOL_LABELS,
+  agentLimits,
+  humanizeSectionFailure,
+  type AgentToolOp,
+} from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
-import { getEnv } from '@/env'
 import { queryOne } from '@/server/lib/db'
-import { insertMessage } from '@/server/agent-chat/repo'
+import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-chat/checkpoint'
+import { TrendChatModel } from '@/server/models/channel'
+import { insertEvent } from '@/server/agent-chat/repo'
 import {
   SECTION_LLM_MAX_TOKENS,
   SECTION_LLM_TIMEOUT_MS,
@@ -14,7 +20,6 @@ import {
 } from './limits'
 import { buildSectionTools, SectionRunContext } from './tools'
 import type { SectionRow } from './repo'
-import { TrendChatModel } from './channel'
 import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
@@ -24,26 +29,11 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
  * thread_id = courseId/sectionId/section：崩溃与节级重试由 PG checkpointer 续跑
  * 同一段对话（模型记得写过什么、被拒过什么）；权威状态仍在 sections.run_*。
  *
- * 过程可见（arch/08 §6）：模型流式跑（streamEvents v2），正文/思考/工具行实时喂
- * 课程级 live hub（生产写独立行键，与方案期对话合并同屏）；每个模型迭代收口时落
- * 一条 assistant 消息（带 sectionTitle，前端渲染节徽标）——教师在对话流里看到
- * 主流 Agent 形态：思考折叠、工具行、逐段正文。
+ * 过程可见（arch/08 §4.2）：模型流式跑（streamEvents v2），思考分片 / 工具起止 /
+ * 正文分片实时喂课程级 live hub（生产写独立行键，与方案期对话合并同屏）；每个
+ * 模型迭代收口落 thinking / tool_call / assistant_message 事件（带 sectionTitle 与
+ * runId，前端按 run 折叠成节工作块）——教师在对话流里看到主流 Agent 形态。
  */
-
-// ---------------------------------------------------------------- PG checkpointer（进程内单例）
-
-let saverPromise: Promise<PostgresSaver> | null = null
-
-export function getCheckpointer(): Promise<PostgresSaver> {
-  if (!saverPromise) {
-    saverPromise = (async () => {
-      const saver = PostgresSaver.fromConnString(getEnv().DATABASE_URL)
-      await saver.setup()
-      return saver
-    })()
-  }
-  return saverPromise
-}
 
 // ---------------------------------------------------------------- 系统提示词（单提示词承载全局规矩）
 
@@ -86,7 +76,32 @@ export function sectionPrompt(section: SectionRow, lastError?: string): string {
   ].join('\n')
 }
 
-// ---------------------------------------------------------------- 节 agent
+// ---------------------------------------------------------------- 教师口径映射
+
+/** 活动行的操作类别：产物写入 / 检索 / 读取 / 动作。 */
+const SECTION_TOOL_OPS: Record<string, AgentToolOp> = {
+  write_case_stocks: 'write',
+  write_figure_spec: 'write',
+  write_replay_widget: 'write',
+  write_section_draft: 'write',
+  write_widgets: 'write',
+  submit_review: 'action',
+  search_source_units: 'search',
+  list_concepts: 'read',
+  list_case_stocks: 'read',
+  list_figures: 'read',
+  list_widgets: 'read',
+  list_trading_days: 'read',
+}
+
+/** 工具行的教师口径工序名：契约标签表优先，未登记退工具名。 */
+function labelOf(name: string): string {
+  return SECTION_TOOL_LABELS[name] ?? clip(name, agentLimits.toolLabel)
+}
+
+function opOf(name: string): AgentToolOp {
+  return SECTION_TOOL_OPS[name] ?? 'action'
+}
 
 function textOf(message: BaseMessage): string {
   const content: unknown = message.content
@@ -108,7 +123,7 @@ function reasoningOf(message: BaseMessage): string | null {
 }
 
 function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
 function productOf(args: Record<string, unknown>): Record<string, unknown> {
@@ -135,12 +150,32 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
     }
     case 'submit_review':
       return product.verdict === 'pass' ? '通过' : product.verdict === 'needs_work' ? '需返工' : ''
+    case 'search_source_units':
+      return typeof product.query === 'string' && product.query ? `「${clip(product.query, 26)}」` : ''
     default: {
       const raw = JSON.stringify(args ?? {})
       if (raw === '{}') return ''
       return clip(raw, 40)
     }
   }
+}
+
+/**
+ * 工具结果的教师视角收口：ok 与摘要一次算清（落事件与 live 行共用）。
+ * REJECTED/FATAL 的内部码经 humanizeSectionFailure 归一——给模型的精确原因留在
+ * 工具返回里，教师只看人话。
+ */
+function toolOutcomeOf(output: unknown): { ok: boolean; summary: string | null } {
+  if (output instanceof Error) return { ok: false, summary: clip(humanizeSectionFailure(output.message), 120) }
+  if (typeof output !== 'string') return { ok: true, summary: null }
+  const trimmed = output.trim()
+  if (/^(REJECTED|FATAL):/.test(trimmed)) {
+    return { ok: false, summary: clip(humanizeSectionFailure(trimmed), 120) }
+  }
+  if (/^CANCELED:/.test(trimmed)) return { ok: true, summary: '收到停止请求，本步未执行' }
+  // 证据工具返回原始 JSON——数据体现在 Agent 的叙述里，不甩给教师。
+  if (/^[\[{]/.test(trimmed)) return { ok: true, summary: null }
+  return { ok: true, summary: trimmed.length > 0 ? clip(trimmed, 120) : null }
 }
 
 /**
@@ -159,13 +194,31 @@ async function takeSectionAiRunId(sectionId: string, used: Set<string>): Promise
   return row?.id ?? null
 }
 
-/** 单个模型迭代的累积缓冲：一条回复的正文/思考与其后的工具行，收口落一条 assistant 消息。 */
+// ---------------------------------------------------------------- 轮内事件落库
+
+/** 轮内一次工具调用的完整记录（收口后落 tool_call 事件）。 */
+type ToolRecord = {
+  callId: string
+  name: string
+  argsSummary: string
+  status: 'running' | 'ok' | 'err'
+  latencyMs: number | null
+  resultSummary: string | null
+}
+
+/** 单个模型迭代的累积缓冲：一段思考 + 一段正文 + 其后的工具行。 */
 type IterationBuffer = {
   text: string
   thinking: string
-  tools: AgentToolEventView[]
+  thinkingStart: number | null
+  thinkingEnd: number | null
+  tools: ToolRecord[]
   /** 工具 run_id → 在 tools 里的下标（结束事件按 run_id 配对）。 */
   toolIndex: Map<string, number>
+}
+
+function freshBuffer(): IterationBuffer {
+  return { text: '', thinking: '', thinkingStart: null, thinkingEnd: null, tools: [], toolIndex: new Map() }
 }
 
 /**
@@ -180,8 +233,10 @@ export async function runSectionAgent(fields: {
   section: SectionRow
   jobId: string
   ctx: SectionRunContext
-  /** 课程线程 id（逐迭代 assistant 消息与 live 行的锚；无线程则只在 live 缺席）。 */
+  /** 课程线程 id（事件与 live 行的锚；无线程则过程可见缺席，生产不受影响）。 */
   threadId?: string | null
+  /** 本节的轮次 id（executeSection 开轮时生成；事件按它折叠成节工作块）。 */
+  runId?: string | null
   /** 课程级 live hub（并行节共用；runner 建好并 bind 后传入）。 */
   hub?: SectionLiveHub
   /** 上一轮失败原因（重试时喂回提示词）；首轮/手动重试后为空。 */
@@ -208,43 +263,62 @@ export async function runSectionAgent(fields: {
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)
   const config = {
-    configurable: { thread_id: `${section.course_id}/${section.section_id}/section` },
+    configurable: { thread_id: sectionCheckpointerKey(section.course_id, section.section_id) },
     signal: clock,
   }
-  const sink: SectionLiveSink | null = fields.hub
-    ? fields.hub.sink(section.section_id, section.title)
-    : null
+  const sink: SectionLiveSink | null = fields.hub ? fields.hub.sink(section.section_id, section.title) : null
   const threadId = fields.threadId ?? null
+  const runId = fields.runId ?? null
 
   const usedRuns = new Set<string>()
   const flushIteration = async (buffer: IterationBuffer): Promise<void> => {
     // 没跑完的工具行（中断时刻在途）不落库——只有结果行才值得留痕。
     const tools = buffer.tools.filter((tool) => tool.status !== 'running')
-    const hasContent =
-      buffer.text.length > 0 || buffer.thinking.length > 0 || tools.length > 0
-    if (!hasContent) return
-    if (!threadId) return
+    const hasContent = buffer.text.length > 0 || buffer.thinking.length > 0 || tools.length > 0
+    if (!hasContent || !threadId || !runId) return
     const aiRunId = await takeSectionAiRunId(section.id, usedRuns).catch(() => null)
     if (aiRunId) usedRuns.add(aiRunId)
-    await insertMessage(
-      threadId,
-      'assistant',
-      {
-        text: buffer.text,
-        ...(buffer.thinking.length > 0 ? { thinking: buffer.thinking } : {}),
-        tools,
-        sectionTitle: section.title,
-      },
-      aiRunId,
-    )
+    if (buffer.thinking.length > 0) {
+      const durationMs =
+        buffer.thinkingStart !== null && buffer.thinkingEnd !== null
+          ? Math.max(0, buffer.thinkingEnd - buffer.thinkingStart)
+          : 0
+      await insertEvent(
+        threadId,
+        AGENT_EVENT_KIND.thinking,
+        { text: buffer.thinking, durationMs },
+        { runId, aiRunId },
+      )
+    }
+    if (buffer.text.length > 0) {
+      await insertEvent(
+        threadId,
+        AGENT_EVENT_KIND.assistantMessage,
+        { text: buffer.text, sectionTitle: section.title },
+        { runId, aiRunId },
+      )
+    }
+    for (const tool of tools) {
+      await insertEvent(
+        threadId,
+        AGENT_EVENT_KIND.toolCall,
+        {
+          callId: tool.callId,
+          name: tool.name,
+          label: labelOf(tool.name),
+          op: opOf(tool.name),
+          argsSummary: tool.argsSummary || null,
+          resultSummary: tool.resultSummary,
+          ok: tool.status === 'ok',
+          durationMs: tool.latencyMs,
+          sectionTitle: section.title,
+        },
+        { runId, aiRunId },
+      )
+    }
   }
 
-  let buffer: IterationBuffer = {
-    text: '',
-    thinking: '',
-    tools: [],
-    toolIndex: new Map(),
-  }
+  let buffer = freshBuffer()
   const toolStart = new Map<string, number>()
   try {
     for await (const ev of agent.streamEvents(
@@ -252,9 +326,9 @@ export async function runSectionAgent(fields: {
       { version: 'v2', ...config },
     )) {
       if (ev.event === 'on_chat_model_start') {
-        // 迭代边界：上一轮的正文/工具收口落库，开新缓冲。
+        // 迭代边界：上一段的思考/正文/工具行落库，开新缓冲。
         await flushIteration(buffer)
-        buffer = { text: '', thinking: '', tools: [], toolIndex: new Map() }
+        buffer = freshBuffer()
       } else if (ev.event === 'on_chat_model_stream') {
         const chunk = (ev.data as { chunk?: BaseMessage } | undefined)?.chunk
         if (chunk) {
@@ -265,36 +339,43 @@ export async function runSectionAgent(fields: {
             sink?.addText(text)
           }
           if (thinking.length > 0) {
+            if (buffer.thinkingStart === null) buffer.thinkingStart = Date.now()
+            buffer.thinkingEnd = Date.now()
             buffer.thinking += thinking
             sink?.addThinking(thinking)
           }
         }
         await fields.hub?.tick()
       } else if (ev.event === 'on_tool_start') {
-        const runId = ev.run_id ?? ''
+        const callId = ev.run_id ?? ''
         const name = ev.name ?? '工具'
         const toolInput = (ev.data as { input?: Record<string, unknown> } | undefined)?.input
         const argsSummary = argsSummaryOf(name, toolInput)
-        toolStart.set(runId, Date.now())
-        buffer.toolIndex.set(runId, buffer.tools.length)
-        buffer.tools.push({ name, argsSummary, latencyMs: null, status: 'running' })
-        sink?.startTool(runId, name, argsSummary)
+        toolStart.set(callId, Date.now())
+        buffer.toolIndex.set(callId, buffer.tools.length)
+        buffer.tools.push({ callId, name, argsSummary, status: 'running', latencyMs: null, resultSummary: null })
+        sink?.startTool(callId, name, labelOf(name), opOf(name), argsSummary)
         await fields.hub?.tick()
       } else if (ev.event === 'on_tool_end') {
-        const runId = ev.run_id ?? ''
-        const startedAt = toolStart.get(runId)
+        const callId = ev.run_id ?? ''
+        const startedAt = toolStart.get(callId)
         if (startedAt === undefined) continue
-        toolStart.delete(runId)
+        toolStart.delete(callId)
         const output = (ev.data as { output?: unknown } | undefined)?.output
-        const failed =
-          output instanceof Error || (typeof output === 'string' && /^(Error|ERROR:)/.test(output))
+        const outcome = toolOutcomeOf(output)
         const latencyMs = Date.now() - startedAt
-        const index = buffer.toolIndex.get(runId)
+        const index = buffer.toolIndex.get(callId)
         if (index !== undefined) {
-          buffer.tools[index] = { ...buffer.tools[index]!, latencyMs, status: failed ? 'err' : 'ok' }
-          buffer.toolIndex.delete(runId)
+          const prev = buffer.tools[index]!
+          buffer.tools[index] = {
+            ...prev,
+            status: outcome.ok ? 'ok' : 'err',
+            latencyMs,
+            resultSummary: outcome.summary,
+          }
+          buffer.toolIndex.delete(callId)
         }
-        sink?.endTool(runId, failed ? 'err' : 'ok', latencyMs)
+        sink?.endTool(callId, outcome.ok ? 'ok' : 'err', latencyMs)
         await fields.hub?.tick()
       }
     }

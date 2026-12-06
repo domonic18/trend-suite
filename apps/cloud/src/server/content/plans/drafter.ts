@@ -1,7 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import {
-  AGENT_EVENT_KIND,
+  AGENT_NOTE_KIND,
   buildOutlineFromSections,
   stripOutlineNumbering,
   type CourseOutlineView,
@@ -420,7 +420,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         await recordSystemEvent(
           courseId,
           'plan',
-          AGENT_EVENT_KIND.planDrafting,
+          AGENT_NOTE_KIND.planDrafting,
           '正在依据素材讲解要点代拟课程目录…',
           'info',
         )
@@ -457,7 +457,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
       await recordSystemEvent(
         courseId,
         'plan',
-        AGENT_EVENT_KIND.planDrafting,
+        AGENT_NOTE_KIND.planDrafting,
         '目录已定，正在生成课时、概念图与术语…',
         'info',
       )
@@ -673,7 +673,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
     await recordSystemEvent(
       courseId,
       'plan',
-      AGENT_EVENT_KIND.planDrafted,
+      AGENT_NOTE_KIND.planDrafted,
       '方案草案已生成，右栏可查看。可继续对话微调；通过门禁后系统会发出批准确认卡。',
       'ok',
       { wake: true },
@@ -688,7 +688,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
       await recordSystemEvent(
         courseId,
         'plan',
-        AGENT_EVENT_KIND.draftFailed,
+        AGENT_NOTE_KIND.draftFailed,
         `起草失败：${reason}。可以在对话里让 Agent 重新起草。`,
         'err',
         { wake: true },
@@ -698,7 +698,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
       await recordSystemEvent(
         courseId,
         'plan',
-        AGENT_EVENT_KIND.draftRetrying,
+        AGENT_NOTE_KIND.draftRetrying,
         `第 ${job.attempts} 次尝试失败：${reason}。正在重试…`,
         'info',
       )

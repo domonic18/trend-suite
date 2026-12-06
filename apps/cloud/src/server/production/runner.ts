@@ -1,19 +1,19 @@
 import 'server-only'
-import { AGENT_EVENT_KIND } from '@trend-suite/contracts'
-import { ensureCourseThread } from '@/server/agent-chat/repo'
+import { AGENT_EVENT_KIND, AGENT_NOTE_KIND } from '@trend-suite/contracts'
+import { ensureCourseThread, insertEvent, openRunStarts, recordSystemEvent } from '@/server/agent-chat/repo'
 import { executeSection, type SectionOutcome } from './engine'
 import { SectionLiveHub } from './live-hub'
-import { recordProgressEvent } from '@/server/agent-chat/progress'
 import { findSection, listSections, resetRunningSections } from './repo'
 import { MAX_SECTIONS_PARALLEL } from './limits'
 import * as jobs from '@/server/pipeline/jobs/repo'
 import type { PipelineJobRow } from '@/server/pipeline/jobs/repo'
 
 /**
- * production_run job 执行器（arch/05 §6 节级 Agent）：崩溃先重置孤儿 running 节
- * （整节重跑，产物按工具原子落库、覆盖写——不会产生半成品），节间并行
- * （上限 MAX_SECTIONS_PARALLEL）互不阻塞；一节挂起不影响他节。
- * complete 节天然跳过（只跑 status=pending）——重投即断点续跑。
+ * production_run job 执行器（arch/05 §6 节级 Agent + arch/08 §4.2）：崩溃先重置
+ * 孤儿 running 节并给失联节轮补写 run_ended{interrupted}（整节重跑，产物按工具
+ * 原子落库、覆盖写——不会产生半成品），节间并行（上限 MAX_SECTIONS_PARALLEL）
+ * 互不阻塞；一节挂起不影响他节。complete 节天然跳过（只跑 status=pending）——
+ * 重投即断点续跑。
  */
 
 export async function runProductionRun(job: PipelineJobRow): Promise<void> {
@@ -37,17 +37,21 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
     await jobs.completeJob(job.id)
     return
   }
-  // 本轮起点入对话流：教师在制作台一眼看到「这轮要产几节」。
-  await recordProgressEvent(courseId, 'production', {
-    kind: AGENT_EVENT_KIND.productionStarted,
-    detail: `本轮制作开始：${pending.length} 节待产，每节一次 Agent 自主完成全部产物。`,
-    level: 'info',
-  })
-  // 过程可见（arch/08 §6）：课程级 live hub 一轮一个——并行节各持 sink，hub 合并
+  // 过程可见（arch/08 §4.2）：课程级 live hub 一轮一个——并行节各持 sink，hub 合并
   // 写进生产行键；无线程（课程刚删等）hub 惰性，live 缺席不影响生产。
   const thread = await ensureCourseThread(courseId, 'production').catch(() => null)
+  if (thread) await reclaimStaleSectionRuns(thread.id)
+  // 本轮起点入对话流：教师在制作台一眼看到「这轮要产几节」。
+  await recordSystemEvent(
+    courseId,
+    'production',
+    AGENT_NOTE_KIND.productionStarted,
+    `本轮制作开始：${pending.length} 节待产，每节一次 Agent 自主完成全部产物。`,
+    'info',
+  )
   const hub = new SectionLiveHub()
   hub.bind(thread?.id ?? null)
+  hub.startHeartbeat()
   try {
     const outcomes = await mapPool(pending, MAX_SECTIONS_PARALLEL, (section) =>
       runProductionSection(job.id, courseId, section, hub, thread?.id ?? null),
@@ -66,30 +70,48 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
       await jobs.failJob({
         jobId: job.id,
         code: 'production_suspended',
-        message: `全部 ${suspended} 节挂起（复检三连拒或预算触线），请在看板重试`,
+        message: `全部 ${suspended} 节挂起（复检三连拒或预算触线），可在对话里重试`,
         retryable: false,
       })
-      await recordProgressEvent(courseId, 'production', {
-        kind: AGENT_EVENT_KIND.productionFailed,
-        detail: `本轮制作全部挂起：${suspended} 节失败，重试后可续跑。`,
-        level: 'err',
-      })
+      await recordSystemEvent(
+        courseId,
+        'production',
+        AGENT_NOTE_KIND.productionFailed,
+        `本轮制作全部挂起：${suspended} 节失败，重试后可续跑。`,
+        'err',
+      )
       return
     }
     await jobs.completeJob(job.id)
-    // 小结卡的计数与挂起节：extra 进事件（契约已声明），前端据此渲染每节重试入口。
-    const suspendedSectionIds = pending
-      .filter((_, index) => outcomes[index] === 'suspended')
-      .map((section) => section.section_id)
-    await recordProgressEvent(courseId, 'production', {
-      kind: AGENT_EVENT_KIND.productionCompleted,
-      detail: `本轮制作收尾：${completed}/${pending.length} 节完成${suspended > 0 ? `，${suspended} 节挂起待人工` : ''}。`,
-      level: suspended > 0 ? 'info' : 'ok',
-      extra: { completed, total: pending.length, suspendedSectionIds },
-    })
+    // 小结：挂起节各有 section_suspended 留痕（带 retryable，前端就地重试），
+    // 这里只报总账。
+    await recordSystemEvent(
+      courseId,
+      'production',
+      AGENT_NOTE_KIND.productionCompleted,
+      `本轮制作收尾：${completed}/${pending.length} 节完成${suspended > 0 ? `，${suspended} 节挂起待人工` : ''}。`,
+      suspended > 0 ? 'info' : 'ok',
+    )
   } finally {
-    // 整轮收口：清段清行（防重试路径漏摘；live 只是呈现，删不掉也有 TTL 兜底）。
+    // 整轮收口：清段清行停心跳（防重试路径漏摘；live 只是呈现，删不掉也有 TTL 兜底）。
     await hub.clear()
+  }
+}
+
+/**
+ * 崩溃重认领（section 车道，arch/08 §1 不变量 2）：给失联节轮补写
+ * run_ended{interrupted}——worker 崩溃 = 轮次没有收口，界面据此转「已中断」，
+ * 不存在心跳剧场。节本身已被 resetRunningSections 回 pending，本轮自动续跑。
+ */
+async function reclaimStaleSectionRuns(threadId: string): Promise<void> {
+  const stale = await openRunStarts(threadId, 'section').catch(() => [])
+  for (const row of stale) {
+    await insertEvent(
+      threadId,
+      AGENT_EVENT_KIND.runEnded,
+      { outcome: 'interrupted', summary: '这节制作因服务重启而中断，已自动续跑。' },
+      { runId: row.run_id },
+    ).catch(() => undefined)
   }
 }
 

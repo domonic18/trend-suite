@@ -22,8 +22,8 @@ import {
   findModelById,
   updateModel,
   type ModelRow,
-} from '@/server/models/repo'
-import { normalizeBaseUrl } from '@/server/models/service'
+} from './repo'
+import { normalizeBaseUrl } from './service'
 import {
   LlmError,
   failRun,
@@ -37,11 +37,12 @@ import {
   createAnthropicStreamParser,
   createOpenaiStreamParser,
   type StreamDelta,
-} from '@/server/production/stream-parse'
+} from './stream-parse'
 
 /**
- * 节级生产的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
+ * Agent 线的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
  * 我们的 HTTP 调用——密钥不出服务边界、逐次落 ai_runs/ai_usage_events。
+ * 方案期对话与节级生产共用同一通道（streaming 开关分流）。
  * deepagents 只见到一个会 bindTools 的 chat model；工具 schema 由 langchain 的
  * convertToOpenAITool 归一（zod v3/v4 皆收），双协议 wire 各自序列化。
  */
@@ -67,10 +68,9 @@ export type TrendChatModelFields = {
   /** 单次调用超时（ms）：产物越大的步越久——正文一步 1200~3000 字，120s 不够。 */
   timeoutMs?: number
   /**
-   * 是否走流式（arch/08 §3）：**默认关**。
-   *
-   * 只有 Agent 对话这条线要流式（正文分片、思考分片、工具调用进行中）。
-   * 节级生产要的是一次性 JSON 产物，开着流式只会多一层分片合并的故障面。
+   * 是否走流式（arch/08 §2）：方案期对话与节级生产都开——正文/思考分片、
+   * 工具调用进行中经 streamEvents 收口落 transcript 事件。默认关只留给
+   * 非对话线的一次性调用。
    */
   streaming?: boolean
   /** 测试注入：替换 fetch（协议往返单测不打真实网络）。 */

@@ -3,10 +3,10 @@ import {
   AGENT_BOUND_ACTION,
   type AgentBoundAction,
   AGENT_EVENT_KIND,
+  AGENT_NOTE_KIND,
   answerQuestionRequest,
   sendMessageRequest,
   type AgentLiveTurnView,
-  type AgentMessageView,
   type AgentPhase,
   type AnswerQuestionResponse,
   type PlanAckResponse,
@@ -17,37 +17,41 @@ import {
   agentStreamResponse,
 } from '@trend-suite/contracts'
 import { badRequest, conflict, notFound } from '@/server/lib/http'
-import { query, queryOne } from '@/server/lib/db'
-import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
 import { approvePlan, rejectPlanInternal } from '@/server/content/plans/service'
-import { resumeProductionInternal, retryProductionSectionInternal } from '@/server/production/service'
+import {
+  approveSectionInternal,
+  redoSectionInternal,
+  resumeProductionInternal,
+  retryProductionSectionInternal,
+} from '@/server/production/service'
+import { requireOwnedCourse } from '@/server/content/service'
 import { cancelJob, enqueueJob, findActiveJobByThread, requestCancel } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import {
+  askAnswered,
+  ensureOpenThread,
+  findEventById,
   findOpenThread,
   findThreadById,
-  hasBusyAgentJob,
-  ensureOpenThread,
-  insertMessage,
-  listMessagesFrom,
-  toMessageView,
-  unansweredQuestion,
-  writebackAnsweredIndex,
-  type AgentThreadRow,
+  hasOpenRun,
+  insertEvent,
+  latestUnansweredAsk,
+  listEventsFrom,
+  toEventView,
+  type AgentEventRow,
 } from './repo'
 import { notifyCourseActivity, waitForCourseActivity } from './activity'
 import { mergeLiveTurns, productionLiveKey, readLiveTurn } from './live'
 
 /**
- * 会话服务（arch/08 §4）：sendMessage / answerQuestion / stream。
+ * 会话服务（arch/08 §3）：sendMessage / answerQuestion / stream（SSE 与降级轮询）。
  * 写动作限做课人（producer 限本人课程，admin 兼具）；operator 只读 stream。
  * 红线：approve_plan 等确认类动作由答案处理器按教师所选选项确定性执行，
  * 不经模型（模型工具白名单里没有它们）。
  */
 
 /**
- * SSE 节奏：有在途轮次时 300ms、空闲 2.5s；心跳 15s；单连接最长 10 分钟。
- *
+ * SSE 节奏：有在途内容时 300ms、空闲 2.5s；心跳 15s；单连接最长 10 分钟。
  * 忙时也是 300ms（不是 1s）：进行中状态是在途轮次**头几秒**才出现（模型还没吐字），
  * 1s 的节奏会让「正在写」迟到一秒才上屏，流式感直接没了。
  */
@@ -55,6 +59,9 @@ const ACTIVE_TICK_MS = 300
 const IDLE_TICK_MS = 2_500
 const HEARTBEAT_MS = 15_000
 const MAX_LIFETIME_MS = 10 * 60_000
+
+/** 活性判据（arch/08 §2）：开轮 + live 行新鲜度 < 5s。 */
+const ALIVE_FRESH_MS = 5_000
 
 export async function sendMessage(
   actor: SessionUser,
@@ -65,12 +72,12 @@ export async function sendMessage(
   await requireOwnedCourse(actor, courseId)
   const body = sendMessageRequest.parse(input)
   const thread = await ensureOpenThread(actor.id, courseId, phase)
-  const row = await insertMessage(thread.id, 'user', { text: body.text })
+  const row = await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, { text: body.text })
   // 任务归属本线程：入队即点名，方案/制作两条线各跑各的。
   await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
-  // 叫醒该课程的 SSE 循环：不等满一拍，「在途」立刻上屏。
+  // 叫醒该课程的 SSE 循环：不等满一拍，消息立刻上屏。
   notifyCourseActivity(courseId)
-  return { message: rowView(row) }
+  return { event: toEventView(row) }
 }
 
 /**
@@ -84,6 +91,7 @@ export async function sendMessage(
  */
 export async function ackPlan(actor: SessionUser, courseId: string): Promise<PlanAckResponse> {
   await requireOwnedCourse(actor, courseId)
+  const { query } = await import('@/server/lib/db')
   await query(
     `UPDATE courses SET plan_ack_at = COALESCE(plan_ack_at, now()), updated_at = now() WHERE id = $1`,
     [courseId],
@@ -102,54 +110,55 @@ export async function answerQuestion(
 ): Promise<AnswerQuestionResponse> {
   await requireOwnedCourse(actor, courseId)
   const body = answerQuestionRequest.parse(input)
-  // 线程从消息本身解析（方案页与制作台共用回答端点），并校验归属课程。
-  const row = await queryOne<AgentMessageRowShape>(
-    `SELECT id, thread_id, seq, role, payload, ai_run_id, created_at
-     FROM agent_messages WHERE id = $1`,
-    [messageId],
-  )
-  if (!row || row.role !== 'question') {
+  // 线程从事件本身解析（方案页与制作台共用回答端点），并校验归属课程。
+  const ask = await findEventById(messageId)
+  if (!ask || ask.kind !== AGENT_EVENT_KIND.ask) {
     throw notFound('确认卡不存在')
   }
-  const thread = await findThreadById(row.thread_id)
+  const thread = await findThreadById(ask.thread_id)
   if (!thread || thread.course_id !== courseId || thread.status !== 'open') {
     throw notFound('确认卡不存在')
   }
-  const question = (row.payload as { question?: QuestionPayload }).question
-  if (!question) throw notFound('确认卡数据损坏')
-  if (question.answeredIndex !== null && question.answeredIndex !== undefined) {
-    throw conflict('该确认卡已回答')
-  }
-  const option = question.options?.[body.optionIndex]
+  const payload = ask.payload as { options?: BoundOption[]; source?: 'agent' | 'server' }
+  if (await askAnswered(thread.id, ask.id)) throw conflict('该确认卡已回答')
+  const option = payload.options?.[body.optionIndex]
   if (!option) throw badRequest('选项不存在')
 
-  // 双轨分流（arch/08 §4）：模型中断卡先验「仍是最新未答卡」——被后续提问/输入
+  // 双轨分流（arch/08 §2）：模型中断卡先验「仍是最新未答卡」——被后续提问/输入
   // 取代的卡不可补答（对应 interrupt 已按新输入 resume，409 防过期）。
-  const source = (row.payload as { source?: 'agent' | 'server' }).source ?? 'server'
-  if (source === 'agent') {
-    const latest = await unansweredQuestion(thread.id)
+  if (payload.source === 'agent') {
+    const latest = await latestUnansweredAsk(thread.id)
     if (latest?.id !== messageId) throw conflict('该提问已被后续提问取代')
   }
 
-  // 先原子抢占 answeredIndex（只允许一次），抢到才落 answer 行——并发双击在这里兜底。
-  const wrote = await writebackAnsweredIndex(messageId, body.optionIndex)
-  if (!wrote) throw conflict('该确认卡已回答')
-  const answer = await insertMessage(thread.id, 'answer', {
-    questionMessageId: messageId,
-    optionIndex: body.optionIndex,
-    label: option.label,
-    note: body.note?.trim() ? body.note.trim() : null,
-  })
+  // answer 恰好一次：先查后插，部分唯一索引兜底并发双击（撞唯一 → 409）。
+  let answer: AgentEventRow
+  try {
+    answer = await insertEvent(
+      thread.id,
+      AGENT_EVENT_KIND.answer,
+      {
+        askId: ask.id,
+        optionIndex: body.optionIndex,
+        label: option.label,
+        note: body.note?.trim() ? body.note.trim() : null,
+      },
+      { runId: ask.run_id },
+    )
+  } catch (err) {
+    if ((err as { code?: string }).code === '23505') throw conflict('该确认卡已回答')
+    throw err
+  }
 
   // server 卡：选项绑定的确定性动作由服务端直接执行，不经模型（红线）。
-  // 结果落 event 消息。agent 卡选项无动作，续跑交给引擎 Command(resume)。
-  if (source === 'server') {
-    await runBoundAction(actor, courseId, thread, option)
+  // agent 卡选项无动作，续跑交给引擎 Command(resume)。
+  if (payload.source !== 'agent') {
+    await runBoundAction(actor, courseId, thread.id, option)
   }
 
   await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
   notifyCourseActivity(courseId)
-  return { message: rowView(answer) }
+  return { event: toEventView(answer) }
 }
 
 type BoundOption = {
@@ -164,48 +173,51 @@ type BoundOption = {
 async function runBoundAction(
   actor: SessionUser,
   courseId: string,
-  thread: AgentThreadRow,
+  threadId: string,
   option: BoundOption,
 ): Promise<void> {
   const action = option.action
   if (!action) return
+  const note = (noteKind: typeof AGENT_NOTE_KIND[keyof typeof AGENT_NOTE_KIND], text: string, level: 'info' | 'ok' | 'err') =>
+    insertEvent(threadId, AGENT_EVENT_KIND.note, {
+      noteKind,
+      text,
+      level,
+      sectionId: option.sectionId ?? null,
+      sectionTitle: null,
+      retryable: false,
+    }).catch(() => undefined)
   try {
     if (action === AGENT_BOUND_ACTION.approvePlan) {
       await approvePlan(actor, courseId)
-      await insertMessage(thread.id, 'event', {
-        kind: AGENT_EVENT_KIND.planApproved,
-        detail: '方案已批准并锁定为基准版，制作已解锁（每节一次 Agent 自主完成全部产物）。',
-        level: 'ok',
-      })
+      await note(
+        AGENT_NOTE_KIND.planApproved,
+        '方案已批准并锁定为基准版，制作已解锁（每节一次 Agent 自主完成全部产物）。',
+        'ok',
+      )
     } else if (action === AGENT_BOUND_ACTION.revisePlan) {
-      const view = await rejectPlanInternal(courseId, '（教师通过确认卡选择打回修订）', actor.id)
-      await insertMessage(thread.id, 'event', {
-        kind: AGENT_EVENT_KIND.planRevisionStarted,
-        detail: `已打回当前草案，正在按意见重新起草（新版本 v${view.version}）。`,
-        level: 'info',
-      })
+      // 打回后的起草进度由 drafter 逐段回灌 note（plan_drafting → plan_drafted）。
+      await rejectPlanInternal(courseId, '（教师通过确认卡选择打回修订）', actor.id)
     } else if (action === AGENT_BOUND_ACTION.resumeProduction) {
-      // 停止确认卡的「改完继续制作」：内部变体自记 production_resumed 事件。
+      // 内部变体自记 production_resumed 事件。
       await resumeProductionInternal(courseId)
     } else if (action === AGENT_BOUND_ACTION.retrySection) {
-      // 停止确认卡的「放弃本节重做」：内部变体自记 section_retried 事件。
+      // 内部变体自记 section_retried 事件。
+      const sectionId = option.sectionId
+      if (!sectionId) throw new Error('确认卡没有绑定要重试的节')
+      await retryProductionSectionInternal(courseId, sectionId)
+    } else if (action === AGENT_BOUND_ACTION.approveSection) {
+      await approveSectionInternal(courseId, option.sectionId ?? '')
+    } else if (action === AGENT_BOUND_ACTION.redoSection) {
       const sectionId = option.sectionId
       if (!sectionId) throw new Error('确认卡没有绑定要重做的节')
-      await retryProductionSectionInternal(courseId, sectionId)
+      await redoSectionInternal(courseId, sectionId)
     } else {
-      await insertMessage(thread.id, 'event', {
-        kind: AGENT_EVENT_KIND.actionUnknown,
-        detail: `确认卡动作 ${String(action)} 未注册，已忽略。`,
-        level: 'err',
-      })
+      await note(AGENT_NOTE_KIND.actionUnknown, `确认卡动作 ${String(action)} 未注册，已忽略。`, 'err')
     }
   } catch (err) {
     // 门禁拦截等业务失败：失败原因回灌对话流（arch/08 §5.3）
-    await insertMessage(thread.id, 'event', {
-      kind: AGENT_EVENT_KIND.approvalBlocked,
-      detail: `动作未执行：${(err as Error).message}`,
-      level: 'err',
-    })
+    await note(AGENT_NOTE_KIND.approvalBlocked, `动作未执行：${(err as Error).message}`, 'err')
   }
 }
 
@@ -215,61 +227,66 @@ export async function stream(
   phase: AgentPhase,
   cursor: number,
 ): Promise<AgentStreamResponse> {
+  void phase
+  const { getCourseForUser } = await import('@/server/content/service')
   await getCourseForUser(actor, courseId)
   const thread = await findOpenThread(courseId)
   return snapshotOf(thread?.id ?? null, cursor)
 }
 
-/** 线程快照（增量消息 + 忙闲 + 待答卡 + 进行中轮次）——鉴权已在调用方完成。 */
+/** 线程快照（增量事件 + 活性 + 待答卡 + live 覆盖层）——鉴权已在调用方完成。 */
 async function snapshotOf(threadId: string | null, cursor: number): Promise<AgentStreamResponse> {
   if (!threadId) {
     return agentStreamResponse.parse({
-      messages: [],
+      events: [],
       cursor,
-      agentBusy: false,
-      pendingQuestionId: null,
+      alive: false,
+      pendingAskId: null,
       live: null,
     })
   }
-  // 双行合并（arch/08 §6）：方案期对话行 ∪ 生产行（节 Agent 写 `${threadId}#production`）。
+  // 双行合并（arch/08 §2）：方案期对话行 ∪ 生产行（节 Agent 写 `${threadId}#production`）。
   // 教师制作中提问时，Agent 回答与生产工具行同屏；两边都不在（无在途轮次）则为 null。
-  const [rows, busy, pending, chatLive, productionLive] = await Promise.all([
-    listMessagesFrom(threadId, cursor),
-    hasBusyAgentJob(threadId),
-    unansweredQuestion(threadId),
+  const [events, pending, chatLive, productionLive, openRun] = await Promise.all([
+    listEventsFrom(threadId, cursor),
+    latestUnansweredAsk(threadId),
     readLiveTurn(threadId),
     readLiveTurn(productionLiveKey(threadId)).catch(() => null),
+    hasOpenRun(threadId),
   ])
-  const nextCursor = rows.length > 0 ? Number(rows[rows.length - 1]!.seq) : cursor
+  const live = mergeLiveTurns(chatLive, productionLive)
+  // 活性如实（arch/08 §1 不变量 2）：开轮且 live 新鲜才算在跑——worker 崩溃
+  // = 事件停更 = 界面转「已中断」，不存在心跳剧场。
+  const alive = openRun && live !== null && Date.now() - Date.parse(live.updatedAt) < ALIVE_FRESH_MS
+  const nextCursor = events.length > 0 ? Number(events[events.length - 1]!.seq) : cursor
   return agentStreamResponse.parse({
-    messages: rows.map(rowView),
+    events: events.map(toEventView),
     cursor: nextCursor,
-    agentBusy: busy,
-    pendingQuestionId: pending?.id ?? null,
-    live: mergeLiveTurns(chatLive, productionLive),
+    alive,
+    pendingAskId: pending?.id ?? null,
+    live,
   })
 }
 
 /**
  * live 的变化签名（出帧判据用）：正文/思考的长度 + 每个工具的状态。
- *
  * 只比长度不够——工具从「进行中」变「完成」时长度不变，但那一帧必须发出去。
- * 也不必比全文：每 300ms 比一次几万个字符纯属浪费。
  */
 function liveSignature(live: AgentLiveTurnView | null): string {
   if (!live) return ''
-  const tools = live.tools.map((tool) => `${tool.name}:${tool.status ?? ''}`).join(',')
+  const tools = live.tools.map((tool) => `${tool.callId}:${tool.status}`).join(',')
   return `${live.text.length}:${live.thinking.length}:${tools}`
 }
 
 /** 读取权限校验（事件流在建立连接前调用一次——流内再抛错无法回传 HTTP 状态）。 */
 export async function assertChatReadable(actor: SessionUser, courseId: string): Promise<void> {
+  const { getCourseForUser } = await import('@/server/content/service')
   await getCourseForUser(actor, courseId)
 }
 
 /** SSE 事件流（arch/08 §3）：忙时 300ms tick、空闲 2.5s，消息或元态变化才出帧；
- *  ~15s 心跳；10 分钟主动收口由客户端重连。发消息/回答会立刻叫醒本课程的回环
- *  （否则要等满空闲一拍才看到「在途」）。鉴权由调用方在建流前完成。 */
+ *  ~15s 心跳；10 分钟主动收口由客户端重连。发消息/回答会立刻叫醒本课程的回环。
+ *  鉴权由调用方在建流前完成。 */
 export function agentEventsStream(
   courseId: string,
   /** 路径里的阶段只标识「哪个视图」；一课一线程后流按课程取，与阶段无关。 */
@@ -301,10 +318,10 @@ export function agentEventsStream(
         while (!closed && !signal.aborted && Date.now() - startedAt < MAX_LIFETIME_MS) {
           if (!threadId) threadId = (await findOpenThread(courseId))?.id ?? null
           const snap = await snapshotOf(threadId, cursor)
-          // live 必须进签名：进行中轮次只改 live，不改消息也不改忙闲——
-          // 签名里没有它，流式正文就永远发不出去（界面看着还是「Agent 正在工作…」）。
-          const signature = `${snap.cursor}|${snap.agentBusy}|${snap.pendingQuestionId ?? ''}|${liveSignature(snap.live)}`
-          if (snap.messages.length > 0) {
+          // live 与 alive 都必须进签名：进行中轮次只改 live，不改事件——
+          // 签名里没有它，流式正文就永远发不出去。
+          const signature = `${snap.cursor}|${snap.alive}|${snap.pendingAskId ?? ''}|${liveSignature(snap.live)}`
+          if (snap.events.length > 0) {
             cursor = snap.cursor
             lastSignature = signature
             controller.enqueue(encoder.encode(`id: ${cursor}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`))
@@ -319,7 +336,7 @@ export function agentEventsStream(
           }
           await waitForCourseActivity(
             courseId,
-            snap.live || snap.agentBusy ? ACTIVE_TICK_MS : IDLE_TICK_MS,
+            snap.live || snap.alive ? ACTIVE_TICK_MS : IDLE_TICK_MS,
           )
         }
       } catch {
@@ -332,13 +349,14 @@ export function agentEventsStream(
 
 /**
  * 停止在途的对话回复（arch/08 §3）：对课程的在途 agent_chat job 请求
- * 协作取消——running 的任务由引擎在轮边界安全中止并落 chat_stopped 事件；
- * 还在队列里的任务直接取消并代为落事件。没有在途任务时不动（幂等返回 stopped=false）。
+ * 协作取消——running 的任务由引擎在轮边界安全中止并落 run_ended{stopped}
+ * 与 chat_stopped 留痕；还在队列里的任务直接取消并代为落留痕。
+ * 没有在途任务时不动（幂等返回 stopped=false）。
  */
 export async function stopAgentRun(
   actor: SessionUser,
   courseId: string,
-  phase: AgentPhase,
+  _phase: AgentPhase,
 ): Promise<StopAgentRunResponse> {
   await requireOwnedCourse(actor, courseId)
   const thread = await findOpenThread(courseId)
@@ -351,34 +369,15 @@ export async function stopAgentRun(
     return { stopped: true }
   }
   // 队列态：取消任务（requestCancel 只对 running 生效）并代为落 chat_stopped
-  // 事件（引擎不会再跑）。
+  // 留痕（引擎不会再跑）。
   await cancelJob(job.id)
-  await insertMessage(thread.id, 'event', {
-    kind: AGENT_EVENT_KIND.chatStopped,
-    detail: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
+  await insertEvent(thread.id, AGENT_EVENT_KIND.note, {
+    noteKind: AGENT_NOTE_KIND.chatStopped,
+    text: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
     level: 'info',
-  })
+    sectionId: null,
+    sectionTitle: null,
+    retryable: false,
+  }).catch(() => undefined)
   return { stopped: true }
-}
-
-// ---------------------------------------------------------------- 内部形状
-
-type AgentMessageRowShape = {
-  id: string
-  thread_id: string
-  seq: string
-  role: AgentMessageView['role']
-  payload: Record<string, unknown>
-  ai_run_id: string | null
-  created_at: Date
-}
-
-type QuestionPayload = {
-  text?: string
-  options?: BoundOption[]
-  answeredIndex?: number | null
-}
-
-function rowView(row: AgentMessageRowShape): AgentMessageView {
-  return toMessageView(row)
 }

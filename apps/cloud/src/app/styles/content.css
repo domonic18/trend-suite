@@ -14,8 +14,12 @@
   --c-tint: #f8faff;
   --c-line-acc: #c7d7f5;
   --c-ink: #2b3550;
-  --c-pri: #2563eb;
-  --c-pri-deep: #1e4fd8;
+  /* 基色与呈现分离：深色覆写从基色派生提亮版（自定义属性不能自引用，
+     在 --c-pri 上直接 color-mix 会成环）。 */
+  --c-pri-base: #2563eb;
+  --c-pri-deep-base: #1e4fd8;
+  --c-pri: var(--c-pri-base);
+  --c-pri-deep: var(--c-pri-deep-base);
   --c-pri-soft: #eaf1ff;
   --p-pri: var(--c-pri);
   --p-pri-deep: var(--c-pri-deep);
@@ -23,8 +27,8 @@
 }
 
 .theme-scope.theme-indigo {
-  --c-pri: #4f46e5;
-  --c-pri-deep: #3730a3;
+  --c-pri-base: #4f46e5;
+  --c-pri-deep-base: #3730a3;
   --c-pri-soft: #e0e7ff;
   --c-line-acc: #c7d2fe;
   --c-tint: #f4f5ff;
@@ -33,8 +37,8 @@
 }
 
 .theme-scope.theme-cyan {
-  --c-pri: #0891b2;
-  --c-pri-deep: #155e75;
+  --c-pri-base: #0891b2;
+  --c-pri-deep-base: #155e75;
   --c-pri-soft: #d5f4fb;
   --c-line-acc: #a5e3f0;
   --c-tint: #f2fbfd;
@@ -43,8 +47,8 @@
 }
 
 .theme-scope.theme-violet {
-  --c-pri: #7c3aed;
-  --c-pri-deep: #5b21b6;
+  --c-pri-base: #7c3aed;
+  --c-pri-deep-base: #5b21b6;
   --c-pri-soft: #ede9fe;
   --c-line-acc: #d6c9f7;
   --c-tint: #f9f6ff;
@@ -53,8 +57,8 @@
 }
 
 .theme-scope.theme-amber {
-  --c-pri: #d97706;
-  --c-pri-deep: #b45309;
+  --c-pri-base: #d97706;
+  --c-pri-deep-base: #b45309;
   --c-pri-soft: #fdf0d5;
   --c-line-acc: #ecd3a0;
   --c-tint: #fdf9ef;
@@ -63,13 +67,28 @@
 }
 
 .theme-scope.theme-rose {
-  --c-pri: #e11d48;
-  --c-pri-deep: #be123c;
+  --c-pri-base: #e11d48;
+  --c-pri-deep-base: #be123c;
   --c-pri-soft: #ffe4ea;
   --c-line-acc: #f5c2cf;
   --c-tint: #fff5f7;
   --c-bg-soft: #fff8fa;
   --c-ink: #4f2434;
+}
+
+/* 深色工作台下的课件主题面：表面收敛到深面板族（--c-* 的深色版，选择器
+   特异性高于 .theme-scope.theme-*，六套课程主题一起生效），课程色经
+   color-mix 从基色提亮后只留在强调上。作用域内全部 --c-* 消费方（想一块 /
+   术语注 / 引言板 / 出处锚线 / 徽章底）自动跟随，浅色零改动。 */
+:root[data-wb-theme='dark'] .theme-scope {
+  --c-bg: #111318;
+  --c-bg-soft: #171a22;
+  --c-ink: var(--p-ink);
+  --c-pri: color-mix(in srgb, var(--c-pri-base) 55%, #e6e8ee);
+  --c-pri-deep: color-mix(in srgb, var(--c-pri-deep-base) 45%, #e6e8ee);
+  --c-pri-soft: color-mix(in srgb, var(--c-pri-base) 17%, transparent);
+  --c-tint: color-mix(in srgb, var(--c-pri-base) 9%, var(--c-bg));
+  --c-line-acc: color-mix(in srgb, var(--c-pri-base) 40%, transparent);
 }
 
 /* 色板（ThemePicker）：圆色点一排，选中带描边。 */
@@ -450,6 +469,26 @@
   background: var(--p-pri-soft);
   border-left: 3px solid var(--p-pri);
   color: var(--c-pri-deep, #1e3a8a);
+}
+
+/* 深色下警示块的墨色：浅色变体的深字（棕/绿/砖红）在深底上不可读，
+   换成各自的语义亮色；risk 的纸底也换 token。 */
+:root[data-wb-theme='dark'] .doc-warn.warn-risk {
+  background: var(--p-warn-soft);
+  border-left-color: var(--p-warn);
+  color: var(--p-warn);
+}
+
+:root[data-wb-theme='dark'] .doc-warn.warn-rule {
+  color: var(--p-acc);
+}
+
+:root[data-wb-theme='dark'] .doc-warn.warn-misuse {
+  color: var(--p-err);
+}
+
+:root[data-wb-theme='dark'] .doc-warn.warn-def {
+  color: var(--c-pri);
 }
 
 .doc-board {

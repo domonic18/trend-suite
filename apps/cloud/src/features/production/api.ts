@@ -1,17 +1,19 @@
 'use client'
 
 import {
-  productionBoardResponse,
+  productionWorkspaceResponse,
   syncQuotesResponse,
-  type ProductionBoardView,
+  type ProductionWorkspaceView,
   type SyncQuotesResponse,
 } from '@trend-suite/contracts'
 import { apiRequest } from '@/features/lib/http'
 
-/** 制作看板（节行：状态 + 产物计数 + job 态），生产活跃时 3 秒轮询。 */
-export async function getProductionBoard(courseId: string): Promise<ProductionBoardView> {
+/** 制作工作区（节行：状态 + 产物计数 + 节运行态 + 总体进度），生产活跃时 3 秒轮询。 */
+export async function getProductionWorkspace(
+  courseId: string,
+): Promise<ProductionWorkspaceView> {
   const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/production`)
-  return productionBoardResponse.parse(data).board
+  return productionWorkspaceResponse.parse(data).workspace
 }
 
 /**

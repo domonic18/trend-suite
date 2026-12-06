@@ -1,6 +1,6 @@
 import type {
+  AgentEventView,
   AgentLiveTurnView,
-  AgentMessageView,
   AgentPhase,
   AgentStreamResponse,
   AnswerQuestionResponse,
@@ -9,8 +9,11 @@ import type {
 import { splitSseFrames } from './sse'
 
 /**
- * 对话流控制器（arch/08 §3）：SSE 事件流主通道（fetch 流式读取 + 帧解析），
+ * 对话流控制器（arch/08 v9 §3）：SSE 事件流主通道（fetch 流式读取 + 帧解析），
  * 断流自动重连；连续失败 3 次永久降级轮询。
+ *
+ * transcript 单源：状态就是事件列表（events）+ 活性（服务端算 alive）+
+ * 待答卡（pendingAskId）+ live 覆盖层。界面由 fold(events) ⊕ live 推导。
  *
  * 与 React 解耦（useSyncExternalStore 适配）：并发逻辑——重连、游标、降级、
  * 卸载——是这块最容易出错的部分，放进纯 TS 才能单测；组件只订阅状态。
@@ -24,14 +27,16 @@ const SSE_MAX_FAILURES = 3
 const SSE_RETRY_MS = 1_500
 
 export type AgentStreamState = {
-  messages: AgentMessageView[]
-  agentBusy: boolean
-  pendingQuestionId: string | null
-  /** 本轮「进行中」的助手状态（正文/思考/工具调用）；无在途轮次时为 null。 */
+  events: AgentEventView[]
+  /** 活性（服务端算：run_started 无 run_ended 且事件新鲜度 < 5s）。 */
+  alive: boolean
+  /** 最新未答 ask 的 id；有值时界面渲染统一确认。 */
+  pendingAskId: string | null
+  /** 本轮「进行中」覆盖层（流式正文/思考/在途工具行）；无在途轮次时为 null。 */
   live: AgentLiveTurnView | null
   error: string | null
   degraded: boolean
-  /** 最新消息 seq——右栏以它作 refreshKey 联动重取。 */
+  /** 最新事件 seq——右栏以它作 refreshKey 联动重取。 */
   lastSeq: number
 }
 
@@ -47,7 +52,7 @@ export type AgentStreamApi = {
   send: (courseId: string, phase: AgentPhase, text: string) => Promise<SendMessageResponse>
   answer: (
     courseId: string,
-    messageId: string,
+    askId: string,
     optionIndex: number,
     note?: string,
   ) => Promise<AnswerQuestionResponse>
@@ -60,7 +65,7 @@ export type AgentStreamCore = {
   start: () => void
   dispose: () => void
   send: (text: string) => Promise<void>
-  answer: (messageId: string, optionIndex: number, note?: string) => Promise<void>
+  answer: (askId: string, optionIndex: number, note?: string) => Promise<void>
   stopRun: () => Promise<void>
 }
 
@@ -76,9 +81,9 @@ export function createAgentStreamCore(input: {
   const pollMs = input.timing?.pollMs ?? AGENT_POLL_MS
 
   let state: AgentStreamState = {
-    messages: [],
-    agentBusy: false,
-    pendingQuestionId: null,
+    events: [],
+    alive: false,
+    pendingAskId: null,
     live: null,
     error: null,
     degraded: false,
@@ -86,7 +91,7 @@ export function createAgentStreamCore(input: {
   }
   const listeners = new Set<() => void>()
   /**
-   * 增量游标：已消费到的消息 seq。两条通道带的是同一个值——
+   * 增量游标：已消费到的事件 seq。两条通道带的是同一个值——
    * 轮询用查询串 cursor，事件流用 Last-Event-ID 头。
    */
   let cursor = 0
@@ -101,34 +106,41 @@ export function createAgentStreamCore(input: {
     for (const listener of listeners) listener()
   }
 
-  /** 合并一次快照：去重按消息 id，排序按 seq；无变化不惊动订阅者。 */
+  /** 合并一次快照：去重按事件 id，排序按 seq；无变化不惊动订阅者。 */
   const applySnapshot = (data: AgentStreamResponse) => {
     if (data.cursor > cursor) cursor = data.cursor
-    const seen = new Set(state.messages.map((message) => message.id))
-    const fresh = data.messages.filter((message) => !seen.has(message.id))
-    // live 单独变化也要 emit：流式正文只改 live、不改消息——
-    // 这里若提前返回，界面就停在「Agent 正在工作…」不动了。
+    const seen = new Set(state.events.map((event) => event.id))
+    const fresh = data.events.filter((event) => !seen.has(event.id))
+    // live 单独变化也要 emit：流式正文只改 live、不改事件——
+    // 这里若提前返回，界面就停在「Working」不动了。
     const live = data.live ?? null
     const liveChanged = live !== state.live
     if (fresh.length === 0) {
       if (
-        data.agentBusy === state.agentBusy &&
-        data.pendingQuestionId === state.pendingQuestionId &&
+        data.alive === state.alive &&
+        data.pendingAskId === state.pendingAskId &&
         !liveChanged
       ) {
         return
       }
-      emit({ agentBusy: data.agentBusy, pendingQuestionId: data.pendingQuestionId, live })
+      emit({ alive: data.alive, pendingAskId: data.pendingAskId, live })
       return
     }
-    const messages = [...state.messages, ...fresh].sort((a, b) => a.seq - b.seq)
+    const events = [...state.events, ...fresh].sort((a, b) => a.seq - b.seq)
     emit({
-      messages,
-      agentBusy: data.agentBusy,
-      pendingQuestionId: data.pendingQuestionId,
+      events,
+      alive: data.alive,
+      pendingAskId: data.pendingAskId,
       live,
-      lastSeq: messages.reduce((max, message) => Math.max(max, message.seq), 0),
+      lastSeq: events.reduce((max, event) => Math.max(max, event.seq), 0),
     })
+  }
+
+  /** 本地追加一条事件（发送 / 回答的落库回显）；排序按 seq。 */
+  const appendEvent = (event: AgentEventView) => {
+    if (state.events.some((known) => known.id === event.id)) return
+    const events = [...state.events, event].sort((a, b) => a.seq - b.seq)
+    emit({ events, lastSeq: events.reduce((max, item) => Math.max(max, item.seq), 0) })
   }
 
   const pull = async () => {
@@ -169,7 +181,7 @@ export function createAgentStreamCore(input: {
           buffer = rest
           for (const frame of frames) {
             if (frame.id !== null) {
-              // 帧 id 与快照 cursor 同口径（消息 seq）：坏帧丢了也不至于重连倒退。
+              // 帧 id 与快照 cursor 同口径（事件 seq）：坏帧丢了也不至于重连倒退。
               const parsed = Number(frame.id)
               if (Number.isFinite(parsed) && parsed > cursor) cursor = parsed
             }
@@ -215,24 +227,14 @@ export function createAgentStreamCore(input: {
     },
     send: async (text) => {
       const data = await api.send(courseId, phase, text)
-      const messages = state.messages.some((message) => message.id === data.message.id)
-        ? state.messages
-        : [...state.messages, data.message]
-      emit({ messages })
+      appendEvent(data.event)
       await pull()
     },
-    answer: async (messageId, optionIndex, note) => {
-      const data = await api.answer(courseId, messageId, optionIndex, note)
-      // 本地先回写 answeredIndex（其它端靠 answer 消息到达后锁定）。
-      const patched = state.messages.map((message) =>
-        message.id === messageId && message.role === 'question'
-          ? { ...message, question: { ...message.question, answeredIndex: optionIndex } }
-          : message,
-      )
-      const messages = patched.some((message) => message.id === data.message.id)
-        ? patched
-        : [...patched, data.message]
-      emit({ messages, pendingQuestionId: null })
+    answer: async (askId, optionIndex, note) => {
+      const data = await api.answer(courseId, askId, optionIndex, note)
+      // 本地先落 answer 事件（回指锁卡），其它端靠事件到达后锁定。
+      appendEvent(data.event)
+      emit({ pendingAskId: null })
       await pull()
     },
     stopRun: async () => {

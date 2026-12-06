@@ -1,14 +1,18 @@
 import 'server-only'
-import { agentLimits, type AgentLiveTurnView, type AgentToolEventView } from '@trend-suite/contracts'
+import {
+  agentLimits,
+  type AgentLiveToolView,
+  type AgentLiveTurnView,
+  type AgentToolOp,
+} from '@trend-suite/contracts'
 import { query, queryOne } from '@/server/lib/db'
 
 /**
- * 「进行中」轮次的跨进程运输（arch/08 §3）。
- *
- * Agent 跑在队列 worker 里，SSE 端点在 web 进程——两者不共享内存。
- * worker 边跑边把本轮已产出的正文/思考/工具调用写进 `agent_live_turns`
- * 这一行（每线程一行累积态），web 每 300ms 读一次快照推给浏览器。
- * 轮次结束后 worker 删掉这一行，最终 assistant 消息落库即取代它。
+ * 「进行中」覆盖层的跨进程运输（arch/08 §2）：在途分片走 `agent_live_turns`
+ * 这一行——Agent 跑在队列 worker 里，SSE 端点在 web 进程，两者不共享内存。
+ * worker 边跑边把在途的正文/思考/工具行写进这一行（150ms 节流），web 每拍
+ * 读一次快照推给浏览器。轮次结束先写末帧再删行——durables 全在 agent_events，
+ * live 永远可丢弃可重建。
  *
  * 累积态而非增量日志：正文是累积值，前端整段替换即可，不必再引一个游标。
  */
@@ -16,13 +20,18 @@ import { query, queryOne } from '@/server/lib/db'
 /** 过期判定：worker 崩溃会留下脏行，超期未更新就不再呈现（当 null）。 */
 export const LIVE_TTL_MS = 30_000
 
+/** live 行的写心跳：长工具执行期间没有新分片，靠它让 updated_at 不过期（活性判据的另一半是事件边界）。 */
+export const LIVE_HEARTBEAT_MS = 2_000
+
+const LIVE_TOOLS_MAX = 20
+
 export type LiveTurnState = {
   /** 已产出的正文（累积）。 */
   text: string
   /** 已产出的思考过程（累积）。 */
   thinking: string
-  /** 已发起的工具调用（进行中为 'running'）。 */
-  tools: AgentToolEventView[]
+  /** 在途工具行（进行中为 'running'）。 */
+  tools: AgentLiveToolView[]
 }
 
 /** 写路径按契约上限裁剪：live 行要能被前端整段读出来，不能超上限。 */
@@ -33,9 +42,9 @@ function clip(value: string, max: number): string {
 function normalize(state: LiveTurnState): LiveTurnState {
   return {
     text: clip(state.text, agentLimits.assistantText),
-    thinking: clip(state.thinking, agentLimits.assistantThinking),
+    thinking: clip(state.thinking, agentLimits.thinkingText),
     // 保尾不保头：节级生产一轮几十次工具调用，最新的活动才值得看。
-    tools: state.tools.slice(-agentLimits.toolCount),
+    tools: state.tools.slice(-LIVE_TOOLS_MAX),
   }
 }
 
@@ -56,9 +65,10 @@ export function mergeLiveTurns(
   if (!b) return a
   const join = (x: string, y: string) => (x && y ? `${x}\n\n${y}` : x || y)
   return {
+    runId: a.runId ?? b.runId,
     text: join(a.text, b.text),
     thinking: join(a.thinking, b.thinking),
-    tools: [...a.tools, ...b.tools].slice(-agentLimits.toolCount),
+    tools: [...a.tools, ...b.tools].slice(-LIVE_TOOLS_MAX),
     updatedAt: a.updatedAt > b.updatedAt ? a.updatedAt : b.updatedAt,
   }
 }
@@ -83,7 +93,7 @@ export async function readLiveTurn(threadId: string): Promise<AgentLiveTurnView 
   const row = await queryOne<{
     text: string
     thinking: string
-    tools: AgentToolEventView[]
+    tools: AgentLiveToolView[]
     updated_at: Date
   }>(
     `SELECT text, thinking, tools, updated_at FROM agent_live_turns WHERE thread_id = $1`,
@@ -93,6 +103,7 @@ export async function readLiveTurn(threadId: string): Promise<AgentLiveTurnView 
   const updatedAt = row.updated_at instanceof Date ? row.updated_at : new Date(row.updated_at)
   if (Date.now() - updatedAt.getTime() > LIVE_TTL_MS) return null
   return {
+    runId: null,
     text: row.text ?? '',
     thinking: row.thinking ?? '',
     tools: Array.isArray(row.tools) ? row.tools : [],
@@ -100,7 +111,7 @@ export async function readLiveTurn(threadId: string): Promise<AgentLiveTurnView 
   }
 }
 
-/** 轮次收口：删掉进行中状态（最终 assistant 消息已落库，它取代这一行）。 */
+/** 轮次收口：删掉进行中状态（最终事件已落库，durables 取代这一行）。 */
 export async function clearLiveTurn(threadId: string): Promise<void> {
   await query(`DELETE FROM agent_live_turns WHERE thread_id = $1`, [threadId])
 }
@@ -108,8 +119,9 @@ export async function clearLiveTurn(threadId: string): Promise<void> {
 // ---------------------------------------------------------------- 累积态发布器
 
 /**
- * 轮次内的累积态发布器：引擎边收流事件边攒正文/思考/工具调用，
- * 按节流节奏写进 live 行。
+ * 轮次内的累积态发布器：引擎边收流事件边攒正文/思考/工具行，
+ * 按节流节奏写进 live 行；open 期间每 LIVE_HEARTBEAT_MS 强制写一次——
+ * 长工具执行（行情读回等）期间没有新分片，不补这一下活性判据会误判「已中断」。
  *
  * 节流而不是每片都写：一次模型回复能出上千片，逐片写库会把 worker 的
  * 连接池打满。150ms 一拍足够让界面看着在动。
@@ -121,11 +133,21 @@ export class LiveTurnPublisher {
   private lastFlush = 0
   private dirty = false
   private closed = false
+  private heartbeat: NodeJS.Timeout | null = null
 
   constructor(
     private readonly threadId: string,
     private readonly flushMs = 150,
   ) {}
+
+  /** 开启写心跳（轮次起跑时调；收口时随 close 停）。 */
+  startHeartbeat(): void {
+    if (this.heartbeat) return
+    this.heartbeat = setInterval(() => {
+      void this.touch()
+    }, LIVE_HEARTBEAT_MS)
+    this.heartbeat.unref()
+  }
 
   /** 本轮已产出的正文（累积）。 */
   get text(): string {
@@ -150,20 +172,27 @@ export class LiveTurnPublisher {
   }
 
   /** 工具已发起、结果未回。 */
-  startTool(runId: string, name: string, argsSummary: string): void {
+  startTool(
+    callId: string,
+    name: string,
+    label: string,
+    op: AgentToolOp,
+    argsSummary: string,
+    sectionTitle: string | null = null,
+  ): void {
     const index = this.state.tools.length
-    this.toolIndexes.set(runId, index)
-    this.state.tools.push({ name, argsSummary, latencyMs: null, status: 'running' })
+    this.toolIndexes.set(callId, index)
+    this.state.tools.push({ callId, name, label, op, argsSummary, status: 'running', durationMs: null, sectionTitle })
     this.dirty = true
   }
 
   /** 工具收口：补上耗时与状态。 */
-  endTool(runId: string, status: 'ok' | 'err', latencyMs: number): void {
-    const index = this.toolIndexes.get(runId)
+  endTool(callId: string, status: 'ok' | 'err', durationMs: number): void {
+    const index = this.toolIndexes.get(callId)
     if (index === undefined) return
     const tool = this.state.tools[index]
     if (!tool) return
-    this.state.tools[index] = { ...tool, latencyMs, status }
+    this.state.tools[index] = { ...tool, durationMs, status }
     this.dirty = true
   }
 
@@ -179,6 +208,17 @@ export class LiveTurnPublisher {
     if (!this.dirty || this.closed) return
     this.dirty = false
     this.lastFlush = Date.now()
+    await this.write()
+  }
+
+  /** 心跳写：内容没变也写（只刷 updated_at）。 */
+  private async touch(): Promise<void> {
+    if (this.closed) return
+    this.lastFlush = Date.now()
+    await this.write()
+  }
+
+  private async write(): Promise<void> {
     try {
       await writeLiveTurn(this.threadId, this.state)
     } catch {
@@ -186,12 +226,15 @@ export class LiveTurnPublisher {
     }
   }
 
-  /** 轮次收口：先补最后一次写，再删行（最终 assistant 消息已落库，取代它）。 */
+  /** 轮次收口：先补最后一次写，再删行（最终事件已落库，取代它）。 */
   async close(): Promise<void> {
     if (this.closed) return
     await this.flush()
     this.closed = true
+    if (this.heartbeat) {
+      clearInterval(this.heartbeat)
+      this.heartbeat = null
+    }
     await clearLiveTurn(this.threadId).catch(() => undefined)
   }
 }
-

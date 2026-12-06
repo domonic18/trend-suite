@@ -1,7 +1,14 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { friendlyModelError, type AgentMessageView, type MediaAssetView, type PlanResponse, type TweakPlanRequest } from '@trend-suite/contracts'
+import {
+  AGENT_NOTE_KIND,
+  friendlyModelError,
+  type AgentEventView,
+  type MediaAssetView,
+  type PlanResponse,
+  type TweakPlanRequest,
+} from '@trend-suite/contracts'
 import { ArrowLeft, ListTree, RefreshCw, Sparkles, Video } from 'lucide-react'
 import Link from 'next/link'
 import { routes } from '@/lib/routes'
@@ -43,18 +50,25 @@ const AssetPickerDialog = dynamic(
   { ssr: false },
 )
 
-/** 最后一条消息是否为轮次失败事件（是则给教师看归一后的原因，剥掉对话流的包裹句）。 */
-function lastRunFailedOf(messages: AgentMessageView[] | null): string | null {
-  if (!messages || messages.length === 0) return null
-  const last = messages[messages.length - 1]!
-  if (last.role !== 'event') return null
-  if ((last as { kind?: string }).kind !== 'run_failed') return null
-  const detail = (last as { detail?: string | null }).detail
-  if (!detail || detail.length === 0) return friendlyModelError('')
-  const wrapped = /^本轮回复失败：(.+?)。你可以重发消息再试。?$/.exec(detail)
-  const inner = wrapped ? wrapped[1]! : detail
-  // 存量旧事件的 detail 是原始上游报错（含 JSON）——展示侧同样归一。
-  return /模型额度|密钥|配置|超时|连接失败|模型调用失败/.test(inner) ? inner : friendlyModelError(inner)
+/**
+ * 最后一条事件是否为轮次失败（是则给教师看归一后的原因）：
+ * run_ended{failed|suspended|interrupted} 取 summary；其后的 run_failed
+ * 留痕（note）才是最后一条时，剥掉对话流的包裹句只留原因。
+ */
+function lastRunFailedOf(events: AgentEventView[] | null): string | null {
+  if (!events || events.length === 0) return null
+  const last = events[events.length - 1]!
+  if (last.kind === 'run_ended') {
+    if (last.outcome === 'failed' || last.outcome === 'suspended' || last.outcome === 'interrupted') {
+      return last.summary ?? friendlyModelError('')
+    }
+    return null
+  }
+  if (last.kind === 'note' && last.noteKind === AGENT_NOTE_KIND.runFailed) {
+    const wrapped = /^本轮回复失败：(.+?)。你可以重发消息再试。?$/.exec(last.text)
+    return wrapped?.[1] ?? last.text
+  }
+  return null
 }
 
 export function OutlineStage({
@@ -94,10 +108,10 @@ export function OutlineStage({
       setData(planData)
       setError(null)
       setAgent({
-        busy: threadData?.agentBusy ?? false,
-        // 只认「最后一条消息就是失败事件」：之后有新对话（教师重试、Agent 回复）
+        busy: threadData?.alive ?? false,
+        // 只认「最后一条事件就是失败收口」：之后有新对话（教师重试、Agent 回复）
         // 就不再当失败态——否则旧失败会一直压着空态。
-        lastRunFailed: lastRunFailedOf(threadData?.messages ?? null),
+        lastRunFailed: lastRunFailedOf(threadData?.events ?? null),
       })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '大纲加载失败')
@@ -151,7 +165,7 @@ export function OutlineStage({
    */
   async function sendDraftIntent(text: string): Promise<void> {
     await sendAgentMessage(courseId, 'plan', text)
-    setAgent((prev) => ({ busy: true, lastRunFailed: null }))
+    setAgent({ busy: true, lastRunFailed: null })
     void refresh()
   }
 
