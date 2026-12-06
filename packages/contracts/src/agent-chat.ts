@@ -415,7 +415,7 @@ export type SendMessageRequest = z.infer<typeof sendMessageRequest>
  */
 const MODEL_ERROR_PATTERNS: { re: RegExp; text: string }[] = [
   {
-    re: /429|配额|用量上限|额度|quota|rate.?limit|token ?plan|积分|insufficient/i,
+    re: /429|配额|用量上限|额度|quota|rate.?limit|token ?plan|积分|insufficient|预算|budget/i,
     text: '模型额度已用尽——请联系运营补充额度或更换模型',
   },
   {
