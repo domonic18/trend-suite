@@ -1,6 +1,6 @@
 import 'server-only'
 import {
-  AGENT_EVENT_KIND,
+  AGENT_NOTE_KIND,
   type PlanCoverageView,
   type PlanJobView,
   type PlanMaterialView,
@@ -428,7 +428,7 @@ export async function tweakPlanInternal(
   await recordSystemEvent(
     courseId,
     'plan',
-    AGENT_EVENT_KIND.planTweaked,
+    AGENT_NOTE_KIND.planTweaked,
     `${describeTweak(contentOf(active), op)}（当前版本 v${version}）`,
     'info',
   )

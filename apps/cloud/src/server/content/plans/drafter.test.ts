@@ -9,7 +9,8 @@ import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { insertAsset } from '@/server/pipeline/repo'
 import { runWorkerOnce } from '@/server/pipeline/jobs/worker'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
-import { ensureOpenThread, insertMessage, listMessagesFrom } from '@/server/agent-chat/repo'
+import { AGENT_EVENT_KIND } from '@trend-suite/contracts'
+import { ensureOpenThread, insertEvent, listEventsFrom } from '@/server/agent-chat/repo'
 import { approvePlan, savePlanInputInternal } from './service'
 import * as repo from './repo'
 
@@ -226,7 +227,7 @@ test('起草完成回灌对话流并唤醒 Agent：事件落线程，agent_chat 
   // 方案期 Agent 线程：教师先跟 Agent 对话，Agent 触发起草。
   // 教师的那句话是唤醒的前提——空壳线程叫醒 Agent 只会得到一句无来由的回复。
   const thread = await ensureOpenThread(teacher.id, course.id, 'plan')
-  await insertMessage(thread.id, 'user', { text: '帮我按这段素材起草一版方案' })
+  await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, { text: '帮我按这段素材起草一版方案' })
 
   const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
@@ -244,9 +245,10 @@ test('起草完成回灌对话流并唤醒 Agent：事件落线程，agent_chat 
     restore()
   }
 
-  const messages = await listMessagesFrom(thread.id, 0)
-  const events = messages.filter((row) => row.role === 'event')
-  const kinds = events.map((row) => (row.payload as { kind?: string }).kind)
+  const rows = await listEventsFrom(thread.id, 0)
+  const kinds = rows
+    .filter((row) => row.kind === AGENT_EVENT_KIND.note)
+    .map((row) => (row.payload as { noteKind?: string }).noteKind)
   assert.ok(kinds.includes('plan_drafting'), `起草进度应回灌到对话流：${kinds.join(',')}`)
   assert.ok(kinds.includes('plan_drafted'), `起草完成应回灌到对话流：${kinds.join(',')}`)
 

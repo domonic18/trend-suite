@@ -1,33 +1,41 @@
 import 'server-only'
-import type { AgentToolEventView } from '@trend-suite/contracts'
-import { clearLiveTurn, productionLiveKey, writeLiveTurn, type LiveTurnState } from '@/server/agent-chat/live'
+import { type AgentLiveToolView, type AgentToolOp } from '@trend-suite/contracts'
+import {
+  clearLiveTurn,
+  LIVE_HEARTBEAT_MS,
+  productionLiveKey,
+  writeLiveTurn,
+  type LiveTurnState,
+} from '@/server/agent-chat/live'
 
 /**
- * 并行节的「进行中」合并发布（arch/08 §3 + §6）。
+ * 并行节的「进行中」合并发布（arch/08 §2 + §4.2）。
  *
  * agent_live_turns 每线程一行，而节间并行最多 3 节同跑——不能让三节互踩一行。
  * 生产期的 live 写独立行键 `${threadId}#production`，hub 把各节分段合并成一行：
- * 正文/思考按节分段（段首【节名】），工具行按节拼接（argsSummary 前缀节名）。
+ * 正文/思考按节分段（段首【节名】），工具行自带 sectionTitle 字段（行上分辨归属）。
  * 方案期对话的 LiveTurnPublisher 仍写自己的行；SSE 快照把两行合并推给浏览器——
  * 教师制作中提问时，Agent 的回答与生产工具行同屏。
  *
  * 单 worker 进程内每轮 job 一个 hub（mapPool 串行取节，单写者无竞态）；
  * live 只是呈现、不参与业务判定，写失败静默（下一拍会再写）。
+ * 心跳：open 期间每 LIVE_HEARTBEAT_MS 强制写一次——行情读回等长工具执行期间
+ * 没有新分片，不补这一下活性判据会误判「已中断」。
  */
 
 type Segment = {
   title: string
   text: string
   thinking: string
-  tools: AgentToolEventView[]
+  tools: AgentLiveToolView[]
 }
 
 /** 单节的 live 子流：引擎在 streamEvents 循环里喂它，hub 负责合并与节流落库。 */
 export type SectionLiveSink = {
   addText(chunk: string): void
   addThinking(chunk: string): void
-  startTool(runId: string, name: string, argsSummary: string): void
-  endTool(runId: string, status: 'ok' | 'err', latencyMs: number): void
+  startTool(callId: string, name: string, label: string, op: AgentToolOp, argsSummary: string): void
+  endTool(callId: string, status: 'ok' | 'err', latencyMs: number): void
 }
 
 export class SectionLiveHub {
@@ -37,10 +45,20 @@ export class SectionLiveHub {
   private threadId: string | null = null
   private lastFlush = 0
   private dirty = false
+  private heartbeat: NodeJS.Timeout | null = null
 
   /** 绑定课程线程（无 open 线程时 hub 保持惰性——live 缺席不影响任何业务）。 */
   bind(threadId: string | null): void {
     this.threadId = threadId
+  }
+
+  /** 开启写心跳（runner 整轮起跑时调；clear 时停）。 */
+  startHeartbeat(): void {
+    if (this.heartbeat) return
+    this.heartbeat = setInterval(() => {
+      void this.touch()
+    }, LIVE_HEARTBEAT_MS)
+    this.heartbeat.unref()
   }
 
   sink(sectionId: string, title: string): SectionLiveSink {
@@ -62,24 +80,27 @@ export class SectionLiveHub {
         current.thinking += chunk
         this.dirty = true
       },
-      startTool: (runId: string, name: string, argsSummary: string) => {
-        const row: AgentToolEventView = {
+      startTool: (callId: string, name: string, label: string, op: AgentToolOp, argsSummary: string) => {
+        this.toolIndex.set(callId, { sectionId, index: current.tools.length })
+        current.tools.push({
+          callId,
           name,
-          // 教师视角的「参数」其实是节：并行节的工具行靠前缀分辨归属。
-          argsSummary: argsSummary ? `${title} · ${argsSummary}` : title,
-          latencyMs: null,
+          label,
+          op,
+          argsSummary: argsSummary || null,
           status: 'running',
-        }
-        this.toolIndex.set(runId, { sectionId, index: current.tools.length })
-        current.tools.push(row)
+          durationMs: null,
+          sectionTitle: title,
+        })
         this.dirty = true
       },
-      endTool: (runId: string, status: 'ok' | 'err', latencyMs: number) => {
-        const loc = this.toolIndex.get(runId)
+      endTool: (callId: string, status: 'ok' | 'err', latencyMs: number) => {
+        const loc = this.toolIndex.get(callId)
         if (!loc) return
+        this.toolIndex.delete(callId)
         const target = this.segments.get(loc.sectionId)?.tools[loc.index]
         if (!target) return
-        this.segments.get(loc.sectionId)!.tools[loc.index] = { ...target, latencyMs, status }
+        this.segments.get(loc.sectionId)!.tools[loc.index] = { ...target, durationMs: latencyMs, status }
         this.dirty = true
       },
     }
@@ -95,11 +116,15 @@ export class SectionLiveHub {
     }
   }
 
-  /** 整轮收口（runner finally）：清段清行，防重试路径漏摘。 */
+  /** 整轮收口（runner finally）：清段清行停心跳，防重试路径漏摘。 */
   async clear(): Promise<void> {
     this.segments.clear()
     this.toolIndex.clear()
     this.dirty = false
+    if (this.heartbeat) {
+      clearInterval(this.heartbeat)
+      this.heartbeat = null
+    }
     if (this.threadId) {
       await clearLiveTurn(productionLiveKey(this.threadId)).catch(() => undefined)
     }
@@ -114,11 +139,20 @@ export class SectionLiveHub {
 
   /** 强制写一次（迭代持久化前后用：让前端先看到最新分段）。 */
   async flush(): Promise<void> {
-    if (!this.dirty || !this.threadId || this.segments.size === 0) {
-      this.dirty = false
-      return
-    }
+    if (!this.dirty) return
     this.dirty = false
+    await this.write()
+  }
+
+  /** 心跳写：内容没变也写（只刷 updated_at）；没有活动节时不写。 */
+  private async touch(): Promise<void> {
+    if (this.segments.size === 0) return
+    this.lastFlush = Date.now()
+    await this.write()
+  }
+
+  private async write(): Promise<void> {
+    if (!this.threadId || this.segments.size === 0) return
     this.lastFlush = Date.now()
     const parts = [...this.segments.values()]
     const state: LiveTurnState = {
@@ -133,6 +167,7 @@ export class SectionLiveHub {
       tools: parts.flatMap((part) => part.tools),
     }
     try {
+      // 契约上限裁剪在 writeLiveTurn 的 normalize 里做（单一执行点）。
       await writeLiveTurn(productionLiveKey(this.threadId), state)
     } catch {
       // 写失败不拖垮生产：下一拍会再写。

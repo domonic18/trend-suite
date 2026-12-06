@@ -5,9 +5,10 @@ import { planTools } from './tools-plan'
 import { productionTools } from './tools-production'
 
 /**
- * 工具白名单（arch/08 §4、§4.1 工作流唯一性）：
- * 课程生产的动作只有一个入口——对话流；模型工具白名单就是这条链路的边界。
- * 批准类动作（approve_plan）不在任何白名单里（红线：确认类动作不经 LLM 执行）。
+ * 工具白名单（arch/08 v9 §4.3）：课程生产的动作只有一个入口——对话流；模型工具
+ * 白名单就是这条链路的边界。确认类动作（approve_plan / approve_section）不在任何
+ * 白名单里（红线：确认类动作不经 LLM 执行）。production 期不配 todo_write——
+ * 执行计划由引擎托管（plan 事件前置，不经模型）。
  */
 
 const thread: AgentThreadRow = {
@@ -20,12 +21,14 @@ const thread: AgentThreadRow = {
   updated_at: new Date(),
 }
 
+const scope = { runId: null }
+
 function names(tools: { name: string }[]): string[] {
   return tools.map((tool) => tool.name)
 }
 
 test('方案阶段白名单：起草 / 微调 / 提问 / 清单，批准不在其中', () => {
-  const toolNames = names(planTools(thread) as { name: string }[])
+  const toolNames = names(planTools(thread, scope) as { name: string }[])
   assert.deepEqual(toolNames, [
     'get_plan',
     'get_materials',
@@ -38,14 +41,15 @@ test('方案阶段白名单：起草 / 微调 / 提问 / 清单，批准不在�
   assert.ok(!toolNames.includes('approve_plan'), '批准不经模型执行')
 })
 
-test('制作阶段白名单：看板 / 停止 / 继续 / 重试 / 提问 / 清单', () => {
-  const toolNames = names(productionTools(thread) as { name: string }[])
+test('制作阶段白名单：进度 / 停止 / 继续 / 重试 / 提问——无 todo_write（清单引擎托管）', () => {
+  const toolNames = names(productionTools(thread, scope) as { name: string }[])
   assert.deepEqual(toolNames, [
     'get_production_status',
     'stop_production',
     'resume_production',
     'retry_section',
     'ask_question',
-    'todo_write',
   ])
+  assert.ok(!toolNames.includes('todo_write'), 'production 期执行计划由引擎托管')
+  assert.ok(!toolNames.includes('approve_section'), '节审阅不经模型执行')
 })

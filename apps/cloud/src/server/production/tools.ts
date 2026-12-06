@@ -17,8 +17,8 @@ import { isCancelRequested } from '@/server/pipeline/jobs/repo'
 import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
-import { completeSectionRun, sectionProductCounts, type SectionRow } from './repo'
-import type { SectionTodoTracker } from './todo'
+import { completeSectionRun, findSection, sectionProductCounts, type SectionRow } from './repo'
+import type { SectionPlanTracker } from './section-plan'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
@@ -36,17 +36,17 @@ export class SectionRunContext {
   readonly courseId: string
   readonly sectionId: string
   readonly jobId: string
-  /** 制作清单托管（arch/08 §6）：引擎在无课程线程时为 null，工具状态流转缺席。 */
-  readonly todo: SectionTodoTracker | null
+  /** 制作清单托管（arch/08 §4.2）：引擎在无课程线程时为 null，清单状态流转缺席。 */
+  readonly plan: SectionPlanTracker | null
   private rejects = new Map<string, number>()
   /** FATAL 后由 runSectionAgent 读取：节挂起原因。 */
   fatalReason: string | null = null
 
-  constructor(fields: { section: SectionRow; jobId: string; todo?: SectionTodoTracker }) {
+  constructor(fields: { section: SectionRow; jobId: string; plan?: SectionPlanTracker }) {
     this.courseId = fields.section.course_id
     this.sectionId = fields.section.section_id
     this.jobId = fields.jobId
-    this.todo = fields.todo ?? null
+    this.plan = fields.plan ?? null
   }
 
   /** 取消请求是否已下达（每个工具入口检查一次）。 */
@@ -183,7 +183,7 @@ async function recheckSectionDraft(
 async function missingProducts(courseId: string, sectionId: string): Promise<string | null> {
   const [counts, section] = await Promise.all([
     sectionProductCounts(courseId, sectionId),
-    import('./repo').then((m) => m.findSection(courseId, sectionId)),
+    findSection(courseId, sectionId),
   ])
   const missing: string[] = []
   if (counts.caseStocks < 2) missing.push('案例股不足 2 只')
@@ -209,10 +209,12 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       schema: z.object({ product: schema }) as never,
       func: async (input: { product?: unknown }) => {
         if (await ctx.cancelled()) return CANCELED
-        await ctx.todo?.start(name)
+        await ctx.plan?.start(name)
         try {
           const result = await run(input.product)
-          await ctx.todo?.done(name)
+          // SKIPPED 是降级不是完成（行情源不可用无回放课件）：清单翻 skipped 而不是 done。
+          if (/^SKIPPED:/.test(result)) await ctx.plan?.skip(name)
+          else await ctx.plan?.done(name)
           ctx.accept(name)
           return result
         } catch (err) {

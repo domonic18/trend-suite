@@ -3,23 +3,24 @@ import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
 import { AGENT_TOOL } from '@trend-suite/contracts'
 import {
-  getProductionBoardInternal,
+  getProductionWorkspaceInternal,
   resumeProductionInternal,
   retryProductionSectionInternal,
   stopProductionInternal,
 } from '@/server/production/service'
+import { findJobByCourse } from '@/server/pipeline/jobs/repo'
+import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { type AgentThreadRow } from './repo'
-import { askQuestionTool, todoWriteTool } from './tools-shared'
+import { askQuestionTool, type TurnScope } from './tools-shared'
 
 /**
- * 制作阶段的工具白名单（arch/08 §4）：get_production_status / stop_production /
- * resume_production / retry_section / ask_question / todo_write。
- * 「批准方案」等确认类动作不在本阶段也不在任何白名单（红线）。
+ * 制作阶段的工具白名单（arch/08 §4.3）：get_production_status / stop_production /
+ * resume_production / retry_section / ask_question。production 期不配 todo_write——
+ * 执行计划由引擎托管（plan 事件前置，不经模型）。
+ * 「批准方案」等确认类动作不在任何白名单（红线）。
  *
  * 所有工具都在线程授权语境下运行（sendMessage/answer 时已校验属主与角色），
  * 因此底层复用 production service 的 internal 变体，不再重复权限校验。
- * 行情同步不设对话工具：节内 write_case_stocks 落库后自动同步，右栏 K 线页签
- * 直连入口另行留痕——重置行情步的旧 resync_quotes 链已随九步一并删除。
  */
 
 function text(args: unknown): string {
@@ -36,44 +37,32 @@ async function guard(fn: () => Promise<string>): Promise<string> {
   }
 }
 
-type BoardSection = {
-  sectionId: string
-  title: string
-  status: string
-  runStatus: string | null
-  runLastError: string | null
-  counts: { caseStocks: number; figures: number; widgets: number; replayWidgets: number; bodyChars: number }
-}
-
-export function productionTools(thread: AgentThreadRow) {
+export function productionTools(thread: AgentThreadRow, scope: TurnScope) {
   const courseId = thread.course_id
 
   const getStatus = new DynamicStructuredTool({
     name: AGENT_TOOL.getProductionStatus,
     description:
-      '读取制作看板：每节的状态与产物计数（案例股/图示/课件/回放课件/正文字数，含挂起原因）、制作 job 状态、当前停止点。',
+      '读取制作工作区：总体进度（完成/总节数）、每节的状态与产物计数（案例股/图示/课件/回放课件/正文字数，含挂起原因）、制作 job 状态。',
     schema: z.object({}) as never,
     func: async () =>
       guard(async () => {
-        const board = await getProductionBoardInternal(courseId)
+        const [workspace, job] = await Promise.all([
+          getProductionWorkspaceInternal(courseId),
+          findJobByCourse({ courseId, kind: JOB_KIND.productionRun }),
+        ])
         return text({
-          job: board.job
-            ? { status: board.job.status, error: board.job.errorMessage ?? board.job.errorCode }
-            : null,
-          stopped: board.stop
-            ? { sectionTitle: board.stop.sectionTitle }
-            : null,
-          sections: board.sections.map(
-            (section: BoardSection): Record<string, unknown> => ({
-              sectionId: section.sectionId,
-              title: section.title,
-              status: section.status,
-              runStatus: section.runStatus,
-              counts: section.counts,
-              problem: section.runStatus === 'suspended' ? section.runLastError : null,
-            }),
-          ),
-          hint: board.sections.some((s: BoardSection) => s.runStatus === 'suspended')
+          progress: `${workspace.completed}/${workspace.total} 节完成（${workspace.pct}%）`,
+          job: job ? { status: job.status } : null,
+          sections: workspace.sections.map((section) => ({
+            sectionId: section.sectionId,
+            title: section.title,
+            status: section.status,
+            runStatus: section.runStatus,
+            counts: section.counts,
+            problem: section.runStatus === 'suspended' ? section.runLastError : null,
+          })),
+          hint: workspace.sections.some((section) => section.runStatus === 'suspended')
             ? '有节挂起，可用 retry_section 重试（需要 sectionId）。'
             : undefined,
         })
@@ -117,12 +106,5 @@ export function productionTools(thread: AgentThreadRow) {
       }),
   })
 
-  return [
-    getStatus,
-    stopProduction,
-    resumeProduction,
-    retrySection,
-    askQuestionTool(thread, guard),
-    todoWriteTool(thread, guard),
-  ]
+  return [getStatus, stopProduction, resumeProduction, retrySection, askQuestionTool(thread, guard, scope)]
 }

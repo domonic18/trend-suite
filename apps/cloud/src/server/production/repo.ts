@@ -159,6 +159,32 @@ export async function retrySectionRun(courseId: string, sectionId: string): Prom
   return rows.length > 0
 }
 
+/**
+ * 重做已完成节（教师审阅后要求返工）：complete → pending，整节重跑
+ * （checkpointer 续跑同一对话，产物覆盖写）。返回 false = 节不在完成态
+ * （调用方据此 409，无副作用）。
+ */
+export async function reopenSectionRun(courseId: string, sectionId: string): Promise<boolean> {
+  const rows = await query<{ section_id: string }>(
+    `UPDATE sections
+     SET status = 'pending', run_status = 'pending', run_attempts = 0, run_last_error = NULL, updated_at = now()
+     WHERE course_id = $1 AND section_id = $2 AND status = 'complete'
+     RETURNING section_id`,
+    [courseId, sectionId],
+  )
+  return rows.length > 0
+}
+
+/** 教师审阅通过：结论落 placeholder.teacherReview（与 Agent 自评 placeholder.review 并存）。 */
+export async function markSectionTeacherApproved(courseId: string, sectionId: string): Promise<void> {
+  await query(
+    `UPDATE sections
+     SET placeholder = placeholder || $3::jsonb, updated_at = now()
+     WHERE course_id = $1 AND section_id = $2`,
+    [courseId, sectionId, JSON.stringify({ teacherReview: { verdict: 'approved', at: new Date().toISOString() } })],
+  )
+}
+
 /** 正在跑的节（停止点：教师按下停止时停在哪节）。 */
 export function listRunningSections(courseId: string): Promise<SectionRow[]> {
   return query<SectionRow>(

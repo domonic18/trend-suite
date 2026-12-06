@@ -19,14 +19,14 @@ import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
 import { ackPlan, sendMessage, answerQuestion, stream, stopAgentRun, agentEventsStream } from './service'
-import { insertMessage, pendingTeacherMessages } from './repo'
+import { insertEvent, pendingTeacherEvents } from './repo'
 import { writeLiveTurn } from './live'
 
 /**
- * Agent 会话全流程（arch/08 §9.1，mock LLM）：
- * 发消息 → agent 回复 + 工具事件 → 服务端补发批准确认卡 → 选择批准 →
- * 方案解锁（门禁通过）。红线用例：wire 上永远没有批准工具、注入对话
- * 文本不产生批准副作用、run 失败落 err event。
+ * Agent 会话全流程（arch/08 v9 §4.2，mock LLM）：transcript 单源——消息流是
+ * agent_events 的 fold 结果，轮次边界显式（run_started/run_ended），确认统一
+ * ask/answer。红线用例：wire 上永远没有批准工具、注入对话文本不产生批准副作用、
+ * run 失败落 run_failed 留痕。
  */
 
 const url = testDatabaseUrl()
@@ -44,7 +44,7 @@ type ScriptedReply =
 /** 依序弹出的回复脚本；耗尽后返回 500（供失败用例）。 */
 const script: ScriptedReply[] = []
 /** wire 请求体（tools 白名单红线从这里断言）。 */
-const wireBodies: { tools?: { function?: { name?: string } }[] }[] = []
+const wireBodies: { tools?: { function?: { name?: string } }[]; messages?: unknown }[] = []
 
 let server: Server | null = null
 
@@ -214,6 +214,44 @@ async function threadIdOf(courseId: string): Promise<string> {
   return rows[0]!.id
 }
 
+async function cancelCourseJobs(courseId: string): Promise<void> {
+  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+  if (prod && (prod.status === 'queued' || prod.status === 'running')) await cancelJob(prod.id)
+  const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
+  if (chat && (chat.status === 'queued' || chat.status === 'running')) await cancelJob(chat.id)
+}
+
+/** SSE 帧读取器（agentEventsStream 的 data: 行）。 */
+function frameReader(events: ReadableStream<Uint8Array>): {
+  readFrame(): Promise<Record<string, unknown>>
+  stop(): Promise<void>
+} {
+  const reader = events.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  return {
+    readFrame: async () => {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) throw new Error('事件流提前收口')
+        buffer += decoder.decode(value, { stream: true })
+        for (;;) {
+          const index = buffer.indexOf('\n\n')
+          if (index < 0) break
+          const frame = buffer.slice(0, index)
+          buffer = buffer.slice(index + 2)
+          const dataLine = frame.split('\n').find((line) => line.startsWith('data: '))
+          if (!dataLine) continue
+          return JSON.parse(dataLine.slice(6)) as Record<string, unknown>
+        }
+      }
+    },
+    stop: async () => {
+      await reader.cancel().catch(() => undefined)
+    },
+  }
+}
+
 before(async () => {
   if (!url) return
   await resetTestDatabase()
@@ -232,7 +270,7 @@ before(async () => {
 
 // ---------------------------------------------------------------- 用例
 
-test('全流程：发消息 → 工具事件随回复落流 → 服务端补发批准确认卡', { skip }, async () => {
+test('全流程：发消息 → 轮次边界与工具行落流 → 服务端补发批准确认卡', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课一')
 
   script.push(
@@ -242,7 +280,7 @@ test('全流程：发消息 → 工具事件随回复落流 → 服务端补发�
   )
 
   const sent = await sendMessage(teacher, courseId, 'plan', { text: '帮我看看方案怎么样' })
-  assert.equal(sent.message.role, 'user')
+  assert.equal(sent.event.kind, 'user_message')
 
   const claimed = await runChatOnce()
   assert.equal(claimed, true, 'agent_chat 任务应被认领')
@@ -259,30 +297,52 @@ test('全流程：发消息 → 工具事件随回复落流 → 服务端补发�
   }
 
   const feed = await stream(teacher, courseId, 'plan', 0)
-  // todo_write 工具落一张 TODO 卡，随后 assistant 回复 + 服务端补发的批准确认卡
-  const roles = feed.messages.map((message) => message.role)
-  assert.deepEqual(roles, ['user', 'todo', 'assistant', 'question'])
-  const assistant = feed.messages[2]
-  assert.ok(assistant && assistant.role === 'assistant')
-  assert.equal(assistant.text, '方案 v1 已生成：2 个概念、1 个课时，没有待裁决项。')
+  // transcript 单源：教师消息 → 显式轮次（清单先于活动行：todo_write 的 plan /
+  // plan_item 在工具落定前写入 → 工具行 → 叙述）→ 服务端补发的批准卡
   assert.deepEqual(
-    assistant.tools.map((tool) => `${tool.name}:${tool.status}`),
-    ['todo_write:ok', 'get_plan:ok'],
+    feed.events.map((event) => event.kind),
+    [
+      'user_message',
+      'run_started',
+      'plan',
+      'plan_item',
+      'tool_call',
+      'tool_call',
+      'assistant_message',
+      'run_ended',
+      'ask',
+    ],
   )
-  // 工具耗时实测（streamEvents 计时，不再恒 null）
-  for (const tool of assistant.tools) {
-    assert.ok(typeof tool.latencyMs === 'number' && tool.latencyMs !== null, 'latencyMs 应为实测值')
+  const plan = feed.events.find((event) => event.kind === 'plan')
+  assert.ok(plan && plan.kind === 'plan')
+  assert.deepEqual(plan.items.map((item) => item.label), ['读取当前方案'])
+  const planItem = feed.events.find((event) => event.kind === 'plan_item')
+  assert.ok(planItem && planItem.kind === 'plan_item' && planItem.state === 'active')
+  const tools = feed.events.filter((event) => event.kind === 'tool_call')
+  assert.deepEqual(
+    tools.map((tool) => `${tool.name}:${tool.ok}`),
+    ['todo_write:true', 'get_plan:true'],
+  )
+  for (const tool of tools) {
+    assert.equal(tool.sectionTitle, null, '方案期工具行无节归属')
+    assert.ok(typeof tool.durationMs === 'number', '工具耗时为实测值')
+    assert.ok(tool.label.length > 0 && tool.op.length > 0, '工具行带人话标签与操作类别')
   }
-  assert.equal(feed.pendingQuestionId, feed.messages[3]!.id)
-  const question = feed.messages[3]
-  assert.ok(question && question.role === 'question')
-  assert.equal(question.source, 'server', '服务端补发批准确认卡 source=server')
-  assert.equal(question.question.answeredIndex, null)
-  assert.equal(question.question.options[0]!.label, '批准并解锁制作')
-  assert.equal(feed.agentBusy, false)
+  const assistant = feed.events.find((event) => event.kind === 'assistant_message')
+  assert.ok(assistant && assistant.kind === 'assistant_message')
+  assert.equal(assistant.text, '方案 v1 已生成：2 个概念、1 个课时，没有待裁决项。')
+  const ended = feed.events.find((event) => event.kind === 'run_ended')
+  assert.ok(ended && ended.kind === 'run_ended' && ended.outcome === 'completed')
+  const ask = feed.events.at(-1)
+  assert.ok(ask && ask.kind === 'ask')
+  assert.equal(ask.source, 'server', '服务端补发批准确认卡 source=server')
+  assert.equal(ask.options[0]!.label, '批准并解锁制作')
+  assert.equal(feed.pendingAskId, ask.id)
+  assert.equal(feed.alive, false)
+  await cancelCourseJobs(courseId)
 })
 
-test('选择批准：确定性执行、方案解锁、事件与答案回显落流、重复回答 409', { skip }, async () => {
+test('选择批准：确定性执行、方案解锁、答案与留痕落流、重复回答 409', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课二')
 
   script.push({ toolCalls: [{ name: 'get_plan', args: {} }] }, { text: '方案已就绪。' })
@@ -290,17 +350,18 @@ test('选择批准：确定性执行、方案解锁、事件与答案回显落�
   await runChatOnce()
 
   const feed = await stream(teacher, courseId, 'plan', 0)
-  const question = feed.messages.find((message) => message.role === 'question')
-  assert.ok(question && question.role === 'question')
+  const question = feed.events.find((event) => event.kind === 'ask' && event.source === 'server')
+  assert.ok(question && question.kind === 'ask')
   const questionId = question.id
 
   const answered = await answerQuestion(teacher, courseId, questionId, { optionIndex: 0 })
-  assert.equal(answered.message.role, 'answer')
-  if (answered.message.role === 'answer') {
-    assert.equal(answered.message.label, '批准并解锁制作')
+  assert.equal(answered.event.kind, 'answer')
+  if (answered.event.kind === 'answer') {
+    assert.equal(answered.event.label, '批准并解锁制作')
+    assert.equal(answered.event.askId, questionId)
   }
 
-  // 门禁通过：方案锁定基准版、逐节生产运行行已播种（production_tasks 停写）
+  // 门禁通过：方案锁定基准版、逐节生产运行行已播种
   const plan = await plansRepo.findApprovedPlan(courseId)
   assert.ok(plan, '批准后应有 approved 方案')
   const sections = await query<{ n: string }>(
@@ -310,30 +371,21 @@ test('选择批准：确定性执行、方案解锁、事件与答案回显落�
   assert.ok(Number(sections[0]?.n ?? 0) > 0, '批准应播种逐节生产运行行')
 
   const feed2 = await stream(teacher, courseId, 'plan', 0)
-  const event = feed2.messages.find((message) => message.role === 'event')
-  assert.ok(event && event.role === 'event' && event.kind === 'plan_approved')
-  assert.equal(event.level, 'ok')
-  const questionAfter = feed2.messages.find((message) => message.id === questionId)
-  assert.ok(questionAfter && questionAfter.role === 'question')
-  assert.equal(questionAfter.question.answeredIndex, 0)
+  const approved = feed2.events.find((event) => event.kind === 'note' && event.noteKind === 'plan_approved')
+  assert.ok(approved && approved.kind === 'note')
+  assert.equal(approved.level, 'ok')
+  assert.equal(feed2.pendingAskId, null, '回答后没有待答卡')
 
-  // 重复回答拒绝
+  // 重复回答拒绝（answer 恰好一次）
   await assert.rejects(
     () => answerQuestion(teacher, courseId, questionId, { optionIndex: 0 }),
     (err: unknown) => err instanceof HttpError && err.status === 409,
   )
-
-  // 批准触发的 production_run 与续跑 agent_chat 都收掉，不污染后续用例
-  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
-  if (prod) await cancelJob(prod.id)
-  const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
-  if (chat) await cancelJob(chat.id)
+  await cancelCourseJobs(courseId)
 })
 
 /**
- * 一课一线程（arch/08 §2）：批准不换线程，方案阶段的对话留在同一条流里。
- * 此前每课每 phase 一条线程，批准后另起 production 线程——教师在制作台
- * 读到的是一段空对话（这正是用户报的那个 bug）。
+ * 一课一线程（arch/08 v9 §2）：批准不换线程，方案阶段的对话留在同一条流里。
  */
 test('批准后不换线程：对话历史连续、阶段翻到制作', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('一课一线程课')
@@ -344,11 +396,11 @@ test('批准后不换线程：对话历史连续、阶段翻到制作', { skip }
 
   const threadBefore = await threadIdOf(courseId)
   const feedBefore = await stream(teacher, courseId, 'plan', 0)
-  const firstTeacherMessage = feedBefore.messages.find((message) => message.role === 'user')
+  const firstTeacherMessage = feedBefore.events.find((event) => event.kind === 'user_message')
   assert.ok(firstTeacherMessage, '方案期有教师输入')
 
-  const question = feedBefore.messages.find((message) => message.role === 'question')
-  assert.ok(question)
+  const question = feedBefore.events.find((event) => event.kind === 'ask')
+  assert.ok(question && question.kind === 'ask')
   await answerQuestion(teacher, courseId, question.id, { optionIndex: 0 })
 
   // 批准后：同一条线程，不是另起一条
@@ -364,16 +416,11 @@ test('批准后不换线程：对话历史连续、阶段翻到制作', { skip }
   // 制作期读到的是同一条线程的完整历史（方案期的对话没丢）
   const feedAfter = await stream(teacher, courseId, 'production', 0)
   assert.ok(
-    feedAfter.messages.some((message) => message.id === firstTeacherMessage.id),
+    feedAfter.events.some((event) => event.id === firstTeacherMessage.id),
     '方案期的对话在制作期仍然可见',
   )
-  assert.ok(feedAfter.messages.length > feedBefore.messages.length, '批准与答案也落在同一条流里')
-
-  // 批准触发的任务收掉，不污染后续用例
-  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
-  if (prod) await cancelJob(prod.id)
-  const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
-  if (chat) await cancelJob(chat.id)
+  assert.ok(feedAfter.events.length > feedBefore.events.length, '批准与答案也落在同一条流里')
+  await cancelCourseJobs(courseId)
 })
 
 test('注入红线：对话文本要求直接批准，模型无工具、方案不被批准、越权 403', { skip }, async () => {
@@ -396,24 +443,27 @@ test('注入红线：对话文本要求直接批准，模型无工具、方案�
   const draft = await plansRepo.findDraftPlan(courseId)
   assert.ok(draft, '方案应仍是草案（没有批准副作用）')
   const feed = await stream(teacher, courseId, 'plan', 0)
-  const events = feed.messages.filter((message) => message.role === 'event')
+  const notes = feed.events.filter((event) => event.kind === 'note')
   assert.ok(
-    events.every((message) => message.role === 'event' && message.kind !== 'plan_approved'),
-    '不得出现批准事件',
+    notes.every((note) => note.noteKind !== 'plan_approved'),
+    '不得出现批准留痕',
   )
+  await cancelCourseJobs(courseId)
 })
 
-test('run 失败：落 err event、任务按成功收口、线程回到 idle', { skip }, async () => {
+test('run 失败：run_ended{failed} + run_failed 留痕、任务按成功收口', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课四')
-  // 脚本留空 → mock 返回 500 → 通道抛可重试 LlmError → 引擎落 err event
+  // 脚本留空 → mock 返回 500 → 通道抛可重试 LlmError → 引擎落失败留痕
   await sendMessage(teacher, courseId, 'plan', { text: '再来一轮' })
   await runChatOnce()
 
   const feed = await stream(teacher, courseId, 'plan', 0)
-  const failure = feed.messages.find((message) => message.role === 'event' && message.kind === 'run_failed')
-  assert.ok(failure && failure.role === 'event')
+  const failure = feed.events.find((event) => event.kind === 'note' && event.noteKind === 'run_failed')
+  assert.ok(failure && failure.kind === 'note')
   assert.equal(failure.level, 'err')
-  assert.equal(feed.agentBusy, false)
+  const ended = feed.events.find((event) => event.kind === 'run_ended')
+  assert.ok(ended && ended.kind === 'run_ended' && ended.outcome === 'failed', '轮次按 failed 收口')
+  assert.equal(feed.alive, false)
 
   const job = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
   assert.ok(job && job.status === 'succeeded', '失败会话任务按成功收口（不重试）')
@@ -428,8 +478,8 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
   await query(`UPDATE media_assets SET status = 'ready' WHERE id = $1`, [assetId])
 
   // 1) 教师把目标与目录整段发进对话（无表单）；Agent 以确认卡问规划方式。
-  //    ask_question 挂 interruptOn：模型一调用图即暂停（真中断），本轮不再
-  //    消耗后续脚本、不落 assistant——question 由引擎从 interrupt 载荷落库。
+  //    ask_question 挂 interruptOn：模型一调用图即暂停（真中断），本轮按
+  //    suspended 收口——question 由引擎从 interrupt 载荷落库。
   const wireMark = wireBodies.length
   script.push({
     toolCalls: [
@@ -449,13 +499,16 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
   assert.equal(await runChatOnce(), true)
 
   let feed = await stream(teacher, course.id, 'plan', 0)
-  assert.deepEqual(feed.messages.map((message) => message.role), ['user', 'question'])
-  const question = feed.messages[1]
-  assert.ok(question && question.role === 'question')
+  assert.deepEqual(
+    feed.events.map((event) => event.kind),
+    ['user_message', 'run_started', 'ask', 'run_ended'],
+  )
+  const question = feed.events[2]
+  assert.ok(question && question.kind === 'ask')
   assert.equal(question.source, 'agent', '模型中断卡 source=agent')
-  assert.equal(question.question.options[0]!.label, '沿用人工目录骨架')
-  assert.equal(feed.pendingQuestionId, question.id)
-  assert.equal(feed.agentBusy, false, '发卡即停，无在途任务')
+  assert.equal(question.options[0]!.label, '沿用人工目录骨架')
+  assert.equal(feed.pendingAskId, question.id)
+  assert.equal(feed.alive, false, '发卡即停，无在途轮次')
 
   // 2) 教师点选确认卡并附言 → 引擎 Command(resume) 续跑 → draft_plan 带参触发起草
   script.push(
@@ -473,10 +526,10 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
     optionIndex: 0,
     note: '大纲就按我粘贴的来',
   })
-  assert.equal(answered.message.role, 'answer')
-  if (answered.message.role === 'answer') {
-    assert.equal(answered.message.label, '沿用人工目录骨架')
-    assert.equal(answered.message.note, '大纲就按我粘贴的来')
+  assert.equal(answered.event.kind, 'answer')
+  if (answered.event.kind === 'answer') {
+    assert.equal(answered.event.label, '沿用人工目录骨架')
+    assert.equal(answered.event.note, '大纲就按我粘贴的来')
   }
   assert.equal(await runChatOnce(), true)
 
@@ -493,7 +546,7 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
     assert.ok(names.every((name) => !/approve/i.test(name)), `wire 出现批准类工具：${names.join(',')}`)
   }
   const resumeWire = JSON.stringify(wireBodies[wireBodies.length - 2])
-  assert.ok(resumeWire.includes('选择了「沿用人工目录骨架」'), 'respond 决定应带所选选项')
+  assert.ok(resumeWire.includes('沿用人工目录骨架'), 'respond 决定应带所选选项')
   assert.ok(resumeWire.includes('大纲就按我粘贴的来'), 'respond 决定应带附言（note 全链路）')
 
   // 3) 起草输入落库：goal 来自对话、目录原样、规划模式与所选素材写入课程
@@ -504,39 +557,38 @@ test('对话式起草：确认卡真中断（source=agent）、点选附言、re
   assert.equal(input.plan_mode, 'follow_manual')
   assert.deepEqual(input.plan_asset_ids, [assetId])
 
-  // 4) 确认卡锁定、答案回显（含附言）、curriculum_draft 已入队（收尾取消防污染）
+  // 4) 答案回显（含附言）、工具行落流、curriculum_draft 已入队（收尾取消防污染）
   feed = await stream(teacher, course.id, 'plan', 0)
-  const answeredCard = feed.messages.find((message) => message.id === question.id)
-  assert.ok(answeredCard && answeredCard.role === 'question' && answeredCard.question.answeredIndex === 0)
-  const answer = feed.messages.find((message) => message.role === 'answer')
-  assert.ok(answer && answer.role === 'answer' && answer.label === '沿用人工目录骨架')
+  const answer = feed.events.find((event) => event.kind === 'answer')
+  assert.ok(answer && answer.kind === 'answer' && answer.label === '沿用人工目录骨架')
   assert.equal(answer.note, '大纲就按我粘贴的来')
-  const finalReply = feed.messages.find((message) => message.role === 'assistant')
-  assert.ok(finalReply && finalReply.role === 'assistant' && finalReply.text.includes('已提交起草任务'))
+  const draftTool = feed.events.find((event) => event.kind === 'tool_call' && event.name === 'draft_plan')
+  assert.ok(draftTool && draftTool.kind === 'tool_call' && draftTool.ok, 'draft_plan 工具行应落流且成功')
+  const finalReply = feed.events.filter((event) => event.kind === 'assistant_message').at(-1)
+  assert.ok(finalReply && finalReply.kind === 'assistant_message' && finalReply.text.includes('已提交起草任务'))
   const job = await findJobByCourse({ courseId: course.id, kind: JOB_KIND.curriculumDraft })
   assert.ok(job && (job.status === 'queued' || job.status === 'running'), 'draft_plan 应触发起草任务')
   await cancelJob(job.id)
 })
 
-test('制作台对话：production 期 sendMessage 放开、工具白名单切换、工具事实落流', { skip }, async () => {
+test('制作台对话：production 期 sendMessage 放开、工具白名单切换、工具行落流', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话制作课')
   // 批准方案播种节级生产；本轮只测对话，production_run 先收掉不吃 mock 脚本。
   await approvePlan(teacher, courseId)
-  const prod = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
-  if (prod) await cancelJob(prod.id)
+  await cancelCourseJobs(courseId)
 
   script.push(
     { toolCalls: [{ name: 'get_production_status', args: {} }] },
     { text: '两节都还没开跑（排队中），没有挂起的节。' },
   )
   const sent = await sendMessage(teacher, courseId, 'production', { text: '现在进度怎么样？' })
-  assert.equal(sent.message.role, 'user')
+  assert.equal(sent.event.kind, 'user_message')
   assert.equal(await runChatOnce(), true, 'production 期 agent_chat 任务应被认领')
 
   const toolsByCall = wireBodies.slice(-2).map((body) => (body.tools ?? []).map((tool) => tool.function?.name ?? ''))
   for (const names of toolsByCall) {
     assert.ok(
-      names.every((name) => !/approve/i.test(name) && name !== 'get_plan' && name !== 'apply_tweak'),
+      names.every((name) => !/approve/i.test(name) && name !== 'get_plan' && name !== 'apply_tweak' && name !== 'todo_write'),
       `production 期 wire 上不得出现方案期工具（实际：${names.join(',')}）`,
     )
     assert.ok(names.includes('get_production_status'), 'production 白名单工具应可见')
@@ -544,14 +596,14 @@ test('制作台对话：production 期 sendMessage 放开、工具白名单切�
   }
 
   const feed = await stream(teacher, courseId, 'production', 0)
-  const assistant = feed.messages.find((message) => message.role === 'assistant')
-  assert.ok(assistant && assistant.role === 'assistant')
+  const assistant = feed.events.filter((event) => event.kind === 'assistant_message').at(-1)
+  assert.ok(assistant && assistant.kind === 'assistant_message')
   assert.equal(assistant.text, '两节都还没开跑（排队中），没有挂起的节。')
-  assert.deepEqual(
-    assistant.tools.map((tool) => `${tool.name}:${tool.status}`),
-    ['get_production_status:ok'],
-  )
-  assert.equal(feed.agentBusy, false)
+  const tool = feed.events.find((event) => event.kind === 'tool_call' && event.name === 'get_production_status')
+  assert.ok(tool && tool.kind === 'tool_call' && tool.ok, '制作进度工具行应落流且成功')
+  const started = feed.events.filter((event) => event.kind === 'run_started')
+  assert.ok(started.at(-1) && started.at(-1)!.kind === 'run_started' && started.at(-1)!.runKind === 'production')
+  assert.equal(feed.alive, false)
 })
 
 test('跳过未答卡直接发消息可续跑；被取代的旧卡补答 409、新卡可答', { skip }, async () => {
@@ -564,7 +616,7 @@ test('跳过未答卡直接发消息可续跑；被取代的旧卡补答 409、�
         args: {
           text: '先确认素材范围？',
           options: [
-            { label: '全部素材', description: '' },
+            { label: '全部素材', description: '我再指定' },
             { label: '只用部分', description: '我再指定' },
           ],
         },
@@ -577,21 +629,21 @@ test('跳过未答卡直接发消息可续跑；被取代的旧卡补答 409、�
   await sendMessage(teacher, courseId, 'plan', { text: '开始' })
   assert.equal(await runChatOnce(), true)
   let feed = await stream(teacher, courseId, 'plan', 0)
-  const cardA = feed.messages.find((message) => message.role === 'question' && message.source === 'agent')
-  assert.ok(cardA && cardA.role === 'question', '应有模型中断卡 A')
+  const cardA = feed.events.find((event) => event.kind === 'ask' && event.source === 'agent')
+  assert.ok(cardA && cardA.kind === 'ask', '应有模型中断卡 A')
 
   // 教师跳过卡 A 直接发消息 → 引擎以教师原文 respond 续跑 → 模型再发卡 B
   script.push(askScript)
   await sendMessage(teacher, courseId, 'plan', { text: '就用全部素材，继续' })
   assert.equal(await runChatOnce(), true)
   feed = await stream(teacher, courseId, 'plan', 0)
-  const agentCards = feed.messages.filter((message) => message.role === 'question' && message.source === 'agent')
+  const agentCards = feed.events.filter(
+    (event) => event.kind === 'ask' && event.source === 'agent',
+  )
   assert.equal(agentCards.length, 2, '跳卡直答后应出现第二张卡')
   const cardB = agentCards[1]!
-  // 旧卡 A 未答但不再是最新未答卡（显示层按「已被取代」折叠）
-  assert.equal(cardA.question.answeredIndex, null)
-
-  // 补答被取代的卡 A → 409
+  assert.equal(feed.pendingAskId, cardB.id, '最新未答卡是 B')
+  // 旧卡 A 未答但已被取代：补答 409
   await assert.rejects(
     () => answerQuestion(teacher, courseId, cardA.id, { optionIndex: 0 }),
     (err: unknown) => err instanceof HttpError && err.status === 409,
@@ -599,14 +651,14 @@ test('跳过未答卡直接发消息可续跑；被取代的旧卡补答 409、�
 
   // 回答最新卡 B → resume 续跑出最终回复
   script.push({ text: '好的，按全部素材继续。' })
-  await answerQuestion(teacher, courseId, cardB.id, { optionIndex: 0, note: '' })
+  await answerQuestion(teacher, courseId, cardB.id, { optionIndex: 0 })
   assert.equal(await runChatOnce(), true)
   feed = await stream(teacher, courseId, 'plan', 0)
-  const reply = feed.messages.filter((message) => message.role === 'assistant').at(-1)
-  assert.ok(reply && reply.role === 'assistant' && reply.text.includes('全部素材'))
+  const reply = feed.events.filter((event) => event.kind === 'assistant_message').at(-1)
+  assert.ok(reply && reply.kind === 'assistant_message' && reply.text.includes('全部素材'))
 })
 
-test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 事件、消息不丢可再发起', { skip }, async () => {
+test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 留痕、消息不丢可再发起', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课六')
 
   // 不压脚本直接发消息：任务入队但未跑（worker 只在 runChatOnce 时认领）
@@ -619,10 +671,13 @@ test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 事件
   assert.ok(job && job.status === 'canceled', '队列态任务应被直接取消')
 
   const feed = await stream(teacher, courseId, 'plan', 0)
-  const stopEvent = feed.messages.find((message) => message.role === 'event' && message.kind === 'chat_stopped')
-  assert.ok(stopEvent && stopEvent.role === 'event')
-  assert.ok(feed.messages.some((message) => message.role === 'user'), '用户消息不丢')
-  assert.equal(feed.agentBusy, false)
+  const stopEvent = feed.events.find((event) => event.kind === 'note' && event.noteKind === 'chat_stopped')
+  assert.ok(stopEvent && stopEvent.kind === 'note')
+  assert.ok(
+    feed.events.some((event) => event.kind === 'user_message'),
+    '用户消息不丢',
+  )
+  assert.equal(feed.alive, false)
 
   // 停止后可重新发起：脚本补一条文本回复，新任务正常收口
   assert.equal(await runChatOnce(), false, '取消后的任务不应再被认领')
@@ -630,10 +685,10 @@ test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 事件
   await sendMessage(teacher, courseId, 'plan', { text: '再试一次' })
   assert.equal(await runChatOnce(), true)
   const feed2 = await stream(teacher, courseId, 'plan', 0)
-  assert.ok(feed2.messages.some((message) => message.role === 'assistant'))
+  assert.ok(feed2.events.some((event) => event.kind === 'assistant_message'))
 })
 
-test('降级兜底：interrupt 对应卡丢失（漂移）时占位 respond 清中断、新输入正常回', { skip }, async () => {
+test('漂移兜底：interrupt 对应卡丢失时，新输入照常 respond 清中断并回复', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课七')
 
   script.push({
@@ -653,20 +708,20 @@ test('降级兜底：interrupt 对应卡丢失（漂移）时占位 respond 清�
   await sendMessage(teacher, courseId, 'plan', { text: '开始' })
   assert.equal(await runChatOnce(), true)
   let feed = await stream(teacher, courseId, 'plan', 0)
-  const card = feed.messages.find((message) => message.role === 'question' && message.source === 'agent')
-  assert.ok(card)
+  const card = feed.events.find((event) => event.kind === 'ask' && event.source === 'agent')
+  assert.ok(card && card.kind === 'ask')
 
-  // 模拟漂移：删除卡消息（checkpointer 里的 interrupt 仍在）
-  await query(`DELETE FROM agent_messages WHERE id = $1`, [card.id])
+  // 模拟漂移：删除卡事件（checkpointer 里的 interrupt 仍在）
+  await query(`DELETE FROM agent_events WHERE id = $1`, [card.id])
 
-  // 教师再发消息：引擎先占位 respond 清中断（该轮回复弃置），下一轮正常回
-  script.push({ text: '（弃置轮）' }, { text: '收到你的新消息，继续处理。' })
+  // 教师再发消息：resume 分支不依赖卡事件——以水位窗口里的新输入 respond 清中断
+  script.push({ text: '收到你的新消息，继续处理。' })
   await sendMessage(teacher, courseId, 'plan', { text: '继续' })
   assert.equal(await runChatOnce(), true)
 
   feed = await stream(teacher, courseId, 'plan', 0)
-  const replies = feed.messages.filter((message) => message.role === 'assistant')
-  assert.equal(replies.length, 1, '只保留正常路径的回复')
+  const replies = feed.events.filter((event) => event.kind === 'assistant_message')
+  assert.equal(replies.length, 1, '回复正常落流（不再有弃置轮）')
   assert.equal(replies[0]!.text, '收到你的新消息，继续处理。')
 })
 
@@ -683,24 +738,31 @@ test('空回复不再重喂：模型本轮没产出时也消费输入并留痕',
   assert.equal(wireBodies.length - callsBefore, 1, '空回复不应触发重复调用')
 
   const feed = await stream(teacher, courseId, 'plan', 0)
-  const kinds = feed.messages.map((message) => (message.role === 'event' ? message.kind : message.role))
+  const kinds = feed.events.map((event) => (event.kind === 'note' ? event.noteKind : event.kind))
   assert.ok(kinds.includes('empty_reply'), '空回复要留痕（事件）')
   // 输入已被消费：待处理窗口里不再有那条教师输入。
-  const pending = await pendingTeacherMessages(await threadIdOf(courseId))
+  const pending = await pendingTeacherEvents(await threadIdOf(courseId))
   assert.deepEqual(pending, [])
 })
 
-test('待处理输入口径：只算教师输入（user/answer），事件只留痕', { skip }, async () => {
+test('待处理输入口径：只算教师输入（user/answer），留痕不算输入', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('口径课')
   script.push({ text: '收到。' })
   await sendMessage(teacher, courseId, 'plan', { text: '先这样' })
   assert.equal(await runChatOnce(), true)
 
-  // 系统事件落进线程（制作进度一类）：不算待处理输入。
+  // 系统留痕落进线程（制作进度一类）：不算待处理输入。
   const threadId = await threadIdOf(courseId)
-  await insertMessage(threadId, 'event', { kind: 'plan_drafted', detail: '草案已出', level: 'ok' })
-  const pending = await pendingTeacherMessages(threadId)
-  assert.deepEqual(pending, [], '事件不该被算作待处理输入')
+  await insertEvent(threadId, 'note', {
+    noteKind: 'plan_drafted',
+    text: '草案已出',
+    level: 'ok',
+    sectionId: null,
+    sectionTitle: null,
+    retryable: false,
+  })
+  const pending = await pendingTeacherEvents(threadId)
+  assert.deepEqual(pending, [], '留痕不该被算作待处理输入')
 })
 
 test('进行中状态进快照；live 单独变化也要出帧（签名含 live）', { skip }, async () => {
@@ -711,7 +773,9 @@ test('进行中状态进快照；live 单独变化也要出帧（签名含 live�
   await writeLiveTurn(threadId, {
     text: '好的，我来',
     thinking: '先看看方案',
-    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
+    tools: [
+      { callId: 'run_1', name: 'get_plan', label: '读取方案', op: 'read', argsSummary: null, status: 'running', durationMs: null, sectionTitle: null },
+    ],
   })
 
   // 快照带出进行中状态
@@ -722,83 +786,49 @@ test('进行中状态进快照；live 单独变化也要出帧（签名含 live�
 
   // 事件流：live 变化必须出帧（此前签名不含 live，流式正文永远发不出去）
   const controller = new AbortController()
-  const events = agentEventsStream(courseId, 'plan', 0, controller.signal)
-  const reader = events.getReader()
-  const decoder = new TextDecoder()
-  const readFrame = async (): Promise<Record<string, unknown>> => {
-    let buffer = ''
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) throw new Error('事件流提前收口')
-      buffer += decoder.decode(value, { stream: true })
-      const index = buffer.indexOf('\n\n')
-      if (index < 0) continue
-      const frame = buffer.slice(0, index)
-      buffer = buffer.slice(index + 2)
-      const dataLine = frame.split('\n').find((line) => line.startsWith('data: '))
-      if (!dataLine) continue
-      return JSON.parse(dataLine.slice(6)) as Record<string, unknown>
-    }
-  }
-
-  const first = await readFrame()
+  const reader = frameReader(agentEventsStream(courseId, 'plan', 0, controller.signal))
+  const first = await reader.readFrame()
   const firstLive = first.live as { text: string } | null
   assert.equal(firstLive?.text, '好的，我来', '首帧要带进行中状态')
 
-  // 只改 live（消息与忙闲都不变）→ 仍要出帧
+  // 只改 live（事件与活性都不变）→ 仍要出帧
   await writeLiveTurn(threadId, {
     text: '好的，我来查方案',
     thinking: '先看看方案',
-    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: null, status: 'running' }],
+    tools: [
+      { callId: 'run_1', name: 'get_plan', label: '读取方案', op: 'read', argsSummary: null, status: 'running', durationMs: null, sectionTitle: null },
+    ],
   })
-  const second = await readFrame()
+  const second = await reader.readFrame()
   const secondLive = second.live as { text: string } | null
   assert.equal(secondLive?.text, '好的，我来查方案', 'live 变化要出帧')
 
   controller.abort()
-  await reader.cancel().catch(() => undefined)
+  await reader.stop()
 })
 
 test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('叫醒课')
   await sendMessage(teacher, courseId, 'plan', { text: '第一条' })
   const controller = new AbortController()
-  const events = agentEventsStream(courseId, 'plan', 0, controller.signal)
-  const reader = events.getReader()
-  const decoder = new TextDecoder()
-  const readFrame = async (): Promise<Record<string, unknown>> => {
-    let buffer = ''
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) throw new Error('事件流提前收口')
-      buffer += decoder.decode(value, { stream: true })
-      const index = buffer.indexOf('\n\n')
-      if (index < 0) continue
-      const frame = buffer.slice(0, index)
-      buffer = buffer.slice(index + 2)
-      const dataLine = frame.split('\n').find((line) => line.startsWith('data: '))
-      if (!dataLine) continue
-      return JSON.parse(dataLine.slice(6)) as Record<string, unknown>
-    }
-  }
+  const reader = frameReader(agentEventsStream(courseId, 'plan', 0, controller.signal))
 
-  await readFrame() // 首帧（把线程的历史带出来）
+  await reader.readFrame() // 首帧（把线程的历史带出来）
   // 此后事件流进入空闲拍（2.5s）：发消息应立刻把它叫醒。
   const started = Date.now()
   await sendMessage(teacher, courseId, 'plan', { text: '第二条' })
-  const frame = await readFrame()
+  const frame = await reader.readFrame()
   const elapsed = Date.now() - started
-  const messages = frame.messages as { text: string }[]
+  const events = frame.events as { kind: string; text?: string }[]
   assert.ok(
-    messages.some((message) => message.text === '第二条'),
+    events.some((event) => event.kind === 'user_message' && event.text === '第二条'),
     '叫醒后的帧要带上新消息',
   )
   assert.ok(elapsed < 2_000, `叫醒太慢（${elapsed}ms）——空闲拍是 2500ms，等满就是「发完没反应」`)
 
   controller.abort()
-  await reader.cancel().catch(() => undefined)
+  await reader.stop()
 })
-
 
 // ---------------------------------------------------------------- 确认大纲（大纲优先交互，教师端需求 T8）
 
@@ -828,12 +858,12 @@ test('确认大纲：plan_ack_at 幂等置位 + 交接消息进方案线程留�
 
   // 交接消息作为教师消息进方案线程（留痕）
   const threadId = await threadIdOf(courseId)
-  const rows = await query<{ role: string; payload: { text?: string } }>(
-    `SELECT role, payload FROM agent_messages WHERE thread_id = $1 ORDER BY seq DESC LIMIT 2`,
+  const rows = await query<{ kind: string; payload: { text?: string } }>(
+    `SELECT kind, payload FROM agent_events WHERE thread_id = $1 ORDER BY seq DESC LIMIT 2`,
     [threadId],
   )
   assert.ok(
-    rows.some((row) => row.role === 'user' && /大纲已确认/.test(String(row.payload.text))),
+    rows.some((row) => row.kind === 'user_message' && /大纲已确认/.test(String(row.payload.text))),
     '确认动作以教师消息落进对话流',
   )
 

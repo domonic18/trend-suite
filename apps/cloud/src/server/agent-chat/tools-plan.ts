@@ -13,7 +13,7 @@ import {
 } from '@/server/content/plans/service'
 import * as plansRepo from '@/server/content/plans/repo'
 import { type AgentThreadRow } from './repo'
-import { askQuestionTool, todoWriteTool } from './tools-shared'
+import { askQuestionTool, todoWriteTool, type TurnScope } from './tools-shared'
 
 /**
  * 方案阶段的工具白名单（arch/08 §4）：get_plan / get_materials / draft_plan /
@@ -47,7 +47,7 @@ type PlanNode = { id: string; title: string; level: number; matchStatus?: string
 type PlanLesson = { id: string; title: string; subLessonCount?: number; estimatedMinutes?: number }
 type PlanViolation = { kind?: string; message?: string; resolved?: boolean; nodeId?: string }
 
-export function planTools(thread: AgentThreadRow) {
+export function planTools(thread: AgentThreadRow, scope: TurnScope) {
   const courseId = thread.course_id
 
   const getPlan = new DynamicStructuredTool({
@@ -195,7 +195,7 @@ export function planTools(thread: AgentThreadRow) {
     draftPlan,
     revisePlan,
     applyTweak,
-    askQuestionTool(thread, guard),
-    todoWriteTool(thread, guard),
+    askQuestionTool(thread, guard, scope),
+    todoWriteTool(thread, guard, scope),
   ]
 }

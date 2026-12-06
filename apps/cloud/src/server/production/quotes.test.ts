@@ -364,7 +364,7 @@ test('验收② 源挂掉重跑：占位不编造、节照常完成；源恢复�
   assert.ok(viewAfter.stocks.every((s) => s.marketStatus === 'ok'))
 })
 
-test('课程级互斥：本课还有制作任务排队时，节重试 409 production_not_retryable', { skip }, async () => {
+test('课程级互斥：本课还有制作任务排队时，节重试 409 production_not_idle', { skip }, async () => {
   const seeded = await seedApprovedCourse('重试互斥课')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(seeded.courseId)
@@ -374,7 +374,7 @@ test('课程级互斥：本课还有制作任务排队时，节重试 409 produc
   await assert.rejects(
     () => retryProductionSectionInternal(seeded.courseId, seeded.sectionIds[0] ?? ''),
     (err: unknown) =>
-      err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
+      err instanceof HttpError && err.status === 409 && err.code === 'production_not_idle',
   )
   // 拒绝后节状态不变（没有留下做不完的活）。
   const sections = await listSections(seeded.courseId)
@@ -428,15 +428,15 @@ test('直连同步行情：不经 Agent 直接补数，逐股结果与行情视�
   assert.ok(result.quotes.stocks.every((s) => s.marketStatus === 'ok'))
   assert.ok(result.quotes.stocks.every((s) => s.bars.length > 0))
 
-  // 留痕：动作进对话流（quotes_resynced 事件）——右栏直连也走同一条变更叙事。
-  const events = await query<{ payload: { kind?: string; detail?: string } }>(
-    `SELECT m.payload FROM agent_messages m
-     JOIN agent_threads t ON t.id = m.thread_id
-     WHERE t.course_id = $1 AND m.role = 'event' AND m.payload->>'kind' = 'quotes_resynced'`,
+  // 留痕：动作进对话流（quotes_resynced 留痕行）——右栏直连也走同一条变更叙事。
+  const events = await query<{ payload: { noteKind?: string; text?: string } }>(
+    `SELECT e.payload FROM agent_events e
+     JOIN agent_threads t ON t.id = e.thread_id
+     WHERE t.course_id = $1 AND e.kind = 'note' AND e.payload->>'noteKind' = 'quotes_resynced'`,
     [seeded.courseId],
   )
   assert.equal(events.length, 1)
-  assert.ok(events[0]?.payload.detail?.includes('直接拉取'))
+  assert.ok(events[0]?.payload.text?.includes('直接拉取'))
 })
 
 test('直连同步行情：源不可用逐股明示 unavailable，不编造数值', { skip }, async () => {

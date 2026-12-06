@@ -253,7 +253,7 @@ export async function updateJobProgress(input: {
   )
 }
 
-/** 某线程在途的会话任务（agentBusy 与停止动作都按线程定位任务）。 */
+/** 某线程在途的会话任务（方案起草 job 的进度呈现与失败判定按线程定位）。 */
 export async function findActiveJobByThread(input: {
   threadId: string
   kind: JobKind
