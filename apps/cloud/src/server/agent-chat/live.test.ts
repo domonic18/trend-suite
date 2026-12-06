@@ -7,7 +7,7 @@ import { newId } from '@/server/lib/ids'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { insertMessage } from './repo'
-import { clearLiveTurn, LiveTurnPublisher, readLiveTurn, writeLiveTurn } from './live'
+import { clearLiveTurn, LiveTurnPublisher, mergeLiveTurns, productionLiveKey, readLiveTurn, writeLiveTurn } from './live'
 
 /**
  * 「进行中」轮次的跨进程运输（arch/08 §3）：worker 写、web 读，同一行。
@@ -104,4 +104,39 @@ test('发布器：节流写、工具先「进行中」后「完成」、收口�
   assert.equal(await readLiveTurn(threadId), null, '收口后进行中状态消失')
   assert.equal(publisher.text, '你好', '收口后仍能读到本轮正文（落最终消息用）')
   assert.equal(publisher.thinking, '想一下')
+})
+
+// ---------------------------------------------------------------- 双行合并（arch/08 §6）
+
+test('生产行键：与对话行同 thread 不同键，互不覆盖', () => {
+  assert.notEqual(productionLiveKey('thr_x'), 'thr_x')
+  assert.match(productionLiveKey('thr_x'), /^thr_x#/)
+})
+
+test('双行合并：一边不存在原样返回另一边；两边都在拼接且工具保尾', () => {
+  const chat = {
+    text: '回答教师提问',
+    thinking: '想一想',
+    tools: [{ name: 'get_plan', argsSummary: '', latencyMs: 5, status: 'ok' as const }],
+    updatedAt: '2026-12-06T00:00:01.000Z',
+  }
+  const production = {
+    text: '【1-1 认识趋势】选定案例股',
+    thinking: '【1-1 认识趋势】先查案例',
+    tools: [
+      { name: 'list_case_stocks', argsSummary: '', latencyMs: 8, status: 'ok' as const },
+      { name: 'write_case_stocks', argsSummary: '1-1 认识趋势 · 3 只', latencyMs: 900, status: 'running' as const },
+    ],
+    updatedAt: '2026-12-06T00:00:02.000Z',
+  }
+  assert.equal(mergeLiveTurns(chat, null), chat)
+  assert.equal(mergeLiveTurns(null, production), production)
+
+  const merged = mergeLiveTurns(chat, production)
+  assert.ok(merged)
+  assert.match(merged.text, /回答教师提问/)
+  assert.match(merged.text, /【1-1 认识趋势】/)
+  assert.equal(merged.thinking.includes('想一想'), true)
+  assert.equal(merged.tools.length, 3, '工具按到达序拼接')
+  assert.equal(merged.updatedAt, '2026-12-06T00:00:02.000Z', '取两边最新的更新时刻')
 })

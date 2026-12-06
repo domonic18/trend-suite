@@ -14,6 +14,8 @@ test('额度类（429 / 配额 / 用量上限 / Token Plan）→ 联系运营', 
   assert.equal(friendlyModelError(raw), '模型额度已用尽——请联系运营补充额度或更换模型')
   assert.match(friendlyModelError('quota exceeded'), /额度/)
   assert.match(friendlyModelError('rate limit reached'), /额度/)
+  // 预算触线（生产节级 worker 的 daily budget）同一口径：教师看「额度」不看内部码。
+  assert.match(friendlyModelError('budget_exhausted: 今日预算已用完'), /额度/)
 })
 
 test('密钥与配置类 → 联系运营检查配置', () => {
