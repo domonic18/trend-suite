@@ -300,7 +300,13 @@ export function ProductionWorkspace({
         ) : (
           <>
             {boardReady ? (
-              <Progress className="ws-prog" value={progressPct} aria-label="课件制作完成进度" />
+              <div className="ws-prog-row">
+                <Progress className="ws-prog" value={progressPct} aria-label="课件制作完成进度" />
+                <span className="ws-prog-num">
+                  {progressPct}% · 已完成 {completedCount}/{sections.length} 节
+                  {suspendedCount > 0 ? ` · ${suspendedCount} 节挂起` : ''}
+                </span>
+              </div>
             ) : null}
 
             <TabsContent value="artifact" className="mt-0">

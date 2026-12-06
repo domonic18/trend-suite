@@ -30,12 +30,48 @@ const ACTIONS: Record<AgentToolName, string> = {
   [AGENT_TOOL.retrySection]: '重试挂起的节',
 }
 
+/**
+ * 生产期节 Agent 的工具标签（arch/05 §6 + arch/08 §6）：六个 write_* 产物工具、
+ * 证据工具与 deepagents 内置文件工具——对话流里不出现裸工具名。
+ */
+const SECTION_ACTIONS: Record<string, string> = {
+  write_case_stocks: '选定案例股',
+  write_figure_spec: '绘制图示',
+  write_replay_widget: '生成回放课件',
+  write_section_draft: '撰写正文',
+  write_widgets: '生成课件',
+  submit_review: '自审全部产物',
+}
+
+/** 节 Agent 的只读证据工具：与方案期读类工具一样聚合为「查阅」。 */
+const SECTION_READ_TOOLS: ReadonlySet<string> = new Set([
+  'search_source_units',
+  'list_concepts',
+  'list_case_stocks',
+  'list_figures',
+  'list_widgets',
+  'list_trading_days',
+  'read_file',
+  'ls',
+  'glob',
+  'grep',
+])
+
+const FS_ACTIONS: Record<string, string> = {
+  read_file: '读取文件',
+  write_file: '写入文件',
+  edit_file: '编辑文件',
+  ls: '查看文件列表',
+  glob: '查找文件',
+  grep: '搜索文件内容',
+}
+
 export function toolLabel(tool: string): string {
-  return ACTIONS[tool as AgentToolName] ?? '执行工具操作'
+  return ACTIONS[tool as AgentToolName] ?? SECTION_ACTIONS[tool] ?? FS_ACTIONS[tool] ?? '执行工具操作'
 }
 
 export function isReadTool(tool: string): boolean {
-  return READ_TOOLS.has(tool as AgentToolName)
+  return READ_TOOLS.has(tool as AgentToolName) || SECTION_READ_TOOLS.has(tool)
 }
 
 /** 分组：连续的读类工具合并为一组，其余按同名连续合并。 */
