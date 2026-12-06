@@ -331,10 +331,17 @@ export async function startMockLlm(): Promise<MockLlm> {
       }
       if ('text' in outcome) {
         const mid = Math.ceil(outcome.text.length / 2)
+        push({
+          choices: [{ delta: { reasoning_content: '先看一下这节要做哪些产物，再按顺序逐个落库。' } }],
+        })
         push({ choices: [{ delta: { content: outcome.text.slice(0, mid) } }] })
         if (outcome.text.length > mid) push({ choices: [{ delta: { content: outcome.text.slice(mid) } }] })
         push({ choices: [{ delta: {}, finish_reason: 'stop' }] })
       } else {
+        push({
+          choices: [{ delta: { reasoning_content: '按建议顺序，下一个该落的产物还没落，调用写入工具。' } }],
+        })
+        push({ choices: [{ delta: { content: '下一步：按建议顺序把还没落库的产物写入。' } }] })
         push({
           choices: [
             {
@@ -438,7 +445,7 @@ export async function startMockLlm(): Promise<MockLlm> {
       choices: [
         {
           message: {
-            content: null,
+            content: '下一步：按建议顺序把还没落库的产物写入。',
             tool_calls: [
               {
                 id: toolCall.id,
