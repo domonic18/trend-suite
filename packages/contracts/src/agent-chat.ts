@@ -189,6 +189,13 @@ export const agentMessageView = z.discriminatedUnion('role', [
     /** 思考过程（通道解析的 reasoning_content / thinking 块）；前端折叠展示，可空。 */
     thinking: z.string().max(agentLimits.assistantThinking).nullish(),
     tools: z.array(agentToolEventView).max(agentLimits.toolCount),
+    /**
+     * 产生本段叙述的节标题（arch/05 §6 节级 Agent 过程可见）：生产期每个模型
+     * 迭代落一条 assistant 消息，并行节的气泡靠它分辨归属（前端渲染节徽标）。
+     * 方案期对话不写此键，nullish 兼容存量。**必须声明**——读侧 parse 会剥离
+     * 未声明键，漏声明前端就收不到。
+     */
+    sectionTitle: z.string().max(agentLimits.sectionTitle).nullish(),
   }),
   agentMessageBase.extend({
     role: z.literal('question'),
@@ -335,6 +342,9 @@ export function clampAgentPayload(
           const item = (tool ?? {}) as Record<string, unknown>
           return { ...item, argsSummary: clipText(item.argsSummary, agentLimits.toolArgs) }
         }),
+        ...(typeof payload.sectionTitle === 'string'
+          ? { sectionTitle: clipText(payload.sectionTitle, agentLimits.sectionTitle) }
+          : {}),
       }
     }
     case 'question': {
