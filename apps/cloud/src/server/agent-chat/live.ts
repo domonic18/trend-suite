@@ -34,7 +34,32 @@ function normalize(state: LiveTurnState): LiveTurnState {
   return {
     text: clip(state.text, agentLimits.assistantText),
     thinking: clip(state.thinking, agentLimits.assistantThinking),
-    tools: state.tools.slice(0, agentLimits.toolCount),
+    // 保尾不保头：节级生产一轮几十次工具调用，最新的活动才值得看。
+    tools: state.tools.slice(-agentLimits.toolCount),
+  }
+}
+
+/** 生产期 live 的独立行键：与方案期对话各行其是，互不覆盖（见 production/live-hub.ts）。 */
+export function productionLiveKey(threadId: string): string {
+  return `${threadId}#production`
+}
+
+/**
+ * 合并两条 live（方案期对话行 ∪ 生产行）：正文/思考拼接、工具按到达序拼接。
+ * 教师制作中提问时，Agent 的回答与生产工具行同屏；一边不存在就原样返回另一边。
+ */
+export function mergeLiveTurns(
+  a: AgentLiveTurnView | null,
+  b: AgentLiveTurnView | null,
+): AgentLiveTurnView | null {
+  if (!a) return b
+  if (!b) return a
+  const join = (x: string, y: string) => (x && y ? `${x}\n\n${y}` : x || y)
+  return {
+    text: join(a.text, b.text),
+    thinking: join(a.thinking, b.thinking),
+    tools: [...a.tools, ...b.tools].slice(-agentLimits.toolCount),
+    updatedAt: a.updatedAt > b.updatedAt ? a.updatedAt : b.updatedAt,
   }
 }
 

@@ -14,6 +14,7 @@ import {
   type SectionRow,
 } from './repo'
 import { SectionRunContext } from './tools'
+import type { SectionLiveHub } from './live-hub'
 
 /**
  * 节执行（arch/05 §6 节级 Agent）：一节一次 agent 运行跑完全部产物。
@@ -25,7 +26,17 @@ import { SectionRunContext } from './tools'
 
 export type SectionOutcome = 'completed' | 'suspended' | 'stopped' | 'retryable'
 
-export async function executeSection(section: SectionRow, jobId: string): Promise<SectionOutcome> {
+/** 过程可见的承载（arch/08 §6）：课程线程与 live hub 由 runner 解析，逐节透传。 */
+export type SectionStream = {
+  threadId: string | null
+  hub: SectionLiveHub
+}
+
+export async function executeSection(
+  section: SectionRow,
+  jobId: string,
+  stream?: SectionStream,
+): Promise<SectionOutcome> {
   const courseId = section.course_id
   const sectionId = section.section_id
   await startSectionRun(courseId, sectionId)
@@ -38,6 +49,7 @@ export async function executeSection(section: SectionRow, jobId: string): Promis
       section,
       jobId,
       ctx,
+      ...(stream ? { threadId: stream.threadId, hub: stream.hub } : {}),
       ...(section.run_last_error ? { lastError: section.run_last_error } : {}),
     })
     if (result.fatal) {
