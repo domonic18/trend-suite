@@ -53,10 +53,25 @@ export function workerId(): string {
 
 /** 认领并跑一个任务。返回 true 表示确实处理了一个任务。 */
 export async function runWorkerOnce(id = workerId()): Promise<boolean> {
-  const job = await jobs.claimJob(id)
+  const job = await jobs.claimJob(id, { excludeKinds: [JOB_KIND.agentChat] })
   markAlive()
   if (!job) return false
+  await runClaimed(job, id)
+  return true
+}
 
+/** 对话车道：只认领 agent_chat。对话回合轻量（一次模型往返），与生产长任务并行——
+ *  教师制作中提问不再排在整轮制作后面（单槽串行会把它压到 20–40 分钟后）。 */
+export async function runChatOnce(id = workerId()): Promise<boolean> {
+  const job = await jobs.claimJob(id, { kinds: [JOB_KIND.agentChat] })
+  markAlive()
+  if (!job) return false
+  await runClaimed(job, id)
+  return true
+}
+
+/** 心跳定时 + 按 kind 分派（两条车道共用）。 */
+async function runClaimed(job: PipelineJobRow, id: string): Promise<void> {
   currentJobId = job.id
   const timer = setInterval(() => {
     void jobs
@@ -96,7 +111,6 @@ export async function runWorkerOnce(id = workerId()): Promise<boolean> {
     clearInterval(timer)
     currentJobId = null
   }
-  return true
 }
 
 /** 素材加工（迭代 2 链路，原逻辑不变）。 */
@@ -360,6 +374,19 @@ export async function startWorker(): Promise<void> {
     process.exit(1)
   }, STALL_CHECK_INTERVAL_MS)
   watchdog.unref()
+  // 对话车道与主车道并行：主车道串行跑长任务（生产整轮/媒体加工），chat 车道
+  // 随到随跑轻量对话回合——FOR UPDATE SKIP LOCKED 保证两车道不抢同一单。
+  void (async () => {
+    for (;;) {
+      let handled = false
+      try {
+        handled = await runChatOnce(id)
+      } catch (err) {
+        console.error('[worker] 对话任务处理异常', err)
+      }
+      if (!handled) await delay(POLL_INTERVAL_MS)
+    }
+  })()
   for (;;) {
     let handled = false
     try {
