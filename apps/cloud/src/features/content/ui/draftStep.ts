@@ -22,16 +22,12 @@ export function draftStepLabel(step: string | null | undefined): string | null {
 }
 
 /**
- * 对话流里的起草状态文案：步骤 + 重试次数。
- * 步骤未知时退回「Agent 正在起草方案…」。
+ * 对话流里的起草状态文案：只表达「还在跑」——步骤细节由起草留痕（plan_drafting
+ * → plan_drafted）与大纲页骨架卡进度承载，不再在对话流里报内部步骤与尝试次数。
  */
 export function draftingLabelOf(job: {
   step?: string | null
   attempts?: number
 } | null): string | null {
-  if (!job) return null
-  const label = draftStepLabel(job.step)
-  const attempt = job.attempts && job.attempts > 1 ? `（第 ${job.attempts} 次尝试）` : ''
-  if (!label) return `Agent 正在起草方案${attempt}…`
-  return `Agent 正在${label}${attempt}…`
+  return job ? 'Agent 正在起草方案…' : null
 }

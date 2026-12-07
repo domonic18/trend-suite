@@ -27,7 +27,6 @@ export async function POST(req: Request) {
     const course = await createCourse(user.id, parsed.data.title, {
       ...(parsed.data.outlineText ? { outlineText: parsed.data.outlineText } : {}),
       ...(parsed.data.goal ? { goal: parsed.data.goal } : {}),
-      ...(parsed.data.assetIds ? { assetIds: parsed.data.assetIds } : {}),
     })
     return json(createCourseResponse.parse({ course }), 201)
   } catch (err) {

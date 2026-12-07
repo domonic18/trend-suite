@@ -77,8 +77,11 @@ export async function sendMessage(
     text: body.text,
     origin: body.origin ?? null,
   })
-  // 任务归属本线程：入队即点名，方案/制作两条线各跑各的。
-  await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
+  // 页面动作留痕（建课等）只进流不叫醒：Agent 等真正有活干的动作再起跑。
+  if (body.wake !== false) {
+    // 任务归属本线程：入队即点名，方案/制作两条线各跑各的。
+    await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
+  }
   // 叫醒该课程的 SSE 循环：不等满一拍，消息立刻上屏。
   notifyCourseActivity(courseId)
   return { event: toEventView(row) }

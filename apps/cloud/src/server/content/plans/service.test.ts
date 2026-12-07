@@ -168,7 +168,7 @@ test('Agent 起草时不带模式与素材：沿用课程已存的选择，不�
     password: 'correct-horse',
     role: 'producer',
   })
-  // 建课没给目录 → 课程默认「智能重新规划目录」，并勾了一份素材。
+  // 建课不带素材 → 课程默认「智能重新规划目录」；方案期手工把一份素材勾进本课。
   const course = await createCourse(teacher.id, '方案课-agent回落')
   const assetId = await seedReadyAsset(course.id, teacher.id)
   await query(`UPDATE courses SET plan_asset_ids = ARRAY[$1] WHERE id = $2`, [assetId, course.id])
@@ -187,6 +187,42 @@ test('Agent 起草时不带模式与素材：沿用课程已存的选择，不�
   const after = await repo.findCoursePlanInput(course.id)
   assert.equal(after?.plan_mode, 'smart')
   assert.deepEqual(after?.plan_asset_ids, [assetId])
+})
+
+test('方案期挑素材越权：别人的素材选不进自己的课（400）', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-asset-owner',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const stranger = await createAccount({
+    username: 'laoshi-plan-asset-stranger',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '方案课-越权素材')
+
+  // 素材挂在别人的名下（别人的课 + 别人上传）：课程属主与上传者都不匹配。
+  const strangerCourse = await createCourse(stranger.id, '别人的方案课')
+  const strangerAssetId = newId('mediaAsset')
+  await insertAsset({
+    id: strangerAssetId,
+    courseId: strangerCourse.id,
+    createdBy: stranger.id,
+    fileName: '别人的素材.mp4',
+    expectedByteSize: 10,
+  })
+
+  await assert.rejects(
+    () =>
+      savePlanInputInternal(course.id, teacher.id, {
+        goal: '学会看盘',
+        outlineText: OUTLINE_TEXT,
+        allowPartial: false,
+        assetIds: [strangerAssetId],
+      }),
+    (err: unknown) => err instanceof HttpError && err.status === 400 && err.message.includes('不属于你'),
+  )
 })
 
 test('方案视图不带视频片段记录：骨架与课时都不下发出处明细', { skip }, async () => {

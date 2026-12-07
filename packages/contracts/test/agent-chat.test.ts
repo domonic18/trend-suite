@@ -25,6 +25,12 @@ test('教师输入上限：契约与写入请求同一常量', () => {
   )
 })
 
+test('sendMessageRequest：wake 可省略（缺省视为要叫醒），显式 false 为只留痕', () => {
+  assert.equal(sendMessageRequest.parse({ text: '开工' }).wake, undefined)
+  assert.equal(sendMessageRequest.parse({ text: '开工', wake: false }).wake, false)
+  assert.equal(sendMessageRequest.safeParse({ text: '开工', wake: 'no' }).success, false)
+})
+
 function eventBase(payload: Record<string, unknown>) {
   return {
     id: 'evt_' + '0'.repeat(16),

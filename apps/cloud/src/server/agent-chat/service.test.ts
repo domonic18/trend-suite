@@ -463,6 +463,32 @@ test('未确认大纲：对话收口不补发批准卡、系统留痕不唤醒',
   await cancelCourseJobs(courseId)
 })
 
+/**
+ * 页面动作留痕（建课等）可只留痕不叫醒（wake:false）：消息进流，但不入会话
+ * 队列——Agent 等真正有活干的动作（挑选素材后重新起草）再起跑。
+ */
+test('wake:false 只留痕不唤醒：消息进流、不入会话队列', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('建课留痕课')
+
+  await sendMessage(teacher, courseId, 'plan', {
+    text: '已创建课程，课程目标：看懂趋势。素材待挑选。',
+    origin: '建课',
+    wake: false,
+  })
+  assert.equal(await runChatOnce(), false, '没有可认领的会话任务——Agent 未被叫醒')
+  const feed = await stream(teacher, courseId, 'plan', 0)
+  const users = feed.events.filter((event) => event.kind === 'user_message')
+  assert.equal(users.length, 1, '线程里只有建课留痕这一条')
+  assert.equal(users[0]?.origin, '建课')
+  assert.ok(!feed.events.some((event) => event.kind === 'run_started'), '线程没有起过任何 run')
+
+  // 对照：普通教师消息（缺省 wake）照常叫醒。
+  script.push({ text: '收到，素材到位后我开始起草。' })
+  await sendMessage(teacher, courseId, 'plan', { text: '开工' })
+  assert.equal(await runChatOnce(), true, '缺省 wake 照常唤醒')
+  await cancelCourseJobs(courseId)
+})
+
 test('注入红线：对话文本要求直接批准，模型无工具、方案不被批准、越权 403', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课三')
   const outsider = await createAccount({
