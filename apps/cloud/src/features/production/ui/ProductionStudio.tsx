@@ -166,11 +166,8 @@ export function ProductionStudio({
         <AgentChat
           stream={stream}
           userName={userName}
-          draftingLabel={
-            inFlight
-              ? `正在逐节制作（已完成 ${workspace?.completed ?? 0}/${workspace?.total ?? sections.length} 节）…`
-              : null
-          }
+          // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
+          draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
           emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
           quickChips={ready ? ['看看现在做到哪了', '停止制作', '继续制作', '重试挂起的节'] : []}
           onRetryStep={retry}

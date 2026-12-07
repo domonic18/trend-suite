@@ -31,16 +31,6 @@ dialog.newc::backdrop{background:rgba(16,24,40,.42)}
 .newc .nh .x{margin-left:auto;border:none;background:none;font-size:20px;line-height:1;color:#9aa3b8;cursor:pointer}
 .newc .nb{padding:14px 18px;display:grid;gap:12px;max-height:66vh;overflow-y:auto}
 .newc .nf{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--p-line);background:#fafbfd}
-.pick{border:1px solid var(--p-line);border-radius:10px;background:#fff;overflow:hidden}
-.pick .ph{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--p-line);font-size:12.5px;font-weight:700;color:var(--p-mut)}
-.pick .ph .grow{flex:1}
-.pick .pi{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid #eef1f6;font-size:13px;cursor:pointer}
-.pick .pi:last-child{border-bottom:none}
-.pick .pi:hover{background:#fafcff}
-.pick .pi.on{background:var(--p-pri-soft)}
-.pick .pi .nm{font-weight:600;color:var(--p-ink)}
-.pick .pi .meta{font:500 10.5px var(--font-mono);color:#9aa3b8;margin-top:2px}
-.pick .pi .st{margin-left:auto;flex:none}
 
 /* 素材库 */
 .lib-grid{display:grid;gap:12px}
@@ -326,7 +316,7 @@ dialog.newc::backdrop{background:rgba(16,24,40,.42)}
       <div class="note" style="line-height:1.9">· 趋势包含明确方向与蕴藏能量<br>· 股票的本质是周期加趋势<br>· 通道是趋势成立的空间条件，跌破通道下沿即证伪<br>· 级别决定趋势的成立与否，同一段行情在更大级别只是摆动</div>
      </details>
      <div class="lb">
-      <button class="btn pri sm" onclick="go('outline');document.getElementById('pick-note').textContent='已选 1 份素材（趋势交易体系总论1.mp4）'">用这份素材做课</button>
+      <button class="btn pri sm" onclick="go('outline')">用这份素材做课</button>
       <span class="note">已用于：趋势交易总论 · 筹码分布实战</span>
       <span style="flex:1"></span>
       <button class="btn sm">停止加工</button>
@@ -729,22 +719,11 @@ dialog.newc::backdrop{background:rgba(16,24,40,.42)}
     <div class="note" style="margin-bottom:5px">这门课要讲什么（给 Agent 的目标）</div>
     <textarea class="fi" id="nc-goal" style="min-height:56px" placeholder="例：讲清筹码分布与趋势主线的关系：先反思盈亏，再建立趋势理论框架">讲清筹码分布与趋势主线的关系</textarea>
    </div>
-   <div class="pick">
-    <div class="ph"><svg style="width:13px;height:13px"><use href="#i-film"/></svg>从素材库选素材（可多选）<span class="grow"></span><span class="note" id="pick-note">已选 1 份素材</span></div>
-    <label class="pi on" data-pick><input type="checkbox" checked><span><span class="nm">趋势交易体系总论1.mp4</span><span class="meta">33:09 · 理解完成 · 24 要点</span></span><span class="st tag ok">就绪</span></label>
-    <label class="pi" data-pick><input type="checkbox"><span><span class="nm">趋势交易体系总论2.mp4</span><span class="meta">41:22 · 理解未完成（17/32 块失败）</span></span><span class="st tag warn">需重跑理解</span></label>
-    <label class="pi" data-pick><input type="checkbox" disabled><span><span class="nm">级别与周期公开课.mp4</span><span class="meta">22:10 · 逐字稿 62%</span></span><span class="st tag run">解析中 · 不可选</span></label>
-   </div>
-   <details class="toolcard">
-    <summary><span class="tname">目录先验（可选）</span><span class="targs">人工目录 · 三级：篇 / 章 / 课时</span></summary>
-    <div class="tout">
-     <textarea class="fi" style="min-height:92px;width:100%" placeholder="第一篇 交易认知的反思与选择&#10;第一章 从盈亏困惑到方法反思&#10;第二篇 趋势理论的基本框架&#10;第二章 通道识别与趋势形成&#10;1. 通道识别与趋势确认"></textarea>
-    </div>
-   </details>
+   <div class="note" style="line-height:1.7">素材在建课后再挑：进入课程页点「选择素材，开始制作」，从带封面的素材墙里选；挑完 Agent 才开始起草大纲。</div>
   </div>
   <div class="nf">
    <button class="btn" value="cancel">取消</button>
-   <button class="btn pri" value="default" id="nc-go">创建课程并生成大纲</button>
+   <button class="btn pri" value="default" id="nc-go">创建课程</button>
   </div>
  </form>
 </dialog>
@@ -816,23 +795,11 @@ function clearStage(btn, label){
 
 /* ---------------- 新建课程 ---------------- */
 function openNewCourse(){ document.getElementById('new-course').showModal(); }
-document.querySelectorAll('[data-pick]').forEach(function(row){
-  row.addEventListener('change', function(){
-    row.classList.toggle('on', row.querySelector('input').checked);
-    var n = document.querySelectorAll('[data-pick] input:checked').length;
-    document.getElementById('pick-note').textContent = n ? ('已选 ' + n + ' 份素材') : '未勾选 = 用这门课的全部素材';
-  });
-});
 function createCourse(e){
   e.preventDefault();
   document.getElementById('new-course').close();
+  // 建课只落「页面操作 · 建课」留痕，不叫醒 Agent——去课程页挑素材后才起草。
   go('outline');
-  document.getElementById('agent-live').innerHTML = '<i class="dot-run"></i>生成中';
-  document.getElementById('outline-interrupt').style.display = 'none';
-  setTimeout(function(){
-    document.getElementById('agent-live').innerHTML = '<i class="dot-ok"></i>待你批准';
-    document.getElementById('outline-interrupt').style.display = '';
-  }, 2600);
 }
 function approveOutline(){
   go('build');

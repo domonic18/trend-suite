@@ -24,7 +24,12 @@ export async function GET(
     })
     const file = await findFrameFile({ assetId: id, frameId })
     if (!file) return json({ error: { code: 'not_found', message: '关键帧不存在' } }, 404)
-    const bytes = await readFile(file.path)
+    // 记录在但磁盘文件已丢（清理/迁移残留）：按不存在处理，别当未预期错误 500。
+    const bytes = await readFile(file.path).catch((err) => {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw err
+    })
+    if (!bytes) return json({ error: { code: 'not_found', message: '关键帧不存在' } }, 404)
     return new Response(new Uint8Array(bytes), {
       headers: {
         'content-type': 'image/jpeg',

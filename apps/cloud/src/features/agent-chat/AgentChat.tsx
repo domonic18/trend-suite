@@ -1,7 +1,7 @@
 'use client'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AgentEventView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
@@ -10,29 +10,16 @@ import { ActivityRows, PlanRow } from './ActivityRows'
 import {
   answersOf,
   foldEvents,
-  formatDuration,
   hasDialogue,
   type ActivityRow,
   type FoldItem,
   type RunBlock,
   type RunEntry,
 } from './fold-events'
-import { STATUS_TEXT, chatStatusOf, heartbeatText, type ChatStatus } from './status'
+import { heartbeatText } from './status'
 import { useChatScroll } from './useChatScroll'
 import styles from './agent-chat.module.css'
 import type { AgentStream } from './useAgentStream'
-
-/**
- * 状态 → 徽章类名（显式映射）：CSS Module 的动态 key 取不到就是 undefined，
- * 徽章会带上一截 "undefined" 的类名——且新加状态时不会有人发现少了样式。
- */
-const BADGE_CLASS: Record<ChatStatus, string> = {
-  running: styles.badge_running ?? '',
-  waiting: styles.badge_waiting ?? '',
-  idle: styles.badge_idle ?? '',
-  stopped: styles.badge_stopped ?? '',
-  failed: styles.badge_failed ?? '',
-}
 
 type AnsweredBy = Map<string, { optionIndex: number; label: string; note: string | null }>
 
@@ -50,14 +37,13 @@ function isSuperseded(
 }
 
 /**
- * 中置对话流（arch/08 v9 §6，主流 Agent 消息流形态）：面包屑 + 状态徽章 +
- * 事件流（fold(events) ⊕ live 推导）+ composer（Enter 发送、IME 保护、
- * 发送/停止合一）。
+ * 中置对话流（arch/08 v9 §6，主流 Agent 消息流形态）：头像 + 事件流
+ * （fold(events) ⊕ live 推导）+ composer（Enter 发送、IME 保护、发送/停止
+ * 合一——停止入口只在输入框）。
  *
  * 事件按 runId 折成 Assistant 轮次块：块内 = 执行计划（TODO 勾选清单）+
  * 活动行（思考 / 工具统一可折叠）+ 中间叙述 + 确认卡；收口块的活动行常驻在
- * 流里（同类聚合「已… N 次」，主流 Agent 形态），在途块带 Working 行（流式
- * 正文 + 停止）。
+ * 流里（同类聚合「已… N 次」，主流 Agent 形态），在途块带「正在处理」转圈行。
  * 系统留痕相邻折叠；挂起节就地重试。数据层由调用方持有（useAgentStream）
  * ——右栏以 lastSeq 联动重取。
  */
@@ -95,7 +81,6 @@ export function AgentChat({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const busy = alive || draftingLabel != null
-  const status = chatStatusOf({ alive, drafting: draftingLabel != null, pendingAskId, events })
   // 长线程不整屏渲染：默认只渲染最近 120 条事件，更早的按需展开。
   const [visibleCount, setVisibleCount] = useState(120)
   const visibleEvents = useMemo(
@@ -250,8 +235,6 @@ export function AgentChat({
             onAnswer={choose}
             onRetry={onRetryStep}
             retryDisabled={busy || sending}
-            onStop={async () => void stopRun()}
-            stopping={stopping}
           />
         )
       case 'assistant':
@@ -302,10 +285,6 @@ export function AgentChat({
         <div className="agent-id">
           <b>制作 Agent</b>
         </div>
-        <span className={`${styles.badge} ${BADGE_CLASS[status]}`}>
-          <i className="dot-run" aria-hidden="true" />
-          {STATUS_TEXT[status]}
-        </span>
       </div>
 
       <div className="agent-body">
@@ -500,8 +479,6 @@ function RunBlockView({
   onAnswer,
   onRetry,
   retryDisabled,
-  onStop,
-  stopping,
 }: {
   block: RunBlock
   answeredBy: AnsweredBy
@@ -510,12 +487,9 @@ function RunBlockView({
   onAnswer: (askId: string, optionIndex: number, note: string) => void
   onRetry: ((sectionId: string) => void) | undefined
   retryDisabled: boolean
-  onStop: () => void
-  stopping: boolean
 }) {
   const open = block.ended === null
   const segments = segmentOf(block.entries)
-  const elapsed = useElapsed(block.startedAt, block.liveActive)
   const ctx = {
     block,
     answeredBy,
@@ -562,7 +536,7 @@ function RunBlockView({
           if (segment.kind !== 'work') {
             return renderEntry(segment, index, ctx)
           }
-          // 在途块：计划前置（流内活挂件），Working 行在活动行之上，当前行实时翻转。
+          // 在途块：计划前置（流内活挂件），「正在处理」转圈行在活动行之上。
           return (
             <div key={`work-${index}`}>
               {segment.plan ? (
@@ -571,16 +545,7 @@ function RunBlockView({
               {block.liveActive && index === segments.length - 1 ? (
                 <div className={styles.working}>
                   <span className={styles.workingSpin} aria-hidden="true" />
-                  Working
-                  {elapsed ? <span className={styles.workingTime}>{elapsed}</span> : null}
-                  <button
-                    type="button"
-                    className={styles.workingStop}
-                    onClick={onStop}
-                    disabled={stopping}
-                  >
-                    ⏹ 停止
-                  </button>
+                  正在处理
                 </div>
               ) : null}
               <ActivityRows rows={segment.rows} />
@@ -767,19 +732,4 @@ function clockOf(iso: string): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-}
-
-/** 在途块的 Working 行计时：1 秒一跳，块收口即停。 */
-function useElapsed(startedAt: string, active: boolean): string | null {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!active) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [active])
-  if (!active) return null
-  const start = new Date(startedAt).getTime()
-  if (Number.isNaN(start)) return null
-  const ms = Math.max(0, now - start)
-  return ms >= 1000 ? formatDuration(ms) : null
 }

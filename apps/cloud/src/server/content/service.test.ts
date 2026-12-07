@@ -162,43 +162,15 @@ test('课程摘要：素材数、方案状态、章·课时数与生产进度一
   assert.equal(summary.doneSectionCount, 1)
 })
 
-test('建课可带目标与素材：素材可跨课选用，归属课程不变', { skip }, async () => {
+test('建课只带目标与目录先验：素材勾选改在方案页（建课不收 assetIds）', { skip }, async () => {
   const teacher = await createAccount({
     username: 'laoshi-asset',
     password: 'correct-horse',
     role: 'producer',
   })
-  const stranger = await createAccount({
-    username: 'laoshi-asset-stranger',
-    password: 'correct-horse',
-    role: 'producer',
-  })
-
-  // 素材归属老课。
-  const owner = await createCourse(teacher.id, '素材归属课')
-  const assetId = `ma_pick_${owner.id}`
-  await query(
-    `INSERT INTO media_assets (id, course_id, original_name, status)
-     VALUES ($1, $2, '素材.mp4', 'ready')`,
-    [assetId, owner.id],
-  )
-  const strangerCourse = await createCourse(stranger.id, '别人的课')
-  const strangerAsset = `ma_pick_stranger_${strangerCourse.id}`
-  await query(
-    `INSERT INTO media_assets (id, course_id, original_name, status)
-     VALUES ($1, $2, '别人的素材.mp4', 'ready')`,
-    [strangerAsset, strangerCourse.id],
-  )
-
-  // 别人的素材不能选进自己的课。
-  await assert.rejects(
-    () => createCourse(teacher.id, '越权课', { assetIds: [strangerAsset] }),
-    (err: unknown) => err instanceof Error && err.message.includes('不属于你'),
-  )
 
   const course = await createCourse(teacher.id, '选材新课', {
     goal: '让学员看懂趋势',
-    assetIds: [assetId],
   })
   const [row] = await query<{
     goal: string | null
@@ -210,13 +182,13 @@ test('建课可带目标与素材：素材可跨课选用，归属课程不变',
     [course.id],
   )
   assert.equal(row?.goal, '让学员看懂趋势')
-  assert.deepEqual(row?.plan_asset_ids, [assetId])
+  // 建课不带素材：参与素材留空，方案页挑选后再由 Agent 带参起草。
+  assert.equal(row?.plan_asset_ids, null)
   // 没有目录先验 = 让 Agent 代拟（smart）；有目录先验 = 沿用人工目录。
   assert.equal(row?.plan_mode, 'smart')
 
   const withOutline = await createCourse(teacher.id, '有目录的新课', {
     outlineText: '第一篇 总论',
-    assetIds: [assetId],
   })
   const [outlineRow] = await query<{ plan_mode: string | null; outline_text: string | null }>(
     'SELECT plan_mode, outline_text FROM courses WHERE id = $1',

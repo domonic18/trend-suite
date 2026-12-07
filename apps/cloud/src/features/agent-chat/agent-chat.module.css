@@ -20,71 +20,6 @@
   border-color: var(--p-pri);
 }
 
-/* ---------------------------------------------------------------- 状态徽章 */
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--p-mut);
-  background: var(--p-soft);
-  border: 1px solid var(--p-line);
-  border-radius: 999px;
-  padding: 3px 10px;
-  white-space: nowrap;
-}
-.badge i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--p-faint);
-}
-.badge_running {
-  color: var(--p-pri);
-  background: var(--p-pri-soft);
-  border-color: color-mix(in srgb, var(--p-pri) 25%, transparent);
-}
-.badge_running i {
-  background: var(--p-pri);
-  animation: badgePulse 1.2s ease-in-out infinite;
-}
-.badge_waiting {
-  color: var(--p-warn);
-  background: var(--p-warn-soft);
-  border-color: color-mix(in srgb, var(--p-warn) 30%, transparent);
-}
-.badge_waiting i {
-  background: var(--p-warn);
-}
-.badge_failed {
-  color: var(--p-err);
-  background: var(--p-err-soft);
-  border-color: color-mix(in srgb, var(--p-err) 30%, transparent);
-}
-.badge_failed i {
-  background: var(--p-err);
-}
-.badge_idle i {
-  background: var(--p-faint);
-}
-.badge_stopped {
-  color: var(--p-mut);
-  background: var(--p-soft);
-  border-color: var(--p-line);
-}
-.badge_stopped i {
-  background: var(--p-mut);
-}
-@keyframes badgePulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-
 /* ---------------------------------------------------------------- 内容层 */
 .content {
   display: flex;
@@ -412,8 +347,8 @@ legend.askBadgeLive {
   color: var(--p-mut);
 }
 
-/* ---------------------------------------------------------- 在途 Working 行（对齐原型 .wline）
-   插在计划与活动行之间：转圈 + Working + 秒表 + 停止钮。 */
+/* ---------------------------------------------------------- 在途「正在处理」行
+   插在计划与活动行之间：转圈 + 文案（停止入口只在输入框，主流形态）。 */
 .working {
   display: inline-flex;
   align-items: center;
@@ -431,32 +366,6 @@ legend.askBadgeLive {
   border-top-color: transparent;
   border-radius: 50%;
   animation: aSpin 0.9s linear infinite;
-}
-.workingTime {
-  font-family: var(--p-font-mono);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--p-faint);
-}
-.workingStop {
-  margin-left: 4px;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 400;
-  color: var(--p-mut);
-  background: var(--p-bg);
-  border: 1px solid var(--p-line);
-  border-radius: 7px;
-  padding: 2.5px 10px;
-  cursor: pointer;
-}
-.workingStop:not(:disabled):hover {
-  color: var(--p-pri);
-  border-color: var(--p-pri);
-}
-.workingStop:disabled {
-  opacity: 0.5;
-  cursor: wait;
 }
 
 /* ---------------------------------------------------------- 收口块的中间叙述

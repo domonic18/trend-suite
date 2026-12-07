@@ -335,6 +335,11 @@ export const sendMessageRequest = z.object({
   text: z.string().min(1).max(agentLimits.userText),
   /** 页面动作合成消息的来源标签；教师键入时不传。 */
   origin: z.string().min(1).max(agentLimits.originLabel).optional(),
+  /**
+   * 是否叫醒模型开新一轮对话（缺省 true）。页面动作留痕（如建课）可只留痕：
+   * Agent 等素材挑选等真正有活干的动作再起跑。
+   */
+  wake: z.boolean().optional(),
 })
 
 export const sendMessageResponse = z.object({
