@@ -35,6 +35,7 @@ function userEvent(eventSeq: number, text: string): AgentEventView {
     aiRunId: null,
     kind: 'user_message',
     text,
+    origin: null,
   }
 }
 

@@ -18,6 +18,7 @@ import {
 } from '@trend-suite/contracts'
 import { badRequest, conflict, notFound } from '@/server/lib/http'
 import { approvePlan, rejectPlanInternal } from '@/server/content/plans/service'
+import * as plansRepo from '@/server/content/plans/repo'
 import {
   approveSectionInternal,
   redoSectionInternal,
@@ -72,7 +73,10 @@ export async function sendMessage(
   await requireOwnedCourse(actor, courseId)
   const body = sendMessageRequest.parse(input)
   const thread = await ensureOpenThread(actor.id, courseId, phase)
-  const row = await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, { text: body.text })
+  const row = await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, {
+    text: body.text,
+    origin: body.origin ?? null,
+  })
   // 任务归属本线程：入队即点名，方案/制作两条线各跑各的。
   await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
   // 叫醒该课程的 SSE 循环：不等满一拍，消息立刻上屏。
@@ -82,24 +86,42 @@ export async function sendMessage(
 
 /**
  * 确认大纲（教师端需求 T8「大纲优先交互」）：教师在大纲生成页点
- * 「确认大纲，开始制作」——置 `courses.plan_ack_at`（幂等，保留首次时间），
- * 课程页随即从单列大纲生成页切到 Agent 对话工作区。
+ * 「确认大纲，开始制作」= **批准方案并进入制作**，一步到位——确认就是批准，
+ * 不经模型、不发消息。与确认卡批准同一个执行点（approvePlan：门禁 → 事务
+ * 落库 → 播种 → 入队制作），门禁不过或没有草案时原样报错且不置位，教师停在
+ * 大纲页看原因。课程页随后从单列大纲页切到 Agent 对话工作区。
  *
- * 确认动作同时作为教师消息进方案线程：Agent 据此复核方案并发起批准确认卡
- * （批准红线不动——仍是服务端确认卡确定性执行，arch/08 §5）。
- * 与右栏直连动作同一条口径：置位 + 留痕一次完成，不走模型。
+ * 此前确认被合成一条教师消息交给模型「复核并发起批准卡」：教师点过确认后
+ * 又被问一遍批不批准，模型还会在别的轮次自拟一张不会被真正执行的批准卡。
+ * 存量课程（已批准过再点确认）只补置位。
  */
 export async function ackPlan(actor: SessionUser, courseId: string): Promise<PlanAckResponse> {
   await requireOwnedCourse(actor, courseId)
   const { query } = await import('@/server/lib/db')
+  if (!(await plansRepo.findApprovedPlan(courseId))) {
+    await approvePlan(actor, courseId)
+    // 线程不存在时按制作阶段建（批准事务只翻既有线程的阶段）。
+    const thread = await ensureOpenThread(actor.id, courseId, 'production')
+    await notePlanApproved(thread.id)
+  }
   await query(
     `UPDATE courses SET plan_ack_at = COALESCE(plan_ack_at, now()), updated_at = now() WHERE id = $1`,
     [courseId],
   )
-  await sendMessage(actor, courseId, 'plan', {
-    text: '大纲已确认（我在大纲生成页点了「确认大纲，开始制作」）。请复核这套方案，并向我发起批准确认卡。',
-  })
+  notifyCourseActivity(courseId)
   return { acked: true }
+}
+
+/** 批准成功的对话流留痕：确认卡批准与大纲页确认共用一份文案。 */
+async function notePlanApproved(threadId: string): Promise<void> {
+  await insertEvent(threadId, AGENT_EVENT_KIND.note, {
+    noteKind: AGENT_NOTE_KIND.planApproved,
+    text: '方案已批准并锁定为基准版，制作已解锁（每节一次 Agent 自主完成全部产物）。',
+    level: 'ok',
+    sectionId: null,
+    sectionTitle: null,
+    retryable: false,
+  }).catch(() => undefined)
 }
 
 export async function answerQuestion(
@@ -190,11 +212,7 @@ async function runBoundAction(
   try {
     if (action === AGENT_BOUND_ACTION.approvePlan) {
       await approvePlan(actor, courseId)
-      await note(
-        AGENT_NOTE_KIND.planApproved,
-        '方案已批准并锁定为基准版，制作已解锁（每节一次 Agent 自主完成全部产物）。',
-        'ok',
-      )
+      await notePlanApproved(threadId)
     } else if (action === AGENT_BOUND_ACTION.revisePlan) {
       // 打回后的起草进度由 drafter 逐段回灌 note（plan_drafting → plan_drafted）。
       await rejectPlanInternal(courseId, '（教师通过确认卡选择打回修订）', actor.id)

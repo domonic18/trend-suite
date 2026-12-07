@@ -33,8 +33,8 @@ import dynamic from 'next/dynamic'
  * 大纲生成页（教师端需求 T8「大纲优先交互」，仿 ai-presentaions generate 页）：
  * 建课点「生成大纲」后课程页是**单列大纲页**，不是 Agent 对话界面——
  * 课程主题卡（重新生成）+ 参与素材卡 + 大纲卡（生成中骨架 / 卡片编辑），
- * 底部「确认大纲，开始制作」。点确认（ack）后课程页才切到 Agent 对话工作区
- * （PlanPanel：批准确认卡、打回重起草都在那里），此后大纲调整走对话。
+ * 底部「确认大纲，开始制作」= 批准方案并进入制作（服务端确定性执行），课程页
+ * 随即切到 Agent 制作工作区；门禁不过时停在本页显示原因。
  *
  * 重新生成与换素材都是**对话动作**：消息进方案线程（留痕），Agent 据此重起草；
  * 本页只呈现起草任务（job）的进度与结果。
@@ -163,8 +163,8 @@ export function OutlineStage({
    * 状态，轮询落在 idle 60s 一档——点完重试页面停在旧状态最长一分钟，
    * 骨架图出不来（生产实案：重试后只有退出重进才看到生成中）。
    */
-  async function sendDraftIntent(text: string): Promise<void> {
-    await sendAgentMessage(courseId, 'plan', text)
+  async function sendDraftIntent(text: string, origin: string): Promise<void> {
+    await sendAgentMessage(courseId, 'plan', text, origin)
     setAgent({ busy: true, lastRunFailed: null })
     void refresh()
   }
@@ -173,7 +173,7 @@ export function OutlineStage({
   function retryDraft(message: string, notice: string): void {
     setBusy(true)
     setError(null)
-    sendDraftIntent(message)
+    sendDraftIntent(message, '重试起草')
       .then(() => setNotice(notice))
       .catch((err: unknown) =>
         setError(err instanceof ApiError ? err.message : '重试失败，请稍后再试'),
@@ -190,6 +190,7 @@ export function OutlineStage({
         feedback.trim().length > 0
           ? `重新生成大纲：${feedback.trim()}`
           : '重新生成大纲（按课程目标与已选素材重新起草）',
+        '重新生成大纲',
       )
       setRegenOpen(false)
       setFeedback('')
@@ -215,13 +216,17 @@ export function OutlineStage({
     setError(null)
     sendDraftIntent(
       `已从素材库选择 ${assets.length} 份素材开始制作：${list}。请用这些素材重新起草课程方案。`,
+      '选择素材',
     )
       .then(() => setNotice('素材已更新，Agent 会按新素材重新起草。'))
       .catch((err: unknown) => setError(err instanceof ApiError ? err.message : '素材更新失败'))
       .finally(() => setBusy(false))
   }
 
-  /** 确认大纲：置 plan_ack_at + 给 Agent 交接消息，课程页随即切到对话工作区。 */
+  /**
+   * 确认大纲 = 批准方案并进入制作（服务端一步到位，不经模型、不发消息）；
+   * 课程页随即切到制作工作区。门禁不过时停在本页显示原因。
+   */
   async function confirmOutline() {
     if (acking) return
     setAking(true)

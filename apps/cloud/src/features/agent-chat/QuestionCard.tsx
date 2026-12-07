@@ -56,10 +56,11 @@ export function QuestionCard({
     if (pending && !locked && !superseded) optionRefs.current[0]?.focus()
   }, [pending, locked, superseded])
 
-  // 已答：折叠为历史提问，可展开回看
+  // 已答：默认折叠成一行「历史提问 · 已选」（主流形态：确认过的事收成一句回执），
+  // 可展开回看选项
   if (locked) {
     return (
-      <details className={`${styles.ask} ${styles.askDone}`} open>
+      <details className={`${styles.ask} ${styles.askDone}`}>
         <summary className={styles.askSummary}>
           <span className={styles.askBadge}>历史提问</span>
           <span className={styles.askQ}>{question}</span>

@@ -19,7 +19,7 @@ import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
 import { ackPlan, sendMessage, answerQuestion, stream, stopAgentRun, agentEventsStream } from './service'
-import { insertEvent, pendingTeacherEvents } from './repo'
+import { insertEvent, pendingInputEvents, pendingTeacherEvents, recordSystemEvent } from './repo'
 import { writeLiveTurn } from './live'
 
 /**
@@ -183,7 +183,14 @@ function draftContent(): DraftContent {
   }
 }
 
-async function seedCourse(name: string): Promise<{ teacher: Awaited<ReturnType<typeof createAccount>>; courseId: string }> {
+/**
+ * 种子课：干净草案（门禁可通过）。默认**未确认大纲**——新流程里确认即批准，
+ * 服务端批准卡只对存量课（已确认、未批准）补发，需要时传 `{ acked: true }`。
+ */
+async function seedCourse(
+  name: string,
+  options: { acked?: boolean } = {},
+): Promise<{ teacher: Awaited<ReturnType<typeof createAccount>>; courseId: string }> {
   const username = `laoshi-chat-${randomBytes(4).toString('hex')}`
   const teacher = await createAccount({ username, password: 'correct-horse', role: 'producer' })
   const course = await createCourse(teacher.id, name)
@@ -202,6 +209,7 @@ async function seedCourse(name: string): Promise<{ teacher: Awaited<ReturnType<t
     createdBy: teacher.id,
     ...draftContent(),
   })
+  if (options.acked) await query(`UPDATE courses SET plan_ack_at = now() WHERE id = $1`, [course.id])
   return { teacher, courseId: course.id }
 }
 
@@ -271,7 +279,8 @@ before(async () => {
 // ---------------------------------------------------------------- 用例
 
 test('全流程：发消息 → 轮次边界与工具行落流 → 服务端补发批准确认卡', { skip }, async () => {
-  const { teacher, courseId } = await seedCourse('会话课一')
+  // 存量课（已确认大纲、未批准）：对话收口后服务端补发批准卡
+  const { teacher, courseId } = await seedCourse('会话课一', { acked: true })
 
   script.push(
     { toolCalls: [{ name: 'todo_write', args: { items: [{ content: '读取当前方案', status: 'doing' }] } }] },
@@ -343,7 +352,7 @@ test('全流程：发消息 → 轮次边界与工具行落流 → 服务端补�
 })
 
 test('选择批准：确定性执行、方案解锁、答案与留痕落流、重复回答 409', { skip }, async () => {
-  const { teacher, courseId } = await seedCourse('会话课二')
+  const { teacher, courseId } = await seedCourse('会话课二', { acked: true })
 
   script.push({ toolCalls: [{ name: 'get_plan', args: {} }] }, { text: '方案已就绪。' })
   await sendMessage(teacher, courseId, 'plan', { text: '可以批准了吗' })
@@ -388,7 +397,7 @@ test('选择批准：确定性执行、方案解锁、答案与留痕落流、�
  * 一课一线程（arch/08 v9 §2）：批准不换线程，方案阶段的对话留在同一条流里。
  */
 test('批准后不换线程：对话历史连续、阶段翻到制作', { skip }, async () => {
-  const { teacher, courseId } = await seedCourse('一课一线程课')
+  const { teacher, courseId } = await seedCourse('一课一线程课', { acked: true })
 
   script.push({ toolCalls: [{ name: 'get_plan', args: {} }] }, { text: '方案已就绪。' })
   await sendMessage(teacher, courseId, 'plan', { text: '开始起草' })
@@ -420,6 +429,37 @@ test('批准后不换线程：对话历史连续、阶段翻到制作', { skip }
     '方案期的对话在制作期仍然可见',
   )
   assert.ok(feedAfter.events.length > feedBefore.events.length, '批准与答案也落在同一条流里')
+  await cancelCourseJobs(courseId)
+})
+
+/**
+ * 大纲未确认（新流程）：教师还在单列大纲页、看不到对话——对话收口不补发批准卡、
+ * 系统留痕不唤醒 Agent；确认大纲那一下由 ackPlan 直接批准，没有再问一次的机会。
+ */
+test('未确认大纲：对话收口不补发批准卡、系统留痕不唤醒', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('大纲未确认课')
+
+  script.push({ text: '方案已就绪。' })
+  await sendMessage(teacher, courseId, 'plan', { text: '看看方案' })
+  assert.equal(await runChatOnce(), true)
+
+  const feed = await stream(teacher, courseId, 'plan', 0)
+  assert.ok(!feed.events.some((event) => event.kind === 'ask'), '未确认大纲不补发批准卡')
+  assert.equal(feed.pendingAskId, null)
+
+  // 起草完成的唤醒留痕：未确认 → 留痕照常落、任务不入队
+  const countBefore = feed.events.length
+  await recordSystemEvent(courseId, 'plan', 'plan_drafted', '方案草案已生成。', 'ok', { wake: true })
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
+  assert.ok(job && job.status !== 'queued' && job.status !== 'running', '未确认大纲不唤醒 Agent')
+  assert.equal((await stream(teacher, courseId, 'plan', 0)).events.length, countBefore + 1)
+  assert.equal(await runChatOnce(), false, '没有可认领的会话任务')
+
+  // 确认之后（存量课口径）：同样的留痕照常唤醒
+  await query(`UPDATE courses SET plan_ack_at = now() WHERE id = $1`, [courseId])
+  script.push({ text: '收到，草案已更新。' })
+  await recordSystemEvent(courseId, 'plan', 'plan_drafted', '方案又更新了。', 'ok', { wake: true })
+  assert.equal(await runChatOnce(), true, '已确认大纲的课留痕照常唤醒')
   await cancelCourseJobs(courseId)
 })
 
@@ -725,17 +765,17 @@ test('漂移兜底：interrupt 对应卡丢失时，新输入照常 respond 清�
   assert.equal(replies[0]!.text, '收到你的新消息，继续处理。')
 })
 
-test('空回复不再重喂：模型本轮没产出时也消费输入并留痕', { skip }, async () => {
+test('空回复：教师输入同输入重试一次，仍空则留痕、不再追轮', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('空回复课')
   const callsBefore = wireBodies.length
 
-  // 模型返回空正文（没有工具调用、没有思考）。
-  script.push({ text: '' })
+  // 模型连续两轮返回空正文（没有工具调用、没有思考）。
+  script.push({ text: '' }, { text: '' })
   await sendMessage(teacher, courseId, 'plan', { text: '讲讲趋势' })
   assert.equal(await runChatOnce(), true)
 
-  // 只调了一次模型——空回复不再被反复喂给模型（此前最多连喂 8 轮）。
-  assert.equal(wireBodies.length - callsBefore, 1, '空回复不应触发重复调用')
+  // 教师在等回复：同输入重试一次；仍空不追轮（此前最多连喂 8 轮）。
+  assert.equal(wireBodies.length - callsBefore, 2, '空回复只重试一次')
 
   const feed = await stream(teacher, courseId, 'plan', 0)
   const kinds = feed.events.map((event) => (event.kind === 'note' ? event.noteKind : event.kind))
@@ -743,6 +783,31 @@ test('空回复不再重喂：模型本轮没产出时也消费输入并留痕',
   // 输入已被消费：待处理窗口里不再有那条教师输入。
   const pending = await pendingTeacherEvents(await threadIdOf(courseId))
   assert.deepEqual(pending, [])
+})
+
+test('纯留痕轮空回复静默：不重试、不留痕', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('留痕轮空回复课', { acked: true })
+  script.push({ text: '方案已就绪。' })
+  await sendMessage(teacher, courseId, 'plan', { text: '在吗' })
+  assert.equal(await runChatOnce(), true)
+  const countBefore = (await stream(teacher, courseId, 'plan', 0)).events.length
+  const callsBefore = wireBodies.length
+
+  // 起草完成的唤醒（只有系统留痕、没有教师输入）：模型空回复 → 静默收口。
+  // 推理型模型对着「请继续对话」常只思考不输出，教师并没在等这条回复。
+  script.push({ text: '' })
+  await recordSystemEvent(courseId, 'plan', 'plan_drafted', '方案草案已生成。', 'ok', { wake: true })
+  assert.equal(await runChatOnce(), true)
+  assert.equal(wireBodies.length - callsBefore, 1, '留痕轮空回复不重试')
+  const feed = await stream(teacher, courseId, 'plan', 0)
+  const kinds = feed.events.map((event) => (event.kind === 'note' ? event.noteKind : event.kind))
+  assert.ok(!kinds.includes('empty_reply'), '没有教师在等回复，不留空回复痕迹')
+  assert.ok(
+    !feed.events.slice(countBefore).some((event) => event.kind === 'assistant_message'),
+    '空轮没有回复落流',
+  )
+  assert.deepEqual(await pendingInputEvents(await threadIdOf(courseId)), [], '留痕输入已消费')
+  await cancelCourseJobs(courseId)
 })
 
 test('待处理输入口径：只算教师输入（user/answer），留痕不算输入', { skip }, async () => {
@@ -832,13 +897,31 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
 
 // ---------------------------------------------------------------- 确认大纲（大纲优先交互，教师端需求 T8）
 
-test('确认大纲：plan_ack_at 幂等置位 + 交接消息进方案线程留痕 + 非属主 403', { skip }, async () => {
+test('确认大纲：直接批准进入制作、plan_ack_at 幂等置位、批准留痕进线程、非属主 403', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('大纲确认课')
 
   const result = await ackPlan(teacher, courseId)
   assert.equal(result.acked, true)
 
-  // 置位幂等：重复确认保留首次时间
+  // 确认即批准：方案锁定、逐节生产入队——不经模型、不合成教师消息、
+  // 不让 Agent 再问一次（此前交接消息唤醒模型，模型会自拟一张重复的确认卡）。
+  assert.ok(await plansRepo.findApprovedPlan(courseId), '确认大纲直接批准方案')
+  const threadId = await threadIdOf(courseId)
+  const rows = await query<{ kind: string; payload: { text?: string } }>(
+    `SELECT kind, payload FROM agent_events WHERE thread_id = $1 ORDER BY seq ASC`,
+    [threadId],
+  )
+  assert.ok(!rows.some((row) => row.kind === 'user_message'), '确认动作不再合成为教师消息')
+  assert.ok(
+    rows.some((row) => row.kind === 'note' && /已批准/.test(String(row.payload.text))),
+    '批准留痕落进对话流',
+  )
+  const phase = await queryOne<{ phase: string }>(`SELECT phase FROM agent_threads WHERE id = $1`, [
+    threadId,
+  ])
+  assert.equal(phase?.phase, 'production', '线程阶段翻到制作')
+
+  // 置位幂等：重复确认保留首次时间，也不重复批准、不重复留痕
   const first = await queryOne<{ plan_ack_at: Date }>(
     `SELECT plan_ack_at FROM courses WHERE id = $1`,
     [courseId],
@@ -855,17 +938,11 @@ test('确认大纲：plan_ack_at 幂等置位 + 交接消息进方案线程留�
     first!.plan_ack_at!.getTime(),
     '重复确认不刷新首次时间',
   )
-
-  // 交接消息作为教师消息进方案线程（留痕）
-  const threadId = await threadIdOf(courseId)
-  const rows = await query<{ kind: string; payload: { text?: string } }>(
-    `SELECT kind, payload FROM agent_events WHERE thread_id = $1 ORDER BY seq DESC LIMIT 2`,
+  const eventsAfter = await query<{ n: string }>(
+    `SELECT COUNT(*) AS n FROM agent_events WHERE thread_id = $1`,
     [threadId],
   )
-  assert.ok(
-    rows.some((row) => row.kind === 'user_message' && /大纲已确认/.test(String(row.payload.text))),
-    '确认动作以教师消息落进对话流',
-  )
+  assert.equal(Number(eventsAfter[0]?.n ?? 0), rows.length, '重复确认不重复留痕')
 
   // 课程摘要带出 planAcked（列表 SQL 的列）
   const summaries = await import('@/server/content/repo').then((m) => m.listCourseSummaries(teacher.id))
@@ -883,7 +960,6 @@ test('确认大纲：plan_ack_at 幂等置位 + 交接消息进方案线程留�
     (err: unknown) => err instanceof HttpError && err.status === 403,
   )
 
-  // 消费确认动作入队的会话任务（留一条正常回复），别让它漏进后续用例。
-  script.push({ text: '收到，我来复核方案并向你发起批准确认卡。' })
-  assert.equal(await runChatOnce('ack-consumer'), true)
+  // 批准入队的制作任务收掉，别让它漏进后续用例。
+  await cancelCourseJobs(courseId)
 })

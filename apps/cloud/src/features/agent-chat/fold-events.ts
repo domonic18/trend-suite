@@ -10,10 +10,10 @@ import {
  * 渲染前折叠（arch/08 v9 §6）：transcript 单源——界面 = fold(events) ⊕ live。
  *
  * 事件按 runId 归拢成 Assistant 轮次块（chat 每轮一块；production 每节一块）：
- * 块内 = 执行计划（plan ⊕ plan_item 推导勾选）+ 活动行（思考 / 工具统一形态）
- * + 中间叙述 + 确认卡，严格时间序；收口块（run_ended 已落）活动段折叠成
- * 「工作了 X · N 步」。live 覆盖层并进**未收口**的同 runId 块（流式正文 /
- * 思考 / 在途工具行），没有可并的块就在流尾补一个进行中块。
+ * 块内 = 执行计划（plan ⊕ plan_item 推导勾选）+ 活动行（思考 / 工具统一形态，
+ * 收口后**常驻**可折叠）+ 中间叙述 + 确认卡，严格时间序。live 覆盖层并进
+ * **未收口**的同 runId 块（流式正文 / 思考 / 在途工具行），没有可并的块就在
+ * 流尾补一个进行中块。已收口但零内容的块整块不渲染（空回复轮不留空壳）。
  *
  * 系统留痕（note）：相邻折叠成一组；节挂起 / 失败（可重试）单独成行挂
  * 就地重试，production_completed 升级成小结卡，plan_approved 前插阶段分界。
@@ -61,10 +61,6 @@ export type RunBlock = {
   entries: RunEntry[]
   /** run_ended 事件；null = 轮次还在跑（或窗口外的历史轮）。 */
   ended: Extract<AgentEventView, { kind: 'run_ended' }> | null
-  /** 活动行合计（折叠头「N 步」）：thinking + tool，含 live 行。 */
-  steps: number
-  /** 已收口活动行的耗时合计。 */
-  durationMs: number
   /** live 覆盖层并入的流式正文（未收口块才有）。 */
   liveText: string
   liveActive: boolean
@@ -106,8 +102,6 @@ export function foldEvents(
         startedAt: event.createdAt,
         entries: [],
         ended: null,
-        steps: 0,
-        durationMs: 0,
         liveText: '',
         liveActive: false,
       }
@@ -234,8 +228,6 @@ export function foldEvents(
         startedAt: live.updatedAt,
         entries: [],
         ended: null,
-        steps: 0,
-        durationMs: 0,
         liveText: '',
         liveActive: false,
       }
@@ -286,18 +278,11 @@ export function foldEvents(
     }
   }
 
-  for (const block of blocks.values()) {
-    let steps = 0
-    let durationMs = 0
-    for (const entry of block.entries) {
-      if (entry.kind !== 'activity') continue
-      steps += 1
-      if (!entry.row.live) durationMs += entry.row.durationMs ?? 0
-    }
-    block.steps = steps
-    block.durationMs = durationMs
-  }
-  return out
+  // 已收口且零内容的块整块撤掉：只剩一行「制作 Agent · 时间」的空壳
+  // （模型空回复轮）没有信息量。
+  return out.filter(
+    (item) => item.kind !== 'run' || item.block.liveActive || item.block.entries.length > 0 || !item.block.ended,
+  )
 }
 
 function rowOfThinking(event: Extract<AgentEventView, { kind: 'thinking' }>): ActivityRow {
@@ -337,7 +322,7 @@ function formatThought(durationMs: number): string {
   return durationMs > 0 ? `思考 ${Math.max(1, Math.round(durationMs / 1000))} 秒` : '思考'
 }
 
-/** 时长的人话（折叠头「工作了 X」与活动行耗时列共用）。 */
+/** 时长的人话（聚合活动行的合计耗时列）。 */
 export function formatDuration(ms: number): string {
   const seconds = Math.round(ms / 1000)
   if (seconds < 60) return `${seconds} 秒`

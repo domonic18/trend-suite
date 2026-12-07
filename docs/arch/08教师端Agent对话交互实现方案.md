@@ -19,14 +19,14 @@
 ```
 
 - **左栏 = 现有工作台菜单原样不动**（我的课程 / 素材库 / 当前课程 / 运营控制台）——不新增任务列表，任务组织收进中栏任务头。
-- **中栏只有一种消息块形态，不设计不同卡片**。流里呈现三类过程，全部是**可折叠活动行**（Codex 形态：每行 ▸ + 状态图标 spinner→✓ + 动作文字 + 耗时；展开显示内容详情）：
-  1. **思考**：进行中可见思考文本；完成后折叠成行（「思考 N 秒」▸），展开回看。
-  2. **读取文件 / 调用工具**：每行是一个动作（人话工序名，如「读取术语表」「写入第 3 章正文」）；展开显示内容详情——文件摘录 / 调用参数与结果。当前活动行自动展开。
+- **中栏只有一种消息块形态，不设计不同卡片**。流里呈现三类过程，全部是**常驻可折叠活动行**（主流 Agent 消息流形态：每行 状态图标 spinner→✓ + 人话动作文字（完成态「已…」）+ 摘要 + 尾部 ›；展开显示内容详情）：
+  1. **思考**：进行中可见思考文本；完成后成行（「已思考 N 秒」），展开回看。
+  2. **读取文件 / 调用工具**：每行是一个动作（人话工序名，如「已查阅课程资料」「已撰写正文」）；相邻同类聚合成「已… N 次」（展开逐条平铺，在途行独占一行）；展开显示内容详情——文件摘录 / 调用参数与结果摘要。
   3. **执行**：流式正文——中间叙述与终稿同形态，带光标。
-- **执行计划前置 TODO**：Agent 动手前先制定执行计划，**TODO 勾选清单置于全部活动行之前**，随进度勾选（已完成 ✓ / 当前项脉冲 / 未开始空框）；轮完成后随段折叠，展开可回看。
-- **完成折叠**：轮次结束，整段活动（计划 + 全部活动行）原位折叠成一行「工作了 X · N 步」，可展开回看。
-- **所有确认统一 AskUserQuestion 形态**（? 问题 + 编号选项带说明 + 输入框直答）——审阅批准、素材缺口、权限、停止接续同一形态；解决后原位折叠一行「你选择了 …」。没有审阅卡 / 提问卡等不同卡片。
-- **用户消息右对齐气泡**；教师在工作区的直改 = 流里一条系统留痕行。
+- **执行计划前置 TODO**：Agent 动手前先制定执行计划，**TODO 勾选清单置于全部活动行之前**，随进度勾选（已完成 ✓ / 当前项脉冲 / 未开始空框）；轮完成后收成常驻行「已更新待办清单」，展开可回看。
+- **收口后活动行常驻**：轮次结束，计划与活动行**不折成胶囊**——原位保留为可折叠行（同在途形态），块内最后一条叙述是终稿，其余中间叙述压小降灰；已收口且零内容的轮次块整块不渲染。
+- **所有确认统一 AskUserQuestion 形态**（? 问题 + 编号选项带说明 + 输入框直答）——审阅批准、素材缺口、权限、停止接续同一形态；作答后原位折叠一行「历史提问 · 已选 …」，可展开回看。没有审阅卡 / 提问卡等不同卡片。
+- **用户消息右对齐气泡**，页面动作自动写入的消息（建课 / 重新生成 / 换素材）带来源标签「页面操作 · 来源」，与教师键入区分；教师在工作区的直改 = 流里一条系统留痕行。
 - **右栏 = 内容型页签工作区**：按教师的内容类型组织（大纲 / 正文 / 图示 / K线 / 案例 / 课件），每签直接呈现对应内容；章选择器定界；Agent 正在写的内容自动切到对应页签带「写入中」徽标；顶部显示总体完成进度（节数 · 百分比）。不用文件目录树（教师按内容类型理解课程）。
 - **教师可见面禁文件路径措辞**：说「写入第 3 章正文」，不说「第3章/正文.md」；工具名换工序名，内部码与原始 JSON 不进流。
 
@@ -63,7 +63,7 @@ CREATE UNIQUE INDEX agent_events_answer_once ON agent_events(thread_id, payload-
 
 | kind | payload | 产生者 |
 |---|---|---|
-| `user_message` | `{text}` | 教师发送 |
+| `user_message` | `{text, origin?}` | 教师发送；`origin` = 页面操作来源标签（建课 / 重新生成大纲 / 选择素材…，≤30 字），教师键入为空 |
 | `assistant_message` | `{text, sectionTitle?}` | 模型迭代收口（终稿叙述） |
 | `run_started` | `{kind:'chat'\|'production', sectionId?, sectionTitle?}` | 引擎（轮次开头，必写） |
 | `run_ended` | `{outcome:'completed'\|'stopped'\|'failed'\|'suspended'\|'interrupted', summary?, error?}` | 引擎 finally（**必写**；崩溃由重认领路径补写 `interrupted`） |
@@ -89,7 +89,8 @@ CREATE UNIQUE INDEX agent_events_answer_once ON agent_events(thread_id, payload-
 agentEventView = { id, seq, threadId, runId?, createdAt, kind } & (按 kind 判别的 payload)
 agentLiveTurnView = { runId?, text, thinking, tools: liveToolView[], planItems?, updatedAt }
 agentStreamResponse = { events, cursor, alive, pendingAskId, live }   // SSE 帧与降级轮询共用
-sendMessageRequest / answerQuestionRequest / stopAgentRunResponse       // 形状不变
+sendMessageRequest = {text, origin?}   // origin 可选：页面动作代发时标来源
+answerQuestionRequest / stopAgentRunResponse   // 形状不变
 ```
 
 - 读侧 `kind` 仍是开放字符串：未登记 kind 按留痕行渲染，旧数据不崩帧；写路径按词表穷举。
@@ -101,7 +102,7 @@ sendMessageRequest / answerQuestionRequest / stopAgentRunResponse       // 形�
 
 | 端点 | 方法 | 行为 |
 |---|---|---|
-| `.../agent/[phase]/messages` | POST | 落 `user_message` → 入 `agent_chat` job → 回显事件视图 |
+| `.../agent/[phase]/messages` | POST | 落 `user_message`（带 `origin` 来源标签）→ 入 `agent_chat` job → 回显事件视图 |
 | `.../agent/messages/[messageId]/answer` | POST | 校验最新未答 ask → 落 `answer`（唯一索引兜底）→ server 卡执行确定性动作 → 续投 job |
 | `.../agent/[phase]/stream?cursor=` | GET | 增量轮询（降级通道） |
 | `.../agent/[phase]/events?cursor=` | GET | SSE 主通道（机制不变：鉴权一次 / 300ms 忙拍 / signature 含 live / Last-Event-ID 续传 / 10min 收口 / 发消息叫醒） |
@@ -119,14 +120,16 @@ sendMessageRequest / answerQuestionRequest / stopAgentRunResponse       // 形�
 
 ### 4.2 turn 运行时（活性与边界）
 
-- **chat 轮**（`runAgentChat`）：`run_started{chat}` → 多轮循环（中断分流 / 正常输入路径，机制同旧引擎）→ finally 必写 `run_ended`。取消 = 轮边界中止 + `run_ended{stopped}` + note。
+- **chat 轮**（`runAgentChat`）：`run_started{chat}` → 多轮循环（中断分流 / 正常输入路径，机制同旧引擎）→ finally 必写 `run_ended`。取消 = 轮边界中止 + `run_ended{stopped}` + note。**空回复**（模型只有思考、无正文无工具）：教师输入轮（user / answer）同输入重试一次，仍空落 `empty_reply` 留痕提示重发；纯留痕轮（note 唤醒）静默收口——推理型模型对着「请继续对话」常只思考不输出，教师并没在等这条回复。水位已推进，空回复不追轮。
 - **production 轮**（`runProductionRun`）：课程级互斥 → 逐节认领 → **每节一个 run_id**：`run_started{production, sectionId}` → `plan`（引擎托管七工序清单，**先于任何工具事件**）→ agent 循环（`streamEvents` v2：思考分片 / 工具起止 / 正文分片进 live 行；收口落 `thinking` / `tool_call` / `assistant_message` 事件；工具落库翻 `plan_item`）→ `run_ended`（completed / suspended / failed）→ 可审阅时服务端补发审阅 ask。
 - **失联恢复**：job 崩溃 → `reclaimStaleJobs` 重投 → 引擎起点为失联 run 补 `run_ended{interrupted}` + note（人话「上一轮中断，已续跑」）→ 新 `run_started`。checkpointer 续跑同一节线程，已成功落库的工具不重做（arch/05 §6 断点续跑双保险不变）。
 - **stop**：协作取消请求 → 工具边界安全中止 → `run_ended{stopped}` + note + 服务端「如何继续」ask；已落库产物不丢。
 
 ### 4.3 起草闭环与工具白名单（沿用）
 
-方案起草的「后台起草 → 进度回灌 → 结果回灌 + 唤醒」闭环不变（§4.4 旧机制）：drafter 的进度与结果改写 `note` 事件；`curriculum_draft` 完成后入队 `agent_chat` 点名线程唤醒。唤醒前提（线程里已有教师的话）不变。
+方案起草的「后台起草 → 进度回灌 → 结果回灌 + 唤醒」闭环不变（§4.4 旧机制）：drafter 的进度与结果改写 `note` 事件；`curriculum_draft` 完成后入队 `agent_chat` 点名线程唤醒。唤醒前提两条：线程里已有教师的话；**大纲已经教师确认**（`courses.plan_ack_at` 非空）——大纲未确认时教师还在单列大纲页、看不到对话，留痕照常落但不唤醒。
+
+**确认大纲 = 确定性批准**（`POST .../courses/[id]/plan/ack`）：门禁通过即 `approvePlan`（事务同旧：概念落库、方案 approved、播种逐节生产、线程阶段翻 production）+ `plan_approved` 留痕 + 置 `plan_ack_at`；**不合成教师消息、不入 `agent_chat`**——此前交接消息唤醒模型，模型会自拟一张重复的确认卡。门禁不过原样报错、不置位。服务端批准确认卡（`maybePostApprovalQuestion`）只对**存量课**（已确认、未批准）补发，同样受 `plan_ack_at` 守卫；提示词明示模型不得用 `ask_question` 自拟批准卡（自拟的卡不绑动作、不会执行批准）。
 
 | phase | 白名单 |
 |---|---|
@@ -149,9 +152,9 @@ sendMessageRequest / answerQuestionRequest / stopAgentRunResponse       // 形�
 
 - `stream-core.ts`：流控制器（SSE 主通道 + 三败降级轮询 + Last-Event-ID 续传 + seq 游标合并）——机制沿用，负载从消息行换成事件行。
 - `fold-events.ts`：**渲染前折叠（纯函数，单测钉死）**——`fold(events, live)` 输出消息流块：
-  - `run_started..run_ended` 闭段 → 折叠块「工作了 X · N 步」（N = 段内 tool_call 数；X = 边界时间差）；展开 = 段内事件按序（`plan` 在段首，`plan_item` 合并进清单视图，thinking / tool_call 各为可折叠行，assistant_message 为叙述段）。
+  - `run_started..run_ended` 闭段 → **收口块**：计划成常驻行「已更新待办清单」，活动行常驻可折叠（完成态「已…」，相邻同类聚合成「已… N 次」+ 合计耗时，在途行独占一族）；块内最后一条 `assistant_message` 是终稿（常规字号），其余为中间叙述（压小降灰）。已收口且零 entries 的块整块不渲染（空回复轮不留空壳）。
   - 开段（有 run_started 无 run_ended）→ **进行中块**：Working 头（计时 + 停止钮）+ 清单（最新 `plan` 叠 `plan_item`）+ 已收口活动行 + live 覆盖层（在途行 spinner、当前思考文本、流式正文光标）。**活性判据在服务端算**（`alive` 字段），前端只渲染，不自行推断 busy。
-  - `ask` 未答 → 统一确认形态（编号选项 + 直答提示）；已答 → 原位折叠「你选择了 …」。
+  - `ask` 未答 → 统一确认形态（编号选项 + 直答提示）；已答 → 原位折叠「历史提问 · 已选 …」（默认收起，展开回看）；被后续提问取代的未答卡显示取代说明、不可补答。
   - `note` → 系统留痕行；节失败/挂起 note 带就地重试（仍是对话动作）。
 - `AgentChat.tsx`：中栏容器 = 任务头 + 消息流 + composer（发送/停止二合一、IME 保护、自动增高沿用）。确认卡键盘语义（ARIA radiogroup 漫游 + 方向键）沿用旧 QuestionCard 实现。
 - `ProductionStudio.tsx`：制作台 = 中栏 AgentChat + 右栏工作区。工作区（M1 只读版）：内容型六页签（大纲 / 正文 / 图示 / K线 / 案例 / 课件）+ 章选择器 + 顶部进度（x/y 节 · pct%）；页签数据源：大纲 = `resolveCourseOutline` 树、正文 = `sections.body` 经 DslRenderer、图示 = figures 三路、K线 = 案例股行情（既有 KlineChart）、课件 = WidgetHost；「写入中」徽标由 live 行工具目标推导（Agent 正在写哪节哪产物）。编辑能力（直改留痕）M3 落地，此前页签内动作（图示替换 / 同步行情等直连入口）沿用既有端点。

@@ -60,8 +60,6 @@ test('production 轮次归块：run_started → plan → 活动行 → 叙述 �
   assert.equal(block.sectionTitle, '趋势的定义')
   assert.equal(block.runKind, 'production')
   assert.equal(block.ended?.outcome ?? null, 'completed')
-  assert.equal(block.steps, 1)
-  assert.equal(block.durationMs, 1000)
   // 块内时间序：清单在前、审阅卡在 run_ended 之后仍在块内
   assert.deepEqual(block.entries.map((entry) => entry.kind), ['plan', 'activity', 'assistant', 'ask'])
   const plan = block.entries[0]!
@@ -120,6 +118,7 @@ test('live 没有可并的块时在流尾补进行中块；收口块不吞 live'
   const closed = foldEvents(
     [
       ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+      tool('c1', '查看素材'),
       ev('run_ended', { outcome: 'completed', summary: null }, runA),
     ],
     live({ runId: runA, text: '新的一轮' }),
@@ -127,6 +126,16 @@ test('live 没有可并的块时在流尾补进行中块；收口块不吞 live'
   assert.deepEqual(closed.map((item) => item.kind), ['run', 'run'])
   assert.equal((closed[0] as { block: RunBlock }).block.liveActive, false)
   assert.equal((closed[1] as { block: RunBlock }).block.liveText, '新的一轮')
+})
+
+test('收口且零内容的轮次块不渲染（空回复轮不留空壳）', () => {
+  const items = foldEvents([
+    user('在吗'),
+    ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+    ev('run_ended', { outcome: 'completed', summary: null }, runA),
+    note('本轮模型没有产出回复，可以重发消息再试。', { level: 'err', noteKind: 'empty_reply' }),
+  ])
+  assert.deepEqual(items.map((item) => item.kind), ['user', 'notes'])
 })
 
 test('相邻留痕折叠成组；挂起可重试与收尾小结单独成行', () => {
@@ -167,6 +176,7 @@ test('answersOf 回指锁卡；hasDialogue 识别对话', () => {
 test('两轮各自归块，位置随首个事件', () => {
   const items = foldEvents([
     ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+    ev('assistant_message', { text: '第一轮', sectionTitle: null }, runA),
     ev('run_ended', { outcome: 'completed', summary: null }, runA),
     user('再来'),
     ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runB),

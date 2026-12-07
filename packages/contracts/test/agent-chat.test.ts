@@ -43,6 +43,17 @@ test('超长教师输入写入后仍可读出（此前写入 20000、契约 2000
   assert.equal(view.kind === 'user_message' ? view.text.length : 0, agentLimits.userText)
 })
 
+test('页面操作留痕的来源标签：存量行缺键读出 null，超长裁剪后仍可读出', () => {
+  const legacy = agentEventView.parse(eventBase({ kind: 'user_message', text: '继续' }))
+  assert.equal(legacy.kind === 'user_message' ? legacy.origin : 'x', null)
+  const clamped = clampAgentPayload('user_message', { text: '继续', origin: 'x'.repeat(agentLimits.originLabel + 5) })
+  const view = agentEventView.parse(eventBase({ kind: 'user_message', ...clamped }))
+  assert.equal(
+    view.kind === 'user_message' ? view.origin?.length : 0,
+    agentLimits.originLabel,
+  )
+})
+
 test('裁剪后长度不超过上限，且截断处有省略号', () => {
   const clamped = clampAgentPayload('note', {
     noteKind: 'plan_drafted',

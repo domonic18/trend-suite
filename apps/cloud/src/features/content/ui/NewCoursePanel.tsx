@@ -95,8 +95,8 @@ export function NewCoursePanel({
         ...(picked.length > 0 ? { assetIds: picked } : {}),
       })
       try {
-        // 起方案期 Agent 会话：目标与已选素材作为第一条对话消息交给它。
-        await sendAgentMessage(course.id, 'plan', seedMessage(goal, pickedAssets))
+        // 起方案期 Agent 会话：目标与已选素材作为第一条对话消息交给它（页面动作留痕）。
+        await sendAgentMessage(course.id, 'plan', seedMessage(goal, pickedAssets), '建课')
       } catch (err) {
         // 课程已经建好（不回滚）：原因带到方案页显示，别让教师再建一门课。
         setDraftNotice(err instanceof ApiError ? err.message : 'Agent 会话未启动，请到方案页发起')
