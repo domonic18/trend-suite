@@ -70,7 +70,7 @@ export async function tweakPlan(courseId: string, op: TweakPlanRequest): Promise
   return planView.parse((data as { plan: unknown }).plan)
 }
 
-/** 确认大纲（大纲生成页的「确认大纲，开始制作」）：置位并给 Agent 交接消息。 */
+/** 确认大纲（大纲生成页的「确认大纲，开始制作」）：批准方案并进入制作（服务端确定性执行）。 */
 export async function ackPlan(courseId: string): Promise<void> {
   const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/plan/ack`, {
     method: 'POST',

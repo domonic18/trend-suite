@@ -21,10 +21,10 @@ const ProductionStudio = dynamic(
  * 按课程阶段原地渲染形态，URL 全程不变：
  * - 大纲未确认（planStatus != approved 且未点过「确认大纲」）：**单列大纲
  *   生成页**（教师端需求 T8 大纲优先交互）——生成中骨架卡、生成完卡片编辑，
- *   底部「确认大纲，开始制作」；Agent 对话还不是主界面。
- * - 大纲已确认（planAcked）：Agent 方案对话 + 大纲工作区；批准确认卡在对话里，
- *   批准后本组件经 courses.refresh() 看到 planStatus 变 approved，**原地切换**
- *   为制作形态。
+ *   底部「确认大纲，开始制作」= 批准并进入制作；Agent 对话还不是主界面。
+ * - 大纲已确认但方案未批准（planAcked，存量课程：确认与批准曾是两步）：
+ *   Agent 方案对话 + 大纲工作区，批准确认卡在对话里，批准后本组件经
+ *   courses.refresh() 看到 planStatus 变 approved，**原地切换**为制作形态。
  * - 制作期（approved）：制作对话 + 产物工作区。
  *
  * 阶段切换不换页：没有中间跳转、没有二次加载——刷新也只发生在进课一次。

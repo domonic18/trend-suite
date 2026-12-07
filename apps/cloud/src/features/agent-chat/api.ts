@@ -10,15 +10,20 @@ import type {
 import { apiRequest } from '@/features/lib/http'
 import { getToken } from '@/features/accounts/session'
 
-/** 发送一条用户消息（落库回显；agent 回复经事件流增量到达）。 */
+/**
+ * 发送一条用户消息（落库回显；agent 回复经事件流增量到达）。
+ * origin：页面动作（建课 / 选择素材 / 重新起草）合成消息的来源标签，
+ * 对话流据此渲染成「页面操作 · {origin}」而不是教师键入的消息。
+ */
 export function sendAgentMessage(
   courseId: string,
   phase: AgentPhase,
   text: string,
+  origin?: string,
 ): Promise<SendMessageResponse> {
   return apiRequest<SendMessageResponse>(
     `/v1/admin/content/courses/${courseId}/agent/${phase}/messages`,
-    { method: 'POST', body: JSON.stringify({ text }) },
+    { method: 'POST', body: JSON.stringify(origin ? { text, origin } : { text }) },
   )
 }
 

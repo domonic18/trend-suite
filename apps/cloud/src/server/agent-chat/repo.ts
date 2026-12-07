@@ -383,7 +383,20 @@ export async function recordSystemEvent(
   // 唤醒前提：线程里得已经有教师说的话。空壳线程（只有系统事件）叫醒 Agent
   // 只会得到一句无来由的回复——起草流程自建的线程正是这种。
   if (!(await hasTeacherMessage(thread.id))) return
+  // 大纲未经教师确认时不唤醒（方案期）：教师还在单列大纲页、看不到对话，
+  // 叫醒模型只会对着系统留痕自说自话，甚至自拟一张教师看不到的确认卡。
+  // 起草结果本来就在大纲页呈现；教师点「确认大纲」即直接批准进入制作。
+  if (phase === 'plan' && !(await coursePlanAcked(courseId))) return
   await enqueueJob({ courseId, kind: JOB_KIND.agentChat, origin: 'agent', threadId: thread.id })
+}
+
+/** 课程的大纲确认位（courses.plan_ack_at）：确认后才有 Agent 对话界面。 */
+export async function coursePlanAcked(courseId: string): Promise<boolean> {
+  const row = await queryOne<{ acked: boolean }>(
+    `SELECT plan_ack_at IS NOT NULL AS acked FROM courses WHERE id = $1`,
+    [courseId],
+  )
+  return row?.acked ?? false
 }
 
 /**

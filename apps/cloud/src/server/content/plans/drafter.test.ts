@@ -228,6 +228,9 @@ test('起草完成回灌对话流并唤醒 Agent：事件落线程，agent_chat 
   // 教师的那句话是唤醒的前提——空壳线程叫醒 Agent 只会得到一句无来由的回复。
   const thread = await ensureOpenThread(teacher.id, course.id, 'plan')
   await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, { text: '帮我按这段素材起草一版方案' })
+  // 唤醒的第二个前提：大纲已经教师确认过（存量课口径）——没确认时教师在大纲页
+  // 看结果，起草留痕不叫醒 Agent。
+  await query(`UPDATE courses SET plan_ack_at = now() WHERE id = $1`, [course.id])
 
   const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',

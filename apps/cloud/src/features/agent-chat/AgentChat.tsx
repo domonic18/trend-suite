@@ -6,7 +6,7 @@ import type { AgentEventView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
 import { PlanList } from './PlanList'
-import { ActivityRows } from './ActivityRows'
+import { ActivityRows, PlanRow } from './ActivityRows'
 import {
   answersOf,
   foldEvents,
@@ -55,8 +55,9 @@ function isSuperseded(
  * 发送/停止合一）。
  *
  * 事件按 runId 折成 Assistant 轮次块：块内 = 执行计划（TODO 勾选清单）+
- * 活动行（思考 / 工具统一可折叠）+ 中间叙述 + 确认卡；收口块活动段折叠成
- * 「工作了 X · N 步」，在途块带 Working 行（流式正文 + 停止）。
+ * 活动行（思考 / 工具统一可折叠）+ 中间叙述 + 确认卡；收口块的活动行常驻在
+ * 流里（同类聚合「已… N 次」，主流 Agent 形态），在途块带 Working 行（流式
+ * 正文 + 停止）。
  * 系统留痕相邻折叠；挂起节就地重试。数据层由调用方持有（useAgentStream）
  * ——右栏以 lastSeq 联动重取。
  */
@@ -218,7 +219,19 @@ export function AgentChat({
           <div key={item.event.id} className="msg user">
             <span className="m-av">师</span>
             <div className="m-body">
-              <div className="m-meta">{userName} · {clockOf(item.event.createdAt)}</div>
+              {/* 页面动作合成的留痕（建课 / 选择素材 / 重新起草）标明来源——
+                  与教师键入的消息长得一样，教师会以为是自己说的。 */}
+              <div className="m-meta">
+                {item.event.origin ? (
+                  <>
+                    页面操作 · <b>{item.event.origin}</b>
+                  </>
+                ) : (
+                  userName
+                )}
+                {' · '}
+                {clockOf(item.event.createdAt)}
+              </div>
               <div className="m-text">
                 <p>{item.event.text}</p>
               </div>
@@ -512,20 +525,21 @@ function RunBlockView({
     onRetry,
     retryDisabled,
   }
-  // 收口块整段折叠（原型 .workd）：计划 + 活动行 + 中间叙述收进一颗胶囊
-  // （时间序，展开可回看），终稿（最后一条叙述）与确认卡留在流里。
-  // 没有活动内容的收口轮（纯对话回复）不折——正文就是交付物。
+  // 收口块（有活动内容）：计划行 + 聚合活动行**常驻**在流里（主流 Agent 形态：
+  // 「已读取方案 ›」「已检索素材证据 3 次 ›」，不再折成胶囊），中间叙述压小
+  // 降灰，终稿（最后一条叙述）与确认卡原样留在流里。没有活动内容的收口轮
+  // （纯对话回复）正文就是交付物，照常呈现。
   const hasWork = block.entries.some((entry) => entry.kind === 'plan' || entry.kind === 'activity')
   if (!open && hasWork) {
     const lastText = block.entries.reduce(
       (acc, entry, index) => (entry.kind === 'assistant' ? index : acc),
       -1,
     )
-    const inside: RunEntry[] = []
+    const worked: RunEntry[] = []
     const outside: LooseEntry[] = []
     block.entries.forEach((entry, index) => {
-      if (entry.kind === 'plan' || entry.kind === 'activity') inside.push(entry)
-      else if (entry.kind === 'assistant' && index !== lastText) inside.push(entry)
+      if (entry.kind === 'plan' || entry.kind === 'activity') worked.push(entry)
+      else if (entry.kind === 'assistant' && index !== lastText) worked.push(entry)
       else outside.push(entry)
     })
     return (
@@ -533,12 +547,7 @@ function RunBlockView({
         <span className="m-av">A</span>
         <div className="m-body">
           <BlockMeta block={block} />
-          <details className={styles.worked}>
-            <summary>
-              工作了 {formatDuration(block.durationMs)} · <b>{block.steps} 步</b>
-            </summary>
-            <CapsuleContent entries={inside} />
-          </details>
+          <WorkedRows entries={worked} />
           {outside.map((entry, index) => renderEntry(entry, index, ctx))}
         </div>
       </div>
@@ -552,17 +561,6 @@ function RunBlockView({
         {segments.map((segment, index) => {
           if (segment.kind !== 'work') {
             return renderEntry(segment, index, ctx)
-          }
-          // 收口纯对话轮：无折叠（hasWork=false 才会走到这），活动行平铺。
-          if (!open) {
-            return (
-              <div key={`work-${index}`}>
-                {segment.plan ? (
-                  <PlanList title={segment.plan.plan.title} items={segment.plan.plan.items} />
-                ) : null}
-                <ActivityRows rows={segment.rows} />
-              </div>
-            )
           }
           // 在途块：计划前置（流内活挂件），Working 行在活动行之上，当前行实时翻转。
           return (
@@ -614,8 +612,8 @@ function BlockMeta({ block }: { block: RunBlock }) {
   )
 }
 
-/** 收口胶囊内容：计划 + 活动行 + 中间叙述，严格时间序（展开可回看）。 */
-function CapsuleContent({ entries }: { entries: RunEntry[] }) {
+/** 收口块的工作段：计划行 + 聚合活动行 + 中间叙述，严格时间序常驻在流里。 */
+function WorkedRows({ entries }: { entries: RunEntry[] }) {
   const nodes: ReactNode[] = []
   let rows: ActivityRow[] = []
   const flush = (key: string) => {
@@ -630,9 +628,7 @@ function CapsuleContent({ entries }: { entries: RunEntry[] }) {
     }
     flush(`rows-${index}`)
     if (entry.kind === 'plan') {
-      nodes.push(
-        <PlanList key={`plan-${index}`} title={entry.plan.title} items={entry.plan.items} />,
-      )
+      nodes.push(<PlanRow key={`plan-${index}`} plan={entry.plan} />)
     } else if (entry.kind === 'assistant') {
       nodes.push(
         <div key={`text-${index}`} className={styles.workedText}>

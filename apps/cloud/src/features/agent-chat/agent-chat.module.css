@@ -101,8 +101,8 @@
 }
 
 /* ------------------------------------------------------- 活动行（arch/08 v9 §6，对齐原型 .arow）
-   思考/读取/检索/写入/动作统一折叠行：箭头 + 状态框（进行中=转圈、完成=✓、失败=✕）
-   + 人话标签 + 耗时。箭头只在可展开行（details summary）出现，平铺行留等宽空位对齐。 */
+   思考/读取/检索/写入/动作统一为**常驻**可折叠行：状态框（进行中=转圈、完成=✓、失败=✕）
+   + 人话标签（完成态「已…」）+ 摘要 + 尾部 › 折叠指示（只在可展开行出现）。 */
 .aList {
   display: flex;
   flex-direction: column;
@@ -119,12 +119,6 @@
   font-size: 12.5px;
   color: var(--p-mut);
 }
-.aChev {
-  flex: none;
-  width: 11px;
-  font-size: 9px;
-  color: var(--p-faint);
-}
 .aRowDetail > summary {
   cursor: pointer;
   list-style: none;
@@ -136,11 +130,18 @@
   background: var(--p-soft);
   color: var(--p-ink);
 }
-.aRowDetail > summary .aChev::before {
-  content: '▸';
+/* 尾部 ›：紧跟文字（对齐参考形态，不贴右缘），展开时转 90° */
+.aRowDetail > summary::after {
+  content: '›';
+  flex: none;
+  padding-left: 7px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--p-faint);
+  transition: transform 0.12s ease;
 }
-.aRowDetail[open] > summary .aChev::before {
-  content: '▾';
+.aRowDetail[open] > summary::after {
+  transform: rotate(90deg);
 }
 .aIcon {
   flex: none;
@@ -187,10 +188,10 @@
 .aErr {
   color: var(--p-err);
 }
+/* 聚合行的合计耗时：跟在标签后、尾部 › 前 */
 .aMeta {
   flex: none;
-  margin-left: auto;
-  padding-left: 12px;
+  padding-left: 6px;
   font-family: var(--p-font-mono);
   font-size: 11px;
   color: var(--p-faint);
@@ -458,47 +459,17 @@ legend.askBadgeLive {
   cursor: wait;
 }
 
-/* ---------------------------------------------------------- 收口块的工作折叠（对齐原型 .workd）
-   块收口后计划+活动行折成一颗胶囊「工作了 X · N 步」，展开可回看。 */
-.worked {
-  margin: 2px 0 6px;
-}
-.worked > summary {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
-  list-style: none;
-  border: 1px solid var(--p-line);
-  border-radius: 999px;
-  padding: 3px 12px;
-  background: var(--p-soft);
-  font-family: var(--p-font-mono);
-  font-size: 12px;
-  color: var(--p-faint);
-  user-select: none;
-}
-.worked > summary::-webkit-details-marker {
-  display: none;
-}
-.worked > summary::before {
-  content: '▸';
-  font-size: 9px;
-}
-.worked[open] > summary::before {
-  content: '▾';
-}
-.worked[open] > summary {
-  margin-bottom: 4px;
-}
-.worked > summary b {
-  color: var(--p-mut);
-  font-weight: 600;
-}
-/* 胶囊内的中间叙述：压小降灰——回看时是过程，不是终稿 */
+/* ---------------------------------------------------------- 收口块的中间叙述
+   块收口后计划与活动行常驻可折叠（同在途形态，不再折成胶囊）；
+   块内的中间叙述压小降灰——回看时是过程，不是终稿 */
 .workedText {
   margin: 4px 0;
   padding-left: 4px;
+  font-size: 12.5px;
+  color: var(--p-mut);
+}
+/* ChatMarkdown 自带 .markdown 的字号与墨色，要压过它才降得下去 */
+.workedText .markdown {
   font-size: 12.5px;
   color: var(--p-mut);
 }

@@ -668,13 +668,13 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
       })
     }
 
-    // 起草完成通知对话流并唤醒 Agent：教师在会话里看得到「草案好了」，Agent
-    // 接着汇报要点并补发批准确认卡（不唤醒就只有角标，没人接手）。
+    // 起草完成通知对话流；唤醒只对已确认大纲的课程生效（教师已在 Agent 工作区，
+    // 模型接着汇报要点并补发批准确认卡）——未确认时教师在大纲页看结果，不唤醒。
     await recordSystemEvent(
       courseId,
       'plan',
       AGENT_NOTE_KIND.planDrafted,
-      '方案草案已生成，右栏可查看。可继续对话微调；通过门禁后系统会发出批准确认卡。',
+      '方案草案已生成，可查看并继续调整；确认后即批准进入制作。',
       'ok',
       { wake: true },
     )

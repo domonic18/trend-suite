@@ -176,6 +176,8 @@ export const agentLimits = {
   runSummary: 500,
   noteText: 500,
   sectionTitle: 200,
+  /** 页面操作留痕的来源标签（「建课」「选择素材」…）：教师可见短语。 */
+  originLabel: 30,
 } as const
 
 // ------------------------------------------------------------------ 事件视图
@@ -202,6 +204,10 @@ export const agentEventView = z.discriminatedUnion('kind', [
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.userMessage),
     text: z.string().min(1).max(agentLimits.userText),
+    /** 非空 = 由页面动作自动合成的留痕（建课 / 选择素材 / 重新起草…），
+     *  渲染成「页面操作 · {origin}」与教师键入消息区分；键入消息为 null。
+     *  存量行无此键，缺省 null。 */
+    origin: z.string().min(1).max(agentLimits.originLabel).nullable().default(null),
   }),
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.assistantMessage),
@@ -327,6 +333,8 @@ export const agentStreamResponse = z.object({
 
 export const sendMessageRequest = z.object({
   text: z.string().min(1).max(agentLimits.userText),
+  /** 页面动作合成消息的来源标签；教师键入时不传。 */
+  origin: z.string().min(1).max(agentLimits.originLabel).optional(),
 })
 
 export const sendMessageResponse = z.object({
@@ -364,7 +372,11 @@ export function clampAgentPayload(
 ): Record<string, unknown> {
   switch (kind) {
     case AGENT_EVENT_KIND.userMessage:
-      return { ...payload, text: clipText(payload.text, agentLimits.userText) }
+      return {
+        ...payload,
+        text: clipText(payload.text, agentLimits.userText),
+        origin: clipNullableText(payload.origin, agentLimits.originLabel),
+      }
     case AGENT_EVENT_KIND.assistantMessage:
       return {
         ...payload,
