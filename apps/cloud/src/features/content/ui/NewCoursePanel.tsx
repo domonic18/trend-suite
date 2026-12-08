@@ -7,6 +7,7 @@ import { ApiError } from '@/features/lib/http'
 import { sendAgentMessage } from '@/features/agent-chat/api'
 import { createCourse } from '../api'
 import { setDraftNotice } from './draftNotice'
+import { pickThree } from './topic-suggestions'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -30,6 +31,7 @@ export function NewCoursePanel({
 }) {
   const router = useRouter()
   const [topic, setTopic] = useState('')
+  const [suggestions, setSuggestions] = useState(() => pickThree())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -90,6 +92,26 @@ export function NewCoursePanel({
               placeholder="如：用趋势线判断买卖点——从画法到实盘决策"
               autoFocus
             />
+            {/* 推荐选题胶囊：点击填入主题框（不动提交流程），帮教师越过空白输入框 */}
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => setTopic(suggestion)}
+                  className="rounded-full border border-line bg-bg px-2.5 py-1 text-[11px] text-mut transition-colors hover:border-pri hover:text-pri"
+                >
+                  {suggestion}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSuggestions(pickThree(suggestions))}
+                className="text-[11px] text-faint underline-offset-2 transition-colors hover:text-pri hover:underline"
+              >
+                换一批
+              </button>
+            </div>
           </div>
         </div>
 

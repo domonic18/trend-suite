@@ -168,6 +168,7 @@ export function ProductionWorkspace({
         <button
           type="button"
           className={`tnode ${section.sectionId === currentId ? 'on' : ''}`}
+          aria-current={section.sectionId === currentId ? 'true' : undefined}
           onClick={() => onSelectSection(section.sectionId)}
         >
           <span className="tt">

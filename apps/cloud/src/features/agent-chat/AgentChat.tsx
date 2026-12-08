@@ -1,7 +1,8 @@
 'use client'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { MessageSquareText } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AgentEventView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
@@ -17,6 +18,7 @@ import {
   type RunEntry,
 } from './fold-events'
 import { heartbeatText } from './status'
+import { hintOf, liveSignature, SILENT_HINT_MS } from './tool-hints'
 import { useChatScroll } from './useChatScroll'
 import styles from './agent-chat.module.css'
 import type { AgentStream } from './useAgentStream'
@@ -34,6 +36,32 @@ function isSuperseded(
   pendingAskId: string | null,
 ): boolean {
   return !answered && event.source === 'agent' && pendingAskId !== event.id
+}
+
+/**
+ * 定向静默心跳（arch/08 §6）：live 在途但内容签名静默 ≥2.5s → 按当前在途
+ * 工序给定向提示（产物完成后去哪）；有动静（流式正文/思考/工具收口）或
+ * 未登记的短工序返回 null（保持「正在处理」）。1s 步进重渲染驱动计时。
+ */
+function useSilentHint(live: AgentStream['live'], active: boolean): string | null {
+  const sig = liveSignature(live)
+  const sinceRef = useRef(Date.now())
+  const sigRef = useRef(sig)
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (sigRef.current !== sig) {
+      sigRef.current = sig
+      sinceRef.current = Date.now()
+    }
+  }, [sig])
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setTick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [active])
+  if (!active || Date.now() - sinceRef.current < SILENT_HINT_MS) return null
+  const running = live?.tools.filter((tool) => tool.status === 'running').at(-1)
+  return running ? hintOf(running.label) : null
 }
 
 /**
@@ -81,6 +109,7 @@ export function AgentChat({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   const busy = alive || draftingLabel != null
+  const silentHint = useSilentHint(live, live !== null)
   // 长线程不整屏渲染：默认只渲染最近 120 条事件，更早的按需展开。
   const [visibleCount, setVisibleCount] = useState(120)
   const visibleEvents = useMemo(
@@ -235,6 +264,7 @@ export function AgentChat({
             onAnswer={choose}
             onRetry={onRetryStep}
             retryDisabled={busy || sending}
+            hint={silentHint}
           />
         )
       case 'assistant':
@@ -479,6 +509,7 @@ function RunBlockView({
   onAnswer,
   onRetry,
   retryDisabled,
+  hint,
 }: {
   block: RunBlock
   answeredBy: AnsweredBy
@@ -487,6 +518,8 @@ function RunBlockView({
   onAnswer: (askId: string, optionIndex: number, note: string) => void
   onRetry: ((sectionId: string) => void) | undefined
   retryDisabled: boolean
+  /** 静默 ≥2.5s 时的定向提示；null = 保持「正在处理」。 */
+  hint: string | null
 }) {
   const open = block.ended === null
   const segments = segmentOf(block.entries)
@@ -500,9 +533,9 @@ function RunBlockView({
     retryDisabled,
   }
   // 收口块（有活动内容）：计划行 + 聚合活动行**常驻**在流里（主流 Agent 形态：
-  // 「已读取方案 ›」「已检索素材证据 3 次 ›」，不再折成胶囊），中间叙述压小
-  // 降灰，终稿（最后一条叙述）与确认卡原样留在流里。没有活动内容的收口轮
-  // （纯对话回复）正文就是交付物，照常呈现。
+  // 「已读取方案 ›」「已查阅课程资料 3 次 ›」），中间叙述折成「过程叙述 N 条」
+  // 一行可回看，终稿（最后一条叙述）与确认卡原样留在流里。没有活动内容的收
+  // 口轮（纯对话回复）正文就是交付物，照常呈现。
   const hasWork = block.entries.some((entry) => entry.kind === 'plan' || entry.kind === 'activity')
   if (!open && hasWork) {
     const lastText = block.entries.reduce(
@@ -523,6 +556,9 @@ function RunBlockView({
           <BlockMeta block={block} />
           <WorkedRows entries={worked} />
           {outside.map((entry, index) => renderEntry(entry, index, ctx))}
+          {block.ended?.outcome === 'failed' ? (
+            <div className={styles.settleLine}>本轮已写入的产物已保留——可让 Agent 重试或继续</div>
+          ) : null}
         </div>
       </div>
     )
@@ -545,7 +581,7 @@ function RunBlockView({
               {block.liveActive && index === segments.length - 1 ? (
                 <div className={styles.working}>
                   <span className={styles.workingSpin} aria-hidden="true" />
-                  正在处理
+                  {hint ?? '正在处理'}
                 </div>
               ) : null}
               <ActivityRows rows={segment.rows} />
@@ -577,9 +613,14 @@ function BlockMeta({ block }: { block: RunBlock }) {
   )
 }
 
-/** 收口块的工作段：计划行 + 聚合活动行 + 中间叙述，严格时间序常驻在流里。 */
+/**
+ * 收口块的工作段：计划行 + 聚合活动行 + 过程叙述折叠行，常驻在流里。
+ * 中间叙述（非终稿的 assistant 条目）合并为「过程叙述 N 条」一行——
+ * 过程的话对教师是可回看的细节（展开逐条），默认收起保持安静。
+ */
 function WorkedRows({ entries }: { entries: RunEntry[] }) {
   const nodes: ReactNode[] = []
+  const narrs: string[] = []
   let rows: ActivityRow[] = []
   const flush = (key: string) => {
     if (rows.length === 0) return
@@ -595,14 +636,27 @@ function WorkedRows({ entries }: { entries: RunEntry[] }) {
     if (entry.kind === 'plan') {
       nodes.push(<PlanRow key={`plan-${index}`} plan={entry.plan} />)
     } else if (entry.kind === 'assistant') {
-      nodes.push(
-        <div key={`text-${index}`} className={styles.workedText}>
-          <ChatMarkdown text={entry.event.text} />
-        </div>,
-      )
+      narrs.push(entry.event.text)
     }
   }
   flush('rows-end')
+  if (narrs.length > 0) {
+    nodes.push(
+      <details key="narr" className={styles.aRowDetail}>
+        <summary className={styles.aRow}>
+          <MessageSquareText className={styles.aIcon} size={14} aria-hidden="true" />
+          <span className={styles.aText}>过程叙述 {narrs.length} 条</span>
+        </summary>
+        <div className={styles.aDetail}>
+          {narrs.map((text, index) => (
+            <div key={`narr-${index}`} className={styles.workedText}>
+              <ChatMarkdown text={text} />
+            </div>
+          ))}
+        </div>
+      </details>,
+    )
+  }
   return <>{nodes}</>
 }
 

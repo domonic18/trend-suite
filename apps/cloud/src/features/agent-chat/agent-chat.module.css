@@ -36,8 +36,9 @@
 }
 
 /* ------------------------------------------------------- 活动行（arch/08 v9 §6，对齐原型 .arow）
-   思考/读取/检索/写入/动作统一为**常驻**可折叠行：状态框（进行中=转圈、完成=✓、失败=✕）
-   + 人话标签（完成态「已…」）+ 摘要 + 尾部 › 折叠指示（只在可展开行出现）。 */
+   思考/读取/检索/写入/动作统一为**常驻**可折叠行：类型图标（读=找资料、写=写文件、
+   检索=放大镜、动作=扳手、思考=脑；进行中旋转、失败转红、完成静态）+ 人话标签
+   （完成态「已…」，文字即状态）+ 摘要 + 尾部 › 折叠指示（只在可展开行出现）。 */
 .aList {
   display: flex;
   flex-direction: column;
@@ -80,33 +81,15 @@
 }
 .aIcon {
   flex: none;
-  width: 14px;
-  height: 14px;
-  display: grid;
-  place-items: center;
-  border: 1.3px solid var(--p-acc);
-  border-radius: 4px;
-  color: var(--p-acc);
-  font-size: 9px;
-}
-.aIcon::after {
-  content: '✓';
+  display: inline-block;
+  color: var(--p-faint);
 }
 .aIconRun {
-  border-color: var(--p-pri);
-  border-top-color: transparent;
-  border-radius: 50%;
+  color: var(--p-pri);
   animation: aSpin 0.9s linear infinite;
 }
-.aIconRun::after {
-  content: '';
-}
 .aIconErr {
-  border-color: var(--p-err);
   color: var(--p-err);
-}
-.aIconErr::after {
-  content: '✕';
 }
 .aText {
   min-width: 0;
@@ -338,6 +321,13 @@ legend.askBadgeLive {
   font-size: 12px;
   color: var(--p-faint);
 }
+/* 问题大标题（待答卡）：比正文醒目一档——人确认的是「什么」不是参数 */
+.askTitle,
+.askTitle .markdown {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--p-ink);
+}
 .askNote {
   font-size: 12px;
   color: var(--p-mut);
@@ -369,8 +359,8 @@ legend.askBadgeLive {
 }
 
 /* ---------------------------------------------------------- 收口块的中间叙述
-   块收口后计划与活动行常驻可折叠（同在途形态，不再折成胶囊）；
-   块内的中间叙述压小降灰——回看时是过程，不是终稿 */
+   块收口后计划与活动行常驻可折叠（同在途形态）；块内的中间叙述折成
+   「过程叙述 N 条」一行（WorkedRows），展开逐条降灰回看 */
 .workedText {
   margin: 4px 0;
   padding-left: 4px;
@@ -379,6 +369,16 @@ legend.askBadgeLive {
 }
 /* ChatMarkdown 自带 .markdown 的字号与墨色，要压过它才降得下去 */
 .workedText .markdown {
+  font-size: 12.5px;
+  color: var(--p-mut);
+}
+
+/* 失败轮次的安抚行（块尾）：产物已保留声明——失败不销毁，指路重试或继续 */
+.settleLine {
+  margin: 6px 0 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--p-soft);
   font-size: 12.5px;
   color: var(--p-mut);
 }
