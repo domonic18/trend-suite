@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AGENT_NOTE_KIND,
   friendlyModelError,
@@ -93,6 +93,13 @@ export function OutlineStage({
     busy: false,
     lastRunFailed: null,
   })
+  /**
+   * 乐观在途保护窗：发起草意图后、线程 alive 真起来前，别让刷新把 busy 冲掉——
+   * 立即对齐时 run 往往还没被 worker 认领（alive=false），一次刷新就把 busy 打回
+   * false，轮询掉回 idle 60s，在途窗口与完成时刻双双错过。15s 兜底防 worker
+   * 挂死常转；alive 一旦观测到即交接清零。
+   */
+  const optimisticBusyUntilRef = useRef(0)
 
   // 建课后触发起草失败的原因：课程已建好，提示带到这一页，别让教师再建一门课。
   useEffect(() => {
@@ -107,8 +114,10 @@ export function OutlineStage({
       ])
       setData(planData)
       setError(null)
+      const alive = threadData?.alive ?? false
+      if (alive) optimisticBusyUntilRef.current = 0
       setAgent({
-        busy: threadData?.alive ?? false,
+        busy: alive || Date.now() < optimisticBusyUntilRef.current,
         // 只认「最后一条事件就是失败收口」：之后有新对话（教师重试、Agent 回复）
         // 就不再当失败态——否则旧失败会一直压着空态。
         lastRunFailed: lastRunFailedOf(threadData?.events ?? null),
@@ -127,6 +136,22 @@ export function OutlineStage({
   const job = data?.job ?? null
   const running = job?.status === 'queued' || job?.status === 'running'
   usePolling(refresh, running || agent.busy ? POLL_MS.active : POLL_MS.idle)
+
+  // 起草完成反馈行：亲眼看着生成跑完才给（刷新回来不显示）；重新生成/换
+  // 素材会再进 running，反馈自动清掉。在途信号含 agent.busy（乐观置位 + 方案
+  // 期「Agent 在途」即起草全程）——起草快时 job 的 running 态可能整个落在
+  // 两次轮询之间，只看 job 状态会错过在途窗口。
+  const wasRunningRef = useRef(false)
+  const [draftDone, setDraftDone] = useState(false)
+  useEffect(() => {
+    if (running || agent.busy) {
+      wasRunningRef.current = true
+      setDraftDone(false)
+    } else if (wasRunningRef.current) {
+      wasRunningRef.current = false
+      if (data?.plan) setDraftDone(true)
+    }
+  }, [running, agent.busy, data?.plan])
 
   const act = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -165,6 +190,7 @@ export function OutlineStage({
    */
   async function sendDraftIntent(text: string, origin: string): Promise<void> {
     await sendAgentMessage(courseId, 'plan', text, origin)
+    optimisticBusyUntilRef.current = Date.now() + 15_000
     setAgent({ busy: true, lastRunFailed: null })
     void refresh()
   }
@@ -450,6 +476,15 @@ export function OutlineStage({
                       </li>
                     ))}
                   </ul>
+                </div>
+              ) : null}
+
+              {draftDone && plan ? (
+                <div className="ogen-done" role="status">
+                  已生成{' '}
+                  {plan.skeleton.nodes.filter((node) => node.level === 1).length} 篇{' '}
+                  {plan.skeleton.nodes.filter((node) => node.level === 2).length} 章{' '}
+                  {plan.skeleton.nodes.filter((node) => node.level === 3).length} 课时，可继续调整
                 </div>
               ) : null}
 

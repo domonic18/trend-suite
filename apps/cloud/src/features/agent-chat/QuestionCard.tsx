@@ -146,9 +146,11 @@ export function QuestionCard({
       data-pending-question
       disabled={answering}
     >
-      <legend className={styles.askBadgeLive}>需要你确认</legend>
+      <legend className={styles.askBadgeLive}>制作 Agent 提问</legend>
       <div className={styles.askBody}>
-        <ChatMarkdown text={question} />
+        <div className={styles.askTitle}>
+          <ChatMarkdown text={question} />
+        </div>
         <div className={styles.opts} role="radiogroup" aria-label="选项" onKeyDown={onGroupKeyDown}>
           {options.map((option, index) => (
             <button

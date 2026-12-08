@@ -94,7 +94,8 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .msg.a .nm .tmat{font:11px var(--mono);color:var(--ink-3);font-weight:400;margin-left:7px}
 
 /* 活动行：思考 / 读取文件 / 调用工具统一为可折叠行（Codex 形态）
-   行 = ▸ 折叠箭头 + 状态图标（spinner→✓）+ 动作文字 + 耗时；
+   行 = ▸ 折叠箭头 + 类型图标（读/检索 ⌕ · 写 ✎ · 动作 ⚒ · 思考 ✦；进行中
+   图标旋转、失败转红、完成静态——文字即状态）+ 动作文字 + 耗时；
    展开显示内容详情（思考文本 / 文件摘录 / 调用参数与结果） */
 .alist{margin:6px 0}
 .arow{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2);padding:3px 0}
@@ -104,16 +105,21 @@ details.arow-d>summary::-webkit-details-marker{display:none}
 details.arow-d>summary:hover{background:var(--bg-hover)}
 details.arow-d>summary .chev::before{content:"▸"}
 details.arow-d[open]>summary .chev::before{content:"▾"}
-.arow .ic{width:14px;height:14px;border:1.3px solid var(--ok);border-radius:4px;color:var(--ok);display:grid;place-items:center;font-size:8px;flex:none}
-.arow .ic::after{content:"✓"}
-.arow.run .ic{border-color:var(--run);border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
-.arow.run .ic::after{content:""}
+.arow .ic{width:14px;color:var(--ink-3);font-size:11px;flex:none;text-align:center;line-height:15px}
+.arow.run .ic{color:var(--run);animation:spin .9s linear infinite}
 .arow .txt{min-width:0}
 .arow .mt{margin-left:auto;font:11px var(--mono);color:var(--ink-3);flex:none;padding-left:12px}
 .arow .txt.cur::after{content:"▍";color:var(--run);animation:blink 1s steps(2) infinite}
 .adet{margin:2px 0 8px 19px;padding:7px 12px;background:var(--bg-soft);border-radius:0 8px 8px 0;font:12px/1.8 var(--mono);color:var(--ink-3);white-space:pre-wrap}
 .adet b{color:var(--ink-2);font-weight:600}
 .adet .cur::after{content:"▍";color:var(--ink-3);animation:blink 1s steps(2) infinite}
+
+/* 读取类跨工具聚合：相邻 read 行互聚「已查阅课程资料 N 次」（单条仍用自身
+   工序名），展开逐条平铺；检索类独立不并入 */
+.agrd .txt{font-weight:550}
+
+/* 过程叙述折叠行：轮内中间叙述收成一行「过程叙述 N 条」，展开逐条回看 */
+.narrd>summary .txt{color:var(--ink-3)}
 
 /* 完成态：整段活动折叠成一行（Codex「Worked for…」） */
 details.workd{margin:2px 0 8px}
@@ -123,11 +129,11 @@ details.workd>summary::before{content:"▸";font-size:9px}
 details.workd[open]>summary::before{content:"▾"}
 details.workd>summary b{color:var(--ink-2);font-weight:600}
 
-/* 进行态：Working 行（与完成态同一位置，收尾后原位变换） */
+/* 进行态：「正在处理」行（与完成态同一位置，收尾后原位变换）。停止入口只在
+   输入框（发送/停止合一）；流式内容静默 ≥2.5s 时升级为按工序的定向提示 */
 .wline{display:inline-flex;align-items:center;gap:9px;font-size:12.5px;font-weight:600;color:var(--ink);margin:2px 0 6px}
 .wline .sp{width:13px;height:13px;border:1.8px solid var(--run);border-top-color:transparent;border-radius:50%;animation:spin .9s linear infinite}
 .wline .tm{font:12px var(--mono);color:var(--ink-3);font-weight:400}
-.wline .stop{font-size:11.5px;color:var(--ink-2);border:1px solid var(--line-2);border-radius:7px;padding:2.5px 10px;background:#fff;margin-left:4px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes blink{50%{opacity:0}}
 
@@ -163,7 +169,8 @@ details.workd>summary b{color:var(--ink-2);font-weight:600}
    —— 问题 + 编号选项 + 直答；审阅批准、素材缺口、权限确认全用同一形态；
    解决后在原位折叠成一行「✓ 你选择了…」 */
 .confirm{border:1px solid var(--line-2);border-radius:10px;margin:10px 0 2px;background:var(--bg-side);padding:10px 14px 9px}
-.confirm .cq{font-size:13.5px;font-weight:600;color:var(--ink);margin-bottom:7px}
+.confirm .chead{font:11px var(--mono);color:var(--ink-3);margin-bottom:5px}
+.confirm .cq{font-size:15px;font-weight:600;color:var(--ink);margin-bottom:7px}
 .confirm .cq .q{color:var(--run);font-weight:700;margin-right:7px}
 .copt{display:flex;align-items:baseline;gap:7px;width:100%;text-align:left;padding:5px 8px;border-radius:7px;font-size:13px;color:var(--ink-2)}
 .copt:hover{background:var(--bg-hover);color:var(--ink)}
@@ -322,22 +329,27 @@ details.workd>summary b{color:var(--ink-2);font-weight:600}
             </ul>
           </div>
           <div class="alist">
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">思考 6 秒</span><span class="mt">0:06</span></summary><div class="adet">先读课程规范与术语表锁定口径，再按素材单元的覆盖情况挑 1–2 只案例股；图示优先取关键帧，不够才程序绘制。</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">读取课程规范 / 术语表</span><span class="mt">0:06</span></summary><div class="adet"><b>术语表</b> · 36 条
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✦</span><span class="txt">思考 6 秒</span><span class="mt">0:06</span></summary><div class="adet">先读课程规范与术语表锁定口径，再按素材单元的覆盖情况挑 1–2 只案例股；图示优先取关键帧，不够才程序绘制。</div></details>
+            <details class="arow-d agrd"><summary class="arow"><span class="chev"></span><span class="ic">⌕</span><span class="txt">已查阅课程资料 2 次</span><span class="mt">0:37</span></summary><div class="adet">读取课程规范 / 术语表 · 0:06
+<b>术语表</b> · 36 条
 「均线组」→ 统一用「均线束」；「回调」＝ 趋势内回撤，不含反转
-<b>课程规范</b> · 每章 1500–2500 字 · 图示 ≥ 1 · 案例必须是真实行情</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">检索素材单元 · 142 → 过滤 38</span><span class="mt">0:11</span></summary><div class="adet"><b>查询</b> 均线 · 趋势 · 案例讲解
-<b>命中</b> 142 个单元 → 按第 1 章覆盖过滤 38 个</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">选定案例股 · 万科A / 贵州茅台</span><span class="mt">0:19</span></summary><div class="adet"><b>依据</b> 素材讲解提及频次 + 行情完整度
-<b>→</b> 万科A（000002）/ 贵州茅台（600519）</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">拉取行情 · 2024-03 →（两股）</span><span class="mt">0:31</span></summary><div class="adet"><b>参数</b> 日线 · 前复权 · 2024-03 →
+<b>课程规范</b> · 每章 1500–2500 字 · 图示 ≥ 1 · 案例必须是真实行情
+──
+拉取行情 · 2024-03 →（两股） · 0:31
+<b>参数</b> 日线 · 前复权 · 2024-03 →
 <b>→</b> 2 股 × 96 根 · 缺口 0</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入图示 × 2（关键帧）</span><span class="mt">0:58</span></summary><div class="adet"><b>来源</b> 素材关键帧 #14（11:02 讲师画面）
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⌕</span><span class="txt">检索素材单元 · 142 → 过滤 38</span><span class="mt">0:11</span></summary><div class="adet"><b>查询</b> 均线 · 趋势 · 案例讲解
+<b>命中</b> 142 个单元 → 按第 1 章覆盖过滤 38 个</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⚒</span><span class="txt">选定案例股 · 万科A / 贵州茅台</span><span class="mt">0:19</span></summary><div class="adet"><b>依据</b> 素材讲解提及频次 + 行情完整度
+<b>→</b> 万科A（000002）/ 贵州茅台（600519）</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">写入图示 × 2（关键帧）</span><span class="mt">0:58</span></summary><div class="adet"><b>来源</b> 素材关键帧 #14（11:02 讲师画面）
 <b>→</b> 第 1 章 · 图 1-1 / 1-2</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入第 1 章正文 · 2140 字</span><span class="mt">1:44</span></summary><div class="adet"><b>→</b> 2140 字 · 52 个内容块 · 术语与表一致</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">生成课件 × 4 · 断言全证明</span><span class="mt">2:40</span></summary><div class="adet"><b>→</b> 4 份 · 断言 12/12 证明</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">写入第 1 章正文 · 2140 字</span><span class="mt">1:44</span></summary><div class="adet"><b>→</b> 2140 字 · 52 个内容块 · 术语与表一致</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">生成课件 × 4 · 断言全证明</span><span class="mt">2:40</span></summary><div class="adet"><b>→</b> 4 份 · 断言 12/12 证明</div></details>
           </div>
         </details>
+        <details class="arow-d narrd"><summary class="arow"><span class="chev"></span><span class="ic">✦</span><span class="txt">过程叙述 2 条</span></summary><div class="adet">按第 1 章素材覆盖挑了万科A 与贵州茅台，图示优先取关键帧。
+正文写完自检一遍，术语对齐术语表后交付审阅。</div></details>
         <div class="prose"><p><b>第 1 章完成，等你审阅。</b>正文 2140 字，图示 2 张（关键帧），课件 4 份；要点全部取自素材第 2、7 段讲解，无推断补写。</p></div>
         <div class="fchanges">
           <button class="fchip ok"><b>✓</b>正文 · 2140 字</button>
@@ -365,14 +377,14 @@ details.workd>summary b{color:var(--ink-2);font-weight:600}
             </ul>
           </div>
           <div class="alist">
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">思考 9 秒</span><span class="mt">0:09</span></summary><div class="adet">「阻尼」一节的类比偏拟人化，改用量能视角重写；图示换两段真实行情对照。先检索带量能讲解的证据单元，再动笔。</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">读取第 2 章初稿 · 自检标注 3 处</span><span class="mt">0:11</span></summary><div class="adet"><b>初稿</b> 1860 字 · 自检标注「类比偏拟人化」3 处
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✦</span><span class="txt">思考 9 秒</span><span class="mt">0:09</span></summary><div class="adet">「阻尼」一节的类比偏拟人化，改用量能视角重写；图示换两段真实行情对照。先检索带量能讲解的证据单元，再动笔。</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⌕</span><span class="txt">读取第 2 章初稿 · 自检标注 3 处</span><span class="mt">0:11</span></summary><div class="adet"><b>初稿</b> 1860 字 · 自检标注「类比偏拟人化」3 处
 <b>位置</b> 第 2 段 / 第 5 段 / 图 2-1 说明</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">检索「阻尼 / 回调 / 量能」素材单元 · 11 个</span><span class="mt">0:19</span></summary><div class="adet"><b>查询</b> 阻尼 · 回调 · 量能
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⌕</span><span class="txt">检索「阻尼 / 回调 / 量能」素材单元 · 11 个</span><span class="mt">0:19</span></summary><div class="adet"><b>查询</b> 阻尼 · 回调 · 量能
 <b>命中</b> 11 个单元 · 全部带时间码出处</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">改写第 2 章正文 · +180/−96</span><span class="mt">1:47</span></summary><div class="adet"><b>→</b> +180/−96 · 类比换为量能叙述 · 引用证据单元 6 个</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">重绘图示 fig-02-01 · 两段行情对照</span><span class="mt">2:12</span></summary><div class="adet"><b>→</b> 两段真实行情对照（关键帧 + 程序绘制）</div></details>
-            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">新增课件 × 5 · 断言全证明</span><span class="mt">3:30</span></summary><div class="adet"><b>→</b> 5 份 · 断言 12/12 证明</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">改写第 2 章正文 · +180/−96</span><span class="mt">1:47</span></summary><div class="adet"><b>→</b> +180/−96 · 类比换为量能叙述 · 引用证据单元 6 个</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">重绘图示 fig-02-01 · 两段行情对照</span><span class="mt">2:12</span></summary><div class="adet"><b>→</b> 两段真实行情对照（关键帧 + 程序绘制）</div></details>
+            <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">新增课件 × 5 · 断言全证明</span><span class="mt">3:30</span></summary><div class="adet"><b>→</b> 5 份 · 断言 12/12 证明</div></details>
           </div>
         </details>
         <div class="prose"><p><b>第 2 章完成，等你审阅。</b>「阻尼」一节类比重写为量能视角，图示换两段真实行情对照。</p></div>
@@ -383,6 +395,7 @@ details.workd>summary b{color:var(--ink-2);font-weight:600}
           <button class="fchip"><b>A</b>课件 × 5</button>
         </div>
         <div class="confirm">
+          <div class="chead">制作 Agent 提问</div>
           <div class="cq"><span class="q">?</span>批准合入第 2 章吗？</div>
           <button class="copt sel"><span class="pt">❯</span><b>1. 批准合入</b><span class="desc">合入后可随时打回，以新尝试重做</span></button>
           <button class="copt"><span class="pt"></span><b>2. 打回（说原因）</b><span class="desc">原因回喂给 Agent 重做本章</span></button>
@@ -402,6 +415,7 @@ details.workd>summary b{color:var(--ink-2);font-weight:600}
         <div class="nm">制作 Agent<span class="tmat">12:21</span></div>
         <div class="prose"><p>第 4 章「周线级别判断」缺 2 段讲解素材——证据单元里没有覆盖这个主题的讲解，继续做只能靠推断补写，可能不忠实于你的素材。</p></div>
         <div class="confirm">
+          <div class="chead">制作 Agent 提问</div>
           <div class="cq"><span class="q">?</span>第 4 章的素材缺口怎么处理？</div>
           <button class="copt sel"><span class="pt">❯</span><b>1. 等我补素材再继续</b><span class="desc">该章挂起，补齐后自动从断点续跑</span></button>
           <button class="copt"><span class="pt"></span><b>2. 用现有素材做，正文注明缺口</b><span class="desc">按现有证据写，缺口显式标注</span></button>
@@ -428,19 +442,19 @@ details.workd>summary b{color:var(--ink-2);font-weight:600}
             <li><i></i>收尾自检 → 交你审阅</li>
           </ul>
         </div>
-        <div class="wline"><span class="sp"></span>Working<span class="tm">2 分 05 秒</span><button class="stop">⏹ 停止</button></div>
+        <div class="wline"><span class="sp"></span>正在撰写正文，完成后自动出现在右栏「课件」页签<span class="tm">静默 2.5s 后的定向提示；平时只有「正在处理」</span></div>
         <div class="alist">
-          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">读取术语表</span><span class="mt">0:09</span></summary><div class="adet"><b>术语表</b> · 36 条
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⌕</span><span class="txt">读取术语表</span><span class="mt">0:09</span></summary><div class="adet"><b>术语表</b> · 36 条
 「均线组」→「均线束」；「分形」＝ 相邻高低点结构</div></details>
-          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">选定案例股 · 万科A / 贵州茅台</span><span class="mt">0:12</span></summary><div class="adet"><b>依据</b> 素材讲解提及频次 + 行情完整度
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⚒</span><span class="txt">选定案例股 · 万科A / 贵州茅台</span><span class="mt">0:12</span></summary><div class="adet"><b>依据</b> 素材讲解提及频次 + 行情完整度
 <b>→</b> 万科A（000002）/ 贵州茅台（600519）</div></details>
-          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">拉取行情 · 日线 2024-03 →</span><span class="mt">0:31</span></summary><div class="adet"><b>参数</b> 日线 · 前复权 · 2024-03 →
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">⌕</span><span class="txt">拉取行情 · 日线 2024-03 →</span><span class="mt">0:31</span></summary><div class="adet"><b>参数</b> 日线 · 前复权 · 2024-03 →
 <b>→</b> 2 股 × 96 根 · 缺口 0</div></details>
-          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入图示 fig-03-01</span><span class="mt">0:44</span></summary><div class="adet"><b>来源</b> 素材关键帧 #21（14:20 讲师画面）
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">写入图示 fig-03-01</span><span class="mt">0:44</span></summary><div class="adet"><b>来源</b> 素材关键帧 #21（14:20 讲师画面）
 <b>→</b> 第 3 章 · 图 3-1 均线束标注</div></details>
-          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">写入回放课件 · 断言 8/8</span><span class="mt">1:02</span></summary><div class="adet"><b>→</b> 逐根回放 · 12 根 · 3 个决策点 · 断言 8/8 证明</div></details>
-          <details class="arow-d" open><summary class="arow"><span class="chev"></span><span class="ic"></span><span class="txt">思考 8 秒</span><span class="mt">1:10</span></summary><div class="adet">第 4 章周线素材缺证据，已挂起问教师；第 3 章证据充足，继续按计划写正文。术语以术语表为准，「均线组」统一为「均线束」；3.2 收敛段用万科A 2024-04 的缩量回踩做对照。</div></details>
-          <details class="arow-d" open><summary class="arow run"><span class="chev"></span><span class="ic"></span><span class="txt cur">写入第 3 章正文 · 912 字</span><span class="mt">进行中</span></summary><div class="adet">3.1 均线束的定义 → 486 字 ✓
+          <details class="arow-d"><summary class="arow"><span class="chev"></span><span class="ic">✎</span><span class="txt">写入回放课件 · 断言 8/8</span><span class="mt">1:02</span></summary><div class="adet"><b>→</b> 逐根回放 · 12 根 · 3 个决策点 · 断言 8/8 证明</div></details>
+          <details class="arow-d" open><summary class="arow"><span class="chev"></span><span class="ic">✦</span><span class="txt">思考 8 秒</span><span class="mt">1:10</span></summary><div class="adet">第 4 章周线素材缺证据，已挂起问教师；第 3 章证据充足，继续按计划写正文。术语以术语表为准，「均线组」统一为「均线束」；3.2 收敛段用万科A 2024-04 的缩量回踩做对照。</div></details>
+          <details class="arow-d" open><summary class="arow run"><span class="chev"></span><span class="ic">✎</span><span class="txt cur">写入第 3 章正文 · 912 字</span><span class="mt">进行中</span></summary><div class="adet">3.1 均线束的定义 → 486 字 ✓
 3.2 多空的分界尺 → 426 字 <span class="cur"></span></div></details>
         </div>
         <div class="prose"><p>图示和回放课件已经落了，现在写 3.2 的收敛段——右侧「正文」页签可实时看<span class="cur">▍</span></p></div>

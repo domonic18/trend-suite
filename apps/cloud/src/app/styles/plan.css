@@ -367,6 +367,20 @@
   padding: 13px 20px 18px;
 }
 
+/* 起草完成反馈行：亲眼看着生成跑完才出现（wasRunning→plan），重新生成时清掉 */
+.ogen-done {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--p-acc-soft);
+  color: var(--p-acc);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 /* 课程主题：只读回显（框出可编辑感）+ 重新生成 */
 .ogen-topic {
   display: flex;
