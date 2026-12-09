@@ -134,7 +134,9 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 
 **确认大纲 = 确定性批准**（`POST .../courses/[id]/plan/ack`）：门禁通过即 `approvePlan`（事务同旧：概念落库、方案 approved、播种逐节生产、线程阶段翻 production）+ `plan_approved` 留痕 + 置 `plan_ack_at`；**不合成教师消息、不入 `agent_chat`**——此前交接消息唤醒模型，模型会自拟一张重复的确认卡。门禁不过原样报错、不置位。服务端批准确认卡（`maybePostApprovalQuestion`）只对**存量课**（已确认、未批准）补发，同样受 `plan_ack_at` 守卫；提示词明示模型不得用 `ask_question` 自拟批准卡（自拟的卡不绑动作、不会执行批准）。
 
-**建课只留痕不叫醒**（`sendMessage` 的 `wake:false`）：新建课程只填主题，建课开方案期线程并落一条「页面操作 · 建课」的 `user_message`，但**不入 `agent_chat` 队列**——没有素材时叫醒模型只会得到一次注定失败的起草。教师随后在方案页挑选素材（封面墙），所选素材作为普通消息发进对话流（缺省 `wake`），Agent 这才起第一轮带参起草。
+**建课只留痕不叫醒**（`sendMessage` 的 `wake:false`）：新建课程只填主题，建课开方案期线程并落一条「页面操作 · 建课」的 `user_message`，但**不入 `agent_chat` 队列**——没有素材时叫醒模型只会得到一次注定失败的起草。
+
+**大纲确认前没有模型轮次**（Sasan 式向导）：教师随后在方案页挑选素材（封面墙）或点「重新生成」，都不叫醒模型——页面动作走 `POST .../plan/draft` **直接入队起草**（`draftPlanFromPage`：属主与就绪度门禁全保留，在途守卫与 `draft_plan` 工具同口径，同一执行点 `savePlanInputInternal`），留痕照常落线程（「页面操作 · 选择素材 / 重新生成大纲」，不入 `agent_chat` 队列）。生产实案：模型在教师看不见的单列页自拟「规划方式」确认卡，轮次永久挂起、课程卡死——根治不是把卡渲染出来，而是这个阶段不再有轮次。大纲生成页因此只读起草 job 状态（生成中 / 失败归因 / 草案 / 空态），不读线程快照；确认大纲（ack）后才恢复对话唤醒，规划方式与素材取舍的裁决都在有对话 UI 的阶段进行。
 
 | phase | 白名单 |
 |---|---|
@@ -165,7 +167,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 - `tool-hints.ts`：定向静默心跳提示表（工序名 → 「完成后去哪」提示语，`hintOf` 未登记返回 null）+ live 静默签名（`liveSignature`），配 `tool-hints.test.ts`。
 - `AgentChat.tsx`：中栏容器 = 任务头（头像 + 「制作 Agent」，**无常驻状态徽章**——状态由流内元素表达）+ 消息流 + composer（发送/停止二合一、IME 保护、自动增高沿用）。收口块失败（`run_ended{failed}`）时块尾安抚行「本轮已写入的产物已保留——可让 Agent 重试或继续」。确认卡键盘语义（ARIA radiogroup 漫游 + 方向键）沿用旧 QuestionCard 实现。
 - `ProductionStudio.tsx`：制作台 = 中栏 AgentChat + 右栏工作区。工作区（M1 只读版）：内容型六页签（大纲 / 正文 / 图示 / K线 / 案例 / 课件）+ 章选择器 + 顶部进度（x/y 节 · pct%）；页签数据源：大纲 = `resolveCourseOutline` 树、正文 = `sections.body` 经 DslRenderer、图示 = figures 三路、K线 = 案例股行情（既有 KlineChart）、课件 = WidgetHost；「写入中」徽标由 live 行工具目标推导（Agent 正在写哪节哪产物）。编辑能力（直改留痕）M3 落地，此前页签内动作（图示替换 / 同步行情等直连入口）沿用既有端点。
-- 方案期复用同一 AgentChat（PlanPanel / OutlineStage 改接新流）；方案页右栏沿用 `PlanWorkspace`。
+- 方案期复用同一 AgentChat（PlanPanel 改接新流）；大纲生成页（OutlineStage）不挂对话 UI、不读线程——只看起草 job 四态：生成中（骨架 + 步骤进度）/ 任务失败（归因横幅 + 重新起草）/ 草案（卡片编辑 + 完成反馈行）/ 空态（选素材入口）；方案页右栏沿用 `PlanWorkspace`。
 - 长线程：默认渲染最近事件窗（120 条口径），更早按「展开更早」放开；`agent_events` 单拉上限 500。
 - 主题 / 课程主题色 / 面包屑 / 滚动跟随 / 面板拖拽分栏：全部沿用既有实现（§6 旧文），不随重建改动。
 

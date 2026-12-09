@@ -148,7 +148,7 @@ export function planTools(thread: AgentThreadRow, scope: TurnScope) {
         const existing = await plansRepo.findCoursePlanInput(courseId)
         const goal = input.goal ?? existing?.goal ?? ''
         if (!goal.trim()) {
-          return 'ERROR:课程目标还没拿到——先在对话里向教师收集目标（可用确认卡问规划方式），再带参调用 draft_plan。'
+          return 'ERROR:课程目标还没拿到——先在对话里向教师收集目标，再带参调用 draft_plan。'
         }
         await savePlanInputInternal(courseId, thread.created_by, {
           goal,

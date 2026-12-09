@@ -236,6 +236,18 @@ export const submitPlanInputRequest = z.object({
   mode: planMode.optional(),
 })
 
+/**
+ * 大纲生成页直接触发起草（Sasan 式向导）：生成阶段没有模型轮次——页面动作
+ * 留痕进方案线程（不叫醒 Agent），起草任务直接入队。目标与目录沿用课程已存值。
+ */
+export const draftOrigin = z.enum(['选择素材', '重新生成大纲'])
+export const draftPlanRequest = z.object({
+  /** 参与本次规划的素材 id；不传 = 沿用课程已勾选的素材。 */
+  assetIds: z.array(z.string().min(1)).max(50, '单次最多选 50 份素材').optional(),
+  /** 页面动作来源（决定留痕文案与「页面操作 · X」标签）。 */
+  origin: draftOrigin,
+})
+
 /** 结构化微调操作（arch/05 §5 门禁①：微调即时生效，不走 LLM）——取值见 tweakPlanRequest。 */
 
 export const tweakPlanRequest = z.discriminatedUnion('op', [
@@ -323,6 +335,8 @@ export type PlanJobView = z.infer<typeof planJobView>
 export type PlanResponse = z.infer<typeof planResponse>
 export type PlanMaterialView = z.infer<typeof planMaterialView>
 export type SubmitPlanInputRequest = z.infer<typeof submitPlanInputRequest>
+export type DraftOrigin = z.infer<typeof draftOrigin>
+export type DraftPlanRequest = z.infer<typeof draftPlanRequest>
 export type TweakPlanRequest = z.infer<typeof tweakPlanRequest>
 export type ConceptView = z.infer<typeof conceptView>
 export type ConceptEdgeRecordView = z.infer<typeof conceptEdgeRecordView>

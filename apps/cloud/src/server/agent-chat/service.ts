@@ -5,11 +5,14 @@ import {
   AGENT_EVENT_KIND,
   AGENT_NOTE_KIND,
   answerQuestionRequest,
+  draftPlanRequest,
   sendMessageRequest,
   type AgentLiveTurnView,
   type AgentPhase,
   type AnswerQuestionResponse,
+  type DraftPlanRequest,
   type PlanAckResponse,
+  type PlanResponse,
   type SendMessageResponse,
   type SessionUser,
   type StopAgentRunResponse,
@@ -17,7 +20,7 @@ import {
   agentStreamResponse,
 } from '@trend-suite/contracts'
 import { badRequest, conflict, notFound } from '@/server/lib/http'
-import { approvePlan, rejectPlanInternal } from '@/server/content/plans/service'
+import { approvePlan, getPlanFor, rejectPlanInternal, savePlanInputInternal } from '@/server/content/plans/service'
 import * as plansRepo from '@/server/content/plans/repo'
 import {
   approveSectionInternal,
@@ -26,10 +29,12 @@ import {
   retryProductionSectionInternal,
 } from '@/server/production/service'
 import { requireOwnedCourse } from '@/server/content/service'
-import { cancelJob, enqueueJob, findActiveJobByThread, requestCancel } from '@/server/pipeline/jobs/repo'
+import { cancelJob, enqueueJob, findActiveJobByThread, findJobByCourse, requestCancel } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
+import { listAssetsByIds } from '@/server/pipeline/repo'
 import {
   askAnswered,
+  coursePlanAcked,
   ensureOpenThread,
   findEventById,
   findOpenThread,
@@ -125,6 +130,54 @@ async function notePlanApproved(threadId: string): Promise<void> {
     sectionTitle: null,
     retryable: false,
   }).catch(() => undefined)
+}
+
+/**
+ * 大纲生成页直接触发起草（教师端需求 T7/T8，Sasan 式向导）：挑素材 / 重新生成
+ * **不叫醒模型**——起草任务直接入队，留痕照常落线程（「页面操作」标签）。
+ * 生产实案：模型在教师看不见的单列页自拟「规划方式」确认卡，轮次永久挂起、
+ * 课程卡死——根治 = 大纲确认前没有模型轮次（arch/08 §4.3）。
+ * 目标与目录沿用课程已存值；就绪度与素材归属门禁在 savePlanInputInternal 全保留。
+ */
+export async function draftPlanFromPage(
+  actor: SessionUser,
+  courseId: string,
+  input: unknown,
+): Promise<PlanResponse> {
+  await requireOwnedCourse(actor, courseId)
+  const body = draftPlanRequest.parse(input)
+  if (await coursePlanAcked(courseId)) {
+    throw conflict('大纲已确认，调整请在对话里进行')
+  }
+  // 在途守卫与 draft_plan 工具同一口径：起草中重复触发不重复入队（409）。
+  const inflight = await findJobByCourse({ courseId, kind: JOB_KIND.curriculumDraft })
+  if (inflight && (inflight.status === 'queued' || inflight.status === 'running')) {
+    throw conflict('起草任务已在进行中，完成后会自动呈现')
+  }
+  const existing = await plansRepo.findCoursePlanInput(courseId)
+  const goal = existing?.goal?.trim() ?? ''
+  if (!goal) throw badRequest('课程目标缺失', { path: 'goal', message: '先回建课页补齐课程主题' })
+  await savePlanInputInternal(courseId, actor.id, {
+    goal,
+    outlineText: existing?.outline_text ?? '',
+    allowPartial: false,
+    ...(body.assetIds && body.assetIds.length > 0 ? { assetIds: body.assetIds } : {}),
+  })
+  const thread = await ensureOpenThread(actor.id, courseId, 'plan')
+  await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, {
+    text: await draftTraceText(body),
+    origin: body.origin,
+  })
+  notifyCourseActivity(courseId)
+  return getPlanFor(actor, courseId)
+}
+
+/** 起草留痕文案：选素材带清单，重新生成一句话。 */
+async function draftTraceText(body: DraftPlanRequest): Promise<string> {
+  if (body.origin === '重新生成大纲') return '重新生成大纲（按课程目标与已选素材重新起草）'
+  const assets = body.assetIds?.length ? await listAssetsByIds(body.assetIds) : []
+  const list = assets.map((asset) => `${asset.original_name ?? asset.id}（id：${asset.id}）`).join('、')
+  return `已从素材库选择 ${assets.length} 份素材开始制作：${list}`
 }
 
 export async function answerQuestion(

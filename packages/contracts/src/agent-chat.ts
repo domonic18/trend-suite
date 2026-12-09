@@ -498,6 +498,7 @@ export function friendlyModelError(message: string): string {
   for (const { re, text } of MODEL_ERROR_PATTERNS) {
     if (re.test(message)) return text
   }
-  const brief = message.replace(/\s+/g, ' ').slice(0, 120)
-  return `模型调用失败——稍后重试或联系运营（${brief}）`
+  // 上游偶发空 message 的错误：空摘要会拼出「（）」，兜住。
+  const brief = message.replace(/\s+/g, ' ').trim().slice(0, 120)
+  return `模型调用失败——稍后重试或联系运营（${brief || '原因不明，请稍后重试'}）`
 }
