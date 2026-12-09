@@ -39,7 +39,7 @@ import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
  * 另补：可重试错误按节自动重试（attempts 上限后挂起）、统一输出预算、
  * production_tasks 停写（九步状态机已拆除）、重试/重做/审阅的业务门禁。
  * 过程可见（v9 主流形态）：节轮 run_started→plan→活动行→run_ended 与审阅卡。
- * 停止/继续（工具边界中止）在本文件后半；杀进程续跑独立文件 crash.test.ts。
+ * 停止/继续（工具边界中止）在本文件后半。
  */
 
 const url = testDatabaseUrl()
