@@ -56,6 +56,72 @@ const draftEnvelope = {
   citations: z.array(z.string().regex(/^su_[0-9a-f]{16}$/)).min(1),
 }
 
+/**
+ * 分支情景草稿 + 引用完整性门卫（arch/06 §9）：next / entryId / optimalPath
+ * 必须指向本课件 `nodes[].id` 之一（next 另可为 JSON null 表示终点）。
+ * 生产实案（2026-12，两节挂起）：模型把终点写成字符串 "null"/"/"——旧形状
+ * 只约束「1~40 字符」照常放行，图断言又把悬空引用误报成「决策图有环」，
+ * 三次自纠全部脱靶。引用错误必须在形状关当场被拒（不烧复检拒绝预算），
+ * 且拒绝文案直接给修法。
+ */
+const branchingScenarioDraft = z
+  .strictObject({
+    type: z.literal('branching-scenario'),
+    ...draftEnvelope,
+    assertions: assertionsOf('branching-scenario'),
+    scenario: text,
+    nodes: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1).max(40),
+          prompt: text,
+          options: z
+            .array(
+              z.strictObject({
+                label: text,
+                next: z.string().min(1).max(40).nullable(),
+                feedback: text,
+              }),
+            )
+            .min(1)
+            .max(4),
+        }),
+      )
+      .min(2),
+    entryId: z.string().min(1).max(40),
+    optimalPath: z.array(z.string().min(1).max(40)).min(1),
+  })
+  .superRefine((widget, ctx) => {
+    const ids = new Set(widget.nodes.map((node) => node.id))
+    if (!ids.has(widget.entryId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['entryId'],
+        message: `"${widget.entryId}" 不是本课件已定义的节点 id（必须取 nodes 里的 id）`,
+      })
+    }
+    widget.optimalPath.forEach((id, index) => {
+      if (!ids.has(id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['optimalPath', index],
+          message: `"${id}" 不是本课件已定义的节点 id（必须取 nodes 里的 id）`,
+        })
+      }
+    })
+    widget.nodes.forEach((node, ni) => {
+      node.options.forEach((option, oi) => {
+        if (option.next !== null && !ids.has(option.next)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['nodes', ni, 'options', oi, 'next'],
+            message: `"${option.next}" 不是本课件已定义的节点 id：next 只能填 nodes 里的 id；走到尽头请写 JSON null（不带引号），不要写 "null"、"/" 等占位字符串`,
+          })
+        }
+      })
+    })
+  })
+
 export const widgetDraft = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('kline-annotator'),
@@ -178,32 +244,7 @@ export const widgetDraft = z.discriminatedUnion('type', [
     labels: z.strictObject({ left: label, right: label }),
     captions: z.strictObject({ left: text, right: text }),
   }),
-  z.strictObject({
-    type: z.literal('branching-scenario'),
-    ...draftEnvelope,
-    assertions: assertionsOf('branching-scenario'),
-    scenario: text,
-    nodes: z
-      .array(
-        z.strictObject({
-          id: z.string().min(1).max(40),
-          prompt: text,
-          options: z
-            .array(
-              z.strictObject({
-                label: text,
-                next: z.string().min(1).max(40).nullable(),
-                feedback: text,
-              }),
-            )
-            .min(1)
-            .max(4),
-        }),
-      )
-      .min(2),
-    entryId: z.string().min(1).max(40),
-    optimalPath: z.array(z.string().min(1).max(40)).min(1),
-  }),
+  branchingScenarioDraft,
   z.strictObject({
     type: z.literal('bar-replay-decision'),
     ...draftEnvelope,

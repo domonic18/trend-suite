@@ -19,6 +19,7 @@ import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
 import { completeSectionRun, findSection, sectionProductCounts, type SectionRow } from './repo'
 import type { SectionPlanTracker } from './section-plan'
+import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
@@ -195,6 +196,15 @@ async function missingProducts(courseId: string, sectionId: string): Promise<str
 
 // ---------------------------------------------------------------- 工具集
 
+/** write_widgets 的描述（导出供范文漂移测试断言「范文确实进了描述」）。 */
+export const WRITE_WIDGETS_DESCRIPTION = [
+  '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，2~4 份）。动笔前 list_concepts 查术语表（课件里的术语必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
+  '- citations 至少 1 个真实素材单元 id；涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算。',
+  '- branching-scenario 是最高频的拒绝来源：next / entryId / optimalPath 只能填本课件 nodes 里已定义的节点 id；选项走到尽头写 JSON null（不带引号）——"null"、"/" 这类字符串不是节点 id，会被当场拒绝。按这个范文的结构写（citations 换成真实单元 id）：',
+  BRANCHING_SCENARIO_EXAMPLE_JSON,
+  '- 服务端逐条程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等），任一条不成立则整批不入库；拒绝原因会指明哪个字段、什么问题、怎么改——按它改，不要瞎试。',
+].join('\n')
+
 /** 六个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
 export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool[] {
   const write = (
@@ -289,11 +299,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
 
   const writeWidgets = write(
     'write_widgets',
-    [
-      '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，2~4 份）。动笔前 list_concepts 查术语表（课件里的术语必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
-      '- citations 至少 1 个真实素材单元 id；涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算。',
-      '- 服务端逐条程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等），任一条不成立则整批不入库；断言名会出现在拒绝原因里。',
-    ].join('\n'),
+    WRITE_WIDGETS_DESCRIPTION,
     batchWidgetDraftList,
     async (product) => {
       const result = await persistWidgets({

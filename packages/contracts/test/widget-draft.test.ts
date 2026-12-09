@@ -1,0 +1,77 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { widgetDraft } from '../src/index'
+
+/**
+ * 草稿契约的引用完整性门卫（arch/06 §9）：
+ * 引用类字段必须指向本课件已定义的节点 id（next 另可为 JSON null）。
+ * 回归钉死生产实案（2026-12，两节挂起）：模型把终点写成字符串 "null"/"/"，
+ * 旧形状关照常放行，图断言又误报「有环」，三次自纠全部脱靶——
+ * 这两个坏样本必须被形状关当场拦下，且批语给修法、不提「有环」。
+ */
+
+const BASE = { citations: ['su_0123456789abcdef'] }
+const ASSERTIONS = { graphAcyclic: true, allPathsTerminate: true, optimalPathReachable: true, feedbackNonEmpty: true }
+
+function branching(overrides: Record<string, unknown> = {}): unknown {
+  return {
+    type: 'branching-scenario',
+    ...BASE,
+    assertions: ASSERTIONS,
+    scenario: '趋势延续还是反转？',
+    entryId: 'n1',
+    optimalPath: ['n1', 'n2'],
+    nodes: [
+      {
+        id: 'n1',
+        prompt: '这一段之后怎么办？',
+        options: [
+          { label: '顺势持有', next: 'n2', feedback: '顺势是对的' },
+          { label: '立即离场', next: null, feedback: '离场太早' },
+        ],
+      },
+      { id: 'n2', prompt: '回踩前低怎么办？', options: [{ label: '继续持有', next: null, feedback: '回踩不破前低' }] },
+    ],
+    ...overrides,
+  }
+}
+
+/** 拒绝时的全部批语（path + message），断言批语质量用。 */
+function rejectsOf(value: unknown): string[] {
+  const parsed = widgetDraft.safeParse(value)
+  assert.ok(!parsed.success, '坏样本应被草稿契约拒绝')
+  return parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+}
+
+test('branching-scenario：终点写 JSON null 的草稿通过形状关', () => {
+  const parsed = widgetDraft.safeParse(branching())
+  assert.ok(parsed.success, JSON.stringify(parsed.error?.issues))
+})
+
+test('生产实案 n3：next 写字符串 "null" 被门卫拦下，批语给修法且不提「有环」', () => {
+  const messages = rejectsOf(branching({ nodes: [
+    { id: 'n1', prompt: '怎么办？', options: [{ label: '到头了', next: 'null', feedback: 'x' }] },
+    { id: 'n2', prompt: '怎么办？', options: [{ label: '离场', next: null, feedback: 'x' }] },
+  ] }))
+  assert.ok(messages.some((m) => m.includes('nodes.0.options.0.next')), messages.join(' | '))
+  assert.ok(messages.some((m) => m.includes('JSON null')), '批语必须点明修法（终点写 JSON null）')
+  assert.ok(messages.every((m) => !m.includes('有环')), '门卫批语不得误报「有环」')
+})
+
+test('生产实案 n14：next 写 "/" 这类占位字符串同样被拦下', () => {
+  const messages = rejectsOf(branching({ nodes: [
+    { id: 'n1', prompt: '怎么办？', options: [{ label: '到头了', next: '/', feedback: 'x' }] },
+    { id: 'n2', prompt: '怎么办？', options: [{ label: '离场', next: null, feedback: 'x' }] },
+  ] }))
+  assert.ok(messages.some((m) => m.includes('/') && m.includes('JSON null')), messages.join(' | '))
+})
+
+test('entryId 悬空被拦下，path 指到 entryId', () => {
+  const messages = rejectsOf(branching({ entryId: 'n9', optimalPath: ['n9', 'n2'] }))
+  assert.ok(messages.some((m) => m.startsWith('entryId:')), messages.join(' | '))
+})
+
+test('optimalPath 引用悬空节点被拦下，path 带下标', () => {
+  const messages = rejectsOf(branching({ optimalPath: ['n1', 'ghost'] }))
+  assert.ok(messages.some((m) => m.startsWith('optimalPath.1:')), messages.join(' | '))
+})
