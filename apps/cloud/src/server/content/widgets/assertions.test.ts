@@ -436,6 +436,27 @@ test('graphAcyclic：决策图不得有环', () => {
   assert.match(verdictOf(cyclic, 'graphAcyclic'), /有环/)
 })
 
+test('graphAcyclic 批语纪律：悬空引用如实报，不得误报「有环」（生产实案回归钉）', () => {
+  // 生产实案（2026-12，两节挂起）：模型把终点写成字符串 "null"/"/"，旧批语把
+  // 悬空引用包进「决策图有环」文案，三次自纠全去查环而脱靶。草稿契约门卫
+  // 现在已在形状关拦下这类样本，此处绕过契约专测证明器这道防线的批语质量。
+  const dangling = rawSpec({
+    ...BRANCH_PASS,
+    nodes: [
+      {
+        id: 'n1',
+        prompt: '怎么办？',
+        options: [{ label: '到头了', next: 'null', feedback: 'x' }],
+      },
+      { id: 'n2', prompt: '怎么办？', options: [{ label: '离场', next: null, feedback: 'x' }] },
+    ],
+  })
+  const verdict = verdictOf(dangling, 'graphAcyclic')
+  assert.match(verdict, /指向不存在的节点 null/)
+  assert.match(verdict, /JSON null/)
+  assert.doesNotMatch(verdict, /有环/)
+})
+
 test('allPathsTerminate：每个可达节点都要能走到终点', () => {
   allPass(BRANCH_PASS)
   // 走到 n2 就断了：n2 没有任何可结束选项（契约要求 options ≥1，此处绕过契约测防线）。

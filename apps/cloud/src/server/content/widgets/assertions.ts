@@ -404,23 +404,30 @@ function checkGraphAcyclic(spec: WidgetSpec): Verdict {
   if (spec.type !== 'branching-scenario') return fail('断言不适用该组件类型')
   const { nodes } = branchGraph(spec)
   const state = new Map<string, 'visiting' | 'done'>()
-  const walk = (node: string): string | null => {
+  // 批语纪律（arch/06 §8）：环与悬空引用是两种失败，各自如实报——
+  // 生产实案：悬空 next 被包进「有环」文案，模型三次自纠全去查环而脱靶。
+  const walk = (node: string): { kind: 'cycle'; node: string } | { kind: 'dangling'; from: string; next: string } | null => {
     const current = state.get(node)
     if (current === 'done') return null
-    if (current === 'visiting') return node
+    if (current === 'visiting') return { kind: 'cycle', node }
     state.set(node, 'visiting')
     for (const option of nodes.get(node)?.options ?? []) {
       if (option.next === null) continue
-      if (!nodes.has(option.next)) return `${option.next}（不存在的节点）`
-      const cycle = walk(option.next)
-      if (cycle) return cycle
+      if (!nodes.has(option.next)) return { kind: 'dangling', from: node, next: option.next }
+      const hit = walk(option.next)
+      if (hit) return hit
     }
     state.set(node, 'done')
     return null
   }
   for (const node of nodes.keys()) {
-    const cycle = walk(node)
-    if (cycle) return fail(`决策图有环：${cycle}→…`)
+    const hit = walk(node)
+    if (hit?.kind === 'cycle') return fail(`决策图有环：${hit.node}→…`)
+    if (hit?.kind === 'dangling') {
+      return fail(
+        `节点 ${hit.from} 的选项 next 指向不存在的节点 ${hit.next}（next 只能填本课件已定义的节点 id；走到尽头写 JSON null，不带引号）`,
+      )
+    }
   }
   return pass(`${nodes.size} 个节点构成的决策图无环`)
 }
@@ -480,7 +487,7 @@ function checkOptimalPathReachable(spec: WidgetSpec): Verdict {
   const last = path[path.length - 1]!
   const lastOptions = nodes.get(last)?.options ?? []
   if (!lastOptions.some((option) => option.next === null)) {
-    return fail(`最优路径终点 ${last} 没有可结束（next 为空）的选项`)
+    return fail(`最优路径终点 ${last} 没有终点选项（需要一个 next 为 JSON null 的选项）`)
   }
   return pass(`最优路径自 ${spec.entryId} 连通至 ${last}（${path.length} 个节点）`)
 }
