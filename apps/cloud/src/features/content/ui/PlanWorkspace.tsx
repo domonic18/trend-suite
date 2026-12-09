@@ -24,6 +24,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 /** 课件元素在方案阶段的空态（最小状态句，无教学标注）。 */
 
+/** 失败横幅的重试意图：这个阶段有大纲已确认、调整走对话——按钮即说话。 */
+const RETRY_ASK = '上一次方案起草失败了，请按课程目标与已选素材重新起草一版方案。'
+
 export function PlanWorkspace({
   plan,
   job,
@@ -50,7 +53,6 @@ export function PlanWorkspace({
   // 失败与「有没有方案」无关：重起草失败时旧草案还在，右栏也得让教师看见失败。
   const jobFailed = job?.status === 'failed'
   const failure = jobFailed ? classifyDraftFailure(job) : null
-  const failureAction = failure?.action ?? null
 
   const counts: Record<WorkspaceTabKey, string | null> = {
     outline: plan ? String(plan.skeleton.nodes.length) : null,
@@ -94,16 +96,16 @@ export function PlanWorkspace({
             <Alert variant="destructive" className="mb-3.5">
               <AlertDescription>
                 <p>{failure.text}</p>
-                {failureAction ? (
+                {failure.retryable ? (
                   <Button
                     type="button"
                     variant="link"
                     size="sm"
                     disabled={busy}
                     className="px-0"
-                    onClick={() => onAskAgent(failureAction.message)}
+                    onClick={() => onAskAgent(RETRY_ASK)}
                   >
-                    {failureAction.label}
+                    让 Agent 重新起草
                   </Button>
                 ) : null}
               </AlertDescription>

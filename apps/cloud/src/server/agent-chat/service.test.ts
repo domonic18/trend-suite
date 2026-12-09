@@ -18,7 +18,7 @@ import { insertAsset } from '@/server/pipeline/repo'
 import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
-import { ackPlan, sendMessage, answerQuestion, stream, stopAgentRun, agentEventsStream } from './service'
+import { ackPlan, answerQuestion, draftPlanFromPage, sendMessage, agentEventsStream, stopAgentRun, stream } from './service'
 import { insertEvent, pendingInputEvents, pendingTeacherEvents, recordSystemEvent } from './repo'
 import { writeLiveTurn } from './live'
 
@@ -465,7 +465,7 @@ test('未确认大纲：对话收口不补发批准卡、系统留痕不唤醒',
 
 /**
  * 页面动作留痕（建课等）可只留痕不叫醒（wake:false）：消息进流，但不入会话
- * 队列——Agent 等真正有活干的动作（挑选素材后重新起草）再起跑。
+ * 队列——挑素材 / 重新生成起草同样不叫醒模型（draftPlanFromPage 直入队）。
  */
 test('wake:false 只留痕不唤醒：消息进流、不入会话队列', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('建课留痕课')
@@ -896,6 +896,8 @@ test('进行中状态进快照；live 单独变化也要出帧（签名含 live�
 
   controller.abort()
   await reader.stop()
+  // 首条消息入队的会话任务没被认领——收掉，别漏进后续用例的全局断言。
+  await cancelCourseJobs(courseId)
 })
 
 test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, async () => {
@@ -919,6 +921,7 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
 
   controller.abort()
   await reader.stop()
+  await cancelCourseJobs(courseId)
 })
 
 // ---------------------------------------------------------------- 确认大纲（大纲优先交互，教师端需求 T8）
@@ -988,4 +991,63 @@ test('确认大纲：直接批准进入制作、plan_ack_at 幂等置位、批�
 
   // 批准入队的制作任务收掉，别让它漏进后续用例。
   await cancelCourseJobs(courseId)
+})
+
+// ---------------------------------------------------------------- 页面直触起草（大纲确认前没有模型轮次）
+
+test('页面直触起草：留痕不叫醒、起草直接入队、在途与确认后 409、无目标 400', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('页面起草课')
+  const assetId = newId('mediaAsset')
+  await insertAsset({ id: assetId, courseId, createdBy: teacher.id, fileName: 'lecture.mp4', expectedByteSize: 1024 })
+  await query(`UPDATE media_assets SET status = 'ready' WHERE id = $1`, [assetId])
+
+  const wireMark = wireBodies.length
+  const res = await draftPlanFromPage(teacher, courseId, { assetIds: [assetId], origin: '选择素材' })
+  assert.ok(res.job && (res.job.status === 'queued' || res.job.status === 'running'), '起草任务直接入队')
+  assert.equal(res.input?.goal, '学会看趋势', '目标沿用课程已存值')
+
+  // 留痕进方案线程，但不叫醒：没有会话任务、没有轮次、模型零调用
+  const chatJob = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
+  assert.ok(!chatJob || (chatJob.status !== 'queued' && chatJob.status !== 'running'), '不叫醒 Agent')
+  const feed = await stream(teacher, courseId, 'plan', 0)
+  assert.deepEqual(feed.events.map((event) => event.kind), ['user_message'], '线程只有页面留痕一条')
+  const trace = feed.events[0]
+  assert.ok(trace && trace.kind === 'user_message')
+  assert.equal(trace.origin, '选择素材', '留痕带「页面操作」来源标签')
+  assert.ok(trace.text.includes('lecture.mp4'), '留痕带素材清单')
+  assert.equal(await runChatOnce(), false, '没有可认领的会话任务——大纲确认前没有模型轮次')
+  assert.equal(wireBodies.length, wireMark, '模型零调用')
+
+  // 在途守卫：起草 queued/running 时重复触发 409（与 draft_plan 工具同口径）
+  await assert.rejects(
+    () => draftPlanFromPage(teacher, courseId, { origin: '重新生成大纲' }),
+    (err: unknown) => err instanceof HttpError && err.status === 409,
+  )
+
+  // 起草任务终态后重新生成：入队新任务、第二条留痕落线程
+  const job = await findJobByCourse({ courseId, kind: JOB_KIND.curriculumDraft })
+  assert.ok(job, '起草任务应存在')
+  await cancelJob(job.id)
+  const res2 = await draftPlanFromPage(teacher, courseId, { origin: '重新生成大纲' })
+  assert.ok(res2.job && res2.job.id !== job.id, '取消后重新生成入队新任务')
+  const feed2 = await stream(teacher, courseId, 'plan', 0)
+  const users = feed2.events.filter((event) => event.kind === 'user_message')
+  assert.equal(users.length, 2)
+  assert.equal(users[1]?.origin, '重新生成大纲')
+
+  // 确认大纲后：页面直触关闭（调整在对话里进行）
+  const job2 = await findJobByCourse({ courseId, kind: JOB_KIND.curriculumDraft })
+  if (job2 && (job2.status === 'queued' || job2.status === 'running')) await cancelJob(job2.id)
+  await query(`UPDATE courses SET plan_ack_at = now() WHERE id = $1`, [courseId])
+  await assert.rejects(
+    () => draftPlanFromPage(teacher, courseId, { origin: '选择素材' }),
+    (err: unknown) => err instanceof HttpError && err.status === 409,
+  )
+
+  // 没有课程目标：400 并指路建课页
+  const bare = await createCourse(teacher.id, '无目标课')
+  await assert.rejects(
+    () => draftPlanFromPage(teacher, bare.id, { origin: '重新生成大纲' }),
+    (err: unknown) => err instanceof HttpError && err.status === 400,
+  )
 })

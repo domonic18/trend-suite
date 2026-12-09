@@ -10,6 +10,7 @@ import {
   type ConceptsResponse,
   type CourseSummaryView,
   type CourseView,
+  type DraftOrigin,
   type PlanResponse,
   type PlanView,
   type TweakPlanRequest,
@@ -76,6 +77,21 @@ export async function ackPlan(courseId: string): Promise<void> {
     method: 'POST',
   })
   planAckResponse.parse(data)
+}
+
+/**
+ * 大纲生成页直接触发起草（挑素材 / 重新生成，Sasan 式向导）：不入模型轮次，
+ * 起草任务直接入队、留痕进方案线程；返回最新方案快照（省一次轮询首拉）。
+ */
+export async function draftPlan(
+  courseId: string,
+  input: { assetIds?: string[]; origin: DraftOrigin },
+): Promise<PlanResponse> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/plan/draft`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return planResponse.parse(data)
 }
 
 /** 批准后落库的概念与依赖（只读）。 */

@@ -35,3 +35,8 @@ test('兜底：保留截断后的原始摘要供排查（不吞事实）', () =>
   assert.match(out, /^模型调用失败/)
   assert.ok(out.length < 150, '原始摘要要截断，不整段怼给教师')
 })
+
+test('兜底：空 message 不产空括号（生产实案：上游抛空 message 的 Error）', () => {
+  assert.equal(friendlyModelError(''), '模型调用失败——稍后重试或联系运营（原因不明，请稍后重试）')
+  assert.equal(friendlyModelError('   '), '模型调用失败——稍后重试或联系运营（原因不明，请稍后重试）')
+})
