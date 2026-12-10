@@ -5,9 +5,12 @@ import {
   generateBars,
   type Generator,
   type KlineBar,
+  type WidgetAssertionView,
   type WidgetBar,
   type WidgetSpec,
+  type WidgetView,
 } from '@trend-suite/contracts'
+import { stripAnchors } from './inlineText'
 
 /**
  * 课件的视图模型与判题逻辑（arch/06 §10）：**纯函数、无 React**——
@@ -250,4 +253,82 @@ export function pathMatchesOptimal(spec: WidgetSpec, path: readonly string[]): b
   if (spec.type !== 'branching-scenario') return false
   if (path.length !== spec.optimalPath.length) return false
   return path.every((nodeId, i) => nodeId === spec.optimalPath[i])
+}
+
+// ---------------------------------------------------------------- 教师可见面文案（零内部码）
+
+/** 11 类课件的中文称号——type 内部码不进教师/学员可见面。 */
+export const WIDGET_TITLES: Record<WidgetView['type'], string> = {
+  'kline-annotator': 'K 线标注练习',
+  'pattern-quiz': '形态识别',
+  'mcq-quiz': '概念选择',
+  'step-reveal': '分步解盘',
+  'calc-trainer': '计算训练',
+  flashcards: '术语卡',
+  checklist: '检查清单',
+  'timeline-explorer': '知识依赖',
+  'image-juxtaposition': '两图对比',
+  'branching-scenario': '决策情景',
+  'bar-replay-decision': '逐根回放',
+}
+
+export type AssertionSummary = {
+  text: string
+  allPass: boolean
+  detail: string
+}
+
+/**
+ * 断言证明记录的人话汇总：断言名（annotationTermsGrounded 这类内部码）不进文案，
+ * 徽章只报「校验通过 · N 项 / 校验 x/y」，逐条中文批语聚合进 title 详情。
+ */
+export function assertionSummary(assertions: readonly WidgetAssertionView[]): AssertionSummary | null {
+  if (assertions.length === 0) return null
+  const passed = assertions.filter((assertion) => assertion.status === 'pass').length
+  const detail = assertions
+    .map((assertion) => assertion.detail.trim())
+    .filter((line) => line !== '')
+    .join('\n')
+  return {
+    allPass: passed === assertions.length,
+    text:
+      passed === assertions.length ? `校验通过 · ${assertions.length} 项` : `校验 ${passed}/${assertions.length}`,
+    detail,
+  }
+}
+
+const BLURB_MAX = 40
+
+/** 截断 + 折叠内联锚：可见面不出现 [[unit:…]] 原文。 */
+function blurbText(text: string): string {
+  const clean = stripAnchors(text).trim()
+  return clean.length > BLURB_MAX ? `${clean.slice(0, BLURB_MAX)}…` : clean
+}
+
+/** 课件的一句话人话简介（制作台课件卡片用）。 */
+export function widgetBlurb(widget: WidgetView): string {
+  const spec = widget.spec
+  switch (spec.type) {
+    case 'kline-annotator':
+      return blurbText(spec.task)
+    case 'pattern-quiz':
+    case 'mcq-quiz':
+      return blurbText(spec.question)
+    case 'step-reveal':
+      return blurbText(spec.finalConclusion)
+    case 'calc-trainer':
+      return CALC_FORMULA_LABELS[spec.formula] ?? '按公式手算一遍'
+    case 'flashcards':
+      return `${spec.cards.length} 张术语卡`
+    case 'checklist':
+      return blurbText(spec.title)
+    case 'timeline-explorer':
+      return `${spec.nodes.length} 个概念 · ${spec.edges.length} 条依赖`
+    case 'image-juxtaposition':
+      return blurbText(`${spec.labels.left} 对比 ${spec.labels.right}`)
+    case 'branching-scenario':
+      return blurbText(spec.scenario)
+    case 'bar-replay-decision':
+      return `案例股 ${spec.code} · ${spec.decisions.length} 个判断点`
+  }
 }

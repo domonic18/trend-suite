@@ -18,6 +18,7 @@ import { bignumView, cardsView, cmpView, timelineView } from './blockView'
 import { AnnotationCard } from './AnnotationCard'
 import { ClipCard } from './ClipCard'
 import { FigureCard } from './FigureCard'
+import { ANCHOR_SPLIT, stripAnchors } from './inlineText'
 import { StockAnchor } from './StockAnchor'
 import { UnitAnchorCard } from './UnitAnchorCard'
 import { WidgetHost } from './widgets/WidgetHost'
@@ -27,9 +28,11 @@ import { WidgetHost } from './widgets/WidgetHost'
  * 解析与云端复检同源（同一个 parseDsl）；散文段展开 Markdown 子集
  * （标题/列表/粗体）与 [[unit:]]/[[stock:]] 内联锚；容器块按白名单分发。
  * 版本门禁按正文的 dslVersion 走（v1 正文不渲染 v2 溯源块）。
+ * 可见面零内部码：容器块正文与散文段同权解析内联锚（生产实案 2026-12：
+ * sidenote/warn 正文裸渲染，教师直接看到 [[unit:su_…|…]] 原文）；
+ * 标题与数据字段不走交互，锚折叠为标签文本。
  */
 
-const ANCHOR_SPLIT = /\[\[(unit|stock):([^\|\]\s]+)\|([^\]]+)\]\]/g
 const BOLD_SPLIT = /\*\*(.+?)\*\*/g
 
 export function DslRenderer({ content }: { content: SectionContentView }) {
@@ -69,7 +72,10 @@ export function DslRenderer({ content }: { content: SectionContentView }) {
             key={`b${segment.block.line}-${index}`}
             block={segment.block}
             version={version}
+            courseId={content.courseId}
+            sectionId={content.sectionId}
             unitsById={unitsById}
+            stocksByCode={stocksByCode}
             figuresById={figuresById}
             widgetsByCode={widgetsByCode}
           />
@@ -101,7 +107,11 @@ function ProseBlock({
 
   const flushParagraph = (key: string) => {
     if (paragraph.length === 0) return
-    out.push(<InlineParagraph key={key} text={paragraph.join('\n')} courseId={courseId} sectionId={sectionId} unitsById={unitsById} stocksByCode={stocksByCode} />)
+    out.push(
+      <p className="doc-para" key={key}>
+        <AnchorText text={paragraph.join('\n')} courseId={courseId} sectionId={sectionId} unitsById={unitsById} stocksByCode={stocksByCode} />
+      </p>,
+    )
     paragraph = []
   }
   const flushList = (key: string) => {
@@ -110,7 +120,7 @@ function ProseBlock({
       <ul key={key} className="doc-list">
         {list.map((item, i) => (
           <li key={i}>
-            <InlineText text={item} courseId={courseId} sectionId={sectionId} stocksByCode={stocksByCode} />
+            <AnchorText text={item} courseId={courseId} sectionId={sectionId} unitsById={unitsById} stocksByCode={stocksByCode} />
           </li>
         ))}
       </ul>,
@@ -126,7 +136,7 @@ function ProseBlock({
       flushList(`l-${i}`)
       const level = heading[1]!.length
       const Tag = (['h2', 'h3', 'h4', 'h5'][level - 1] ?? 'h5') as 'h2'
-      out.push(<Tag key={`h-${i}`}>{heading[2]}</Tag>)
+      out.push(<Tag key={`h-${i}`}>{stripAnchors(heading[2] ?? '')}</Tag>)
       return
     }
     if (/^[-*]\s+/.test(trimmed)) {
@@ -147,7 +157,14 @@ function ProseBlock({
   return <>{out}</>
 }
 
-function InlineParagraph(props: {
+/** 带证据锚的行内文本：[[unit:…]] 可点开证据卡——散文段与容器块正文同一份渲染。 */
+function AnchorText({
+  text,
+  courseId,
+  sectionId,
+  unitsById,
+  stocksByCode,
+}: {
   text: string
   courseId: string
   sectionId: string
@@ -155,15 +172,24 @@ function InlineParagraph(props: {
   stocksByCode: Map<string, CaseStockView>
 }) {
   const [unitId, setUnitId] = useState<string | null>(null)
-  const unit = unitId ? props.unitsById.get(unitId) : undefined
+  const unit = unitId ? unitsById.get(unitId) : undefined
   return (
-    <p className="doc-para">
-      <InlineText {...props} onUnit={(id) => setUnitId((cur) => (cur === id ? null : id))} activeUnitId={unitId} />
-      {unitId && unit ? <UnitAnchorCard unit={unit} courseId={props.courseId} onClose={() => setUnitId(null)} /> : null}
-      {unitId && !unit ? <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>证据单元 {unitId} 不在本节引用清单内</AlertDescription>
-    </Alert> : null}
-    </p>
+    <>
+      <InlineText
+        text={text}
+        courseId={courseId}
+        sectionId={sectionId}
+        stocksByCode={stocksByCode}
+        onUnit={(id) => setUnitId((cur) => (cur === id ? null : id))}
+        activeUnitId={unitId}
+      />
+      {unitId && unit ? <UnitAnchorCard unit={unit} courseId={courseId} onClose={() => setUnitId(null)} /> : null}
+      {unitId && !unit ? (
+        <Alert variant="destructive" className="mb-3.5">
+          <AlertDescription>证据单元 {unitId} 不在本节引用清单内</AlertDescription>
+        </Alert>
+      ) : null}
+    </>
   )
 }
 
@@ -234,36 +260,43 @@ function Bold({ text }: { text: string }) {
 function BlockView({
   block,
   version,
+  courseId,
+  sectionId,
   unitsById,
+  stocksByCode,
   figuresById,
   widgetsByCode,
 }: {
   block: DslBlock
   version: number
+  courseId: string
+  sectionId: string
   unitsById: Map<string, SourceUnitView>
+  stocksByCode: Map<string, CaseStockView>
   figuresById: Map<string, FigureView>
   widgetsByCode: Map<string, WidgetView>
 }) {
+  const anchors = { courseId, sectionId, unitsById, stocksByCode }
   switch (block.directive) {
     case 'think':
       return (
         <details className="doc-think">
           <summary>{block.attrs.title ?? '想一想'}</summary>
-          <p>{block.body}</p>
+          <p><AnchorText text={block.body} {...anchors} /></p>
         </details>
       )
     case 'sidenote':
       return (
         <aside className="doc-note">
           <b>{block.attrs.title}</b>
-          {block.body}
+          <AnchorText text={block.body} {...anchors} />
         </aside>
       )
     case 'warn':
       return (
         <div className={`doc-warn warn-${block.attrs.variant ?? 'risk'}`}>
           <b>{block.attrs.title || '注意'}</b>
-          {block.body}
+          <AnchorText text={block.body} {...anchors} />
         </div>
       )
     case 'board':
@@ -273,7 +306,7 @@ function BlockView({
             <span>板书</span>
             <span>{block.attrs.unitId ? '依据素材单元' : ''}</span>
           </div>
-          <blockquote>{block.body}</blockquote>
+          <blockquote><AnchorText text={block.body} {...anchors} /></blockquote>
         </div>
       )
     case 'cards': {
@@ -283,8 +316,8 @@ function BlockView({
         <div className="doc-cards">
           {items.map((item, i) => (
             <div key={i}>
-              <b>{item.title}</b>
-              {item.desc ? <span>{item.desc}</span> : null}
+              <b>{stripAnchors(item.title)}</b>
+              {item.desc ? <span>{stripAnchors(item.desc)}</span> : null}
             </div>
           ))}
         </div>
@@ -297,8 +330,8 @@ function BlockView({
         <div className="doc-bignum">
           {items.map((item, i) => (
             <div key={i}>
-              <b>{item.value}</b>
-              <span>{item.caption}</span>
+              <b>{stripAnchors(item.value)}</b>
+              <span>{stripAnchors(item.caption)}</span>
             </div>
           ))}
         </div>
@@ -309,17 +342,17 @@ function BlockView({
       if (!data) return <UnknownBlock block={block} />
       const column = (side: { head: string; items: string[] }, key: string) => (
         <div key={key}>
-          <b>{side.head}</b>
+          <b>{stripAnchors(side.head)}</b>
           <ul>
             {side.items.map((point, i) => (
-              <li key={i}>{point}</li>
+              <li key={i}>{stripAnchors(point)}</li>
             ))}
           </ul>
         </div>
       )
       return (
         <>
-          {data.title ? <p className="doc-para">{data.title}</p> : null}
+          {data.title ? <p className="doc-para">{stripAnchors(data.title)}</p> : null}
           <div className="doc-cmp">
             {column(data.left, 'left')}
             {column(data.right, 'right')}
@@ -335,8 +368,8 @@ function BlockView({
           {events.map((event, i) => (
             <div key={i}>
               <span className="mono">{event.date}</span>
-              <b>{event.title}</b>
-              {event.desc ? <span>{event.desc}</span> : null}
+              <b>{stripAnchors(event.title)}</b>
+              {event.desc ? <span>{stripAnchors(event.desc)}</span> : null}
             </div>
           ))}
         </div>

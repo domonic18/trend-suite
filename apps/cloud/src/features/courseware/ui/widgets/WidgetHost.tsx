@@ -2,6 +2,7 @@
 
 import type { FigureView, WidgetView } from '@trend-suite/contracts'
 import { Badge } from '@/components/ui/badge'
+import { assertionSummary, WIDGET_TITLES } from '../widgetView'
 import { BarReplayWidget } from './BarReplayWidget'
 import { ImageJuxtaposition, KlineAnnotator, StepReveal } from './ChartWidgets'
 import { BranchingScenario, Flashcards, TimelineExplorer } from './InfoWidgets'
@@ -10,22 +11,9 @@ import { CalcTrainer, Checklist, McqQuiz, PatternQuiz } from './QuizWidgets'
 /**
  * 课件宿主（arch/06 §7/§9）：11 类白名单**全部有渲染**——不留「有 spec 无渲染」
  * 的洞（预览页与学员端同一份注册表）。
- * 头部的断言徽章显示服务端程序证明的结果（arch/06 §11：只记证明，不记学员作答）。
+ * 头部徽章是断言证明的人话汇总（arch/06 §11：只记证明，不记学员作答）——
+ * 断言名是内部码，不进可见面。
  */
-
-const WIDGET_TITLES: Record<WidgetView['type'], string> = {
-  'kline-annotator': 'K 线标注练习',
-  'pattern-quiz': '形态识别',
-  'mcq-quiz': '概念选择',
-  'step-reveal': '分步解盘',
-  'calc-trainer': '计算训练',
-  flashcards: '术语卡',
-  checklist: '检查清单',
-  'timeline-explorer': '知识依赖',
-  'image-juxtaposition': '两图对比',
-  'branching-scenario': '决策情景',
-  'bar-replay-decision': '逐根回放',
-}
 
 export function WidgetHost({
   widget,
@@ -35,6 +23,7 @@ export function WidgetHost({
   figures?: ReadonlyMap<string, FigureView>
 }) {
   const figureMap = figures ?? new Map<string, FigureView>()
+  const summary = assertionSummary(widget.assertions)
   return (
     <section className="widget-box">
       <header className="widget-head">
@@ -42,15 +31,14 @@ export function WidgetHost({
         <span className="meta">{widget.code ? `案例股 ${widget.code}` : `v${widget.version}`}</span>
         <span className="grow" />
         <span className="widget-assertions">
-          {widget.assertions.map((assertion) => (
+          {summary ? (
             <Badge
-              key={assertion.name}
-              className={`tag ${assertion.status === 'pass' ? 'ready' : 'draft'}`}
-              title={assertion.detail}
+              className={`tag ${summary.allPass ? 'ready' : 'draft'}`}
+              title={summary.detail || undefined}
             >
-              {assertion.name}
+              {summary.text}
             </Badge>
-          ))}
+          ) : null}
         </span>
       </header>
       <WidgetBody widget={widget} figures={figureMap} />
