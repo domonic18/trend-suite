@@ -24,6 +24,7 @@ const askSchema = z.object({
       z.object({
         label: z.string().min(1).max(60).describe('选项标签'),
         description: z.string().max(300).optional().describe('一句说明，可省略'),
+        recommended: z.boolean().optional().describe('有明确倾向时把最推荐的一项标 true（至多一项）'),
       }),
     )
     .min(2)
@@ -33,6 +34,7 @@ const askSchema = z.object({
 
 /**
  * 确认卡工具：问题 + 2~4 个选项 + 一句说明；调用后本轮中断等教师点选。
+ * 有建议时把最推荐的选项标 recommended（教师端显示「推荐」徽章）。
  * 正常路径是 interruptOn 拦截、引擎检测中断后落 ask 事件（工具体不执行）；
  * 本体只在被直接 invoke 时兜底写同一份事件，不会双写（respond 决策不执行工具）。
  */
@@ -40,9 +42,12 @@ export function askQuestionTool(thread: AgentThreadRow, guard: ToolGuard, scope:
   return new DynamicStructuredTool({
     name: AGENT_TOOL.askQuestion,
     description:
-      '向教师发起确认卡提问（问题 + 2~4 个选项 + 一句说明）。调用后本轮中断、等待教师点选，不要再调用其它工具。',
+      '向教师发起确认卡提问（问题 + 2~4 个选项 + 一句说明；有建议时把最推荐的选项标 recommended）。调用后本轮中断、等待教师点选，不要再调用其它工具。',
     schema: askSchema as never,
-    func: async (input: { text: string; options: { label: string; description?: string }[] }) =>
+    func: async (input: {
+      text: string
+      options: { label: string; description?: string; recommended?: boolean }[]
+    }) =>
       guard(async () => {
         await insertEvent(
           thread.id,
@@ -52,6 +57,7 @@ export function askQuestionTool(thread: AgentThreadRow, guard: ToolGuard, scope:
             options: input.options.map((option) => ({
               label: option.label,
               description: option.description ?? null,
+              ...(option.recommended ? { recommended: true } : {}),
             })),
             source: 'agent',
             sectionId: null,

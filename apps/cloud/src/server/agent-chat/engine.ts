@@ -306,15 +306,22 @@ function extractAskInterrupts(tasks: unknown[]): HitlRequest[] {
   return out
 }
 
-/** 中断卡的问题与选项（来自 ask_question 工具参数）。 */
-function questionFromArgs(args: Record<string, unknown>): { text: string; options: { label: string; description: string | null }[] } | null {
+/** 中断卡的问题与选项（来自 ask_question 工具参数）；推荐位透传（至多一项由写入裁剪归一）。 */
+function questionFromArgs(
+  args: Record<string, unknown>,
+): { text: string; options: { label: string; description: string | null; recommended?: boolean }[] } | null {
   const text = typeof args.text === 'string' ? args.text.trim() : ''
   const raw = Array.isArray(args.options) ? args.options : []
   const options = raw
     .map((option) => {
       const label = typeof (option as { label?: unknown })?.label === 'string' ? String((option as { label: string }).label) : ''
       const description = (option as { description?: unknown })?.description
-      return { label, description: typeof description === 'string' && description ? description : null }
+      const recommended = (option as { recommended?: unknown })?.recommended === true
+      return {
+        label,
+        description: typeof description === 'string' && description ? description : null,
+        ...(recommended ? { recommended: true } : {}),
+      }
     })
     .filter((option) => option.label.length > 0)
   if (!text || options.length < 2) return null
@@ -566,6 +573,7 @@ function toolsFor(thread: AgentThreadRow, scope: TurnScope) {
 type BoundOption = {
   label: string
   description?: string | null
+  recommended?: boolean
   action?: AgentBoundAction
   planId?: string
 }
@@ -597,7 +605,13 @@ async function maybePostApprovalQuestion(thread: AgentThreadRow): Promise<void> 
     {
       question: `方案 v${draft.version} 已通过门禁（骨架匹配与违规裁决无未决项），是否批准并解锁制作？`,
       options: [
-        { label: '批准并解锁制作', description: '锁定为基准版，逐节生产解锁', action: AGENT_BOUND_ACTION.approvePlan, planId: draft.id },
+        {
+          label: '批准并解锁制作',
+          description: '锁定为基准版，逐节生产解锁',
+          recommended: true,
+          action: AGENT_BOUND_ACTION.approvePlan,
+          planId: draft.id,
+        },
         { label: '继续微调', description: '在右栏直接调整，或继续对话说明想改哪里' },
         { label: '打回修订', description: '带意见重新起草（按默认意见提交）', action: AGENT_BOUND_ACTION.revisePlan, planId: draft.id },
       ],

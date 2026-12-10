@@ -11,8 +11,9 @@ const ChatMarkdown = dynamic(() => import('./ChatMarkdown').then((m) => m.ChatMa
 
 /**
  * AskQuestion 确认卡（arch/08 §6，对齐 SasanImmersive ApprovalCard 的内嵌形态）：
- * radio 选项卡（label + 说明）+「填写其他想法」自由文本 + 提交；
- * 已答后折叠为「历史提问」可展开回看；被后续提问取代的未答卡显示取代说明。
+ * radio 选项卡（label + 说明 + 推荐徽章）+「填写其他想法」自由文本 + 提交；
+ * 已答后折叠为「问 + 答」回执（问题降灰一行、所选答案主色胶囊）可展开回看；
+ * 被后续提问取代的未答卡显示取代说明。
  */
 export function QuestionCard({
   question,
@@ -56,19 +57,18 @@ export function QuestionCard({
     if (pending && !locked && !superseded) optionRefs.current[0]?.focus()
   }, [pending, locked, superseded])
 
-  // 已答：默认折叠成一行「历史提问 · 已选」（主流形态：确认过的事收成一句回执），
-  // 可展开回看选项
+  // 已答：折叠成「问 + 答」两行回执（主流 Q/A 形态：问题降灰一行，所选答案
+  // 用主色胶囊醒目呈现——确认过的事一眼可辨），可展开回看全部选项
   if (locked) {
+    const chosen = selectedIndex !== null ? options[selectedIndex] : undefined
     return (
       <details className={`${styles.ask} ${styles.askDone}`}>
-        <summary className={styles.askSummary}>
-          <span className={styles.askBadge}>历史提问</span>
-          <span className={styles.askQ}>{question}</span>
-          {selectedIndex !== null && options[selectedIndex] ? (
-            <span className={styles.askChosen}>
-              已选：<b>{options[selectedIndex].label}</b>
-            </span>
-          ) : null}
+        <summary className={styles.askSummaryDone}>
+          <span className={styles.askDoneQ}>
+            <span className={styles.askBadge}>已回答</span>
+            <span className={styles.askQ}>{question}</span>
+          </span>
+          {chosen ? <span className={styles.askAnswer}>✓ {chosen.label}</span> : null}
         </summary>
         <div className={styles.askBody}>
           <div className={styles.opts}>
@@ -78,7 +78,10 @@ export function QuestionCard({
                 className={`${styles.opt} ${selectedIndex === index ? styles.optOn : ''}`}
               >
                 <span className={styles.optText}>
-                  <b>{option.label}</b>
+                  <span className={styles.optLabel}>
+                    <b>{option.label}</b>
+                    {option.recommended ? <span className={styles.optRec}>推荐</span> : null}
+                  </span>
                   {option.description ? <small>{option.description}</small> : null}
                 </span>
                 <span className={styles.optCheck} aria-hidden="true">✓</span>
@@ -166,7 +169,10 @@ export function QuestionCard({
               onClick={() => setPicked(index)}
             >
               <span className={styles.optText}>
-                <b>{option.label}</b>
+                <span className={styles.optLabel}>
+                  <b>{option.label}</b>
+                  {option.recommended ? <span className={styles.optRec}>推荐</span> : null}
+                </span>
                 {option.description ? <small>{option.description}</small> : null}
               </span>
               <span className={styles.optCheck} aria-hidden="true">✓</span>

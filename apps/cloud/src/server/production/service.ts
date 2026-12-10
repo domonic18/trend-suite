@@ -277,6 +277,7 @@ export async function stopProductionInternal(courseId: string): Promise<{
             {
               label: '继续制作',
               description: '从停下的节接着跑，已完成节不重跑',
+              recommended: true,
               action: AGENT_BOUND_ACTION.resumeProduction,
             },
             { label: '先去调整内容', description: '暂不继续，稍后在对话里吩咐「继续制作」' },
