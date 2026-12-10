@@ -99,6 +99,24 @@ test('确认卡：问题文案与选项个数、标签、说明都收敛到契�
   assert.equal(ask.options[0]!.description.length, agentLimits.optionDescription)
 })
 
+test('确认卡推荐位：透传单项，多标时只保留第一项', () => {
+  const clamped = clampAgentPayload('ask', {
+    question: '审阅通过吗？',
+    options: [
+      { label: '通过', description: null, recommended: true },
+      { label: '重做', description: null, recommended: true },
+      { label: '稍后', description: null },
+    ],
+    source: 'server',
+    sectionId: null,
+    sectionTitle: null,
+  })
+  const ask = clamped as unknown as { options: { recommended?: boolean }[] }
+  assert.equal(ask.options[0]!.recommended, true)
+  assert.equal('recommended' in ask.options[1]!, false)
+  assert.equal('recommended' in ask.options[2]!, false)
+})
+
 test('工具行：工序名 / 摘要 / 节标题收敛到契约上限', () => {
   const clamped = clampAgentPayload('tool_call', {
     callId: 'run_1',

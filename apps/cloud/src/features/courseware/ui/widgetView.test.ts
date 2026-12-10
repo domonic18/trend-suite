@@ -19,6 +19,7 @@ import {
   patternOptionViews,
   patternVerdict,
   pendingDecision,
+  QUIZ_TITLES,
   replayPlan,
   replayVerdict,
   revealAnnotationFor,
@@ -307,6 +308,16 @@ test('WIDGET_TITLES：11 类全有中文名，与契约 widgetType 一一对应'
   assert.deepEqual(Object.keys(WIDGET_TITLES).sort(), [...widgetType.options].sort())
   assert.equal(WIDGET_TITLES['bar-replay-decision'], '逐根回放')
   assert.equal(WIDGET_TITLES.checklist, '检查清单')
+})
+
+test('QUIZ_TITLES：练习题四类换成题的话语义，键都是合法 widgetType', () => {
+  assert.deepEqual(Object.keys(QUIZ_TITLES).sort(), ['calc-trainer', 'flashcards', 'mcq-quiz', 'pattern-quiz'])
+  for (const key of Object.keys(QUIZ_TITLES)) {
+    assert.ok((widgetType.options as readonly string[]).includes(key), `${key} 是合法 widgetType`)
+  }
+  assert.equal(QUIZ_TITLES['mcq-quiz'], '选择题')
+  assert.equal(QUIZ_TITLES['pattern-quiz'], '识图题')
+  assert.equal(QUIZ_TITLES['calc-trainer'], '计算题')
 })
 
 test('assertionSummary：断言名不进文案——全绿报「校验通过 · N 项」，有挂报「校验 x/y」并聚合中文批语', () => {

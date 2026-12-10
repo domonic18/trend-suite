@@ -179,6 +179,7 @@ async function maybePostSectionReview(
         {
           label: '审阅通过',
           description: '确认本节产物，这一节就此完成',
+          recommended: true,
           action: AGENT_BOUND_ACTION.approveSection,
           sectionId: section.section_id,
         },

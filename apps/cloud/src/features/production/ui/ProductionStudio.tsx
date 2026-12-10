@@ -157,8 +157,6 @@ export function ProductionStudio({
       .finally(() => setSyncingQuotes(false))
   }, [courseId, currentId, syncingQuotes])
 
-  const ready = workspace != null && sections.length > 0
-
   return (
     <WorkbenchSplit
       storageKey="wb.ws.w.production"
@@ -169,7 +167,6 @@ export function ProductionStudio({
           // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
           draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
           emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
-          quickChips={ready ? ['看看现在做到哪了', '停止制作', '继续制作', '重试挂起的节'] : []}
           onRetryStep={retry}
         />
       }

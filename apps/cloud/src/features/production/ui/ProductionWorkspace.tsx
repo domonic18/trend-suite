@@ -455,9 +455,15 @@ export function ProductionWorkspace({
 
             <TabsContent value="quiz" className="mt-0">
               {content && quizWidgets.length > 0 ? (
-                quizWidgets.map((widget) => (
-                  <WidgetHost key={widget.id} widget={widget} figures={figureMap} />
-                ))
+                <>
+                  <div className="th">
+                    本节练习题 <span className="grow" />
+                    <span className="tag gray">共 {quizWidgets.length} 题</span>
+                  </div>
+                  {quizWidgets.map((widget, index) => (
+                    <WidgetHost key={widget.id} widget={widget} figures={figureMap} quizNo={index + 1} />
+                  ))}
+                </>
               ) : (
                 current ? <EmptyPanel tabKey="quiz" /> : <p className="note">还没有选中节。</p>
               )}

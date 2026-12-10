@@ -120,13 +120,6 @@ export function PlanPanel({
     return <CourseWorkspaceSkeleton />
   }
 
-  // 快捷指令一点即发（主流 AskQuestion 口径）：未起草课一键进入起草对话。
-  const chips = running
-    ? []
-    : plan
-      ? ['重新梳理大纲', '合并相近章节', '调整分节粒度', '解释这一版']
-      : ['开始起草方案']
-
   return (
     <>
       <AssetPickerDialog
@@ -155,7 +148,6 @@ export function PlanPanel({
                   }
                 : null
             }
-            quickChips={chips}
           />
         }
         rail={

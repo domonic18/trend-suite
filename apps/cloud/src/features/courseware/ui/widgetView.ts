@@ -272,6 +272,17 @@ export const WIDGET_TITLES: Record<WidgetView['type'], string> = {
   'bar-replay-decision': '逐根回放',
 }
 
+/**
+ * 练习题页签的题型名：换到「题」的话语义（选择题 / 识图题 / 计算题），
+ * 教师一眼分辨是什么题；不在表里的类型（非练习题）回落到 WIDGET_TITLES。
+ */
+export const QUIZ_TITLES: Partial<Record<WidgetView['type'], string>> = {
+  'mcq-quiz': '选择题',
+  'pattern-quiz': '识图题',
+  'calc-trainer': '计算题',
+  flashcards: '术语卡',
+}
+
 export type AssertionSummary = {
   text: string
   allPass: boolean

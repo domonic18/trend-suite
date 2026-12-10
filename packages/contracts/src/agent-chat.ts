@@ -194,10 +194,15 @@ const agentEventBase = z.object({
   aiRunId: z.string().regex(idShape.aiRun).nullable(),
 })
 
-/** ask 的选项：标签 + 一句说明。server 卡的绑定动作不进契约（zod strip，双轨分流依据）。 */
+/**
+ * ask 的选项：标签 + 一句说明 + 推荐位。server 卡的绑定动作不进契约
+ * （zod strip，双轨分流依据）。recommended 由写路径保证至多一项；
+ * 存量事件无此键，缺省即无推荐。
+ */
 export const agentQuestionOption = z.object({
   label: z.string().min(1).max(agentLimits.optionLabel),
   description: z.string().max(agentLimits.optionDescription).nullable(),
+  recommended: z.boolean().optional(),
 })
 
 export const agentEventView = z.discriminatedUnion('kind', [
@@ -412,16 +417,26 @@ export function clampAgentPayload(
       }
     case AGENT_EVENT_KIND.ask: {
       const options = Array.isArray(payload.options) ? payload.options : []
+      // 推荐位至多一项：多标时第一项生效（渲染与文案都按「唯一推荐」承诺）。
+      let recommendedTaken = false
       return {
         ...payload,
         question: clipText(payload.question, agentLimits.questionText),
         options: options.slice(0, agentLimits.optionCount).map((option) => {
           const item = (option ?? {}) as Record<string, unknown>
-          return {
+          const next: Record<string, unknown> = {
             ...item,
             label: clipText(item.label, agentLimits.optionLabel),
             description: clipNullableText(item.description, agentLimits.optionDescription),
           }
+          const recommended = item.recommended === true && !recommendedTaken
+          if (recommended) {
+            recommendedTaken = true
+            next.recommended = true
+          } else {
+            delete next.recommended
+          }
+          return next
         }),
         sectionTitle: clipNullableText(payload.sectionTitle, agentLimits.sectionTitle),
       }

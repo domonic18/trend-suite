@@ -764,33 +764,6 @@
   background: var(--p-bg);
 }
 
-.quick {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-  margin-bottom: 6px;
-}
-
-.quick button {
-  border: 1px solid var(--p-line);
-  background: var(--p-bg);
-  color: var(--p-mut);
-  border-radius: 999px;
-  padding: 3px 9px;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.quick button:hover:not(:disabled) {
-  border-color: var(--p-pri);
-  color: var(--p-pri);
-}
-
-.quick button:disabled {
-  opacity: .5;
-  cursor: not-allowed;
-}
-
 .composer {
   border: 1px solid var(--p-line);
   border-radius: 12px;

@@ -661,8 +661,9 @@ test('过程入对话流（v9 主流形态）：节轮 run_started→清单→�
     const ask = rows.find((row) => row.kind === AGENT_EVENT_KIND.ask && row.run_id === runStart?.run_id)
     assert.ok(ask, '节完成补发审阅卡')
     assert.equal(ask?.payload.source, 'server')
-    const options = ask?.payload.options as { label: string; action?: string }[]
+    const options = ask?.payload.options as { label: string; action?: string; recommended?: boolean }[]
     assert.equal(options[0]?.action, AGENT_BOUND_ACTION.approveSection, '「审阅通过」绑定确定性动作')
+    assert.equal(options[0]?.recommended, true, '「审阅通过」标推荐位')
     assert.equal(options[1]?.action, AGENT_BOUND_ACTION.redoSection, '「重做本节」绑定确定性动作')
   }
 

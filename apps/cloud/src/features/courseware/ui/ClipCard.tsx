@@ -13,6 +13,8 @@ import { getHlsPlayback } from '../api'
 /**
  * 片段卡 :::clip（验收②的播放形态）：素材已产出 HLS 才可播；
  * hls.js 动态 import（仅预览页用），from 秒起播、到 to 秒暂停收起。
+ * ▶ 圆钮与「播放片段」按钮同一开关（生产实案 2026-12：▶ 曾是纯装饰，
+ * 教师点它没有反应）；签发播放地址期间按钮转忙态，点击必有回音。
  */
 
 export function ClipCard({
@@ -29,6 +31,7 @@ export function ClipCard({
   unit: SourceUnitView | undefined
 }) {
   const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [src, setSrc] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -48,12 +51,15 @@ export function ClipCard({
       setError('该素材尚未产出 HLS，无法回放片段')
       return
     }
+    setBusy(true)
     try {
       const playback = await getHlsPlayback(assetId)
       setOpen(true)
       setSrc(playback.url)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '播放地址签发失败')
+    } finally {
+      setBusy(false)
     }
   }, [assetId, unit])
 
@@ -100,12 +106,25 @@ export function ClipCard({
     setOpen(false)
   }, [teardown])
 
+  /** ▶ 圆钮与文字按钮同一开关：开着就收起，没开就签发地址开播。 */
+  const toggle = useCallback(() => {
+    if (busy) return
+    if (open) close()
+    else void play()
+  }, [busy, open, close, play])
+
   return (
     <div className="clip-card">
       <div className="clip-head">
-        <span className="clip-play" aria-hidden>
+        <button
+          type="button"
+          className="clip-play"
+          onClick={toggle}
+          disabled={busy}
+          aria-label={open ? '收起片段' : '播放片段'}
+        >
           ▶
-        </span>
+        </button>
         <div className="grow">
           <b>{caption}</b>
           <small>
@@ -117,8 +136,8 @@ export function ClipCard({
             收起
           </Button>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => void play()}>
-            播放片段
+          <Button variant="outline" size="sm" onClick={() => void play()} disabled={busy}>
+            {busy ? '正在打开…' : '播放片段'}
           </Button>
         )}
       </div>
