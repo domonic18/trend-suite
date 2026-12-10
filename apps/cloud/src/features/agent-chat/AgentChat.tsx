@@ -81,7 +81,6 @@ export function AgentChat({
   draftingLabel = null,
   emptyHint,
   emptyAction = null,
-  quickChips = [],
   onRetryStep,
 }: {
   id?: string
@@ -92,7 +91,6 @@ export function AgentChat({
   emptyHint: string
   /** 空态主行动（如方案页首次打开的「选择素材，开始制作」）；null = 无。 */
   emptyAction?: { label: string; description?: string; onClick: () => void } | null
-  quickChips?: string[]
   /**
    * 挂起 / 失败节的「就地重试」入口：仍是**对话动作**——调用方把动作说给
    * Agent（工作流唯一性），本组件不另起执行点。缺省时不渲染重试按钮。
@@ -391,15 +389,6 @@ export function AgentChat({
       ) : null}
 
       <div className="agent-foot">
-        {quickChips.length > 0 ? (
-          <div className="quick">
-            {quickChips.map((chip) => (
-              <button key={chip} type="button" onClick={() => void submit(chip)}>
-                {chip}
-              </button>
-            ))}
-          </div>
-        ) : null}
         <div className={`composer ${styles.composerBox}`}>
           <textarea
             ref={textareaRef}
