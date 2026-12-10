@@ -1,8 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { generateBars, type KlineBar, type WidgetSpec } from '@trend-suite/contracts'
+import {
+  generateBars,
+  widgetType,
+  type KlineBar,
+  type WidgetAssertionView,
+  type WidgetSpec,
+  type WidgetView,
+} from '@trend-suite/contracts'
 import {
   annotatorVerdict,
+  assertionSummary,
   barIndexAt,
   branchingNodes,
   calcRows,
@@ -14,6 +22,8 @@ import {
   replayPlan,
   replayVerdict,
   revealAnnotationFor,
+  widgetBlurb,
+  WIDGET_TITLES,
 } from './widgetView'
 
 /**
@@ -273,4 +283,114 @@ test('branchingNodes / pathMatchesOptimal：走的路与最优路一致才算过
   assert.equal(pathMatchesOptimal(spec, ['n1', 'n2']), true)
   assert.equal(pathMatchesOptimal(spec, ['n1']), false)
   assert.equal(pathMatchesOptimal(spec, ['n2', 'n1']), false)
+})
+
+// ---------------------------------------------------------------- 教师可见面文案（零内部码）
+
+/** 生产实案（2026-12）：课件页签露出 bar-replay-decision / checklist / annotationTermsGrounded。 */
+
+function viewOf(spec: WidgetSpec, assertions: WidgetAssertionView[] = []): WidgetView {
+  return {
+    id: 'w1',
+    sectionId: '1-1',
+    type: spec.type,
+    code: spec.type === 'bar-replay-decision' ? '600519' : null,
+    specVersion: 1,
+    version: 1,
+    spec,
+    assertions,
+    citations: [],
+  }
+}
+
+test('WIDGET_TITLES：11 类全有中文名，与契约 widgetType 一一对应', () => {
+  assert.deepEqual(Object.keys(WIDGET_TITLES).sort(), [...widgetType.options].sort())
+  assert.equal(WIDGET_TITLES['bar-replay-decision'], '逐根回放')
+  assert.equal(WIDGET_TITLES.checklist, '检查清单')
+})
+
+test('assertionSummary：断言名不进文案——全绿报「校验通过 · N 项」，有挂报「校验 x/y」并聚合中文批语', () => {
+  const allPass = assertionSummary([
+    { name: 'annotationTermsGrounded', status: 'pass', detail: '揭晓文案含概念词' },
+    { name: 'revealMonotonic', status: 'pass', detail: '' },
+  ])
+  assert.ok(allPass)
+  assert.equal(allPass.text, '校验通过 · 2 项')
+  assert.equal(allPass.allPass, true)
+  assert.equal(allPass.detail, '揭晓文案含概念词')
+
+  const partial = assertionSummary([
+    { name: 'annotationTermsGrounded', status: 'fail', detail: '揭晓文案未包含任何概念词' },
+    { name: 'revealMonotonic', status: 'pass', detail: '判断点日期严格递增' },
+  ])
+  assert.ok(partial)
+  assert.equal(partial.text, '校验 1/2')
+  assert.equal(partial.allPass, false)
+  assert.match(partial.detail, /未包含任何概念词/)
+
+  for (const summary of [allPass, partial]) {
+    assert.doesNotMatch(summary!.text, /annotationTermsGrounded|revealMonotonic/)
+  }
+  assert.equal(assertionSummary([]), null)
+})
+
+test('widgetBlurb：逐类人话简介，type/公式内部码不出现', () => {
+  assert.equal(widgetBlurb(viewOf(mcqSpec())), '什么是趋势？')
+  assert.equal(
+    widgetBlurb(
+      viewOf({
+        type: 'calc-trainer',
+        specVersion: 1,
+        citations: CITATIONS,
+        assertions: { examplesRecomputable: true, paramsInBounds: true },
+        formula: 'risk-reward',
+        inputs: { entryPrice: 10, stopPrice: 8, targetPrice: 14 },
+        examples: [{ inputs: { entryPrice: 10, stopPrice: 8, targetPrice: 14 }, answer: 3 }],
+      }),
+    ),
+    '盈亏比 = 止盈空间 ÷ 止损空间',
+  )
+  assert.equal(
+    widgetBlurb(
+      viewOf({
+        type: 'bar-replay-decision',
+        specVersion: 1,
+        citations: CITATIONS,
+        code: '600519',
+        window: { from: '2024-03-01', to: '2024-06-30' },
+        annotations: [{ unitId: 'su_abc123', atMs: 0, kind: 'structure', d: '2024-03-04', label: '结构抬升' }],
+        decisions: [
+          {
+            atDate: '2024-03-01',
+            question: '持有还是减仓？',
+            options: [{ label: '持有' }, { label: '减仓' }],
+            correct: '持有',
+            revealText: '重心继续上移。',
+            unitId: 'su_abc123',
+            atMs: 0,
+          },
+        ],
+        assertions: { answerUnique: true },
+      }),
+    ),
+    '案例股 600519 · 1 个判断点',
+  )
+})
+
+test('widgetBlurb：长文截断且内联锚折叠为标签（[[unit:…]] 原文不露）', () => {
+  const longTitle = `[[unit:su_abc|证据]]${'很'.repeat(50)}`
+  const blurb = widgetBlurb(
+    viewOf({
+      type: 'checklist',
+      specVersion: 1,
+      citations: CITATIONS,
+      title: longTitle,
+      items: [{ text: '周期是否统一' }, { text: '高低点是否抬升' }, { text: '量能是否配合' }],
+      assertions: { itemsNonEmpty: true },
+    }),
+  )
+  assert.doesNotMatch(blurb, /su_abc|\[\[unit/)
+  assert.ok(blurb.startsWith('证据'))
+  assert.ok(blurb.length <= 41)
+  assert.ok(blurb.endsWith('…'))
 })

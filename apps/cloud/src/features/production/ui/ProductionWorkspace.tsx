@@ -27,6 +27,7 @@ import { ClipCard } from '@/features/courseware/ui/ClipCard'
 import { DslRenderer } from '@/features/courseware/ui/DslRenderer'
 import { FigureCard } from '@/features/courseware/ui/FigureCard'
 import { ThemePicker } from '@/features/courseware/ui/ThemePicker'
+import { assertionSummary, widgetBlurb, WIDGET_TITLES } from '@/features/courseware/ui/widgetView'
 import { WidgetHost } from '@/features/courseware/ui/widgets/WidgetHost'
 import { humanizeSectionFailure, type FigureView } from '@trend-suite/contracts'
 import { KlineChart } from '@/features/courseware/ui/KlineChart'
@@ -333,13 +334,13 @@ export function ProductionWorkspace({
                           {content.widgets.slice(0, 3).map((widget) => (
                             <div className="mcard" key={widget.id}>
                               <div className="mh">
-                                <span className="lbl">{widget.type}</span>
+                                <span className="lbl">{WIDGET_TITLES[widget.type]}</span>
                                 <span className="grow" />
                                 <span className="tag gray">已产出</span>
                               </div>
                               <div className="mb">
-                                {widget.code ?? widget.type}
-                                <span className="note">{widget.assertions.length} 条断言</span>
+                                {widgetBlurb(widget)}
+                                <span className="note">{assertionSummary(widget.assertions)?.text}</span>
                               </div>
                             </div>
                           ))}
