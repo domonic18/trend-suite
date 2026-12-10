@@ -322,6 +322,8 @@
 .clip-play {
   width: 26px;
   height: 26px;
+  border: none;
+  padding: 0;
   border-radius: 50%;
   background: var(--p-pri);
   color: #fff;
@@ -329,6 +331,16 @@
   place-items: center;
   flex: none;
   font-size: 10px;
+  cursor: pointer;
+}
+
+.clip-play:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.clip-play:disabled {
+  opacity: .55;
+  cursor: wait;
 }
 
 .clip-video video {
