@@ -685,6 +685,25 @@
   color: var(--p-ink);
 }
 
+/* 练习题页签的题号方 chip + 题型图标（quizNo 变体）：题型一眼可辨 */
+.widget-qno {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--p-pri-soft);
+  color: var(--p-pri-deep);
+  font: 650 11px var(--p-font-mono);
+}
+
+.widget-qicon {
+  flex: none;
+  color: var(--p-pri);
+}
+
 .widget-head .grow {
   flex: 1;
 }
