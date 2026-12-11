@@ -42,6 +42,7 @@ import { buildLessonsFromOutline } from './lessons'
 import { checkPlanDraft, formatCheckIssues } from './selfcheck'
 import * as repo from './repo'
 import type { PlanLesson } from './tweak'
+import { promptText } from '@/server/prompts/catalog'
 
 /**
  * 方案起草 worker 入口（arch/05 §5 阶段三）：join 课程目标 + 人工目录 + 就绪素材
@@ -181,32 +182,32 @@ function buildPrompt(input: {
 }): { system: string; user: string } {
   const smart = input.mode === 'smart'
   const hasUnits = input.units.length > 0
-  const system = [
-    '你是课程方案起草助手。根据课程目标、目录与素材证据，产出课程方案草案。',
-    '规则：',
-    smart
-      ? '1. 目录已经定稿（智能规划产出），matches 不需要你判断——证据出处已随目录给出，你只输出 concepts、edges、lessons。'
-      : '1. 严格目录先验：目录是骨架的唯一来源，不得发明目录外章节；lessons 只为目录里的课时级节点生成，标题沿用目录原文。matches 只允许引用目录给出的 nodeId，目录中每个节点都要有匹配条目，无证据的节点 matchScore 用 null。matchScore 为 0～1 的证据匹配度，表示该章节有多少素材内容支撑。',
-    '2. concepts 收录课程核心概念：name 唯一、definition 一句话；同义表述放 aliases。',
-    '3. edges 按概念名引用（from/to 必须是 concepts 里的 name），kind 只能是 prerequisite（先修）或 related（相关）；不要制造循环先修。',
-    '4. lessons 为分节计划：每条对应一个课时级章节（sectionId 引用目录 nodeId，无法对应时用 null），title 为课时标题，subLessonCount 1～20，estimatedMinutes 1～240，parallelSlot 1～8。',
-    hasUnits
-      ? '5. 每个课时必须给出 sourceUnitIds：只引用「素材讲解要点」里出现过的证据单元 id，至少 1 个；一个课时只讲一个可独立讲清的知识点，因此通常 1～3 个单元。'
-      : '5. lessons 只为课时级章节生成。',
-    '6. 规模上限（避免输出被截断）：concepts ≤ 25 条且 definition ≤ 40 字；edges ≤ 30 条；lessons ≤ 40 条。',
-    '只输出一个 JSON 对象，字段：matches、concepts、edges、lessons，不要输出任何其他文字。',
-  ].join('\n')
+  const system = promptText('content-plans.plan.system', {
+    matchRule: smart
+      ? promptText('content-plans.plan.matchRule.smart')
+      : promptText('content-plans.plan.matchRule.strict'),
+    unitsRule: hasUnits
+      ? promptText('content-plans.plan.unitsRule.with')
+      : promptText('content-plans.plan.unitsRule.without'),
+  })
 
   const outlineList = input.outlineNodes.map((node) => `${node.id}: ${node.title}`).join('\n')
   const user = [
-    `## 课程目标\n${input.goal}`,
-    `## 目录（id: 标题）\n${outlineList}`,
-    input.feedback ? `## 上一版教师意见（本次起草须吸收）\n${input.feedback}` : null,
+    promptText('content-plans.user.goal', { goal: input.goal }),
+    promptText('content-plans.user.outline', { outline: outlineList }),
+    input.feedback ? promptText('content-plans.user.feedback.draft', { feedback: input.feedback }) : null,
     hasUnits
-      ? `## 素材讲解要点（每条带证据单元 id 与时间码）\n${formatPlanningUnits(input.units)}`
-      : `## 素材转写语料\n${input.corpus || '（无转写语料）'}`,
+      ? promptText('content-plans.user.units', { units: formatPlanningUnits(input.units) })
+      : promptText('content-plans.user.corpus', {
+          corpus: input.corpus || promptText('content-plans.corpus.empty'),
+        }),
     smart && input.budget
-      ? `## 规模边界\n本课素材共 ${totalPoints(input.units)} 条讲解要点，课时数必须在 ${input.budget.min}～${input.budget.max} 之间（目标 ${input.budget.target}）。`
+      ? promptText('content-plans.user.budget.plan', {
+          points: totalPoints(input.units),
+          min: input.budget.min,
+          max: input.budget.max,
+          target: input.budget.target,
+        })
       : null,
   ]
     .filter((section) => section !== null)
@@ -220,20 +221,13 @@ function buildCorpusOutlinePrompt(input: {
   corpus: string
   feedback: string | null
 }): { system: string; user: string } {
-  const system = [
-    '你是课程目录设计助手。根据课程目标与素材转写语料，设计这门课的三级目录。',
-    '规则：',
-    '1. 只设计素材能支撑的章节，不得超出素材范围发明章节——目录是课程骨架的下界。',
-    '2. 层级：1=篇（课程主题块），2=章，3=课时（一个能独立讲清的知识点）。',
-    '3. 课时标题写成一个可讲清的知识点，不要写「概述」「介绍」这类空话。',
-    '4. 标题不要自带编号，编号由系统统一生成。',
-    '5. 规模上限：最多 3 篇、每篇最多 8 章、每章最多 8 课时，总数不超过 40 条；每个标题不超过 20 字。',
-    '只输出一个 JSON 对象：{"sections":[{"level":1,"title":"...","sourceUnitIds":[]}]}，不要输出任何其他文字。',
-  ].join('\n')
+  const system = promptText('content-plans.outline.corpus.system')
   const user = [
-    `## 课程目标\n${input.goal}`,
-    input.feedback ? `## 上一版教师意见（本次须吸收）\n${input.feedback}` : null,
-    `## 素材转写语料\n${input.corpus || '（无转写语料）'}`,
+    promptText('content-plans.user.goal', { goal: input.goal }),
+    input.feedback ? promptText('content-plans.user.feedback.outline', { feedback: input.feedback }) : null,
+    promptText('content-plans.user.corpus', {
+      corpus: input.corpus || promptText('content-plans.corpus.empty'),
+    }),
   ]
     .filter((section) => section !== null)
     .join('\n\n')
@@ -252,22 +246,20 @@ function buildSmartOutlinePrompt(input: {
   budget: { min: number; max: number; target: number }
   feedback: string | null
 }): { system: string; user: string } {
-  const system = [
-    '你是课程目录设计助手。根据课程目标与素材的「讲解要点」清单，设计这门课的三级目录。',
-    '规则：',
-    '1. 一课时 = 一个可独立讲清的知识点。标题写知识点本身，不要写「概述」「介绍」「总结」「第一部分」这类空话或目录词。',
-    '2. 目录只能覆盖要点清单里的内容——清单里没有的知识点不要编。',
-    '3. 层级：1=篇（课程主题块），2=章，3=课时。',
-    '4. 每个课时条目必须给出它覆盖的证据单元 id（sourceUnitIds），至少 1 个，且只能引用清单里出现过的 id。',
-    `5. 课时总数必须落在规模边界内（素材规模决定课时数，不要凭想象铺开）；每个课时覆盖 ${MIN_POINTS_PER_LESSON}～${MAX_POINTS_PER_LESSON} 条要点，不要把多个知识点塞进一个课时。`,
-    '6. 标题不要自带编号，编号由系统统一生成；每个标题不超过 20 字。',
-    '只输出一个 JSON 对象：{"sections":[{"level":1,"title":"...","sourceUnitIds":["su_..."]}]}，不要输出任何其他文字。',
-  ].join('\n')
+  const system = promptText('content-plans.outline.smart.system', {
+    minPoints: MIN_POINTS_PER_LESSON,
+    maxPoints: MAX_POINTS_PER_LESSON,
+  })
   const user = [
-    `## 课程目标\n${input.goal}`,
-    input.feedback ? `## 上一版教师意见（本次须吸收）\n${input.feedback}` : null,
-    `## 素材讲解要点（每条带证据单元 id 与时间码）\n${formatPlanningUnits(input.units)}`,
-    `## 规模边界\n素材共 ${totalPoints(input.units)} 条讲解要点，课时数必须在 ${input.budget.min}～${input.budget.max} 之间（目标 ${input.budget.target}）。`,
+    promptText('content-plans.user.goal', { goal: input.goal }),
+    input.feedback ? promptText('content-plans.user.feedback.outline', { feedback: input.feedback }) : null,
+    promptText('content-plans.user.units', { units: formatPlanningUnits(input.units) }),
+    promptText('content-plans.user.budget.outline', {
+      points: totalPoints(input.units),
+      min: input.budget.min,
+      max: input.budget.max,
+      target: input.budget.target,
+    }),
   ]
     .filter((section) => section !== null)
     .join('\n\n')
@@ -607,7 +599,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         })
         return
       }
-      feedback = `上一版规划自检未通过，请逐条修正后重新规划：\n${formatCheckIssues(issues)}`
+      feedback = promptText('content-plans.plan.selfCheckFeedback', { issues: formatCheckIssues(issues) })
     }
 
     if (!attempt) {

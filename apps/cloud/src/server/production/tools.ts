@@ -15,6 +15,7 @@ import * as widgetsRepo from '@/server/content/widgets/repo'
 import { persistWidgets, replayMarketAvailable } from '@/server/content/widgets/service'
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
 import { isCancelRequested } from '@/server/pipeline/jobs/repo'
+import { promptText } from '@/server/prompts/catalog'
 import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
@@ -61,10 +62,10 @@ export class SectionRunContext {
     const count = (this.rejects.get(tool) ?? 0) + 1
     this.rejects.set(tool, count)
     if (count >= MAX_TOOL_REJECTS) {
-      this.fatalReason = `${tool} 连续 ${count} 次复检拒绝：${reason}`
-      return `FATAL: ${this.fatalReason}——停止尝试，直接结束本轮工作。`
+      this.fatalReason = promptText('production.tool.fatalReason', { tool, count, reason })
+      return promptText('production.tool.fatal', { reason: this.fatalReason })
     }
-    return `REJECTED: ${reason}\n请修正后重新调用 ${tool} 写入完整产物。`
+    return promptText('production.tool.rejected', { reason, tool })
   }
 
   /** 产物通过：清该工具的连续拒绝计数（同一产物修好后再犯从头数）。 */
@@ -73,7 +74,7 @@ export class SectionRunContext {
   }
 }
 
-const CANCELED = 'CANCELED: 已收到停止请求——不要再调用任何工具，直接结束本轮工作。'
+const CANCELED = promptText('production.tool.canceled')
 
 // ---------------------------------------------------------------- 产物 schema（zod/v4 实例，第一层形状关）
 

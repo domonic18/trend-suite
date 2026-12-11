@@ -2,6 +2,7 @@ import 'server-only'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { LlmError, runLlmJson } from '@/server/content/agents/llm'
+import { promptText } from '@/server/prompts/catalog'
 import * as repo from './repo'
 import type { ProcessingContext } from './runner'
 
@@ -39,16 +40,6 @@ const understandOutput = z.object({
     )
     .min(1),
 })
-
-const UNDERSTAND_SYSTEM = `你是课程录像的素材理解助手。输入是一段课程的转写文本（带时间戳）与该时段的采样帧图片。
-请把这段素材切分成 1~6 个「证据单元」：每个单元是一段连贯的教学讲解（一个知识点/一次演示/一张图表的讲解）。
-对每个单元输出：
-- startMs/endMs：时间范围（毫秒整数，必须落在本段时间窗内，endMs > startMs）
-- text：该单元的转写原话（可轻度整理语气词，不得改写事实）
-- visualDesc：画面里讲师在演示/指着什么（一句话；没有画面信息就 null）
-- chartType：画面中图表的类型（如 k线/折线/表格/无，没有就 null）
-- teachingPoints：2~4 条讲解要点（短句）
-只输出 JSON：{"units":[...]}。不要输出任何解释文字。`
 
 type UnderstandUnit = z.infer<typeof understandOutput>['units'][number]
 
@@ -173,15 +164,16 @@ async function understandChunk(
   const transcript = group.segments
     .map((s) => `[${(s.start_ms / 1000).toFixed(1)}s-${(s.end_ms / 1000).toFixed(1)}s] ${s.text}`)
     .join('\n')
-  const user = [
-    `本段时间窗：${(group.startMs / 1000).toFixed(1)}s ~ ${(group.endMs / 1000).toFixed(1)}s。`,
+  const framesLine =
     sampled.length > 0
-      ? `附 ${sampled.length} 张该时段采样帧（按时间顺序）。`
-      : '本段没有可用画面帧，仅凭转写切分。',
-    '',
-    '转写文本：',
+      ? promptText('processing.frames', { count: sampled.length })
+      : promptText('processing.noFrames')
+  const user = promptText('processing.user', {
+    startSec: (group.startMs / 1000).toFixed(1),
+    endSec: (group.endMs / 1000).toFixed(1),
+    framesLine,
     transcript,
-  ].join('\n')
+  })
 
   const { data, runId } = await runLlmJson({
     task: 'vision.describe',
@@ -189,7 +181,7 @@ async function understandChunk(
     refType: 'media_asset',
     refId: ctx.assetId,
     phase: 'understand',
-    system: UNDERSTAND_SYSTEM,
+    system: promptText('processing.system'),
     user,
     maxTokens: UNDERSTAND_MAX_TOKENS,
     images,
