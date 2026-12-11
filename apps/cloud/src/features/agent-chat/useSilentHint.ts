@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { hintOf, liveSignature, SILENT_HINT_MS } from './tool-hints'
 import type { AgentStream } from './useAgentStream'
 
+/** 计时步进：1s 一拍驱动重渲染，比对静默签名。 */
+const SILENT_TICK_MS = 1_000
+
 /**
  * 定向静默心跳（arch/08 §6）：live 在途但内容签名静默 ≥2.5s → 按当前在途
  * 工序给定向提示（产物完成后去哪）；有动静（流式正文/思考/工具收口）或
@@ -20,7 +23,7 @@ export function useSilentHint(live: AgentStream['live'], active: boolean): strin
   }, [sig])
   useEffect(() => {
     if (!active) return
-    const timer = setInterval(() => setTick((n) => n + 1), 1000)
+    const timer = setInterval(() => setTick((n) => n + 1), SILENT_TICK_MS)
     return () => clearInterval(timer)
   }, [active])
   if (!active || Date.now() - sinceRef.current < SILENT_HINT_MS) return null

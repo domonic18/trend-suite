@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { AgentQuestionOption } from '@trend-suite/contracts'
+import { agentLimits, type AgentQuestionOption } from '@trend-suite/contracts'
 import styles from './agent-chat.module.css'
 
 import dynamic from 'next/dynamic'
@@ -183,7 +183,7 @@ export function QuestionCard({
           ref={noteRef}
           className={styles.noteInput}
           value={note}
-          maxLength={1000}
+          maxLength={agentLimits.answerNote}
           rows={2}
           placeholder="填写其他想法（可选，随所选选项一起交给 Agent）"
           onChange={(event) => setNote(event.target.value)}

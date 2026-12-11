@@ -2,7 +2,7 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useMemo, useRef, useState } from 'react'
-import type { AgentEventView } from '@trend-suite/contracts'
+import { agentLimits, type AgentEventView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
 import { QuestionCard } from './QuestionCard'
 import { answersOf, foldEvents, hasDialogue, type FoldItem } from './fold-events'
@@ -13,6 +13,12 @@ import { RunBlockView } from './RunBlock'
 import { AnswerLine, clockOf, isSuperseded, SummaryCard } from './cards'
 import styles from './agent-chat.module.css'
 import type { AgentStream } from './useAgentStream'
+
+/** 长线程不整屏渲染：默认只渲染最近一窗，更早的按「展开更早」放开。 */
+const VISIBLE_EVENT_WINDOW = 120
+const EXPAND_EVENT_STEP = 200
+/** composer 自动增高的上限（超出转内部滚动）。 */
+const COMPOSER_MAX_HEIGHT_PX = 160
 
 /**
  * 中置对话流（arch/08 v9 §6，主流 Agent 消息流形态）：头像 + 事件流
@@ -52,8 +58,7 @@ export function AgentChat({
 
   const busy = alive || draftingLabel != null
   const silentHint = useSilentHint(live, live !== null)
-  // 长线程不整屏渲染：默认只渲染最近 120 条事件，更早的按需展开。
-  const [visibleCount, setVisibleCount] = useState(120)
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_EVENT_WINDOW)
   const visibleEvents = useMemo(
     () => (events.length > visibleCount ? events.slice(-visibleCount) : events),
     [events, visibleCount],
@@ -76,7 +81,7 @@ export function AgentChat({
     const el = textareaRef.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+    el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT_PX)}px`
   }
 
   async function submit(value: string) {
@@ -269,7 +274,7 @@ export function AgentChat({
             <button
               type="button"
               className={styles.moreHistory}
-              onClick={() => setVisibleCount((prev) => prev + 200)}
+              onClick={() => setVisibleCount((prev) => prev + EXPAND_EVENT_STEP)}
             >
               展开更早的 {hiddenCount} 条
             </button>
@@ -313,7 +318,7 @@ export function AgentChat({
           <textarea
             ref={textareaRef}
             value={text}
-            maxLength={20000}
+            maxLength={agentLimits.userText}
             rows={1}
             className={styles.composerInput}
             placeholder="与 Agent 对话：给目标与目录、改方案、问进度…（Enter 发送，Shift+Enter 换行）"

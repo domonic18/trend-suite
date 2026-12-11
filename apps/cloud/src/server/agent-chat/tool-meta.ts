@@ -1,6 +1,7 @@
 import 'server-only'
 import { AGENT_TOOL } from '@trend-suite/contracts'
 import { clip } from '@/server/agent-runtime/runtime'
+import { ARGS_SUMMARY_CLIP, RESULT_SUMMARY_MAX } from './limits'
 
 /**
  * chat 车道的工具行教师口径摘要（迭代落库时随 tool_call 事件写）：
@@ -12,7 +13,7 @@ export function compactArgs(name: string, args: Record<string, unknown> | undefi
   const a = args ?? {}
   switch (name) {
     case AGENT_TOOL.revisePlan:
-      return typeof a.feedback === 'string' && a.feedback ? `「${clip(a.feedback, 26)}」` : ''
+      return typeof a.feedback === 'string' && a.feedback ? `「${clip(a.feedback, ARGS_SUMMARY_CLIP.feedback)}」` : ''
     case AGENT_TOOL.applyTweak: {
       const op = a.op
       if (op && typeof op === 'object' && op !== null) {
@@ -22,15 +23,15 @@ export function compactArgs(name: string, args: Record<string, unknown> | undefi
       return ''
     }
     case AGENT_TOOL.askQuestion:
-      return typeof a.text === 'string' && a.text ? `「${clip(a.text, 26)}」` : ''
+      return typeof a.text === 'string' && a.text ? `「${clip(a.text, ARGS_SUMMARY_CLIP.question)}」` : ''
     case AGENT_TOOL.todoWrite:
       return Array.isArray(a.items) ? `${a.items.length} 项` : ''
     case AGENT_TOOL.retrySection:
-      return typeof a.sectionId === 'string' && a.sectionId ? `{${clip(a.sectionId, 20)}}` : ''
+      return typeof a.sectionId === 'string' && a.sectionId ? `{${clip(a.sectionId, ARGS_SUMMARY_CLIP.sectionId)}}` : ''
     default: {
       const raw = JSON.stringify(a)
       if (raw === '{}') return ''
-      return clip(raw, 40)
+      return clip(raw, ARGS_SUMMARY_CLIP.raw)
     }
   }
 }
@@ -40,10 +41,10 @@ export function compactArgs(name: string, args: Record<string, unknown> | undefi
  * ERROR 前缀不进教师可见面——数据读取的结果体现在 Agent 的回复里，不甩给教师。
  */
 export function resultSummaryOf(output: unknown): string | null {
-  if (output instanceof Error) return clip(output.message, 80)
+  if (output instanceof Error) return clip(output.message, RESULT_SUMMARY_MAX)
   if (typeof output !== 'string') return null
   const trimmed = output.trim()
-  if (/^ERROR:/.test(trimmed)) return clip(trimmed.replace(/^ERROR:/, ''), 80)
+  if (/^ERROR:/.test(trimmed)) return clip(trimmed.replace(/^ERROR:/, ''), RESULT_SUMMARY_MAX)
   if (/^[\[{]/.test(trimmed)) return null
-  return trimmed.length > 0 ? clip(trimmed, 80) : null
+  return trimmed.length > 0 ? clip(trimmed, RESULT_SUMMARY_MAX) : null
 }

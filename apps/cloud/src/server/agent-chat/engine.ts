@@ -22,6 +22,7 @@ import { type AnyAgent } from '@/server/agent-runtime/runtime'
 import { SYSTEM_PROMPT, TASK_KEY } from './prompts'
 import { extractAskInterrupts, renderPending, runTurn } from './turn'
 import { maybePostApprovalQuestion } from './approval'
+import { CHAT_MAX_TOKENS, CHAT_TIMEOUT_MS, MAX_TURNS_PER_RUN } from './limits'
 import { humanError, note, STOPPED_SUMMARY, stoppedReceipt } from './receipts'
 
 /**
@@ -34,15 +35,6 @@ import { humanError, note, STOPPED_SUMMARY, stoppedReceipt } from './receipts'
  * run 失败落 run_ended{failed} + 留痕后按成功收口（对话 run 不重试——重试会把
  * 同一轮回复发两遍），线程回到 idle，消息不丢。
  */
-
-const MAX_TURNS_PER_RUN = 8
-/**
- * 单轮输出预算：推理型模型的思考与正文共用 max_tokens——2048 在实测里够用，
- * 但思考长一点就会撞上限被截断，给到 4096 留一倍余量。
- */
-const CHAT_MAX_TOKENS = 4096
-/** 单轮超时：同上游吞吐波动（实测 79～266 tok/s），120s 太紧。 */
-const CHAT_TIMEOUT_MS = 300_000
 
 function toolsFor(thread: AgentThreadRow, scope: TurnScope) {
   switch (thread.phase) {

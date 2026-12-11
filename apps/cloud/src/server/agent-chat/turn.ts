@@ -9,6 +9,7 @@ import { type AnyAgent, consumeAgentStream, createIterationFlusher } from '@/ser
 import { chatLabelOf as labelOf, opOf } from '@/server/agent-runtime/tool-meta'
 import type { TurnScope } from './tools-shared'
 import { compactArgs, resultSummaryOf } from './tool-meta'
+import { AI_RUN_LOOKBACK_MS, PENDING_RENDER_WINDOW } from './limits'
 import { humanError, note, STOPPED_SUMMARY } from './receipts'
 
 /**
@@ -32,7 +33,7 @@ async function takeChatAiRunId(threadId: string, used: Set<string>, since: numbe
      WHERE ref_type = 'agent_thread' AND ref_id = $1 AND created_at >= $2 AND NOT (id = ANY($3::text[]))
      ORDER BY created_at ASC
      LIMIT 1`,
-    [threadId, new Date(since - 1_000), [...used]],
+    [threadId, new Date(since - AI_RUN_LOOKBACK_MS), [...used]],
   )
   return row?.id ?? null
 }
@@ -51,8 +52,8 @@ export function renderPending(rows: AgentEventRow[]): string {
       lines.push(`系统事件：${section}${String(payload.text ?? '')}`)
     }
   }
-  // 制作期系统事件可能连续几十条（节级逐节留痕），只带最近 30 条防上下文灌爆。
-  const window = lines.slice(-30)
+  // 制作期系统事件可能连续几十条（节级逐节留痕），只带最近一窗防上下文灌爆。
+  const window = lines.slice(-PENDING_RENDER_WINDOW)
   return `${window.join('\n')}\n\n（以上是自你上一条回复以来的新消息，请继续对话。）`
 }
 

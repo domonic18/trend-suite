@@ -160,8 +160,11 @@ export async function insertEvent(
   return inserted[0]!
 }
 
-/** cursor 之后的增量（首拉 cursor=0 即全量窗口）；上限 500 条防一次性拉爆。 */
-export function listEventsFrom(threadId: string, cursor: number, limit = 500): Promise<AgentEventRow[]> {
+/** 单次拉取上限：防一次性拉爆（长线程由前端按窗口逐步展开）。 */
+const EVENTS_PAGE_MAX = 500
+
+/** cursor 之后的增量（首拉 cursor=0 即全量窗口）。 */
+export function listEventsFrom(threadId: string, cursor: number, limit = EVENTS_PAGE_MAX): Promise<AgentEventRow[]> {
   return query<AgentEventRow>(
     `SELECT ${EVENT_COLUMNS} FROM agent_events WHERE thread_id = $1 AND seq > $2
      ORDER BY seq ASC LIMIT $3`,
