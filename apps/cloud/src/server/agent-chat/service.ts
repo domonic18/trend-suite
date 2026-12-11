@@ -30,23 +30,21 @@ import { requireOwnedCourse } from '@/server/content/service'
 import { cancelJob, enqueueJob, findActiveJobByThread, findJobByCourse, requestCancel } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { listAssetsByIds } from '@/server/pipeline/repo'
+import { askAnswered, hasOpenRun, latestUnansweredAsk } from './repo'
 import {
-  askAnswered,
   coursePlanAcked,
   ensureOpenThread,
   findEventById,
   findOpenThread,
   findThreadById,
-  hasOpenRun,
   insertEvent,
-  latestUnansweredAsk,
   listEventsFrom,
   toEventView,
   type AgentEventRow,
-} from './repo'
+} from '@/server/agent-runtime/repo'
 import { armCourseActivity, notifyCourseActivity, type ActivityArm } from './activity'
-import { mergeLiveTurns, productionLiveKey, readLiveTurn } from './live'
-import { stoppedReceipt, STOPPED_SUMMARY } from './engine'
+import { mergeLiveTurns, productionLiveKey, readLiveTurn } from '@/server/agent-runtime/live'
+import { stoppedReceipt, STOPPED_SUMMARY } from './receipts'
 
 /**
  * 会话服务（arch/08 §3）：sendMessage / answerQuestion / stream（SSE 与降级轮询）。

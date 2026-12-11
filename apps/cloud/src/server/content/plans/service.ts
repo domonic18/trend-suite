@@ -22,7 +22,7 @@ import { newId } from '@/server/lib/ids'
 import { withTransaction } from '@/server/lib/db'
 import { badRequest, HttpError } from '@/server/lib/http'
 import { getCourseForUser, requireOwnedCourse } from '../service'
-import { recordSystemEvent, findOpenThread, setThreadPhase } from '@/server/agent-chat/repo'
+import { recordSystemEvent, findOpenThread, setThreadPhase } from '@/server/agent-runtime/repo'
 import { listOwnedAssetIds } from '../repo'
 import { listAssetsByCourse, listAssetsByIds, listAssetsByOwner, listCourseTitles } from '@/server/pipeline/repo'
 import {

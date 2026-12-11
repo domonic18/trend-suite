@@ -1,11 +1,12 @@
 import 'server-only'
 import { createDeepAgent } from 'deepagents'
-import { SECTION_TOOL_LABELS, agentLimits, humanizeSectionFailure, type AgentToolOp } from '@trend-suite/contracts'
+import { humanizeSectionFailure } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
 import { queryOne } from '@/server/lib/db'
-import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-chat/checkpoint'
+import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-runtime/checkpoint'
 import { TrendChatModel } from '@/server/models/channel'
-import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-chat/runtime'
+import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
+import { opOf, sectionLabelOf as labelOf } from '@/server/agent-runtime/tool-meta'
 import {
   SECTION_LLM_MAX_TOKENS,
   SECTION_LLM_TIMEOUT_MS,
@@ -73,32 +74,6 @@ export function sectionPrompt(section: SectionRow, lastError?: string): string {
 }
 
 // ---------------------------------------------------------------- 教师口径映射
-
-/** 活动行的操作类别：产物写入 / 检索 / 读取 / 动作（todo_write 与对话车道同为 write）。 */
-const SECTION_TOOL_OPS: Record<string, AgentToolOp> = {
-  todo_write: 'write',
-  write_case_stocks: 'write',
-  write_figure_spec: 'write',
-  write_replay_widget: 'write',
-  write_section_draft: 'write',
-  write_widgets: 'write',
-  submit_review: 'action',
-  search_source_units: 'search',
-  list_concepts: 'read',
-  list_case_stocks: 'read',
-  list_figures: 'read',
-  list_widgets: 'read',
-  list_trading_days: 'read',
-}
-
-/** 工具行的教师口径工序名：契约标签表优先，未登记退工具名。 */
-function labelOf(name: string): string {
-  return SECTION_TOOL_LABELS[name] ?? clip(name, agentLimits.toolLabel)
-}
-
-function opOf(name: string): AgentToolOp {
-  return SECTION_TOOL_OPS[name] ?? 'action'
-}
 
 function productOf(args: Record<string, unknown>): Record<string, unknown> {
   const product = args.product

@@ -99,7 +99,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 ```
 
 - 读侧 `kind` 仍是开放字符串：未登记 kind 与 note 跳过不出项，旧数据不崩帧；写路径按词表穷举。
-- 常量表单一真相：`AGENT_TOOL`（工具名）、`AGENT_TOOL_LABELS`（工序名人话映射）、`AGENT_EVENT_KIND`、`AGENT_BOUND_ACTION`（ask 可绑确定性动作）。
+- 常量表单一真相：`AGENT_TOOL`（工具名）、`AGENT_EVENT_KIND`、`AGENT_BOUND_ACTION`（ask 可绑确定性动作）；工具元数据（工序名 / 操作类别 / 提示词短语 / 定向提示）收敛在 `agent-tools.ts` 的单一 registry——lane 分车道登记、字段全必填（漏填是编译错误），两张工序名表（`AGENT_TOOL_LABELS` / `SECTION_TOOL_LABELS`）为派生导出，服务端与前端同源查表。
 - `humanizeSectionFailure` 保留（失败文案人话归一，流 / 工作区 / 重试消息同源）。
 - 生产工作区契约（`production.ts`，重写）：`productionWorkspaceView = { outline, sections: sectionStateView[], completed, total, pct }`——节状态 / 产物计数 / 总体进度；看板旧契约（九步残留）全删。
 
@@ -116,10 +116,11 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 
 ## 4. 服务端运行时
 
-### 4.1 目录与保留件（arch/02 模块表不变）
+### 4.1 目录与保留件（arch/02 模块表登记 `agent-runtime`）
 
 - `server/models/channel.ts`：`TrendChatModel` + `stream-parse.ts` **迁入模型域**（保留件出生产域——它们只依赖模型配置与 env，是模型通道本体）。
-- `server/agent-chat/`：线程 / 事件写入与读取（repo，写入即 pg_notify 广播）、live 覆盖层（live）、SSE 循环（service）、会话引擎（engine）、上下文压缩（context）、事件到达面（activity：进程内直推 + PG LISTEN 桥，emitter 与桥一起挂 globalThis 单例——Next HMR 重载模块不换 emitter，旧监听者不失聪；桥惰性启动、断线重连退避 1s 起封顶 30s）、双车道公共运行时（runtime：流事件 → 迭代缓冲 → 事件落库 + live 发布的机械，chat 与节级两个装配点共用）、方案期工具（tools-plan / tools-shared）、checkpointer（checkpoint）。
+- `server/agent-runtime/`：**中立域**——对话（agent-chat）、节级生产（production）、方案域（content/plans）共用的会话基础设施（各域对 agent-chat 内部的 import 归零，双向依赖解环）：线程 / 事件写入与读取（repo，写入即 pg_notify 广播；chat 车道水位线语义不在此、留 agent-chat）、live 覆盖层（live）、checkpointer（checkpoint）、双车道公共运行时（runtime：流事件 → 迭代缓冲 → 事件落库 + live 发布的机械，chat 与节级两个装配点共用）、工具教师口径映射（tool-meta：工序名两车道各查派生表、操作类别同表）。
+- `server/agent-chat/`：chat 车道水位线语义（repo：待消费输入窗口 / ask 配对 / 失联轮重认领）、SSE 循环（service）、会话引擎（engine：装配与轮次循环；prompts 系统提示词 / turn 轮次运行时 / receipts 留痕与回执 / approval 批准卡补发 / tool-meta 工具行摘要 / limits 冻结阈值）、上下文压缩（context）、事件到达面（activity：进程内直推 + PG LISTEN 桥，emitter 与桥一起挂 globalThis 单例——Next HMR 重载模块不换 emitter，旧监听者不失聪；桥惰性启动、断线重连退避 1s 起封顶 30s）、方案期工具（tools-plan / tools-shared）。
 - `server/production/`：节级 Agent（agent）、六产物工具（tools）、轮次执行器（runner）、工作区服务（service）、节运行态（repo）、并行节 live 合并（live-hub）、证据与复检辅助（evidence / issues / limits / mock-llm）。
 - 队列骨架（`pipeline/jobs`）、双车道认领、`FOR UPDATE SKIP LOCKED`、停滞看门狗全部不动。
 
@@ -145,7 +146,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 | `plan` | `get_plan` · `get_materials` · `draft_plan` · `revise_plan` · `apply_tweak` · `ask_question`（interruptOn）· `todo_write`（写 `plan`/`plan_item` 事件） |
 | `production` | `get_production_status` · `stop_production` · `resume_production` · `retry_section` · `ask_question`（interruptOn） |
 
-对话车道（`agent-chat` 引擎）与节级制作 Agent（`production/agent.ts`）是两个装配点——其下「流事件 → 迭代缓冲 → 事件落库 + live 发布」的机械共享 `agent-chat/runtime.ts`（取消语义、aiRunId 对账、工具元数据映射经钩子保留车道差异）。节级 Agent 的工具集在 `production/tools.ts`（六产物 write 工具 + 证据工具 + `todo_write` 自拟清单），不走本表。
+对话车道（`agent-chat` 引擎）与节级制作 Agent（`production/agent.ts`）是两个装配点——其下「流事件 → 迭代缓冲 → 事件落库 + live 发布」的机械共享中立域 `agent-runtime/runtime.ts`（取消语义、aiRunId 对账、工具元数据映射经钩子保留车道差异，工序名 / 操作类别查 `agent-runtime/tool-meta.ts`）。节级 Agent 的工具集在 `production/tools.ts`（六产物 write 工具 + 证据工具 + `todo_write` 自拟清单），不走本表。
 
 ### 4.4 工作流唯一性（不变）
 
@@ -168,7 +169,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
   - `ask` 未答 → 统一确认形态（header「制作 Agent 提问」+ 问题大标题 + 编号选项（推荐项带「推荐」徽章）+ 直答提示）；已答 → 原位折叠「问 + 答」回执（问题降灰一行 + 所选答案高亮胶囊，默认收起，展开回看）；被后续提问取代的未答卡显示取代说明、不可补答。
   - `note` → **不进对话流**（审计事件，fold 一律跳过不出项）——只认两个特例：`productionCompleted` 升级成本轮制作小结卡、`planApproved` 前插阶段分界线。节失败/挂起由右栏工作区承载（节行状态 + 就地重试），对话流零系统留痕行。
 - `group-activities.ts`：活动行聚合纯模块（渲染层，fold 层不动）——`groupKey`（读取类跨工序名互聚 read 族 / 其余工具按标签归族 / 思考一族 / 在途独占）、`modelOfGroup`（族名 / 计数 / 合计耗时 / 失败计数）、配 `group-activities.test.ts`。
-- `tool-hints.ts`：定向静默心跳提示表（工序名 → 「完成后去哪」提示语，`hintOf` 未登记返回 null）+ live 静默签名（`liveSignature`），配 `tool-hints.test.ts`。
+- `tool-hints.ts`：定向静默心跳（`hintOf` 按工具名查契约 registry 的 uiHint——工序完成后去哪的提示语，未登记 / 读类短工序返回 null 保持「正在处理」）+ live 静默签名（`liveSignature`），配 `tool-hints.test.ts`。
 - `AgentChat.tsx`：中栏容器 = 任务头（头像 + 「制作 Agent」，**无常驻状态徽章**——状态由流内元素表达）+ 消息流 + composer（发送/停止二合一、IME 保护、自动增高沿用）。收口块按 `run_ended` 渲染块尾收口语（`summary`：停止说明 / 失败原因人话），失败块再垫一行安抚「本轮已写入的产物已保留——可让 Agent 重试或继续」。确认卡键盘语义（ARIA radiogroup 漫游 + 方向键）沿用旧 QuestionCard 实现。
 - `ProductionStudio.tsx`：制作台 = 中栏 AgentChat + 右栏工作区。工作区（M1 只读版）：内容型六页签（大纲 / 正文 / 图示 / K线 / 案例 / 课件）+ 节选择器（**全部内容页签可见**——不钉住时默认跟随正在制作的节，钉住后各页签都看该节；大纲页签自带树行选节，不重复放）+ 顶部进度（x/y 节 · pct%）；页签数据源：大纲 = `resolveCourseOutline` 树、正文 = `sections.body` 经 DslRenderer、图示 = figures 三路、K线 = 案例股行情（既有 KlineChart）、课件 = WidgetHost；「写入中」徽标由 live 行工具目标推导（Agent 正在写哪节哪产物）。**看板吃事件流**：轮次起止 / 留痕 / `write_*`·`submit_review` 工具行一到就重取工作区（`submit_review` 事件先于 `run_ended` 落库，完成呈现不等收口），固定轮询退为 60s 兜底，请求序号防乱序覆盖。编辑能力（直改审计）M3 落地，此前页签内动作（图示替换 / 同步行情等直连入口）沿用既有端点。
 - 方案期复用同一 AgentChat（PlanPanel 改接新流）；大纲生成页（OutlineStage）不挂对话 UI、不读线程——只看起草 job 四态：生成中（骨架 + 步骤进度）/ 任务失败（归因横幅 + 重新起草）/ 草案（卡片编辑 + 完成反馈行）/ 空态（选素材入口）；方案页右栏沿用 `PlanWorkspace`。

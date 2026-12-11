@@ -6,7 +6,7 @@ import {
   productionLiveKey,
   writeLiveTurn,
   type LiveTurnState,
-} from '@/server/agent-chat/live'
+} from '@/server/agent-runtime/live'
 
 /**
  * 并行节的「进行中」合并发布（arch/08 §2 + §4.2）。

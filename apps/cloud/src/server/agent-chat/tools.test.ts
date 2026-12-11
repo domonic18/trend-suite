@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { type AgentThreadRow } from './repo'
+import { type AgentThreadRow } from '@/server/agent-runtime/repo'
 import { planTools } from './tools-plan'
 import { productionTools } from './tools-production'
 

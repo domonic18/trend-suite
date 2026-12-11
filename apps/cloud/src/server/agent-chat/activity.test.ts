@@ -5,7 +5,7 @@ import { AGENT_EVENT_KIND, AGENT_NOTE_KIND } from '@trend-suite/contracts'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
-import { ensureCourseThread, insertEvent, listEventsFrom } from './repo'
+import { ensureCourseThread, insertEvent, listEventsFrom } from '@/server/agent-runtime/repo'
 import {
   armCourseActivity,
   closeActivityBridge,

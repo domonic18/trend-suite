@@ -25,6 +25,9 @@ export const LIVE_HEARTBEAT_MS = 2_000
 
 const LIVE_TOOLS_MAX = 20
 
+/** 节流写节奏：一次模型回复能出上千分片，逐片写库会打满连接池；150ms 一拍足够让界面看着在动。 */
+const LIVE_FLUSH_MS = 150
+
 export type LiveTurnState = {
   /** 已产出的正文（累积）。 */
   text: string
@@ -137,7 +140,7 @@ export class LiveTurnPublisher {
 
   constructor(
     private readonly threadId: string,
-    private readonly flushMs = 150,
+    private readonly flushMs = LIVE_FLUSH_MS,
   ) {}
 
   /** 开启写心跳（轮次起跑时调；收口时随 close 停）。 */

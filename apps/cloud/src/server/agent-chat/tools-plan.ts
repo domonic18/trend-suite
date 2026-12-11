@@ -12,7 +12,7 @@ import {
   tweakPlanInternal,
 } from '@/server/content/plans/service'
 import * as plansRepo from '@/server/content/plans/repo'
-import { type AgentThreadRow } from './repo'
+import { type AgentThreadRow } from '@/server/agent-runtime/repo'
 import { askQuestionTool, todoWriteTool, type TurnScope } from './tools-shared'
 
 /**

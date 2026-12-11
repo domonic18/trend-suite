@@ -47,6 +47,10 @@ import { KlineChart } from '@/features/courseware/ui/KlineChart'
 const KLINE_TYPES = new Set<string>(['kline-annotator', 'bar-replay-decision'])
 /** 练习题类：可作答可判分的测验组件（术语卡也算自测练习）。 */
 const QUIZ_TYPES = new Set<string>(['mcq-quiz', 'pattern-quiz', 'calc-trainer', 'flashcards'])
+/** 正文页签的课件预览上限（完整课件在课件页签）。 */
+const WIDGET_PREVIEW_MAX = 3
+/** 视频卡片标题的兜底截断（无教学要点时用单元原文截断）。 */
+const TEACHING_POINT_CLIP = 40
 
 const FIGURE_KINDS: ReadonlyArray<{ kind: FigureView['kind']; label: string }> = [
   { kind: 'keyframe', label: '关键帧' },
@@ -352,7 +356,7 @@ export function ProductionWorkspace({
                       <DslRenderer content={content} />
                       {content.widgets.length > 0 ? (
                         <div className="media3">
-                          {content.widgets.slice(0, 3).map((widget) => (
+                          {content.widgets.slice(0, WIDGET_PREVIEW_MAX).map((widget) => (
                             <div className="mcard" key={widget.id}>
                               <div className="mh">
                                 <span className="lbl">{WIDGET_TITLES[widget.type]}</span>
@@ -415,7 +419,7 @@ export function ProductionWorkspace({
                           assetId={assetId}
                           from={Math.round(unit.startMs / 1000)}
                           to={Math.round(unit.endMs / 1000)}
-                          caption={unit.teachingPoints[0] ?? unit.text.slice(0, 40)}
+                          caption={unit.teachingPoints[0] ?? unit.text.slice(0, TEACHING_POINT_CLIP)}
                           unit={unit}
                         />
                       ))}
