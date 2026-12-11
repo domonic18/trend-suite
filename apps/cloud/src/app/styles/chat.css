@@ -825,8 +825,8 @@
 /* ---------------- AskQuestion 确认卡 ----------------
    样式迁至 features/agent-chat/agent-chat.module.css（token 化，随双主题换肤）。 */
 
-/* ---------------- 答案回显 / 系统事件行 ----------------
-   answer：用户所选选项的回显；event：系统事实（任务起止 / 失败原因 / 确定性动作结果）。 */
+/* ---------------- 答案回显 ----------------
+   answer：用户所选选项的回显（系统事件行已退场——note 是审计事件，不进对话流渲染）。 */
 .ans {
   display: inline-flex;
   align-items: center;
@@ -843,32 +843,6 @@
   font-weight: 650;
 }
 
-.ev {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0 0 12px;
-  font-size: 11px;
-  color: var(--p-faint);
-  font-family: var(--p-font-mono);
-}
-
-.ev::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--p-line);
-  flex: none;
-}
-
-.ev.ok::before {
-  background: var(--p-acc);
-}
-
-.ev.err::before {
-  background: var(--p-err);
-}
 /* 工作区页签已换 shadcn Tabs；.n 计数徽标是本域特有形态 */
 .n {
   font: 500 10px var(--p-font-mono);

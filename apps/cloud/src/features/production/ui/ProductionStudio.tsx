@@ -167,7 +167,6 @@ export function ProductionStudio({
           // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
           draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
           emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
-          onRetryStep={retry}
         />
       }
       rail={

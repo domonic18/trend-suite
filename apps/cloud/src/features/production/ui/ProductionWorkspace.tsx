@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { WORKSPACE_TABS, EmptyPanel, type WorkspaceTabKey } from '@/features/courseware/ui/workspaceTabs'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import Link from 'next/link'
@@ -37,6 +38,7 @@ import { KlineChart } from '@/features/courseware/ui/KlineChart'
  * 视频 / K线图 / 练习题 / 互动）；头部给标题、状态标与制作进度；页签状态本地
  * 持久化。只呈现产物与微调入口——工作交互都在左栏对话流。
  * 制作进度按节呈现（arch/05 §6 节级 Agent）：节行 = 标题 + 状态 + 产物计数。
+ * 除大纲外的页签顶部有节选择器：各页签都按「当前节」呈现，可就地切节。
  */
 
 
@@ -306,6 +308,25 @@ export function ProductionWorkspace({
                 {suspendedCount > 0 ? ` · ${suspendedCount} 节挂起` : ''}
               </span>
             </div>
+
+            {/* 节选择器：课件/配图/视频/K线/练习/互动页签共用——不回大纲也能切节
+                （大纲页签本身就是可点的导航树，不再重复放）。 */}
+            {tab !== 'outline' ? (
+              <div className="mb-3">
+                <Select value={currentId ?? ''} onValueChange={onSelectSection}>
+                  <SelectTrigger className="w-full text-xs" size="sm" aria-label="切换查看的节">
+                    <SelectValue placeholder="选择节" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sections.map((section) => (
+                      <SelectItem key={section.sectionId} value={section.sectionId}>
+                        {section.title} · {sectionStateOf(section)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
 
             <TabsContent value="artifact" className="mt-0">
               {current ? (
