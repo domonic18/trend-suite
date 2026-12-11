@@ -8,12 +8,13 @@ import {
   AGENT_NOTE_KIND,
   AGENT_TOOL,
   AGENT_TOOL_LABELS,
+  AGENT_TOOL_OPS,
   AGENT_TOOL_WHITELIST,
+  AGENT_TOOLS,
   agentLimits,
   type AgentNoteKind,
   type AgentPhase,
   type AgentRunOutcome,
-  type AgentToolName,
   type AgentToolOp,
 } from '@trend-suite/contracts'
 import { queryOne } from '@/server/lib/db'
@@ -75,40 +76,12 @@ const TASK_KEY: Record<AgentPhase, string> = {
 }
 
 /**
- * 工具清单（写进系统提示词）：名字取自契约白名单（唯一真相源），
- * 括号里是本域对工具的一句话说明。加了工具忘了写提示词，模型就不知道它存在。
+ * 工具清单（写进系统提示词）：名字取自契约白名单（顺序手写保序——影响
+ * 提示词文本），括号里是契约 registry 登记的一句话说明（agent-tools.ts
+ * 的 promptHint）。加了工具忘了登记，模型就不知道它存在。
  */
-const TOOL_HINT: Record<AgentToolName, string> = {
-  get_plan: '读方案',
-  get_materials: '列素材',
-  draft_plan: '落库起草输入并触发起草',
-  revise_plan: '带意见打回重起草',
-  apply_tweak: '结构化微调，8 个操作',
-  ask_question: '确认卡提问',
-  todo_write: '任务清单卡',
-  get_production_status: '读制作看板与停止点',
-  stop_production: '工具边界停止制作',
-  resume_production: '从停处继续',
-  retry_section: '重试挂起的节',
-}
-
-/** 活动行的操作类别：读 / 写 / 动作——前端按类别挑图标。 */
-const TOOL_OP: Record<AgentToolName, AgentToolOp> = {
-  get_plan: 'read',
-  get_materials: 'read',
-  draft_plan: 'write',
-  revise_plan: 'write',
-  apply_tweak: 'write',
-  ask_question: 'action',
-  todo_write: 'write',
-  get_production_status: 'read',
-  stop_production: 'action',
-  resume_production: 'action',
-  retry_section: 'action',
-}
-
 function toolList(phase: AgentPhase): string {
-  return AGENT_TOOL_WHITELIST[phase].map((tool) => `${tool}（${TOOL_HINT[tool]}）`).join(' / ')
+  return AGENT_TOOL_WHITELIST[phase].map((tool) => `${tool}（${AGENT_TOOLS[tool].promptHint}）`).join(' / ')
 }
 
 const SYSTEM_PROMPT: Record<AgentPhase, string> = {
@@ -173,11 +146,11 @@ function compactArgs(name: string, args: Record<string, unknown> | undefined): s
 
 /** 活动行的教师口径工序名：契约标签表优先，未登记（不应发生）退工具名。 */
 function labelOf(name: string): string {
-  return (AGENT_TOOL_LABELS as Record<string, string>)[name] ?? clip(name, agentLimits.toolLabel)
+  return AGENT_TOOL_LABELS[name] ?? clip(name, agentLimits.toolLabel)
 }
 
 function opOf(name: string): AgentToolOp {
-  return (TOOL_OP as Record<string, AgentToolOp>)[name] ?? 'action'
+  return AGENT_TOOL_OPS[name] ?? 'action'
 }
 
 /**

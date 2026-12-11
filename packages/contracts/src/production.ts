@@ -3,6 +3,7 @@ import { idShape } from './ids'
 import { productionSectionStatus } from './enums'
 import { sectionContentBodyStatus } from './content'
 import { outlineNodeView } from './plans'
+import { SECTION_TOOL_LABELS } from './agent-tools'
 
 /**
  * 节级 Agent 生产——工作区视图（arch/05 §6 / arch/08 v9，教师端需求 T10/T11）：
@@ -79,29 +80,8 @@ export type ProductionWorkspaceResponse = z.infer<typeof productionWorkspaceResp
  * 节失败文案的教师口径（前后端同源）：内部码与工具名不进教师可见面——
  * 消息流留痕、工作区挂起原因、重试消息都先过这里。工具名换工序名、剥结构化
  * 码前缀（issue_code@L12 与断言名）；给模型的精确原因原样留在 run_last_error
- * （重试提示词用它自纠），教师只看人话。
+ * （重试提示词用它自纠），教师只看人话。工序名查 agent-tools.ts 的 registry。
  */
-/**
- * 节级工具的教师口径工序名（唯一真相源）：tool_call 事件写入时解析进 label，
- * 失败文案归一时把工具名换成人话——内部工具名不进教师可见面。
- * 六产物工具 + 只读证据工具 + todo_write（节级 Agent 自拟待办清单）。
- */
-export const SECTION_TOOL_LABELS: Record<string, string> = {
-  todo_write: '更新待办清单',
-  write_case_stocks: '选定案例股',
-  write_figure_spec: '绘制图示',
-  write_replay_widget: '生成回放课件',
-  write_section_draft: '撰写正文',
-  write_widgets: '生成课件',
-  submit_review: '收尾自检',
-  search_source_units: '检索素材证据',
-  list_concepts: '查看术语表',
-  list_case_stocks: '查看案例股',
-  list_figures: '查看已落库图示',
-  list_widgets: '查看已落库课件',
-  list_trading_days: '查交易日',
-}
-
 export function humanizeSectionFailure(raw: string): string {
   let text = raw
   for (const [name, label] of Object.entries(SECTION_TOOL_LABELS)) {

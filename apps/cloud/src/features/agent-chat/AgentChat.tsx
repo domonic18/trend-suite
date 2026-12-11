@@ -61,7 +61,7 @@ function useSilentHint(live: AgentStream['live'], active: boolean): string | nul
   }, [active])
   if (!active || Date.now() - sinceRef.current < SILENT_HINT_MS) return null
   const running = live?.tools.filter((tool) => tool.status === 'running').at(-1)
-  return running ? hintOf(running.label) : null
+  return running ? hintOf(running.name) : null
 }
 
 /**

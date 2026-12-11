@@ -19,8 +19,8 @@ import { idShape } from './ids'
 export const agentPhase = z.enum(['plan', 'production'])
 
 /**
- * 工具名（唯一真相源）：服务端装配工具、系统提示词的白名单、前端的活动行
- * 标签都从这里取。
+ * 工具名（唯一真相源）：服务端装配工具、系统提示词的白名单从这里取；
+ * 工序名 / 操作类别 / 定向提示等元数据在 agent-tools.ts 的 registry。
  */
 export const AGENT_TOOL = {
   getPlan: 'get_plan',
@@ -37,25 +37,6 @@ export const AGENT_TOOL = {
 } as const
 
 export type AgentToolName = (typeof AGENT_TOOL)[keyof typeof AGENT_TOOL]
-
-/**
- * 工具的教师口径工序名（唯一真相源）：tool_call 事件写入时解析进 label，
- * 前端只渲染 label——内部工具名不进教师可见面。节级六产物工具的工序名在
- * production.ts 的 SECTION_TOOL_LABELS（同源口径，引擎写入时各查各表）。
- */
-export const AGENT_TOOL_LABELS: Record<AgentToolName, string> = {
-  [AGENT_TOOL.getPlan]: '读取方案',
-  [AGENT_TOOL.getMaterials]: '查看素材',
-  [AGENT_TOOL.draftPlan]: '起草方案',
-  [AGENT_TOOL.revisePlan]: '打回重起草',
-  [AGENT_TOOL.applyTweak]: '微调方案',
-  [AGENT_TOOL.askQuestion]: '向你确认',
-  [AGENT_TOOL.todoWrite]: '制定执行计划',
-  [AGENT_TOOL.getProductionStatus]: '查看制作进度',
-  [AGENT_TOOL.stopProduction]: '停止制作',
-  [AGENT_TOOL.resumeProduction]: '继续制作',
-  [AGENT_TOOL.retrySection]: '重试挂起节',
-}
 
 /**
  * 每个阶段的工具白名单（arch/08 §4.3）：模型能看到的工具就这些。

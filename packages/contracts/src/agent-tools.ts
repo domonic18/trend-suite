@@ -1,0 +1,165 @@
+import type { AgentToolOp } from './agent-chat'
+
+/**
+ * 工具元数据单一 registry（唯一真相源）：对话车道与节级车道的全部工具在
+ * 此登记——工序名（教师口径）、操作类别、提示词短语、UI 定向提示。
+ * 加一个工具 = 加一条登记，漏填字段是编译错误，不靠人肉同步平行表。
+ *
+ * 车道差异是数据不是分支：todo_write 双车道共用但工序名不同
+ * （对话「制定执行计划」/ 节级「更新待办清单」）——label 是对话车道名，
+ * sectionLabel 只在两车道名不同时登记。
+ */
+
+export type AgentToolLane = 'chat' | 'shared' | 'section'
+
+export type AgentToolMeta = {
+  lane: AgentToolLane
+  /** 对话车道工序名（纯节级工具即节级名）。 */
+  label: string
+  /** 共用工具的节级工序名（与 label 不同时登记）；null = 同 label。 */
+  sectionLabel: string | null
+  /** 活动行的操作类别：读 / 写 / 检索 / 动作——前端按类别挑图标。 */
+  op: AgentToolOp
+  /** 系统提示词里的一句话说明；节级工具的工艺在工具 description 上，为 null。 */
+  promptHint: string | null
+  /** live 在途静默 ≥2.5s 的定向提示（产物完成后去哪）；null = 保持「正在处理」。 */
+  uiHint: string | null
+}
+
+export const AGENT_TOOLS = {
+  // ---- 对话车道（AGENT_TOOL 名录）
+  get_plan: { lane: 'chat', label: '读取方案', sectionLabel: null, op: 'read', promptHint: '读方案', uiHint: null },
+  get_materials: { lane: 'chat', label: '查看素材', sectionLabel: null, op: 'read', promptHint: '列素材', uiHint: null },
+  draft_plan: {
+    lane: 'chat',
+    label: '起草方案',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: '落库起草输入并触发起草',
+    uiHint: '正在起草大纲，完成后可在右侧大纲页签逐篇预览、调整',
+  },
+  revise_plan: {
+    lane: 'chat',
+    label: '打回重起草',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: '带意见打回重起草',
+    uiHint: '正在按你的意见重新起草大纲，完成后右侧同步更新',
+  },
+  apply_tweak: {
+    lane: 'chat',
+    label: '微调方案',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: '结构化微调，8 个操作',
+    uiHint: '正在按你的意见调整大纲，改完会在右侧同步',
+  },
+  ask_question: { lane: 'chat', label: '向你确认', sectionLabel: null, op: 'action', promptHint: '确认卡提问', uiHint: null },
+  get_production_status: {
+    lane: 'chat',
+    label: '查看制作进度',
+    sectionLabel: null,
+    op: 'read',
+    promptHint: '读制作看板与停止点',
+    uiHint: null,
+  },
+  stop_production: {
+    lane: 'chat',
+    label: '停止制作',
+    sectionLabel: null,
+    op: 'action',
+    promptHint: '工具边界停止制作',
+    uiHint: null,
+  },
+  resume_production: { lane: 'chat', label: '继续制作', sectionLabel: null, op: 'action', promptHint: '从停处继续', uiHint: null },
+  retry_section: { lane: 'chat', label: '重试挂起节', sectionLabel: null, op: 'action', promptHint: '重试挂起的节', uiHint: null },
+  // ---- 双车道共用
+  todo_write: {
+    lane: 'shared',
+    label: '制定执行计划',
+    sectionLabel: '更新待办清单',
+    op: 'write',
+    promptHint: '任务清单卡',
+    uiHint: null,
+  },
+  // ---- 节级车道（六产物 + 证据工具）
+  write_case_stocks: {
+    lane: 'section',
+    label: '选定案例股',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在为本节挑选案例股，行情图会引用它们',
+  },
+  write_figure_spec: {
+    lane: 'section',
+    label: '绘制图示',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在准备行情图示，画好后出现在右栏图示页签',
+  },
+  write_replay_widget: {
+    lane: 'section',
+    label: '生成回放课件',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在生成 K 线回放课件，完成后出现在右栏课件页签',
+  },
+  write_section_draft: {
+    lane: 'section',
+    label: '撰写正文',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在撰写本节正文，完成后自动出现在右栏课件页签',
+  },
+  write_widgets: {
+    lane: 'section',
+    label: '生成课件',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在生成交互课件，完成后出现在右栏课件页签',
+  },
+  submit_review: {
+    lane: 'section',
+    label: '收尾自检',
+    sectionLabel: null,
+    op: 'action',
+    promptHint: null,
+    uiHint: '正在自检本节产物，全部通过后这一节才算完成',
+  },
+  // ---- 节级只读证据工具：读类短工序，不打扰
+  search_source_units: { lane: 'section', label: '检索素材证据', sectionLabel: null, op: 'search', promptHint: null, uiHint: null },
+  list_concepts: { lane: 'section', label: '查看术语表', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+  list_case_stocks: { lane: 'section', label: '查看案例股', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+  list_figures: { lane: 'section', label: '查看已落库图示', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+  list_widgets: { lane: 'section', label: '查看已落库课件', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+  list_trading_days: { lane: 'section', label: '查交易日', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+} as const satisfies Record<string, AgentToolMeta>
+
+export type RegisteredToolName = keyof typeof AGENT_TOOLS
+
+const entries = Object.entries(AGENT_TOOLS) as [RegisteredToolName, AgentToolMeta][]
+
+/** 对话车道工序名表：tool_call 写入时解析进 label，前端只渲染 label——内部工具名不进教师可见面。 */
+export const AGENT_TOOL_LABELS: Record<string, string> = Object.fromEntries(
+  entries.filter(([, meta]) => meta.lane !== 'section').map(([name, meta]) => [name, meta.label]),
+)
+
+/** 节级车道工序名表（同源口径）：六产物 + 证据工具 + todo_write 的节级名。 */
+export const SECTION_TOOL_LABELS: Record<string, string> = Object.fromEntries(
+  entries.filter(([, meta]) => meta.lane !== 'chat').map(([name, meta]) => [name, meta.sectionLabel ?? meta.label]),
+)
+
+/** 操作类别表（两车道同名工具同类别，无需分车道）。 */
+export const AGENT_TOOL_OPS: Record<string, AgentToolOp> = Object.fromEntries(
+  entries.map(([name, meta]) => [name, meta.op]),
+)
+
+/** UI 定向提示表（前端 hintOf 按工具名查）。 */
+export const AGENT_TOOL_UI_HINTS: Record<string, string | null> = Object.fromEntries(
+  entries.map(([name, meta]) => [name, meta.uiHint]),
+)
