@@ -35,10 +35,8 @@ export const errorCodes = [
   'production_not_running',
   // production_already_running：制作已在跑，「继续」无意义。
   'production_already_running',
-  // production_not_idle：本课制作任务在跑，改节状态（重试/重做/审阅）被挡。
+  // production_not_idle：本课制作任务在跑，改节状态（重试）被挡。
   'production_not_idle',
-  // production_not_reviewable：节不在完成态，无「审阅通过/重做」可执行。
-  'production_not_reviewable',
   // budget_exhausted：预算触顶，停止新增调用（arch/05 §14）。
   'budget_exhausted',
   // 素材治理（T19/T20）。

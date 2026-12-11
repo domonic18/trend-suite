@@ -60,7 +60,8 @@ export const AGENT_TOOL_LABELS: Record<AgentToolName, string> = {
 /**
  * 每个阶段的工具白名单（arch/08 §4.3）：模型能看到的工具就这些。
  * 批准不在白名单——确认类动作只由服务端按教师所选选项确定性执行（红线）。
- * production 期不配 todo_write：执行计划由引擎托管（plan 事件前置，不经模型）。
+ * 本表只管对话车道（agent-chat 引擎）；节级制作 Agent 是另一个运行时，其工具集
+ * （六产物 write 工具 + 证据工具 + todo_write 自拟待办清单）在 production/tools.ts 配装。
  */
 export const AGENT_TOOL_WHITELIST: Record<AgentPhase, readonly AgentToolName[]> = {
   plan: [
@@ -83,22 +84,21 @@ export const AGENT_TOOL_WHITELIST: Record<AgentPhase, readonly AgentToolName[]> 
 
 /**
  * ask 选项可绑的确定性动作（服务端执行，不经模型——arch/08 §5 红线）。
- * 模型卡（source='agent'）的选项不带动作。
+ * 模型卡（source='agent'）的选项不带动作。节做完不问审阅——没有逐节的
+ * 批准/重做动作，节级返工走 retry_section（工作区就地重试）。
  */
 export const AGENT_BOUND_ACTION = {
   approvePlan: 'approve_plan',
   revisePlan: 'revise_plan',
   resumeProduction: 'resume_production',
   retrySection: 'retry_section',
-  approveSection: 'approve_section',
-  redoSection: 'redo_section',
 } as const
 
 export type AgentBoundAction = (typeof AGENT_BOUND_ACTION)[keyof typeof AGENT_BOUND_ACTION]
 
 /**
  * 事件判别键（唯一真相源，arch/08 §2 词表）：写入按 kind 穷举；读侧对未登记
- * kind 按留痕行兜底，不崩帧。
+ * kind 跳过不出项，不崩帧。
  */
 export const AGENT_EVENT_KIND = {
   userMessage: 'user_message',
@@ -118,7 +118,8 @@ export type AgentEventKind = (typeof AGENT_EVENT_KIND)[keyof typeof AGENT_EVENT_
 
 /**
  * note 事件的系统事实词表（noteKind）：节状态、起草进度、控制动作留痕。
- * 前端据此渲染就地重试 / 阶段分界等语义；未登记按普通留痕行。
+ * note 是审计事件——**一律不进对话流渲染**（唤醒语义与测试断言在服务端），
+ * 前端只认两个特例：productionCompleted 升级成小结卡、planApproved 前插阶段分界。
  */
 export const AGENT_NOTE_KIND = {
   planDrafting: 'plan_drafting',
@@ -140,10 +141,9 @@ export const AGENT_NOTE_KIND = {
   productionResumed: 'production_resumed',
   sectionRetried: 'section_retried',
   quotesResynced: 'quotes_resynced',
-  /** 节级事实：节挂起待人工 / 节失败（带人话原因，retryable 就地重试）/ 教师审阅通过。 */
+  /** 节级事实：节挂起待人工 / 节失败（带人话原因）。 */
   sectionSuspended: 'section_suspended',
   sectionFailed: 'section_failed',
-  sectionApproved: 'section_approved',
 } as const
 
 export type AgentNoteKind = (typeof AGENT_NOTE_KIND)[keyof typeof AGENT_NOTE_KIND]
@@ -229,9 +229,10 @@ export const agentEventView = z.discriminatedUnion('kind', [
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.runEnded),
     outcome: agentRunOutcome,
+    /** 教师可见的轮次收口语（停止说明 / 失败人话原因）；null = 无。 */
     summary: z.string().max(agentLimits.runSummary).nullable(),
   }),
-  /** 执行计划（整单替换同 run 前单）：TODO 勾选清单，置于全部活动行之前。 */
+  /** 待办清单（整单替换同 run 前单）：模型 todo_write 自拟，置于全部活动行之前。 */
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.plan),
     title: z.string().max(agentLimits.planTitle).nullable(),
@@ -284,7 +285,7 @@ export const agentEventView = z.discriminatedUnion('kind', [
     label: z.string().min(1).max(agentLimits.optionLabel),
     note: z.string().max(agentLimits.answerNote).nullable(),
   }),
-  /** 系统留痕行：节状态事实、教师直改、控制动作、运行中断说明。 */
+  /** 审计留痕（不进对话流渲染）：节状态事实、教师直改、控制动作、运行中断说明。 */
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.note),
     noteKind: z.string().min(1).nullable(),
@@ -292,7 +293,6 @@ export const agentEventView = z.discriminatedUnion('kind', [
     level: z.enum(['info', 'ok', 'err']),
     sectionId: z.string().nullable(),
     sectionTitle: z.string().max(agentLimits.sectionTitle).nullable(),
-    /** 挂起/失败节可就地重试（对话动作）。 */
     retryable: z.boolean(),
   }),
 ])
