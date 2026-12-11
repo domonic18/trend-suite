@@ -44,7 +44,7 @@ import {
 } from '@/server/agent-runtime/repo'
 import { armCourseActivity, notifyCourseActivity, type ActivityArm } from './activity'
 import { mergeLiveTurns, productionLiveKey, readLiveTurn } from '@/server/agent-runtime/live'
-import { stoppedReceipt, STOPPED_SUMMARY } from './engine'
+import { stoppedReceipt, STOPPED_SUMMARY } from './receipts'
 
 /**
  * 会话服务（arch/08 §3）：sendMessage / answerQuestion / stream（SSE 与降级轮询）。
