@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createMiddleware } from 'langchain'
 import { HumanMessage, RemoveMessage, type BaseMessage } from '@langchain/core/messages'
 import { REMOVE_ALL_MESSAGES } from '@langchain/langgraph'
+import { promptText } from '@/server/prompts/catalog'
 
 /**
  * 上下文压缩（arch/08 §4）：会话的 checkpointer 状态只增不减——教师多轮对话 +
@@ -39,8 +40,10 @@ export type CompactionPlan = {
   digest: string
 }
 
-/** 引擎注入的固定尾巴（每轮输入都带这句，摘要里不要）。 */
-const PENDING_TAIL = /\n\n（以上是自你上一条回复以来的新消息，请继续对话。）\s*$/
+/** 引擎注入的固定尾巴（每轮输入都带这句，摘要里不要）——与 turn.ts 渲染同源（agent-chat.yaml pending.tail）。 */
+const PENDING_TAIL = new RegExp(
+  `\\n\\n${promptText('agent-chat.pending.tail').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`,
+)
 
 /** 教师输入的正文（去掉引擎的固定尾巴）。 */
 function teacherTextOf(message: BaseMessage): string {

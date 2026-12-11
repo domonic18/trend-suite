@@ -22,6 +22,7 @@ import { type AnyAgent } from '@/server/agent-runtime/runtime'
 import { SYSTEM_PROMPT, TASK_KEY } from './prompts'
 import { extractAskInterrupts, renderPending, runTurn } from './turn'
 import { maybePostApprovalQuestion } from './approval'
+import { promptText } from '@/server/prompts/catalog'
 import { CHAT_MAX_TOKENS, CHAT_TIMEOUT_MS, MAX_TURNS_PER_RUN } from './limits'
 import { humanError, note, STOPPED_SUMMARY, stoppedReceipt } from './receipts'
 
@@ -119,9 +120,7 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
         // resume 分支：卡之后的 answer / user / note 都算对卡的回应与新材料
         // （点选优先级由渲染顺序天然保证——answer 在窗口里一定晚于卡）。
         const respondText =
-          pending.length > 0
-            ? renderPending(pending)
-            : '该确认卡已失效：教师没有回答，也没有新消息。请简短告知教师你在等待下一步指示，不要重复发卡。'
+          pending.length > 0 ? renderPending(pending) : promptText('agent-chat.resume.noAnswer')
         const result = await runTurn(
           agent,
           new Command({
@@ -129,7 +128,7 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
               decisions: requests.map((_, index) =>
                 index === 0
                   ? { type: 'respond', message: respondText }
-                  : { type: 'respond', message: '该提问已被后续提问取代，无需处理。' },
+                  : { type: 'respond', message: promptText('agent-chat.resume.superseded') },
               ),
             },
           }),

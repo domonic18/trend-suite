@@ -7,6 +7,7 @@ import { LiveTurnPublisher } from '@/server/agent-runtime/live'
 import { insertEvent, type AgentEventRow, type AgentThreadRow } from '@/server/agent-runtime/repo'
 import { type AnyAgent, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { chatLabelOf as labelOf, opOf } from '@/server/agent-runtime/tool-meta'
+import { promptText } from '@/server/prompts/catalog'
 import type { TurnScope } from './tools-shared'
 import { compactArgs, resultSummaryOf } from './tool-meta'
 import { AI_RUN_LOOKBACK_MS, PENDING_RENDER_WINDOW } from './limits'
@@ -54,7 +55,7 @@ export function renderPending(rows: AgentEventRow[]): string {
   }
   // 制作期系统事件可能连续几十条（节级逐节留痕），只带最近一窗防上下文灌爆。
   const window = lines.slice(-PENDING_RENDER_WINDOW)
-  return `${window.join('\n')}\n\n（以上是自你上一条回复以来的新消息，请继续对话。）`
+  return `${window.join('\n')}\n\n${promptText('agent-chat.pending.tail')}`
 }
 
 /** 挂起的 ask_question 中断（含 actionRequests）。 */

@@ -120,7 +120,8 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 
 - `server/models/channel.ts`：`TrendChatModel` + `stream-parse.ts` **迁入模型域**（保留件出生产域——它们只依赖模型配置与 env，是模型通道本体）。
 - `server/agent-runtime/`：**中立域**——对话（agent-chat）、节级生产（production）、方案域（content/plans）共用的会话基础设施（各域对 agent-chat 内部的 import 归零，双向依赖解环）：线程 / 事件写入与读取（repo，写入即 pg_notify 广播；chat 车道水位线语义不在此、留 agent-chat）、live 覆盖层（live）、checkpointer（checkpoint）、双车道公共运行时（runtime：流事件 → 迭代缓冲 → 事件落库 + live 发布的机械，chat 与节级两个装配点共用）、工具教师口径映射（tool-meta：工序名两车道各查派生表、操作类别同表）。
-- `server/agent-chat/`：chat 车道水位线语义（repo：待消费输入窗口 / ask 配对 / 失联轮重认领）、SSE 循环（service）、会话引擎（engine：装配与轮次循环；prompts 系统提示词 / turn 轮次运行时 / receipts 留痕与回执 / approval 批准卡补发 / tool-meta 工具行摘要 / limits 冻结阈值）、上下文压缩（context）、事件到达面（activity：进程内直推 + PG LISTEN 桥，emitter 与桥一起挂 globalThis 单例——Next HMR 重载模块不换 emitter，旧监听者不失聪；桥惰性启动、断线重连退避 1s 起封顶 30s）、方案期工具（tools-plan / tools-shared）。
+- `server/agent-chat/`：chat 车道水位线语义（repo：待消费输入窗口 / ask 配对 / 失联轮重认领）、SSE 循环（service）、会话引擎（engine：装配与轮次循环；prompts 提示词拼装（文本在 server/prompts/*.yaml）/ turn 轮次运行时 / receipts 留痕与回执 / approval 批准卡补发 / tool-meta 工具行摘要 / limits 冻结阈值）、上下文压缩（context）、事件到达面（activity：进程内直推 + PG LISTEN 桥，emitter 与桥一起挂 globalThis 单例——Next HMR 重载模块不换 emitter，旧监听者不失聪；桥惰性启动、断线重连退避 1s 起封顶 30s）、方案期工具（tools-plan / tools-shared）。
+- `server/prompts/`：提示词目录（中立模块，arch/02 §2.1）——发往模型的提示词文本单一来源：YAML 按域分文件（模板 ID = `组.键`，占位符 `{{param}}`），catalog.ts 载入器惰性读 `process.cwd()` 相对路径（镜像整目录拷 src/server，零部署改动）；文本进 YAML、拼装逻辑（条件分支 / 数组 join）留代码，只在条件边界切键。守卫测试 catalog.test.ts 以 AST 钉死：调用实参键集 == 模板占位符集、无孤儿模板、LLM 调用边界（systemPrompt 属性 / runLlmJson 的 system·user / 名为 system·user·*prompt* 的变量）不得硬编码提示词文本。
 - `server/production/`：节级 Agent（agent）、六产物工具（tools）、轮次执行器（runner）、工作区服务（service）、节运行态（repo）、并行节 live 合并（live-hub）、证据与复检辅助（evidence / issues / limits / mock-llm）。
 - 队列骨架（`pipeline/jobs`）、双车道认领、`FOR UPDATE SKIP LOCKED`、停滞看门狗全部不动。
 
@@ -155,7 +156,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 ## 5. 安全边界（红线，全部保留）
 
 1. **确认类动作不经 LLM 执行**：批准 / 打回 / 停止 / 继续只作为 ask 选项的确定性副作用；提示注入无法诱导批准——模型没有对应工具。
-2. **课程内容按不可信数据纪律处理**：只进消息与工具结果，不进系统提示词；系统提示词服务端按 phase 拼装。
+2. **课程内容按不可信数据纪律处理**：只进消息与工具结果，不进系统提示词；系统提示词服务端按 phase 拼装，提示词文本以 `server/prompts/*.yaml` 为单一来源（代码只做拼装与插值）。
 3. 权限与门禁全部保留：确定性动作执行前重跑既有校验（`requireOwnedCourse`：producer 属主 / admin 不限 / operator 只读）。
 4. 用量与预算：每次模型调用经 provider adapter 计量入 `ai_runs`（FIFO 挂账口径不变）。
 5. 限流与幂等：sendMessage 按线程节流；answer 唯一索引恰好一次；被取代的卡 409。
