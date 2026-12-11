@@ -924,7 +924,7 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
   const reader = frameReader(agentEventsStream(courseId, 'plan', 0, controller.signal))
 
   await reader.readFrame() // 首帧（把线程的历史带出来）
-  // 此后事件流进入空闲拍（2.5s）：发消息应立刻把它叫醒。
+  // 此后事件流进入空闲兜底拍（5s）：发消息的进程内叫醒应立刻把它叫起。
   const started = Date.now()
   await sendMessage(teacher, courseId, 'plan', { text: '第二条' })
   const frame = await reader.readFrame()
@@ -934,7 +934,7 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
     events.some((event) => event.kind === 'user_message' && event.text === '第二条'),
     '叫醒后的帧要带上新消息',
   )
-  assert.ok(elapsed < 2_000, `叫醒太慢（${elapsed}ms）——空闲拍是 2500ms，等满就是「发完没反应」`)
+  assert.ok(elapsed < 2_000, `叫醒太慢（${elapsed}ms）——空闲兜底拍是 5s，等满就是「发完没反应」`)
 
   controller.abort()
   await reader.stop()

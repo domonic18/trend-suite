@@ -151,6 +151,11 @@ export async function setThreadPhase(
 /**
  * 事件写入（唯一入口）：追加式，只插入不更新；写入即裁剪（契约上限的唯一
  * 执行点），不会出现「写进去了但读不出来」的超长事件。
+ *
+ * 同时是事件广播的唯一点（统一事件后端，arch/08 §3）：同语句 pg_notify 广播
+ * thread_id——与行写入原子求值，NOTIFY 事务提交后才投递，与行可见性天然
+ * 一致（唤醒后的快照必然读得到这一行）。worker/web 双进程的跨进程到达由
+ * activity.ts 的 LISTEN 桥承接。
  */
 export async function insertEvent(
   threadId: string,
@@ -162,7 +167,7 @@ export async function insertEvent(
   const inserted = await query<AgentEventRow>(
     `INSERT INTO agent_events (id, thread_id, run_id, kind, payload, ai_run_id)
      VALUES ($1, $2, $3, $4, $5::jsonb, $6)
-     RETURNING ${EVENT_COLUMNS}`,
+     RETURNING ${EVENT_COLUMNS}, pg_notify('agent_events', thread_id) AS _notify`,
     [newId('agentEvent'), threadId, options.runId ?? null, kind, JSON.stringify(clamped), options.aiRunId ?? null],
   )
   return inserted[0]!

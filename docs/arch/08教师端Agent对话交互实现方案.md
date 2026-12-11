@@ -85,6 +85,7 @@ CREATE UNIQUE INDEX agent_events_answer_once ON agent_events(thread_id, payload-
 - **活性判据**：线程 alive ⇔ 存在 `run_started` 无对应 `run_ended` **且** live 行 `updated_at` < 5s。有开无合且心跳过期 → 「已中断」（重认领补 `run_ended{interrupted}` 后转待续）。
 - **answer 恰好一次**：唯一索引兜底；作答事务里校验「仍是最新未答 ask」，否则 409（被取代的卡不可补答）。
 - **FIFO 对账沿用**：逐迭代事件挂 `ai_runs` 账目 id 的口径不变（取本节最早未消费的 ai_run）。
+- **写入即广播（统一事件后端）**：`insertEvent` 是唯一写点，INSERT 同语句 `pg_notify('agent_events', thread_id)`——与行写入原子求值，NOTIFY 事务提交后才投递，与行可见性天然一致（唤醒后的快照必然读得到这一行）。跨进程到达面在 activity（§4.1）：worker 落的事件经 web 进程的 PG LISTEN 桥到达，web 进程自己的写路径另走进程内直推（零延迟，不等事务回声）；两条传输汇进同一个 emitter。
 
 ## 3. 契约与端点（`packages/contracts/src/agent-chat.ts`，重写）
 
@@ -109,7 +110,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 | `.../agent/[phase]/messages` | POST | 落 `user_message`（带 `origin` 来源标签）→ 入 `agent_chat` job → 回显事件视图 |
 | `.../agent/messages/[messageId]/answer` | POST | 校验最新未答 ask → 落 `answer`（唯一索引兜底）→ server 卡执行确定性动作 → 续投 job |
 | `.../agent/[phase]/stream?cursor=` | GET | 增量轮询（降级通道） |
-| `.../agent/[phase]/events?cursor=` | GET | SSE 主通道（机制不变：鉴权一次 / 300ms 忙拍 / signature 含 live / Last-Event-ID 续传 / 10min 收口 / 发消息叫醒） |
+| `.../agent/[phase]/events?cursor=` | GET | SSE 主通道（鉴权一次 / signature 含 live / Last-Event-ID 续传 / 10min 收口不变；**事件驱动 + 拍兜底**：每拍先登记后快照——封死「快照已读、监听未挂」的窗口，NOTIFY / 进程内叫醒是主唤醒；300ms 忙拍保留作流式节拍器（live 行走独立表不经 insertEvent，NOTIFY 叫不醒它），线程已知空闲兜底 5s、线程未建 2.5s） |
 | `.../agent/[phase]/stop` | POST | 协作取消（工具边界中止，`run_ended{stopped}` + note） |
 | `.../production` | GET | 工作区视图（节状态 + 产物计数 + 进度；数据自 `sections.run_*` 与产物表现算，与事件流不重复造态） |
 
@@ -118,7 +119,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 ### 4.1 目录与保留件（arch/02 模块表不变）
 
 - `server/models/channel.ts`：`TrendChatModel` + `stream-parse.ts` **迁入模型域**（保留件出生产域——它们只依赖模型配置与 env，是模型通道本体）。
-- `server/agent-chat/`：线程 / 事件写入与读取（repo）、live 覆盖层（live）、SSE 循环（service）、会话引擎（engine）、上下文压缩（context）、SSE 唤醒（activity）、方案期工具（tools-plan / tools-shared）、checkpointer（checkpoint）。
+- `server/agent-chat/`：线程 / 事件写入与读取（repo，写入即 pg_notify 广播）、live 覆盖层（live）、SSE 循环（service）、会话引擎（engine）、上下文压缩（context）、事件到达面（activity：进程内直推 + PG LISTEN 桥，emitter 与桥一起挂 globalThis 单例——Next HMR 重载模块不换 emitter，旧监听者不失聪；桥惰性启动、断线重连退避 1s 起封顶 30s）、双车道公共运行时（runtime：流事件 → 迭代缓冲 → 事件落库 + live 发布的机械，chat 与节级两个装配点共用）、方案期工具（tools-plan / tools-shared）、checkpointer（checkpoint）。
 - `server/production/`：节级 Agent（agent）、六产物工具（tools）、轮次执行器（runner）、工作区服务（service）、节运行态（repo）、并行节 live 合并（live-hub）、证据与复检辅助（evidence / issues / limits / mock-llm）。
 - 队列骨架（`pipeline/jobs`）、双车道认领、`FOR UPDATE SKIP LOCKED`、停滞看门狗全部不动。
 
@@ -144,7 +145,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 | `plan` | `get_plan` · `get_materials` · `draft_plan` · `revise_plan` · `apply_tweak` · `ask_question`（interruptOn）· `todo_write`（写 `plan`/`plan_item` 事件） |
 | `production` | `get_production_status` · `stop_production` · `resume_production` · `retry_section` · `ask_question`（interruptOn） |
 
-对话车道（`agent-chat` 引擎）与节级制作 Agent（`production/agent.ts`）是两个运行时：节级 Agent 的工具集在 `production/tools.ts`（六产物 write 工具 + 证据工具 + `todo_write` 自拟清单），不走本表。
+对话车道（`agent-chat` 引擎）与节级制作 Agent（`production/agent.ts`）是两个装配点——其下「流事件 → 迭代缓冲 → 事件落库 + live 发布」的机械共享 `agent-chat/runtime.ts`（取消语义、aiRunId 对账、工具元数据映射经钩子保留车道差异）。节级 Agent 的工具集在 `production/tools.ts`（六产物 write 工具 + 证据工具 + `todo_write` 自拟清单），不走本表。
 
 ### 4.4 工作流唯一性（不变）
 
@@ -169,7 +170,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 - `group-activities.ts`：活动行聚合纯模块（渲染层，fold 层不动）——`groupKey`（读取类跨工序名互聚 read 族 / 其余工具按标签归族 / 思考一族 / 在途独占）、`modelOfGroup`（族名 / 计数 / 合计耗时 / 失败计数）、配 `group-activities.test.ts`。
 - `tool-hints.ts`：定向静默心跳提示表（工序名 → 「完成后去哪」提示语，`hintOf` 未登记返回 null）+ live 静默签名（`liveSignature`），配 `tool-hints.test.ts`。
 - `AgentChat.tsx`：中栏容器 = 任务头（头像 + 「制作 Agent」，**无常驻状态徽章**——状态由流内元素表达）+ 消息流 + composer（发送/停止二合一、IME 保护、自动增高沿用）。收口块按 `run_ended` 渲染块尾收口语（`summary`：停止说明 / 失败原因人话），失败块再垫一行安抚「本轮已写入的产物已保留——可让 Agent 重试或继续」。确认卡键盘语义（ARIA radiogroup 漫游 + 方向键）沿用旧 QuestionCard 实现。
-- `ProductionStudio.tsx`：制作台 = 中栏 AgentChat + 右栏工作区。工作区（M1 只读版）：内容型六页签（大纲 / 正文 / 图示 / K线 / 案例 / 课件）+ 节选择器（**全部内容页签可见**——不钉住时默认跟随正在制作的节，钉住后各页签都看该节；大纲页签自带树行选节，不重复放）+ 顶部进度（x/y 节 · pct%）；页签数据源：大纲 = `resolveCourseOutline` 树、正文 = `sections.body` 经 DslRenderer、图示 = figures 三路、K线 = 案例股行情（既有 KlineChart）、课件 = WidgetHost；「写入中」徽标由 live 行工具目标推导（Agent 正在写哪节哪产物）。编辑能力（直改审计）M3 落地，此前页签内动作（图示替换 / 同步行情等直连入口）沿用既有端点。
+- `ProductionStudio.tsx`：制作台 = 中栏 AgentChat + 右栏工作区。工作区（M1 只读版）：内容型六页签（大纲 / 正文 / 图示 / K线 / 案例 / 课件）+ 节选择器（**全部内容页签可见**——不钉住时默认跟随正在制作的节，钉住后各页签都看该节；大纲页签自带树行选节，不重复放）+ 顶部进度（x/y 节 · pct%）；页签数据源：大纲 = `resolveCourseOutline` 树、正文 = `sections.body` 经 DslRenderer、图示 = figures 三路、K线 = 案例股行情（既有 KlineChart）、课件 = WidgetHost；「写入中」徽标由 live 行工具目标推导（Agent 正在写哪节哪产物）。**看板吃事件流**：轮次起止 / 留痕 / `write_*`·`submit_review` 工具行一到就重取工作区（`submit_review` 事件先于 `run_ended` 落库，完成呈现不等收口），固定轮询退为 60s 兜底，请求序号防乱序覆盖。编辑能力（直改审计）M3 落地，此前页签内动作（图示替换 / 同步行情等直连入口）沿用既有端点。
 - 方案期复用同一 AgentChat（PlanPanel 改接新流）；大纲生成页（OutlineStage）不挂对话 UI、不读线程——只看起草 job 四态：生成中（骨架 + 步骤进度）/ 任务失败（归因横幅 + 重新起草）/ 草案（卡片编辑 + 完成反馈行）/ 空态（选素材入口）；方案页右栏沿用 `PlanWorkspace`。
 - 长线程：默认渲染最近事件窗（120 条口径），更早按「展开更早」放开；`agent_events` 单拉上限 500。
 - 主题 / 课程主题色 / 面包屑 / 滚动跟随 / 面板拖拽分栏：全部沿用既有实现（§6 旧文），不随重建改动。
