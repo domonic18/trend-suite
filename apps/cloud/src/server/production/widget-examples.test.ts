@@ -44,7 +44,7 @@ test('引用门卫经工具层到达模型：坏样本在工具调用当场被�
     section: { course_id: 'c1', section_id: 'n1' } as never,
     jobId: 'j1',
   })
-  const tool = buildSectionTools(ctx).find((item) => item.name === 'write_widgets')
+  const tool = buildSectionTools(ctx, null).find((item) => item.name === 'write_widgets')
   assert.ok(tool)
   const bad = {
     widgets: [

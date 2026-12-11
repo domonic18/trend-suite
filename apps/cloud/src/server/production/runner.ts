@@ -133,6 +133,12 @@ async function runProductionSection(
       const fresh = await findSection(courseId, section.section_id)
       if (!fresh) return 'suspended'
       const outcome = await executeSection(fresh, jobId, { threadId, hub })
+      if (outcome === 'stopped') {
+        // 停止后马上继续（revokeCancel 已清请求）：被停节已回 pending，
+        // 同一个 job 接着重跑——不新建 job（活跃 job 唯一索引）。
+        if (!(await jobs.isCancelRequested(jobId))) continue
+        return 'stopped'
+      }
       if (outcome !== 'retryable') return outcome
     }
   } finally {

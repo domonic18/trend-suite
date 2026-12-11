@@ -517,7 +517,7 @@ test('注入红线：对话文本要求直接批准，模型无工具、方案�
   await cancelCourseJobs(courseId)
 })
 
-test('run 失败：run_ended{failed} + run_failed 留痕、任务按成功收口', { skip }, async () => {
+test('run 失败：run_ended{failed} 带收口语 + run_failed 留痕、任务按成功收口', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课四')
   // 脚本留空 → mock 返回 500 → 通道抛可重试 LlmError → 引擎落失败留痕
   await sendMessage(teacher, courseId, 'plan', { text: '再来一轮' })
@@ -529,6 +529,11 @@ test('run 失败：run_ended{failed} + run_failed 留痕、任务按成功收口
   assert.equal(failure.level, 'err')
   const ended = feed.events.find((event) => event.kind === 'run_ended')
   assert.ok(ended && ended.kind === 'run_ended' && ended.outcome === 'failed', '轮次按 failed 收口')
+  assert.match(String(ended.summary ?? ''), /本轮回复失败/, '失败人话原因由 run_ended.summary 承载（教师可见收口语）')
+  assert.ok(
+    !feed.events.some((event) => event.kind === 'assistant_message'),
+    '轮内失败已由 summary 承载，不再合成可见行',
+  )
   assert.equal(feed.alive, false)
 
   const job = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
@@ -739,6 +744,13 @@ test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 留痕
   const feed = await stream(teacher, courseId, 'plan', 0)
   const stopEvent = feed.events.find((event) => event.kind === 'note' && event.noteKind === 'chat_stopped')
   assert.ok(stopEvent && stopEvent.kind === 'note')
+  // note 不进对话流渲染：停止要有可见回执（合成的 assistant 说明行）。
+  assert.ok(
+    feed.events.some(
+      (event) => event.kind === 'assistant_message' && event.text.includes('停止了本轮回复'),
+    ),
+    '停止有可见回执行',
+  )
   assert.ok(
     feed.events.some((event) => event.kind === 'user_message'),
     '用户消息不丢',
@@ -805,7 +817,12 @@ test('空回复：教师输入同输入重试一次，仍空则留痕、不再�
 
   const feed = await stream(teacher, courseId, 'plan', 0)
   const kinds = feed.events.map((event) => (event.kind === 'note' ? event.noteKind : event.kind))
-  assert.ok(kinds.includes('empty_reply'), '空回复要留痕（事件）')
+  assert.ok(kinds.includes('empty_reply'), '空回复要留痕（审计事件）')
+  // 教师可见面：合成一行 assistant 说明挂在重试轮上（note 不进对话流渲染，
+  // 空轮块因这一行而渲染出来）。
+  const receipt = feed.events.filter((event) => event.kind === 'assistant_message').at(-1)
+  assert.ok(receipt && receipt.kind === 'assistant_message' && receipt.text.includes('没有产出回复'))
+  assert.ok(receipt?.runId, '合成行挂在重试轮的 runId 上')
   // 输入已被消费：待处理窗口里不再有那条教师输入。
   const pending = await pendingTeacherEvents(await threadIdOf(courseId))
   assert.deepEqual(pending, [])
@@ -907,7 +924,7 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
   const reader = frameReader(agentEventsStream(courseId, 'plan', 0, controller.signal))
 
   await reader.readFrame() // 首帧（把线程的历史带出来）
-  // 此后事件流进入空闲拍（2.5s）：发消息应立刻把它叫醒。
+  // 此后事件流进入空闲兜底拍（5s）：发消息的进程内叫醒应立刻把它叫起。
   const started = Date.now()
   await sendMessage(teacher, courseId, 'plan', { text: '第二条' })
   const frame = await reader.readFrame()
@@ -917,7 +934,7 @@ test('发消息立刻叫醒事件流：不等到空闲那一拍', { skip }, asyn
     events.some((event) => event.kind === 'user_message' && event.text === '第二条'),
     '叫醒后的帧要带上新消息',
   )
-  assert.ok(elapsed < 2_000, `叫醒太慢（${elapsed}ms）——空闲拍是 2500ms，等满就是「发完没反应」`)
+  assert.ok(elapsed < 2_000, `叫醒太慢（${elapsed}ms）——空闲兜底拍是 5s，等满就是「发完没反应」`)
 
   controller.abort()
   await reader.stop()

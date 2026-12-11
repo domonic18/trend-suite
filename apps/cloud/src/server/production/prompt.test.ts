@@ -53,6 +53,12 @@ test('节提示词写明四类控制语义的处置（REJECTED/FATAL/CANCELED/SK
   assert.ok(prompt.includes('SKIPPED'), '降级 → 不算失败')
 })
 
+test('节提示词要求动手前经 todo_write 自拟待办清单（不是固定模板）', () => {
+  const prompt = sectionPrompt(SECTION)
+  assert.ok(prompt.includes('todo_write'), '待办清单工具在提示词里')
+  assert.match(prompt, /自行推导/, '清单由模型推导，不是固定工序模板')
+})
+
 test('节提示词不复述产物字段工艺（形状在工具 schema，避免两处漂移）', () => {
   const prompt = sectionPrompt(SECTION)
   assert.ok(!prompt.includes('leftCount'), '图示模板参数不抄进散文')

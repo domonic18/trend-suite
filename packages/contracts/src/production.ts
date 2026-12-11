@@ -84,9 +84,10 @@ export type ProductionWorkspaceResponse = z.infer<typeof productionWorkspaceResp
 /**
  * 节级工具的教师口径工序名（唯一真相源）：tool_call 事件写入时解析进 label，
  * 失败文案归一时把工具名换成人话——内部工具名不进教师可见面。
- * 六产物工具 + 六个只读证据工具。
+ * 六产物工具 + 只读证据工具 + todo_write（节级 Agent 自拟待办清单）。
  */
 export const SECTION_TOOL_LABELS: Record<string, string> = {
+  todo_write: '更新待办清单',
   write_case_stocks: '选定案例股',
   write_figure_spec: '绘制图示',
   write_replay_widget: '生成回放课件',

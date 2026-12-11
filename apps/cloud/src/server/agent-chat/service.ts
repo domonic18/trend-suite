@@ -23,8 +23,6 @@ import { badRequest, conflict, notFound } from '@/server/lib/http'
 import { approvePlan, getPlanFor, rejectPlanInternal, savePlanInputInternal } from '@/server/content/plans/service'
 import * as plansRepo from '@/server/content/plans/repo'
 import {
-  approveSectionInternal,
-  redoSectionInternal,
   resumeProductionInternal,
   retryProductionSectionInternal,
 } from '@/server/production/service'
@@ -46,8 +44,9 @@ import {
   toEventView,
   type AgentEventRow,
 } from './repo'
-import { notifyCourseActivity, waitForCourseActivity } from './activity'
+import { armCourseActivity, notifyCourseActivity, type ActivityArm } from './activity'
 import { mergeLiveTurns, productionLiveKey, readLiveTurn } from './live'
+import { stoppedReceipt, STOPPED_SUMMARY } from './engine'
 
 /**
  * 会话服务（arch/08 §3）：sendMessage / answerQuestion / stream（SSE 与降级轮询）。
@@ -57,11 +56,15 @@ import { mergeLiveTurns, productionLiveKey, readLiveTurn } from './live'
  */
 
 /**
- * SSE 节奏：有在途内容时 300ms、空闲 2.5s；心跳 15s；单连接最长 10 分钟。
+ * SSE 节奏（arch/08 §3，事件驱动 + 拍兜底）：有在途内容时 300ms（流式节拍器
+ * ——live 行走独立表不经 insertEvent，NOTIFY 叫不醒它，忙拍必须保留）；线程
+ * 已知空闲 5s（NOTIFY/进程内叫醒是主唤醒，这一拍只是桥缺席时的兜底）；线程
+ * 未建 2.5s（线程解析拍）。心跳 15s；单连接最长 10 分钟。
  * 忙时也是 300ms（不是 1s）：进行中状态是在途轮次**头几秒**才出现（模型还没吐字），
  * 1s 的节奏会让「正在写」迟到一秒才上屏，流式感直接没了。
  */
 const ACTIVE_TICK_MS = 300
+const THREAD_IDLE_TICK_MS = 5_000
 const IDLE_TICK_MS = 2_500
 const HEARTBEAT_MS = 15_000
 const MAX_LIFETIME_MS = 10 * 60_000
@@ -280,12 +283,6 @@ async function runBoundAction(
       const sectionId = option.sectionId
       if (!sectionId) throw new Error('确认卡没有绑定要重试的节')
       await retryProductionSectionInternal(courseId, sectionId)
-    } else if (action === AGENT_BOUND_ACTION.approveSection) {
-      await approveSectionInternal(courseId, option.sectionId ?? '')
-    } else if (action === AGENT_BOUND_ACTION.redoSection) {
-      const sectionId = option.sectionId
-      if (!sectionId) throw new Error('确认卡没有绑定要重做的节')
-      await redoSectionInternal(courseId, sectionId)
     } else {
       await note(AGENT_NOTE_KIND.actionUnknown, `确认卡动作 ${String(action)} 未注册，已忽略。`, 'err')
     }
@@ -358,9 +355,9 @@ export async function assertChatReadable(actor: SessionUser, courseId: string): 
   await getCourseForUser(actor, courseId)
 }
 
-/** SSE 事件流（arch/08 §3）：忙时 300ms tick、空闲 2.5s，消息或元态变化才出帧；
- *  ~15s 心跳；10 分钟主动收口由客户端重连。发消息/回答会立刻叫醒本课程的回环。
- *  鉴权由调用方在建流前完成。 */
+/** SSE 事件流（arch/08 §3）：事件驱动（进程内叫醒 + LISTEN 桥）为主、拍兜底
+ *  （忙 300ms / 线程已知空闲 5s / 线程未建 2.5s），消息或元态变化才出帧；
+ *  ~15s 心跳；10 分钟主动收口由客户端重连。鉴权由调用方在建流前完成。 */
 export function agentEventsStream(
   courseId: string,
   /** 路径里的阶段只标识「哪个视图」；一课一线程后流按课程取，与阶段无关。 */
@@ -376,6 +373,7 @@ export function agentEventsStream(
       let lastSignature = ''
       let lastBeat = Date.now()
       let closed = false
+      let arm: ActivityArm | null = null
       const close = () => {
         if (closed) return
         closed = true
@@ -385,33 +383,51 @@ export function agentEventsStream(
           // 客户端已断开
         }
       }
-      signal.addEventListener('abort', close)
+      // 断开时撤销本拍登记：挂起的 wait 立即返回，循环不用等满一拍才退出。
+      signal.addEventListener('abort', () => {
+        arm?.cancel()
+        close()
+      })
       try {
         // 线程可能是后建的（先开页面、再发消息）：null 时每拍重解析一次。
         let threadId = (await findOpenThread(courseId))?.id ?? null
         while (!closed && !signal.aborted && Date.now() - startedAt < MAX_LIFETIME_MS) {
           if (!threadId) threadId = (await findOpenThread(courseId))?.id ?? null
-          const snap = await snapshotOf(threadId, cursor)
-          // live 与 alive 都必须进签名：进行中轮次只改 live，不改事件——
-          // 签名里没有它，流式正文就永远发不出去。
-          const signature = `${snap.cursor}|${snap.alive}|${snap.pendingAskId ?? ''}|${liveSignature(snap.live)}`
-          if (snap.events.length > 0) {
-            cursor = snap.cursor
-            lastSignature = signature
-            controller.enqueue(encoder.encode(`id: ${cursor}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`))
-            lastBeat = Date.now()
-          } else if (signature !== lastSignature) {
-            lastSignature = signature
-            controller.enqueue(encoder.encode(`id: ${cursor}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`))
-            lastBeat = Date.now()
-          } else if (Date.now() - lastBeat >= HEARTBEAT_MS) {
-            controller.enqueue(encoder.encode(': hb\n\n'))
-            lastBeat = Date.now()
+          // 先登记后快照：封死「快照已读、监听未挂」的窗口——两步之间到达的
+          // NOTIFY/进程内动静被闩锁，wait 挂上即返回补一拍。
+          const tick = armCourseActivity(courseId, threadId)
+          arm = tick
+          try {
+            const snap = await snapshotOf(threadId, cursor)
+            // live 与 alive 都必须进签名：进行中轮次只改 live，不改事件——
+            // 签名里没有它，流式正文就永远发不出去。
+            const signature = `${snap.cursor}|${snap.alive}|${snap.pendingAskId ?? ''}|${liveSignature(snap.live)}`
+            if (snap.events.length > 0) {
+              cursor = snap.cursor
+              lastSignature = signature
+              controller.enqueue(encoder.encode(`id: ${cursor}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`))
+              lastBeat = Date.now()
+            } else if (signature !== lastSignature) {
+              lastSignature = signature
+              controller.enqueue(encoder.encode(`id: ${cursor}\nevent: agent\ndata: ${JSON.stringify(snap)}\n\n`))
+              lastBeat = Date.now()
+            } else if (Date.now() - lastBeat >= HEARTBEAT_MS) {
+              controller.enqueue(encoder.encode(': hb\n\n'))
+              lastBeat = Date.now()
+            }
+            await tick.wait(
+              snap.live || snap.alive
+                ? ACTIVE_TICK_MS
+                : threadId
+                  ? THREAD_IDLE_TICK_MS
+                  : IDLE_TICK_MS,
+            )
+          } catch (err) {
+            tick.cancel()
+            throw err
+          } finally {
+            if (arm === tick) arm = null
           }
-          await waitForCourseActivity(
-            courseId,
-            snap.live || snap.alive ? ACTIVE_TICK_MS : IDLE_TICK_MS,
-          )
         }
       } catch {
         // 查库异常：直接收口，客户端会带游标重连
@@ -443,15 +459,16 @@ export async function stopAgentRun(
     return { stopped: true }
   }
   // 队列态：取消任务（requestCancel 只对 running 生效）并代为落 chat_stopped
-  // 留痕（引擎不会再跑）。
+  // 留痕 + 停止回执（note 不进对话流渲染，回执行让停止有可见反馈）。
   await cancelJob(job.id)
   await insertEvent(thread.id, AGENT_EVENT_KIND.note, {
     noteKind: AGENT_NOTE_KIND.chatStopped,
-    text: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
+    text: STOPPED_SUMMARY,
     level: 'info',
     sectionId: null,
     sectionTitle: null,
     retryable: false,
   }).catch(() => undefined)
+  await stoppedReceipt(thread.id)
   return { stopped: true }
 }

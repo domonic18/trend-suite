@@ -8,7 +8,7 @@ import {
 } from '@trend-suite/contracts'
 import { apiRequest } from '@/features/lib/http'
 
-/** 制作工作区（节行：状态 + 产物计数 + 节运行态 + 总体进度），生产活跃时 3 秒轮询。 */
+/** 制作工作区（节行：状态 + 产物计数 + 节运行态 + 总体进度），随对话流事件联动重取。 */
 export async function getProductionWorkspace(
   courseId: string,
 ): Promise<ProductionWorkspaceView> {

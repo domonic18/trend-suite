@@ -31,11 +31,13 @@ function hasFfmpeg(): boolean {
   }
 }
 
+/** 夹具幂等（-y）：多个用例先后取同一文件，ffmpeg 默认拒绝覆盖已存在的输出。 */
 function makeFixture(withAudio: boolean): Buffer {
   const path = join(mediaDir, withAudio ? 'with-audio.mp4' : 'no-audio.mp4')
   if (withAudio) {
     execFileSync('ffmpeg', [
       '-loglevel', 'error',
+      '-y',
       '-f', 'lavfi', '-i', 'color=c=blue:s=160x120:d=1',
       '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono',
       '-shortest', '-c:v', 'libx264', '-c:a', 'aac',
@@ -44,6 +46,7 @@ function makeFixture(withAudio: boolean): Buffer {
   } else {
     execFileSync('ffmpeg', [
       '-loglevel', 'error',
+      '-y',
       '-f', 'lavfi', '-i', 'color=c=blue:s=160x120:d=1',
       '-c:v', 'libx264', '-an',
       path,

@@ -5,7 +5,8 @@ import { answersOf, foldEvents, hasDialogue, type RunBlock } from './fold-events
 
 /**
  * 渲染前折叠（arch/08 v9）：transcript 单源——runId 归块、plan ⊕ plan_item
- * 推导勾选、live 并进未收口块、留痕折叠与特殊行升级，全在这里定形。
+ * 推导勾选、live 并进未收口块、note 审计不出项（只认小结卡/阶段分界两个
+ * 特例）、收口语（run_ended.summary）保块，全在这里定形。
  */
 
 let seq = 0
@@ -43,27 +44,28 @@ function live(partial: Partial<AgentLiveTurnView> = {}): AgentLiveTurnView {
   return { runId: runA, text: '', thinking: '', tools: [], updatedAt: '2026-12-06T10:00:00.000Z', ...partial }
 }
 
-test('production 轮次归块：run_started → plan → 活动行 → 叙述 → run_ended → 审阅卡', () => {
+test('production 轮次归块：run_started → 待办清单 → 活动行 → 叙述 → run_ended；停止接续卡平铺', () => {
   const items = foldEvents([
     user('开始制作'),
     ev('run_started', { runKind: 'production', sectionId: 'sec_1', sectionTitle: '趋势的定义' }, runA),
-    ev('plan', { title: '趋势的定义 · 制作清单', items: [{ id: 'item-1', label: '选定案例股' }, { id: 'item-2', label: '撰写正文' }] }, runA),
+    ev('plan', { title: null, items: [{ id: 'item-1', label: '选定案例股' }, { id: 'item-2', label: '撰写正文' }] }, runA),
     ev('plan_item', { itemId: 'item-1', state: 'done' }, runA),
     tool('c1', '选定案例股'),
     ev('assistant_message', { text: '本节完成。', sectionTitle: '趋势的定义' }, runA),
     ev('run_ended', { outcome: 'completed', summary: null }, runA),
-    ev('ask', { question: '审阅通过吗？', options: [{ label: '审阅通过', description: null }, { label: '重做本节', description: null }], source: 'server', sectionId: 'sec_1', sectionTitle: '趋势的定义' }, runA),
+    ev('ask', { question: '制作停在「趋势的定义」。接下来怎么处理？', options: [{ label: '继续制作', description: null }, { label: '先去调整内容', description: null }], source: 'server', sectionId: 'sec_1', sectionTitle: '趋势的定义' }),
   ])
 
-  assert.deepEqual(items.map((item) => item.kind), ['user', 'run'])
+  assert.deepEqual(items.map((item) => item.kind), ['user', 'run', 'ask'])
   const block = (items[1] as { block: RunBlock }).block
   assert.equal(block.sectionTitle, '趋势的定义')
   assert.equal(block.runKind, 'production')
   assert.equal(block.ended?.outcome ?? null, 'completed')
-  // 块内时间序：清单在前、审阅卡在 run_ended 之后仍在块内
-  assert.deepEqual(block.entries.map((entry) => entry.kind), ['plan', 'activity', 'assistant', 'ask'])
+  // 块内时间序：清单（模型 todo_write 自拟，title=null）在前
+  assert.deepEqual(block.entries.map((entry) => entry.kind), ['plan', 'activity', 'assistant'])
   const plan = block.entries[0]!
   assert.ok(plan.kind === 'plan')
+  assert.equal(plan.plan.title, null, '清单无引擎模板标题')
   assert.deepEqual(plan.plan.items.map((item) => item.state), ['done', 'pending'])
 })
 
@@ -128,31 +130,55 @@ test('live 没有可并的块时在流尾补进行中块；收口块不吞 live'
   assert.equal((closed[1] as { block: RunBlock }).block.liveText, '新的一轮')
 })
 
-test('收口且零内容的轮次块不渲染（空回复轮不留空壳）', () => {
+test('收口且零内容的轮次块不渲染（空回复轮不留空壳；审计 note 也不出项）', () => {
   const items = foldEvents([
     user('在吗'),
     ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
     ev('run_ended', { outcome: 'completed', summary: null }, runA),
     note('本轮模型没有产出回复，可以重发消息再试。', { level: 'err', noteKind: 'empty_reply' }),
   ])
-  assert.deepEqual(items.map((item) => item.kind), ['user', 'notes'])
+  assert.deepEqual(items.map((item) => item.kind), ['user'])
 })
 
-test('相邻留痕折叠成组；挂起可重试与收尾小结单独成行', () => {
+test('带收口语的零内容块仍渲染（run_ended.summary 是教师可见的停止/失败原因）', () => {
+  const items = foldEvents([
+    user('开始'),
+    ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+    ev('run_ended', { outcome: 'stopped', summary: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。' }, runA),
+  ])
+  assert.deepEqual(items.map((item) => item.kind), ['user', 'run'])
+  const block = (items[1] as { block: RunBlock }).block
+  assert.equal(block.entries.length, 0)
+  assert.equal(block.ended?.summary, '你停止了本轮回复；已发送的消息不会丢，可以重新发起。')
+})
+
+test('note 不进对话流：只认小结卡与阶段分界两个特例', () => {
   const items = foldEvents([
     note('已微调分节粒度'),
     note('方案已重新起草', { level: 'ok' }),
     note('「甲」连续 3 次未通过。已完成的部分已保留', { noteKind: 'section_suspended', level: 'err', retryable: true, sectionId: 's1', sectionTitle: '甲' }),
     note('本轮制作收尾：2/3 节完成，1 节挂起待人工。', { noteKind: 'production_completed', level: 'ok' }),
+    note('方案已批准并锁定为基准版。', { noteKind: 'plan_approved', level: 'ok' }),
   ])
-  assert.deepEqual(items.map((item) => item.kind), ['notes', 'note', 'summary'])
-  const group = items[0]!
-  assert.ok(group.kind === 'notes')
-  assert.equal(group.events.length, 2)
-  assert.equal(group.hasErr, false)
-  const retryable = items[1]!
-  assert.ok(retryable.kind === 'note')
-  assert.equal(retryable.event.retryable, true)
+  assert.deepEqual(items.map((item) => item.kind), ['summary', 'divider'])
+  const summary = items[0]!
+  assert.ok(summary.kind === 'summary')
+  assert.equal(summary.event.noteKind, 'production_completed')
+  const divider = items[1]!
+  assert.ok(divider.kind === 'divider')
+})
+
+test('轮内 note 不进块内容；收口语由 run_ended.summary 承载', () => {
+  const items = foldEvents([
+    ev('run_started', { runKind: 'plan', sectionId: null, sectionTitle: null }, runA),
+    ev('assistant_message', { text: '好的。', sectionTitle: null }, runA),
+    ev('note', { noteKind: 'chat_stopped', text: '教师停止了本轮', level: 'info', sectionId: null, sectionTitle: null, retryable: false }, runA),
+    ev('run_ended', { outcome: 'stopped', summary: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。' }, runA),
+  ])
+  assert.deepEqual(items.map((item) => item.kind), ['run'])
+  const block = (items[0] as { block: RunBlock }).block
+  assert.deepEqual(block.entries.map((entry) => entry.kind), ['assistant'])
+  assert.equal(block.ended?.summary, '你停止了本轮回复；已发送的消息不会丢，可以重新发起。')
 })
 
 test('plan_approved 前插阶段分界；user/assistant 散消息平铺', () => {
@@ -161,7 +187,28 @@ test('plan_approved 前插阶段分界；user/assistant 散消息平铺', () => 
     ev('assistant_message', { text: '好的。', sectionTitle: null }),
     note('方案已批准并锁定为基准版。', { noteKind: 'plan_approved', level: 'ok' }),
   ])
-  assert.deepEqual(items.map((item) => item.kind), ['user', 'assistant', 'divider', 'note'])
+  assert.deepEqual(items.map((item) => item.kind), ['user', 'assistant', 'divider'])
+})
+
+test('todo_write 不出活动行：清单卡（plan 条目）就是它的呈现，收口与 live 同口径', () => {
+  const items = foldEvents(
+    [
+      ev('run_started', { runKind: 'production', sectionId: 's', sectionTitle: '甲' }, runA),
+      ev('plan', { title: null, items: [{ id: 'i1', label: '选定案例股' }] }, runA),
+      tool('c1', '更新待办清单', { name: 'todo_write', argsSummary: '6 项' }),
+      tool('c2', '撰写正文', { name: 'write_section_draft', argsSummary: '2140 字' }),
+    ],
+    live({
+      tools: [
+        { callId: 'c3', name: 'todo_write', label: '更新待办清单', op: 'write', argsSummary: '6 项', status: 'running', durationMs: null, sectionTitle: null },
+        { callId: 'c4', name: 'write_x', label: '生成课件', op: 'write', argsSummary: null, status: 'running', durationMs: null, sectionTitle: null },
+      ],
+    }),
+  )
+  const block = (items[0] as { block: RunBlock }).block
+  assert.deepEqual(block.entries.map((entry) => entry.kind), ['plan', 'activity', 'activity'])
+  const rows = block.entries.filter((entry) => entry.kind === 'activity').map((entry) => (entry.kind === 'activity' ? entry.row : undefined))
+  assert.deepEqual(rows.map((row) => row?.callId), ['c2', 'c4'])
 })
 
 test('answersOf 回指锁卡；hasDialogue 识别对话', () => {

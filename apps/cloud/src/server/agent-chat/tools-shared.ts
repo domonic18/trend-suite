@@ -11,8 +11,12 @@ import { insertEvent, type AgentThreadRow } from './repo'
  * interruptOn 拦截后由引擎落事件）；todo_write → plan / plan_item 事件。
  */
 
-/** 轮次作用域：引擎每轮起跑时更新 runId，工具写事件时挂到当前轮（事件按 run_id 折叠成工作块）。 */
-export type TurnScope = { runId: string | null }
+/**
+ * 轮次作用域：引擎每轮起跑时更新 runId，工具写事件时挂到当前轮（事件按 run_id 折叠成工作块）。
+ * failureCarried 是引擎簿记：轮内失败已由 run_ended.summary 承载时置位，
+ * 外层 catch 据此决定要不要再合成可见行（工具不读它）。
+ */
+export type TurnScope = { runId: string | null; failureCarried?: boolean }
 
 /** 工具错误包装：把异常转成 `ERROR:…` 文本交还模型，不炸整轮。 */
 export type ToolGuard = (fn: () => Promise<string>) => Promise<string>

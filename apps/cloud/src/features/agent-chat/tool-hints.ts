@@ -32,6 +32,7 @@ export const HINTS: Record<string, string | null> = {
   继续制作: null,
   重试挂起节: null,
   // ---- 生产期节级六产物（SECTION_TOOL_LABELS）
+  更新待办清单: null,
   撰写正文: '正在撰写本节正文，完成后自动出现在右栏课件页签',
   绘制图示: '正在准备行情图示，画好后出现在右栏图示页签',
   选定案例股: '正在为本节挑选案例股，行情图会引用它们',

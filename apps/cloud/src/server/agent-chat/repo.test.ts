@@ -1,6 +1,7 @@
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import pg from 'pg'
 import { agentStreamResponse, agentLimits } from '@trend-suite/contracts'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
@@ -102,4 +103,26 @@ test('增量游标：listEventsFrom 按 seq 升序取 cursor 之后的事件', {
   const afterFirst = await listEventsFrom(threadId, Number(all[0]!.seq))
   assert.equal(afterFirst.length, 2)
   assert.equal(afterFirst[0]!.payload.text, '二')
+})
+
+test('写入即广播：insertEvent 同语句 pg_notify，payload=thread_id（LISTEN 钉死）', { skip }, async () => {
+  const threadId = await seedThread()
+  const listener = new pg.Client({ connectionString: url! })
+  await listener.connect()
+  try {
+    await listener.query('LISTEN agent_events')
+    const notified = new Promise<string | null>((resolve) =>
+      listener.once('notification', (msg) => resolve(msg.payload ?? null)),
+    )
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 3_000)
+    })
+    await insertEvent(threadId, 'user_message', { text: 'notify 钉死' })
+    const payload = await Promise.race([notified, timeout])
+    clearTimeout(timer)
+    assert.equal(payload, threadId, 'NOTIFY 要带 thread_id，且写入提交后到达')
+  } finally {
+    await listener.end().catch(() => undefined)
+  }
 })

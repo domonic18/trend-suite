@@ -69,11 +69,11 @@ function useSilentHint(live: AgentStream['live'], active: boolean): string | nul
  * （fold(events) ⊕ live 推导）+ composer（Enter 发送、IME 保护、发送/停止
  * 合一——停止入口只在输入框）。
  *
- * 事件按 runId 折成 Assistant 轮次块：块内 = 执行计划（TODO 勾选清单）+
+ * 事件按 runId 折成 Assistant 轮次块：块内 = 待办清单（TODO 勾选清单）+
  * 活动行（思考 / 工具统一可折叠）+ 中间叙述 + 确认卡；收口块的活动行常驻在
  * 流里（同类聚合「已… N 次」，主流 Agent 形态），在途块带「正在处理」转圈行。
- * 系统留痕相邻折叠；挂起节就地重试。数据层由调用方持有（useAgentStream）
- * ——右栏以 lastSeq 联动重取。
+ * note 是审计事件不进渲染；停止/失败的说明走 run_ended.summary 收口语。
+ * 数据层由调用方持有（useAgentStream）——右栏以 lastSeq 联动重取。
  */
 export function AgentChat({
   stream,
@@ -81,7 +81,6 @@ export function AgentChat({
   draftingLabel = null,
   emptyHint,
   emptyAction = null,
-  onRetryStep,
 }: {
   id?: string
   stream: AgentStream
@@ -91,11 +90,6 @@ export function AgentChat({
   emptyHint: string
   /** 空态主行动（如方案页首次打开的「选择素材，开始制作」）；null = 无。 */
   emptyAction?: { label: string; description?: string; onClick: () => void } | null
-  /**
-   * 挂起 / 失败节的「就地重试」入口：仍是**对话动作**——调用方把动作说给
-   * Agent（工作流唯一性），本组件不另起执行点。缺省时不渲染重试按钮。
-   */
-  onRetryStep?: (sectionId: string) => void
 }) {
   const { events, alive, pendingAskId, live, error, degraded, lastSeq, send, answer, stop } =
     stream
@@ -116,8 +110,8 @@ export function AgentChat({
   )
   const hiddenCount = events.length - visibleEvents.length
   const items = useMemo(() => foldEvents(visibleEvents, live), [visibleEvents, live])
-  // 线程里有没有「对话」（user/assistant/ask）——自动触发的生产只写系统
-  // 留痕，此时仍显示引导语，告诉教师可以吩咐 Agent（停止/继续/重试）。
+  // 线程里有没有「对话」（user/assistant/ask）——自动触发的生产只写工作过程
+  // 事件，此时仍显示引导语，告诉教师可以吩咐 Agent（停止/继续/重试）。
   const noDialogue = useMemo(() => !hasDialogue(events), [events])
   // 确认卡锁定与附言依据：answer 事件回指（全量事件算，不受渲染窗口影响）。
   const answeredBy = useMemo(() => answersOf(events), [events])
@@ -195,22 +189,6 @@ export function AgentChat({
     )
   }
 
-  const noteLine = (event: Extract<AgentEventView, { kind: 'note' }>) => (
-    <div className={`ev ${event.level}`}>
-      {event.text}
-      {event.retryable && event.sectionId && onRetryStep ? (
-        <button
-          type="button"
-          className={styles.noteRetry}
-          disabled={busy || sending}
-          onClick={() => onRetryStep(event.sectionId!)}
-        >
-          重试
-        </button>
-      ) : null}
-    </div>
-  )
-
   const assistantMeta = (event: AgentEventView, sectionTitle: string | null) => (
     <div className="m-meta">
       制作 Agent
@@ -260,8 +238,6 @@ export function AgentChat({
             pendingAskId={pendingAskId}
             answeringId={answeringId}
             onAnswer={choose}
-            onRetry={onRetryStep}
-            retryDisabled={busy || sending}
             hint={silentHint}
           />
         )
@@ -289,12 +265,6 @@ export function AgentChat({
         )
       case 'answer':
         return <AnswerLine key={item.event.id} event={item.event} />
-      case 'note':
-        return <div key={item.event.id}>{noteLine(item.event)}</div>
-      case 'notes':
-        return (
-          <NoteGroup key={`notes-${item.events[0]?.id ?? index}`} events={item.events} hasErr={item.hasErr} />
-        )
       case 'divider':
         return (
           <div key={`div-${item.eventId}`} className={styles.phaseDivider}>
@@ -464,7 +434,7 @@ type WorkSegment = {
   plan: Extract<RunEntry, { kind: 'plan' }> | null
   rows: ActivityRow[]
 }
-/** 块内非活动条目（叙述 / 确认卡 / 留痕）：按时间序散落在流里。 */
+/** 块内非活动条目（叙述 / 确认卡）：按时间序散落在流里。 */
 type LooseEntry = Exclude<RunEntry, { kind: 'plan' } | { kind: 'activity' }>
 type BlockSegment = WorkSegment | LooseEntry
 
@@ -496,8 +466,6 @@ function RunBlockView({
   pendingAskId,
   answeringId,
   onAnswer,
-  onRetry,
-  retryDisabled,
   hint,
 }: {
   block: RunBlock
@@ -505,8 +473,6 @@ function RunBlockView({
   pendingAskId: string | null
   answeringId: string | null
   onAnswer: (askId: string, optionIndex: number, note: string) => void
-  onRetry: ((sectionId: string) => void) | undefined
-  retryDisabled: boolean
   /** 静默 ≥2.5s 时的定向提示；null = 保持「正在处理」。 */
   hint: string | null
 }) {
@@ -518,8 +484,6 @@ function RunBlockView({
     pendingAskId,
     answeringId,
     onAnswer,
-    onRetry,
-    retryDisabled,
   }
   // 收口块（有活动内容）：计划行 + 聚合活动行**常驻**在流里（主流 Agent 形态：
   // 「已读取方案 ›」「已查阅课程资料 3 次 ›」），中间叙述折成「过程叙述 N 条」
@@ -545,9 +509,7 @@ function RunBlockView({
           <BlockMeta block={block} />
           <WorkedRows entries={worked} />
           {outside.map((entry, index) => renderEntry(entry, index, ctx))}
-          {block.ended?.outcome === 'failed' ? (
-            <div className={styles.settleLine}>本轮已写入的产物已保留——可让 Agent 重试或继续</div>
-          ) : null}
+          <SettleLine block={block} />
         </div>
       </div>
     )
@@ -582,8 +544,30 @@ function RunBlockView({
             <p className={`streaming ${styles.liveText}`}>{block.liveText}</p>
           </div>
         ) : null}
+        <SettleLine block={block} />
       </div>
     </div>
+  )
+}
+
+/**
+ * 收口块的收口语（run_ended.summary）：停止说明 / 失败的人话原因——note 不进
+ * 对话流渲染后，这是教师看见「为什么停了」的唯一行。失败轮另补一句安抚
+ * （产物已保留），节级事实（挂起原因与重试）由右栏工作区承载。
+ */
+function SettleLine({ block }: { block: RunBlock }) {
+  if (!block.ended) return null
+  return (
+    <>
+      {block.ended.summary ? (
+        <div className={`${styles.settleLine} ${block.ended.outcome === 'failed' ? styles.settleErr : ''}`}>
+          {block.ended.summary}
+        </div>
+      ) : null}
+      {block.ended.outcome === 'failed' ? (
+        <div className={styles.settleLine}>本轮已写入的产物已保留——可让 Agent 重试或继续</div>
+      ) : null}
+    </>
   )
 }
 
@@ -658,8 +642,6 @@ function renderEntry(
     pendingAskId: string | null
     answeringId: string | null
     onAnswer: (askId: string, optionIndex: number, note: string) => void
-    onRetry: ((sectionId: string) => void) | undefined
-    retryDisabled: boolean
   },
 ) {
   switch (entry.kind) {
@@ -695,22 +677,6 @@ function renderEntry(
       if (askInBlock) return null
       return <AnswerLine key={`ans-${entry.event.id}`} event={entry.event} />
     }
-    case 'note':
-      return (
-        <div key={`n-${entry.event.id}`} className={`ev ${entry.event.level}`}>
-          {entry.event.text}
-          {entry.event.retryable && entry.event.sectionId && ctx.onRetry ? (
-            <button
-              type="button"
-              className={styles.noteRetry}
-              disabled={ctx.retryDisabled}
-              onClick={() => ctx.onRetry!(entry.event.sectionId!)}
-            >
-              重试
-            </button>
-          ) : null}
-        </div>
-      )
     default:
       return null
   }
@@ -739,35 +705,6 @@ function SummaryCard({ event }: { event: Extract<AgentEventView, { kind: 'note' 
         <span>{event.text}</span>
       </div>
     </div>
-  )
-}
-
-function NoteGroup({
-  events,
-  hasErr,
-}: {
-  events: Extract<AgentEventView, { kind: 'note' }>[]
-  hasErr: boolean
-}) {
-  if (events.length === 1) {
-    const event = events[0]!
-    return <div className={`ev ${event.level}`}>{event.text}</div>
-  }
-  // 大组（重试循环可产生几十条）即使含失败也默认折叠——摘要行已标红，
-  // 展开是用户的选择；小组含失败仍默认展开（失败不静默）。
-  const openByDefault = hasErr && events.length <= 6
-  return (
-    <details className={`${styles.evGroup} ${hasErr ? styles.evGroupOpen : ''}`} open={openByDefault}>
-      <summary className={styles.evSummary}>
-        <span className={styles.evCount}>{events.length} 条系统留痕</span>
-        {hasErr ? <span className={styles.evErrTag}>含异常</span> : null}
-      </summary>
-      {events.map((event) => (
-        <div key={event.id} className={`ev ${event.level}`}>
-          {event.text}
-        </div>
-      ))}
-    </details>
   )
 }
 

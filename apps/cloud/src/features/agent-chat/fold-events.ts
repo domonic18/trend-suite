@@ -10,13 +10,15 @@ import {
  * 渲染前折叠（arch/08 v9 §6）：transcript 单源——界面 = fold(events) ⊕ live。
  *
  * 事件按 runId 归拢成 Assistant 轮次块（chat 每轮一块；production 每节一块）：
- * 块内 = 执行计划（plan ⊕ plan_item 推导勾选）+ 活动行（思考 / 工具统一形态，
+ * 块内 = 待办清单（plan ⊕ plan_item 推导勾选）+ 活动行（思考 / 工具统一形态，
  * 收口后**常驻**可折叠）+ 中间叙述 + 确认卡，严格时间序。live 覆盖层并进
  * **未收口**的同 runId 块（流式正文 / 思考 / 在途工具行），没有可并的块就在
- * 流尾补一个进行中块。已收口但零内容的块整块不渲染（空回复轮不留空壳）。
+ * 流尾补一个进行中块。已收口但零内容的块整块不渲染（空回复轮不留空壳）——
+ * 例外是带收口语的块（run_ended.summary：停止说明 / 失败人话原因）。
  *
- * 系统留痕（note）：相邻折叠成一组；节挂起 / 失败（可重试）单独成行挂
- * 就地重试，production_completed 升级成小结卡，plan_approved 前插阶段分界。
+ * note 是审计事件，**一律不进对话流渲染**（教师端需求 T21「对话流里只有对话与
+ * 工作过程」）：只认两个特例——production_completed 升级成小结卡、plan_approved
+ * 前插阶段分界。
  */
 
 /** 清单项（plan ⊕ plan_item 推导）：待办 / 进行中 / 完成 / 跳过。 */
@@ -50,7 +52,6 @@ export type RunEntry =
   | { kind: 'assistant'; event: EventOf<'assistant_message'> }
   | { kind: 'ask'; event: EventOf<'ask'> }
   | { kind: 'answer'; event: EventOf<'answer'> }
-  | { kind: 'note'; event: EventOf<'note'> }
 
 export type RunBlock = {
   runId: string
@@ -72,8 +73,6 @@ export type FoldItem =
   | { kind: 'assistant'; event: EventOf<'assistant_message'> }
   | { kind: 'ask'; event: EventOf<'ask'> }
   | { kind: 'answer'; event: EventOf<'answer'> }
-  | { kind: 'note'; event: EventOf<'note'> }
-  | { kind: 'notes'; events: EventOf<'note'>[]; hasErr: boolean }
   | { kind: 'divider'; label: string; eventId: string }
   | { kind: 'summary'; event: EventOf<'note'> }
 
@@ -83,13 +82,6 @@ export function foldEvents(
 ): FoldItem[] {
   const out: FoldItem[] = []
   const blocks = new Map<string, RunBlock>()
-  let noteBuffer: EventOf<'note'>[] = []
-
-  const flushNotes = () => {
-    if (noteBuffer.length === 0) return
-    out.push({ kind: 'notes', events: noteBuffer, hasErr: noteBuffer.some((n) => n.level === 'err') })
-    noteBuffer = []
-  }
 
   const blockOf = (event: AgentEventView): RunBlock => {
     const runId = event.runId!
@@ -106,7 +98,6 @@ export function foldEvents(
         liveActive: false,
       }
       blocks.set(runId, block)
-      flushNotes()
       out.push({ kind: 'run', block })
     }
     return block
@@ -150,7 +141,8 @@ export function foldEvents(
           block.entries.push({ kind: 'activity', row: rowOfThinking(event) })
           break
         case AGENT_EVENT_KIND.toolCall:
-          block.entries.push({ kind: 'activity', row: rowOfTool(event) })
+          // todo_write 的呈现就是清单卡（plan 条目 → PlanRow），工具行不重复出。
+          if (event.name !== 'todo_write') block.entries.push({ kind: 'activity', row: rowOfTool(event) })
           break
         case AGENT_EVENT_KIND.assistantMessage:
           block.entries.push({ kind: 'assistant', event })
@@ -161,54 +153,40 @@ export function foldEvents(
         case AGENT_EVENT_KIND.answer:
           block.entries.push({ kind: 'answer', event })
           break
-        case AGENT_EVENT_KIND.note:
-          block.entries.push({ kind: 'note', event })
-          break
+        // note（审计事件）不进对话流渲染：教师可见的停止/失败说明走
+        // run_ended.summary，由收口块尾的收口语承载。
         default:
           break
       }
       continue
     }
 
-    // 无 runId：教师消息 / 散叙述 / 服务端补发卡 / 系统留痕，按时间序平铺。
+    // 无 runId：教师消息 / 散叙述 / 服务端补发卡，按时间序平铺。
     switch (event.kind) {
       case AGENT_EVENT_KIND.userMessage:
-        flushNotes()
         out.push({ kind: 'user', event })
         break
       case AGENT_EVENT_KIND.assistantMessage:
-        flushNotes()
         out.push({ kind: 'assistant', event })
         break
       case AGENT_EVENT_KIND.ask:
-        flushNotes()
         out.push({ kind: 'ask', event })
         break
       case AGENT_EVENT_KIND.answer:
-        flushNotes()
         out.push({ kind: 'answer', event })
         break
       case AGENT_EVENT_KIND.note:
+        // note 只认两个特例（小结卡 / 阶段分界），其余一律不出项（审计在服务端）。
         if (event.noteKind === AGENT_NOTE_KIND.productionCompleted) {
-          flushNotes()
           out.push({ kind: 'summary', event })
         } else if (event.noteKind === AGENT_NOTE_KIND.planApproved) {
-          flushNotes()
           out.push({ kind: 'divider', label: '本轮制作开始', eventId: event.id })
-          out.push({ kind: 'note', event })
-        } else if (event.retryable) {
-          // 挂起 / 失败节：单独成行，就地重试入口直接可见，不折进组里。
-          flushNotes()
-          out.push({ kind: 'note', event })
-        } else {
-          noteBuffer.push(event)
         }
         break
       default:
         break
     }
   }
-  flushNotes()
 
   // live 并块：只并进未收口的同 runId 块；在途工具行按 callId 与事件行去重。
   if (live && (live.text.length > 0 || live.thinking.length > 0 || live.tools.length > 0)) {
@@ -258,7 +236,7 @@ export function foldEvents(
       if (entry.kind === 'activity' && entry.row.callId !== null) seen.add(entry.row.callId)
     }
     for (const tool of live.tools) {
-      if (seen.has(tool.callId)) continue
+      if (seen.has(tool.callId) || tool.name === 'todo_write') continue
       target.entries.push({
         kind: 'activity',
         row: {
@@ -279,9 +257,15 @@ export function foldEvents(
   }
 
   // 已收口且零内容的块整块撤掉：只剩一行「制作 Agent · 时间」的空壳
-  // （模型空回复轮）没有信息量。
+  // （模型空回复轮）没有信息量——带收口语（停止说明 / 失败原因）的块除外，
+  // 那一行正是教师要看的。
   return out.filter(
-    (item) => item.kind !== 'run' || item.block.liveActive || item.block.entries.length > 0 || !item.block.ended,
+    (item) =>
+      item.kind !== 'run' ||
+      item.block.liveActive ||
+      item.block.entries.length > 0 ||
+      !item.block.ended ||
+      item.block.ended.summary !== null,
   )
 }
 

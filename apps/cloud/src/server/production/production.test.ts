@@ -16,10 +16,8 @@ import { findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import {
-  approveSectionInternal,
   getProductionWorkspace,
   getProductionWorkspaceInternal,
-  redoSectionInternal,
   resumeProductionInternal,
   retryProductionSectionInternal,
   stopProductionInternal,
@@ -37,8 +35,9 @@ import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
  * ③ 三连拒挂起：进度保留、原因可见、他节不受影响、重试可恢复
  * ④ 两课并行互不阻塞；终态无部分产物（对外只认 sections.status=complete）
  * 另补：可重试错误按节自动重试（attempts 上限后挂起）、统一输出预算、
- * production_tasks 停写（九步状态机已拆除）、重试/重做/审阅的业务门禁。
- * 过程可见（v9 主流形态）：节轮 run_started→plan→活动行→run_ended 与审阅卡。
+ * production_tasks 停写（九步状态机已拆除）、重试的业务门禁。
+ * 过程可见（v9 主流形态）：节轮 run_started→待办清单（模型 todo_write 自拟）→
+ * 活动行→run_ended，节完成不问审阅（零审阅卡）。
  * 停止/继续（工具边界中止）在本文件后半。
  */
 
@@ -404,7 +403,7 @@ test('验收⑤ 终态无部分产物：跑完的课程无 pending 节、无 run
   assert.deepEqual(halfBaked, [], '存在没过评审却 complete 的部分产物节')
 })
 
-test('节动作门禁：重试只认挂起、重做只认完成、审阅只认完成——内部动作不经模型', { skip }, async () => {
+test('节动作门禁：重试只认挂起节——内部动作不经模型', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('门禁课')
   // 先消费 seedApprovedCourse 批准时入队的 job——本课还有制作任务在跑时，
   // 课程级互斥先挡（409 production_not_idle），不碰节状态。
@@ -416,35 +415,12 @@ test('节动作门禁：重试只认挂起、重做只认完成、审阅只认�
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(courseId)
 
-  const sectionId = sectionIds[0] ?? ''
-  // 节不在挂起态：重试 409。
+  // 节不在挂起态：重试 409（完成节没有「审阅/重做」动作——节做完不问审阅）。
   await assert.rejects(
-    () => retryProductionSectionInternal(courseId, sectionId),
+    () => retryProductionSectionInternal(courseId, sectionIds[0] ?? ''),
     (err: unknown) =>
       err instanceof HttpError && err.status === 409 && err.code === 'production_not_retryable',
   )
-
-  // 教师审阅通过：完成节可标记，留痕 ok 级。
-  await approveSectionInternal(courseId, sectionId)
-  const approved = await productionNotes(courseId, AGENT_NOTE_KIND.sectionApproved)
-  assert.equal(approved.length, 1)
-  assert.equal(approved[0]?.payload.level, 'ok')
-  assert.equal(approved[0]?.payload.sectionId, sectionId)
-
-  // 审阅卡「重做本节」：完成节翻回 pending 并重投 job。
-  await redoSectionInternal(courseId, sectionId)
-  const redone = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
-  assert.equal(redone?.status, 'pending', '重做把完成节翻回待产')
-  assert.equal(redone?.run_attempts, 0, '重做清零尝试计数')
-  // 翻回 pending 后不能再标记审阅通过（没有「审阅通过」可言）。
-  await assert.rejects(
-    () => approveSectionInternal(courseId, sectionId),
-    (err: unknown) =>
-      err instanceof HttpError && err.status === 409 && err.code === 'production_not_reviewable',
-  )
-  // 消费重做 job，别把队列留给后面的用例。
-  assert.equal(await runWorkerOnce(workerId()), true)
-  await assertCourseDone(courseId)
 })
 
 // ---------------------------------------------------------------- 停止制作（教师端需求 T21）
@@ -575,7 +551,7 @@ test('继续制作：worker 还在工具边界收尾时继续——撤销停止�
   await assertCourseDone(courseId)
 })
 
-test('过程入对话流（v9 主流形态）：节轮 run_started→清单→活动行→run_ended，审阅卡与 live 收口', { skip }, async () => {
+test('过程入对话流（v9 主流形态）：节轮 run_started→待办清单（模型自拟）→活动行→run_ended，全程零审阅卡', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('事件课')
   assert.equal(await runWorkerOnce(workerId()), true)
 
@@ -600,7 +576,8 @@ test('过程入对话流（v9 主流形态）：节轮 run_started→清单→�
   assert.match(String(started?.payload.text ?? ''), /每节一次/)
 
   // 每节一个显式轮次（arch/08 §4.2）：run_started{production, sectionId} 开、
-  // 制作清单（引擎托管）先于任何工具事件、run_ended 收口、服务端补发审阅卡。
+  // 待办清单（模型 todo_write 自拟，工具 func 内先落事件）先于任何工具事件、
+  // run_ended 收口——节做完不问审阅，没有服务端补发的确认卡。
   for (const sectionId of sectionIds) {
     const runStart = rows.find(
       (row) => row.kind === AGENT_EVENT_KIND.runStarted && row.payload.sectionId === sectionId,
@@ -611,22 +588,24 @@ test('过程入对话流（v9 主流形态）：节轮 run_started→清单→�
     const runRows = rows.filter((row) => row.run_id === runStart?.run_id)
 
     // 清单紧随 run_started，且先于任何工具事件。
-    assert.equal(runRows[1]?.kind, AGENT_EVENT_KIND.plan, '制作清单先于一切活动')
+    assert.equal(runRows[1]?.kind, AGENT_EVENT_KIND.plan, '待办清单先于一切活动')
     const firstTool = runRows.findIndex((row) => row.kind === AGENT_EVENT_KIND.toolCall)
-    assert.ok(firstTool > 1, '工具行在制作清单之后')
-    const plan = runRows[1]?.payload as { title: string; items: { id: string }[] }
-    assert.match(plan.title, /制作清单$/)
-    assert.equal(plan.items.length, 7, '七道固定工序')
+    assert.ok(firstTool > 1, '工具行在待办清单之后')
+    // 清单是模型推导形态：无引擎模板标题，条目是模型自拟的人话工序。
+    const plan = runRows[1]?.payload as { title: string | null; items: { id: string; label: string }[] }
+    assert.equal(plan.title, null, '清单不带引擎模板标题')
+    assert.equal(plan.items.length, 6, 'mock 模型按本节任务推导出六道工序')
+    assert.match(plan.items[0]?.label ?? '', /案例股/, '清单项是模型自拟的人话工序')
 
-    // 清单勾选由 plan ⊕ plan_item 推导：收口时七项全 done（或降级 skipped）。
+    // 清单勾选由 plan ⊕ plan_item 推导：收口时全 done（收尾 todo_write 全勾）。
     const flips = new Map<string, string>()
     for (const row of runRows.filter((r) => r.kind === AGENT_EVENT_KIND.planItem)) {
       flips.set(String(row.payload.itemId), String(row.payload.state))
     }
-    assert.equal(flips.size, 7, '每道工序都有勾选流转')
+    assert.equal(flips.size, plan.items.length, '每道工序都有勾选流转')
     assert.ok(
-      [...flips.values()].every((state) => state === 'done' || state === 'skipped'),
-      `收口清单全终态：${[...flips.values()].join(',')}`,
+      [...flips.values()].every((state) => state === 'done'),
+      `收口清单全勾：${[...flips.values()].join(',')}`,
     )
 
     // 活动行（统一可折叠形态）：tool_call 带人话 label / op / 模型调用账目。
@@ -656,16 +635,11 @@ test('过程入对话流（v9 主流形态）：节轮 run_started→清单→�
     const ended = runRows.filter((row) => row.kind === AGENT_EVENT_KIND.runEnded)
     assert.equal(ended.length, 1, '轮次恰好收口一次')
     assert.equal(ended[0]?.payload.outcome, 'completed')
-
-    // 审阅确认卡（服务端补发，归进节工作块；选项绑定确定性动作，不经模型）。
-    const ask = rows.find((row) => row.kind === AGENT_EVENT_KIND.ask && row.run_id === runStart?.run_id)
-    assert.ok(ask, '节完成补发审阅卡')
-    assert.equal(ask?.payload.source, 'server')
-    const options = ask?.payload.options as { label: string; action?: string; recommended?: boolean }[]
-    assert.equal(options[0]?.action, AGENT_BOUND_ACTION.approveSection, '「审阅通过」绑定确定性动作')
-    assert.equal(options[0]?.recommended, true, '「审阅通过」标推荐位')
-    assert.equal(options[1]?.action, AGENT_BOUND_ACTION.redoSection, '「重做本节」绑定确定性动作')
   }
+
+  // 节完成不问审阅：全程零确认卡（做完直接进下一节，没有服务端补发的审阅提问）。
+  const asks = rows.filter((row) => row.kind === AGENT_EVENT_KIND.ask)
+  assert.equal(asks.length, 0, '不逐节问「审阅通过」')
 
   // live 行用后即清：轮次结束后生产行（`${threadId}#production`）不存在。
   const liveRows = await query<{ thread_id: string }>(

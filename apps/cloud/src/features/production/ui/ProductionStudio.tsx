@@ -1,7 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AGENT_EVENT_KIND,
   type CourseThemeId,
   type ProductionWorkspaceView,
   type SectionContentView,
@@ -18,6 +19,15 @@ import { getProductionWorkspace, syncSectionQuotes } from '../api'
 import { getSectionContent, getSectionQuotes } from '@/features/courseware/api'
 import { ProductionWorkspace } from './ProductionWorkspace'
 import { retrySectionMessage } from './productionActions'
+
+/** 看板联动的触发事件：轮次起止与留痕（挂起/恢复等节状态变化都随它们落库）。 */
+const BOARD_EVENT_KINDS = new Set<string>([
+  AGENT_EVENT_KIND.runStarted,
+  AGENT_EVENT_KIND.runEnded,
+  AGENT_EVENT_KIND.note,
+])
+/** 工具行里只认产物写入与评审：产物计数及时刷新，检索类工具不惊动看板。 */
+const BOARD_TOOL_PATTERN = /^(write_|submit_review)/
 
 /**
  * 课件制作台（arch/08 chat-center，教师端需求 T21）：与方案页同一形态——
@@ -48,11 +58,17 @@ export function ProductionStudio({
   const [theme, setTheme] = useState<CourseThemeId>('classic')
   const stream = useAgentStream(courseId, 'production')
 
+  // 请求序号防乱序覆盖：事件触发的重取与兜底拍可能并发，晚到的旧响应作废。
+  const requestSeq = useRef(0)
   const refreshWorkspace = useCallback(async () => {
+    const seq = ++requestSeq.current
     try {
-      setWorkspace(await getProductionWorkspace(courseId))
+      const next = await getProductionWorkspace(courseId)
+      if (seq !== requestSeq.current) return
+      setWorkspace(next)
       setError(null)
     } catch (err) {
+      if (seq !== requestSeq.current) return
       setError(err instanceof ApiError ? err.message : '制作台加载失败')
     }
   }, [courseId])
@@ -60,6 +76,26 @@ export function ProductionStudio({
   useEffect(() => {
     void refreshWorkspace()
   }, [refreshWorkspace])
+
+  /**
+   * 看板吃事件流（arch/08 §6）：轮次起止 / 留痕 / write_*·submit_review 工具行
+   * 一到就重取——submit_review 事件先于 run_ended 落库，看板翻 100% 不等收口。
+   */
+  const boardSeq = useMemo(
+    () =>
+      stream.events.reduce((max, event) => {
+        const relevant =
+          BOARD_EVENT_KINDS.has(event.kind) ||
+          (event.kind === 'tool_call' && BOARD_TOOL_PATTERN.test(event.name))
+        return relevant ? Math.max(max, event.seq) : max
+      }, 0),
+    [stream.events],
+  )
+  useEffect(() => {
+    if (boardSeq > 0) void refreshWorkspace()
+  }, [boardSeq, refreshWorkspace])
+  // 固定快拍退为兜底：事件流是看板刷新的主通道，60s 只兜事件丢帧的场景。
+  usePolling(refreshWorkspace, POLL_MS.idle)
 
   useEffect(() => {
     void listAssets(courseId)
@@ -71,8 +107,6 @@ export function ProductionStudio({
   /** 节在跑或对话流有活性（服务端算的事件新鲜度）都算制作在途。 */
   const inFlight =
     sections.some((section) => section.runStatus === 'running') || stream.alive
-
-  usePolling(refreshWorkspace, POLL_MS.active)
 
   /** 当前展示的节：默认跟随正在跑的那节，教师点选后钉住。 */
   const currentId = useMemo(() => {
@@ -167,7 +201,6 @@ export function ProductionStudio({
           // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
           draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
           emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
-          onRetryStep={retry}
         />
       }
       rail={

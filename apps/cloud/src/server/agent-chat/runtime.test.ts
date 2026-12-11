@@ -1,0 +1,279 @@
+import { before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { createAccount } from '@/server/accounts/service'
+import { createCourse } from '@/server/content/service'
+import { ensureCourseThread, listEventsFrom } from './repo'
+import {
+  consumeAgentStream,
+  createIterationFlusher,
+  freshBuffer,
+  type AnyAgent,
+  type IterationBuffer,
+  type RuntimeLiveSink,
+} from './runtime'
+
+/**
+ * 双车道公共运行时单测：迭代缓冲/落库序/produced/catch-flush 的机械语义
+ * 在这里钉死——chat 与节级车道的行为回归另由 service/production 测试覆盖。
+ */
+
+const url = testDatabaseUrl()
+if (url) process.env.DATABASE_URL = url
+const skip = url ? false : '未配置 TEST_DATABASE_URL'
+process.env.CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString('base64url')
+
+// ---------------------------------------------------------------- 假件
+
+type FakeEvent = Record<string, unknown>
+
+/** 脚本化假 agent：依序吐事件；explodeAfter = 已吐 N 条后抛错（模拟流中途崩）。 */
+function fakeAgent(events: FakeEvent[], explodeAfter?: number): AnyAgent {
+  return {
+    async *streamEvents() {
+      let count = 0
+      for (const ev of events) {
+        yield ev
+        count += 1
+        if (explodeAfter !== undefined && count >= explodeAfter) throw new Error('stream_boom')
+      }
+    },
+    async getState() {
+      return {}
+    },
+    async invoke() {
+      return {}
+    },
+  } as unknown as AnyAgent
+}
+
+const chunkOf = (content: string, reasoning?: string): FakeEvent => ({
+  event: 'on_chat_model_stream',
+  data: { chunk: { content, additional_kwargs: reasoning ? { reasoning_content: reasoning } : {} } },
+})
+const toolStart = (callId: string, name: string): FakeEvent => ({
+  event: 'on_tool_start',
+  run_id: callId,
+  name,
+  data: { input: { product: { markdown: 'x'.repeat(10) } } },
+})
+const toolEnd = (callId: string, output: unknown): FakeEvent => ({
+  event: 'on_tool_end',
+  run_id: callId,
+  data: { output },
+})
+
+function fakeLive() {
+  const calls: string[] = []
+  const live: RuntimeLiveSink = {
+    addText: (t) => void calls.push(`text:${t}`),
+    addThinking: (t) => void calls.push(`think:${t}`),
+    startTool: (id) => void calls.push(`start:${id}`),
+    endTool: (id, status) => void calls.push(`end:${id}:${status}`),
+    tick: async () => undefined,
+  }
+  return { live, calls }
+}
+
+const labelOf = (name: string) => `标签:${name}`
+const opOf = () => 'write' as const
+const argsSummaryOf = () => '{…}'
+const toolResultOf = (output: unknown) => ({ ok: true, summary: String(output) })
+
+function collector() {
+  const buffers: IterationBuffer[] = []
+  return { buffers, flush: async (b: IterationBuffer) => void buffers.push(b) }
+}
+
+// ---------------------------------------------------------------- consumeAgentStream（纯内存）
+
+test('迭代边界 flush 与产出同序：思考→正文→工具行，live 同步发布', async () => {
+  const { buffers, flush } = collector()
+  const { live, calls } = fakeLive()
+  const { produced } = await consumeAgentStream({
+    agent: fakeAgent([
+      { event: 'on_chat_model_start' },
+      chunkOf('', '先想想'),
+      chunkOf('你好', ''),
+      toolStart('c1', 'write_section_draft'),
+      toolEnd('c1', '正文 10 字已落库'),
+      { event: 'on_chat_model_start' },
+      chunkOf('收尾', ''),
+    ]),
+    input: {},
+    config: {},
+    flush,
+    live,
+    argsSummaryOf,
+    toolResultOf,
+    labelOf,
+    opOf,
+  })
+  assert.equal(produced, true)
+  // flush 在每个迭代边界被调一次（首个边界冲的是空缓冲）+ 循环后终 flush。
+  assert.equal(buffers.length, 3)
+  assert.equal(buffers[0]!.text + buffers[0]!.thinking, '', '首边界 flush 的是空缓冲')
+  assert.equal(buffers[0]!.tools.length, 0)
+  assert.equal(buffers[1]!.thinking, '先想想')
+  assert.equal(buffers[1]!.text, '你好')
+  assert.equal(buffers[1]!.tools.length, 1)
+  assert.equal(buffers[1]!.tools[0]!.status, 'ok')
+  assert.equal(buffers[1]!.tools[0]!.resultSummary, '正文 10 字已落库')
+  assert.equal(buffers[2]!.text, '收尾')
+  assert.ok(calls.includes('think:先想想') && calls.includes('text:你好'))
+  assert.ok(calls.includes('start:c1') && calls.includes('end:c1:ok'))
+})
+
+test('produced 三来源：正文/思考/工具调用各自算产出，空流不算', async () => {
+  const run = async (events: FakeEvent[]) =>
+    consumeAgentStream({
+      agent: fakeAgent(events),
+      input: {},
+      config: {},
+      flush: async () => undefined,
+      live: null,
+      argsSummaryOf,
+      toolResultOf,
+      labelOf,
+      opOf,
+    })
+  assert.equal((await run([{ event: 'on_chat_model_start' }])).produced, false)
+  assert.equal((await run([chunkOf('字', '')])).produced, true)
+  assert.equal((await run([chunkOf('', '思')])).produced, true)
+  assert.equal((await run([toolStart('c9', 'todo_write')])).produced, true)
+})
+
+test('流中途崩：已产出部分 best-effort flush，原错误原样上抛', async () => {
+  const { buffers, flush } = collector()
+  await assert.rejects(
+    consumeAgentStream({
+      agent: fakeAgent([{ event: 'on_chat_model_start' }, chunkOf('写了一半', '')], 2),
+      input: {},
+      config: {},
+      flush,
+      live: null,
+      argsSummaryOf,
+      toolResultOf,
+      labelOf,
+      opOf,
+    }),
+    /stream_boom/,
+  )
+  assert.equal(buffers.length, 2, '边界 flush 一次 + catch 兜底 flush 一次')
+  assert.equal(buffers[1]!.text, '写了一半', '崩溃前已产出的正文不丢')
+})
+
+test('未登记 callId 的 tool_end 跳过，不炸不落行', async () => {
+  const { buffers, flush } = collector()
+  await consumeAgentStream({
+    agent: fakeAgent([toolEnd('ghost', '无主结果'), chunkOf('正文', '')]),
+    input: {},
+    config: {},
+    flush,
+    live: null,
+    argsSummaryOf,
+    toolResultOf,
+    labelOf,
+    opOf,
+  })
+  assert.equal(buffers[0]!.tools.length, 0)
+  assert.equal(buffers[0]!.text, '正文')
+})
+
+test('onIterationStart 只在迭代边界触发（chat 车道停止检查的挂点）', async () => {
+  let hits = 0
+  await consumeAgentStream({
+    agent: fakeAgent([{ event: 'on_chat_model_start' }, chunkOf('字', ''), { event: 'on_chat_model_start' }]),
+    input: {},
+    config: {},
+    flush: async () => undefined,
+    live: null,
+    argsSummaryOf,
+    toolResultOf,
+    onIterationStart: async () => void (hits += 1),
+    labelOf,
+    opOf,
+  })
+  assert.equal(hits, 2)
+})
+
+// ---------------------------------------------------------------- createIterationFlusher（DB：真落库）
+
+let threadId = ''
+before(async () => {
+  if (!url) return
+  await resetTestDatabase()
+  const teacher = await createAccount({
+    username: `laoshi-rt-${randomBytes(4).toString('hex')}`,
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '运行时单测课')
+  const thread = await ensureCourseThread(course.id, 'plan')
+  threadId = thread!.id
+})
+
+test('flusher 落库序：思考→正文→工具行，字段按车道映射', { skip }, async () => {
+  const flush = createIterationFlusher({
+    threadId,
+    runId: 'agentRun_rt1',
+    sectionTitle: null,
+    takeAiRunId: async () => null,
+    labelOf,
+    opOf,
+  })
+  const buffer = freshBuffer()
+  buffer.thinking = '想一想'
+  buffer.thinkingStart = 100
+  buffer.thinkingEnd = 350
+  buffer.text = '答复'
+  buffer.tools.push({ callId: 'c1', name: 'write_section_draft', argsSummary: '{…}', status: 'ok', latencyMs: 42, resultSummary: '已落库' })
+  await flush(buffer)
+  const events = await listEventsFrom(threadId, 0)
+  assert.deepEqual(
+    events.map((e) => e.kind),
+    ['thinking', 'assistant_message', 'tool_call'],
+  )
+  const tool = events[2]!.payload as Record<string, unknown>
+  assert.equal(tool.label, '标签:write_section_draft')
+  assert.equal(tool.op, 'write')
+  assert.equal(tool.ok, true)
+  assert.equal(tool.durationMs, 42)
+  assert.equal((events[0]!.payload as { durationMs?: number }).durationMs, 250)
+})
+
+test('running 工具不落库：只落已收口的工具行', { skip }, async () => {
+  const flush = createIterationFlusher({
+    threadId,
+    runId: 'agentRun_rt2',
+    sectionTitle: null,
+    takeAiRunId: async () => null,
+    labelOf,
+    opOf,
+  })
+  const buffer = freshBuffer()
+  buffer.tools.push(
+    { callId: 'c-running', name: 'todo_write', argsSummary: '', status: 'running', latencyMs: null, resultSummary: null },
+    { callId: 'c-ok', name: 'todo_write', argsSummary: '', status: 'ok', latencyMs: 5, resultSummary: '好' },
+  )
+  await flush(buffer)
+  const events = await listEventsFrom(threadId, 0)
+  const toolCalls = events.filter((e) => e.kind === 'tool_call' && e.run_id === 'agentRun_rt2')
+  assert.equal(toolCalls.length, 1)
+  assert.equal((toolCalls[0]!.payload as { callId?: string }).callId, 'c-ok')
+})
+
+test('锚可空：无线程/轮次时跳过落库，不炸', { skip }, async () => {
+  const flush = createIterationFlusher({
+    threadId: null,
+    runId: null,
+    sectionTitle: null,
+    takeAiRunId: async () => null,
+    labelOf,
+    opOf,
+  })
+  const buffer = freshBuffer()
+  buffer.text = '无处可落'
+  await flush(buffer)
+})
