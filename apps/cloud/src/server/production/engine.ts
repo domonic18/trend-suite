@@ -1,6 +1,5 @@
 import 'server-only'
 import {
-  AGENT_BOUND_ACTION,
   AGENT_EVENT_KIND,
   AGENT_NOTE_KIND,
   friendlyModelError,
@@ -21,18 +20,18 @@ import {
   suspendSectionRun,
   type SectionRow,
 } from './repo'
-import { SectionPlanTracker } from './section-plan'
 import { SectionRunContext } from './tools'
 import type { SectionLiveHub } from './live-hub'
 
 /**
  * 节执行（arch/05 §6 + arch/08 §4.2）：一节一次 agent 运行跑完全部产物，在对话流
- * 里是一个显式轮次——run_started{production, sectionId} 开、run_ended 收口，
- * 引擎托管的制作清单（plan 事件）先于任何工具事件。失败分级（arch/05 §7 节级化）：
+ * 里是一个显式轮次——run_started{production, sectionId} 开、run_ended 收口；
+ * 待办清单由模型动手前经 todo_write 自拟（plan 事件先于产物工具事件），不是
+ * 引擎托管的固定工序模板。失败分级（arch/05 §7 节级化）：
  * 工具三连拒的 FATAL 与预算触线 → 挂起；其余（模型超时/网络/评审未放行）→ 回
  * pending 由同 job 立即重试（attempts 上限 MAX_SECTION_ATTEMPTS，重试续跑同一
  * checkpointer 对话）；停止请求以工具边界生效——模型收到 CANCELED 结束后，这里
- * 再核一次取消即返回 stopped。
+ * 再核一次取消即返回 stopped。节完成不问审阅——做完直接认领下一节（arch/08 §1）。
  */
 
 export type SectionOutcome = 'completed' | 'suspended' | 'stopped' | 'retryable'
@@ -61,10 +60,7 @@ export async function executeSection(
       { runId },
     ).catch(() => undefined)
   }
-  // 制作清单（引擎托管，不经模型）：plan 事件必须先于任何工具事件。
-  const plan = threadId && runId ? new SectionPlanTracker(threadId, runId, section.title) : null
-  await plan?.seed(section)
-  const ctx = new SectionRunContext({ section, jobId, ...(plan ? { plan } : {}) })
+  const ctx = new SectionRunContext({ section, jobId })
   let failure: string | null = null
   /** 教师事件口径（模型侧精确原因进 last_error，事件用人话）。 */
   let failureHuman: string | null = null
@@ -95,7 +91,9 @@ export async function executeSection(
     failureHuman = friendlyModelError(failure)
   }
   // 停止请求优先于一切失败分级：模型已被工具边界拉停，本节按已停处理。
-  if (await ctx.cancelled()) {
+  // cancelSeen 锁存兜住「停止后马上继续」的窗口——revokeCancel 清了请求，
+  // 但这一轮确实是被停的，不能误判成评审未放行。
+  if (ctx.cancelSeen || (await ctx.cancelled())) {
     await stopSectionRun(courseId, sectionId)
     await closeRun(threadId, runId, 'stopped', null)
     return 'stopped'
@@ -116,11 +114,11 @@ export async function executeSection(
     const final = await findSection(courseId, sectionId)
     if (final?.status === 'complete') {
       await closeRun(threadId, runId, 'completed', null)
-      await maybePostSectionReview(threadId, runId, section)
       return 'completed'
     }
+    // 模型口径（喂重试提示词，带工具名）与教师口径（run_ended/留痕，人话）分开。
     failure = 'agent 运行结束但评审未放行——请检查产物齐备后重新调用 submit_review'
-    failureHuman = failure
+    failureHuman = '模型提前结束了本节，产物未全部就绪'
   }
   // 可重试失败（模型超时/网络/评审未放行）：回 pending 同 job 立即重跑，
   // checkpointer 续跑同一段对话；超上限挂起。
@@ -160,46 +158,7 @@ async function closeRun(
   )
 }
 
-/**
- * 可审阅时服务端补发审阅确认卡（arch/08 §4.2）：选项绑定确定性动作——审阅通过 /
- * 重做本节由答案处理器直接执行，不经模型（红线）。
- */
-async function maybePostSectionReview(
-  threadId: string | null,
-  runId: string | null,
-  section: SectionRow,
-): Promise<void> {
-  if (!threadId || !runId) return
-  await insertEvent(
-    threadId,
-    AGENT_EVENT_KIND.ask,
-    {
-      question: `「${section.title}」的全部产物已完成并通过自检，审阅通过吗？`,
-      options: [
-        {
-          label: '审阅通过',
-          description: '确认本节产物，这一节就此完成',
-          recommended: true,
-          action: AGENT_BOUND_ACTION.approveSection,
-          sectionId: section.section_id,
-        },
-        {
-          label: '重做本节',
-          description: '整节重跑，已落库的产物会被覆盖更新',
-          action: AGENT_BOUND_ACTION.redoSection,
-          sectionId: section.section_id,
-        },
-        { label: '稍后再看', description: '先到右栏预览产物，稍后再定' },
-      ],
-      source: 'server',
-      sectionId: section.section_id,
-      sectionTitle: section.title,
-    },
-    { runId },
-  ).catch(() => undefined)
-}
-
-/** 节级事实行（挂起/失败）入对话流：带 sectionId/sectionTitle，前端挂每节重试入口。 */
+/** 节级事实行（挂起/失败）审计留痕：note 不进对话流渲染，测试与排障靠它断言。 */
 async function recordSectionEvent(
   section: SectionRow,
   noteKind: AgentNoteKind,

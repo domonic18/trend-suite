@@ -4,6 +4,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ['@trend-suite/contracts', '@trend-suite/dsl'],
+  // langsmith 对 'ws' 是可选依赖（import("ws") 运行时 catch 兜底），但 Turbopack
+  // dev 会把可选动态导入当硬解析——冷启动编译 agent 路由直接 500。externalize 后
+  // 交回 Node 运行时解析，缺 ws 走它自己的 null 兜底（不用 langsmith sandbox）。
+  serverExternalPackages: ['langsmith'],
   // shadcn 组件从 'radix-ui' 聚合桶（35 个原语）整桶导入；Next 默认的按需导入
   // 优化只含 lucide-react，不含 radix-ui——不加这条，dev 每个页面每次编译都要
   // 处理整桶（本地切页慢的主因之一）。

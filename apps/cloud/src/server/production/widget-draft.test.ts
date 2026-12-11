@@ -34,7 +34,7 @@ const SECTION: SectionRow = {
 
 function widgetTool(name: 'write_widgets' | 'write_replay_widget') {
   const ctx = new SectionRunContext({ section: SECTION, jobId: 'job_test' })
-  const tool = buildSectionTools(ctx).find((item) => item.name === name)
+  const tool = buildSectionTools(ctx, null).find((item) => item.name === name)
   assert.ok(tool, `${name} 在节工具集里`)
   return tool!
 }

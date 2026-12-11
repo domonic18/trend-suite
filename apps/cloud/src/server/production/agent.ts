@@ -23,9 +23,10 @@ import type { SectionRow } from './repo'
 import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
- * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 deepagents 运行，六个
- * write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给建议顺序
- * 与全局工艺规矩；各产物自己的 DSL/断言细则下沉到对应工具 description）。
+ * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 deepagents 运行，todo_write
+ * 自拟待办清单 + 六个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序
+ * （系统提示词只给推导要求与工序参考；各产物自己的 DSL/断言细则下沉到对应工具
+ * description）。
  * thread_id = courseId/sectionId/section：崩溃与节级重试由 PG checkpointer 续跑
  * 同一段对话（模型记得写过什么、被拒过什么）；权威状态仍在 sections.run_*。
  *
@@ -38,7 +39,7 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 // ---------------------------------------------------------------- 系统提示词（单提示词承载全局规矩）
 
 /**
- * 节系统提示词：节上下文 + 建议工作顺序 + 全局规矩。
+ * 节系统提示词：节上下文 + 待办清单推导 + 工序参考 + 全局规矩。
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示三路）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
@@ -48,7 +49,9 @@ export function sectionPrompt(section: SectionRow, lastError?: string): string {
     '你是课程生产的节级制作 Agent：本次运行要完成本节全部产物并通过评审。',
     head,
     '',
-    '建议工作顺序（查证后可自行微调，但评审必须最后）：',
+    '先制定待办清单：动手前第一个动作调用 todo_write，把完成本节要做的事写成待办——清单由你根据本节主题与素材情况自行推导，不是固定模板（行情源不可用就不列回放相关工序；需要补证据就列查证项）。正在做的那条标 doing；每做完一件记得推进清单；全部做完后再调用一次 todo_write 把全部标 done。',
+    '',
+    '工序参考（通常顺序如下，可按本节情况微调，但评审必须最后）：',
     '1. write_case_stocks 案例股——先落库，行情同步读回是服务端自动做的，之后行情类证据工具才可用；',
     '2. write_figure_spec 教学图示——动笔前先 search_source_units 查证据单元；',
     '3. write_replay_widget 逐根回放课件——先 list_case_stocks / list_trading_days；行情源不可用会返回 SKIPPED，此时正文不要写 :::replay；',
@@ -67,7 +70,7 @@ export function sectionPrompt(section: SectionRow, lastError?: string): string {
     ...(lastError
       ? [
           '',
-          '注意：上一轮运行未完成。失败原因如下——先针对性修正再继续；已落库的产物不丢，覆盖写即可。',
+          '注意：上一轮运行未完成。失败原因如下——先针对性修正再继续；已落库的产物不丢不重做（先用只读工具查已落库产物，完成的工序在待办清单里直接标 done）。',
           `失败原因：${lastError}`,
         ]
       : []),
@@ -78,8 +81,9 @@ export function sectionPrompt(section: SectionRow, lastError?: string): string {
 
 // ---------------------------------------------------------------- 教师口径映射
 
-/** 活动行的操作类别：产物写入 / 检索 / 读取 / 动作。 */
+/** 活动行的操作类别：产物写入 / 检索 / 读取 / 动作（todo_write 与对话车道同为 write）。 */
 const SECTION_TOOL_OPS: Record<string, AgentToolOp> = {
+  todo_write: 'write',
   write_case_stocks: 'write',
   write_figure_spec: 'write',
   write_replay_widget: 'write',
@@ -137,6 +141,11 @@ function productOf(args: Record<string, unknown>): Record<string, unknown> {
 function argsSummaryOf(name: string, args: Record<string, unknown> | undefined): string {
   const product = productOf(args ?? {})
   switch (name) {
+    case 'todo_write': {
+      // 待办清单的 args 不带 product 包装。
+      const items = (args ?? {}).items
+      return Array.isArray(items) ? `${items.length} 项` : ''
+    }
     case 'write_case_stocks':
       return Array.isArray(product.stocks) ? `${product.stocks.length} 只` : ''
     case 'write_figure_spec':
@@ -255,9 +264,11 @@ export async function runSectionAgent(fields: {
     streaming: true,
     ...(fields.fetchImpl ? { fetchImpl: fields.fetchImpl } : {}),
   })
+  const threadId = fields.threadId ?? null
+  const runId = fields.runId ?? null
   const agent = createDeepAgent({
     model,
-    tools: buildSectionTools(ctx),
+    tools: buildSectionTools(ctx, threadId && runId ? { threadId, runId } : null),
     checkpointer: await getCheckpointer(),
     systemPrompt: sectionPrompt(section, fields.lastError),
   })
@@ -267,8 +278,6 @@ export async function runSectionAgent(fields: {
     signal: clock,
   }
   const sink: SectionLiveSink | null = fields.hub ? fields.hub.sink(section.section_id, section.title) : null
-  const threadId = fields.threadId ?? null
-  const runId = fields.runId ?? null
 
   const usedRuns = new Set<string>()
   const flushIteration = async (buffer: IterationBuffer): Promise<void> => {

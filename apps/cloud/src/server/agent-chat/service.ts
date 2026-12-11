@@ -23,8 +23,6 @@ import { badRequest, conflict, notFound } from '@/server/lib/http'
 import { approvePlan, getPlanFor, rejectPlanInternal, savePlanInputInternal } from '@/server/content/plans/service'
 import * as plansRepo from '@/server/content/plans/repo'
 import {
-  approveSectionInternal,
-  redoSectionInternal,
   resumeProductionInternal,
   retryProductionSectionInternal,
 } from '@/server/production/service'
@@ -48,6 +46,7 @@ import {
 } from './repo'
 import { notifyCourseActivity, waitForCourseActivity } from './activity'
 import { mergeLiveTurns, productionLiveKey, readLiveTurn } from './live'
+import { stoppedReceipt, STOPPED_SUMMARY } from './engine'
 
 /**
  * 会话服务（arch/08 §3）：sendMessage / answerQuestion / stream（SSE 与降级轮询）。
@@ -280,12 +279,6 @@ async function runBoundAction(
       const sectionId = option.sectionId
       if (!sectionId) throw new Error('确认卡没有绑定要重试的节')
       await retryProductionSectionInternal(courseId, sectionId)
-    } else if (action === AGENT_BOUND_ACTION.approveSection) {
-      await approveSectionInternal(courseId, option.sectionId ?? '')
-    } else if (action === AGENT_BOUND_ACTION.redoSection) {
-      const sectionId = option.sectionId
-      if (!sectionId) throw new Error('确认卡没有绑定要重做的节')
-      await redoSectionInternal(courseId, sectionId)
     } else {
       await note(AGENT_NOTE_KIND.actionUnknown, `确认卡动作 ${String(action)} 未注册，已忽略。`, 'err')
     }
@@ -443,15 +436,16 @@ export async function stopAgentRun(
     return { stopped: true }
   }
   // 队列态：取消任务（requestCancel 只对 running 生效）并代为落 chat_stopped
-  // 留痕（引擎不会再跑）。
+  // 留痕 + 停止回执（note 不进对话流渲染，回执行让停止有可见反馈）。
   await cancelJob(job.id)
   await insertEvent(thread.id, AGENT_EVENT_KIND.note, {
     noteKind: AGENT_NOTE_KIND.chatStopped,
-    text: '你停止了本轮回复；已发送的消息不会丢，可以重新发起。',
+    text: STOPPED_SUMMARY,
     level: 'info',
     sectionId: null,
     sectionTitle: null,
     retryable: false,
   }).catch(() => undefined)
+  await stoppedReceipt(thread.id)
   return { stopped: true }
 }

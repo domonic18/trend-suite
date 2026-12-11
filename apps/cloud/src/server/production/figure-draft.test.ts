@@ -34,7 +34,7 @@ const SECTION: SectionRow = {
 /** 只建工具不调用：schema 检查不触库（ctx.cancelled 只在 func 里走）。 */
 function figureTool() {
   const ctx = new SectionRunContext({ section: SECTION, jobId: 'job_test' })
-  const tool = buildSectionTools(ctx).find((item) => item.name === 'write_figure_spec')
+  const tool = buildSectionTools(ctx, null).find((item) => item.name === 'write_figure_spec')
   assert.ok(tool, 'write_figure_spec 在节工具集里')
   return tool!
 }

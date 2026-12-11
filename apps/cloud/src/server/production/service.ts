@@ -29,9 +29,10 @@ import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 
 /**
  * 制作工作区与节动作（arch/05 §6 + arch/08 v9）：工作区视图对 producer 本人可读，
- * admin 兼具 producer 权限（arch/01 角色口径），operator 只读。停止/继续/重试/
- * 审阅在对话里由确认卡选项或 Agent 工具触发 internal 变体执行（教师意图驱动），
- * 权限已在 sendMessage/answer 时校验；HTTP 端点只剩工作区与行情等只读视图。
+ * admin 兼具 producer 权限（arch/01 角色口径），operator 只读。停止/继续/重试在
+ * 对话里由确认卡选项或 Agent 工具触发 internal 变体执行（教师意图驱动；节做完
+ * 不问审阅，没有逐节批准动作），权限已在 sendMessage/answer 时校验；HTTP 端点
+ * 只剩工作区与行情等只读视图。
  */
 
 export async function getProductionWorkspace(
@@ -115,45 +116,6 @@ export async function retryProductionSectionInternal(
   await clearSectionConversation(courseId, sectionId).catch(() => undefined)
   await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await recordSystemEvent(courseId, 'production', AGENT_NOTE_KIND.sectionRetried, `「${section.title}」已重新排队制作（从本节重跑，已落库产物会被覆盖更新）。`, 'info', {
-    sectionId,
-    sectionTitle: section.title,
-  })
-}
-
-/**
- * 重做已完成节（审阅确认卡「重做本节」的确定性动作）：complete → pending，
- * 整节重跑、产物覆盖写。课程级互斥；节不在完成态抛 409（无副作用）。
- */
-export async function redoSectionInternal(courseId: string, sectionId: string): Promise<void> {
-  const section = await repo.findSection(courseId, sectionId)
-  if (!section) throw notFound('节不存在')
-  await assertCourseProductionIdle(courseId)
-  const reset = await repo.reopenSectionRun(courseId, sectionId)
-  if (!reset) {
-    throw new HttpError(409, 'production_not_reviewable', '只有已完成的节可以重做')
-  }
-  // 重做 = 新对话：旧对话里「本节已完成」的记忆会让模型直接收工不重做。
-  await clearSectionConversation(courseId, sectionId).catch(() => undefined)
-  await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
-  await recordSystemEvent(courseId, 'production', AGENT_NOTE_KIND.sectionRetried, `「${section.title}」已按审阅意见重做（整节重跑，已落库产物会被覆盖更新）。`, 'info', {
-    sectionId,
-    sectionTitle: section.title,
-  })
-}
-
-/**
- * 教师审阅通过（审阅确认卡的确定性动作）：只在节已完成时可标记——
- * 没完成的节没有「审阅通过」可言。与 Agent 自评（placeholder.review）分开记，
- * 教师结论不被后续重跑的自评覆盖。
- */
-export async function approveSectionInternal(courseId: string, sectionId: string): Promise<void> {
-  const section = await repo.findSection(courseId, sectionId)
-  if (!section) throw notFound('节不存在')
-  if (section.status !== 'complete') {
-    throw new HttpError(409, 'production_not_reviewable', '该节尚未完成制作，不能标记审阅通过')
-  }
-  await repo.markSectionTeacherApproved(courseId, sectionId)
-  await recordSystemEvent(courseId, 'production', AGENT_NOTE_KIND.sectionApproved, `「${section.title}」审阅通过。`, 'ok', {
     sectionId,
     sectionTitle: section.title,
   })

@@ -6,9 +6,9 @@ import { productionTools } from './tools-production'
 
 /**
  * 工具白名单（arch/08 v9 §4.3）：课程生产的动作只有一个入口——对话流；模型工具
- * 白名单就是这条链路的边界。确认类动作（approve_plan / approve_section）不在任何
- * 白名单里（红线：确认类动作不经 LLM 执行）。production 期不配 todo_write——
- * 执行计划由引擎托管（plan 事件前置，不经模型）。
+ * 白名单就是这条链路的边界。确认类动作（approve_plan）不在任何白名单里
+ * （红线：确认类动作不经 LLM 执行）。对话车道不配 todo_write——待办清单属于
+ * 节级制作 Agent（另一个运行时，由模型经 todo_write 自拟）。
  */
 
 const thread: AgentThreadRow = {
@@ -41,7 +41,7 @@ test('方案阶段白名单：起草 / 微调 / 提问 / 清单，批准不在�
   assert.ok(!toolNames.includes('approve_plan'), '批准不经模型执行')
 })
 
-test('制作阶段白名单：进度 / 停止 / 继续 / 重试 / 提问——无 todo_write（清单引擎托管）', () => {
+test('制作阶段白名单：进度 / 停止 / 继续 / 重试 / 提问——无 todo_write（清单在节级 Agent）', () => {
   const toolNames = names(productionTools(thread, scope) as { name: string }[])
   assert.deepEqual(toolNames, [
     'get_production_status',
@@ -50,6 +50,6 @@ test('制作阶段白名单：进度 / 停止 / 继续 / 重试 / 提问——�
     'retry_section',
     'ask_question',
   ])
-  assert.ok(!toolNames.includes('todo_write'), 'production 期执行计划由引擎托管')
-  assert.ok(!toolNames.includes('approve_section'), '节审阅不经模型执行')
+  assert.ok(!toolNames.includes('todo_write'), '待办清单由节级制作 Agent 自拟，不在对话车道')
+  assert.ok(!toolNames.includes('approve_section'), '节做完不问审阅，没有逐节批准动作')
 })
