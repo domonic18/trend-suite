@@ -1,7 +1,6 @@
 import 'server-only'
 import { createDeepAgent } from 'deepagents'
 import { Command } from '@langchain/langgraph'
-import { type BaseMessage } from '@langchain/core/messages'
 import {
   AGENT_BOUND_ACTION,
   type AgentBoundAction,
@@ -46,6 +45,7 @@ import { productionTools } from './tools-production'
 import type { TurnScope } from './tools-shared'
 import { createContextCompactionMiddleware } from './context'
 import { LiveTurnPublisher } from './live'
+import { type AnyAgent, clip, consumeAgentStream, createIterationFlusher } from './runtime'
 import { friendlyRunError } from './runError'
 import * as plansRepo from '@/server/content/plans/repo'
 
@@ -138,47 +138,9 @@ const SYSTEM_PROMPT: Record<AgentPhase, string> = {
   ].join('\n'),
 }
 
-/** 编译图在本层只需要这三个面（泛型展开对本层无价值，对齐 SasanImmersive 的 AnyAgent 模式）。 */
-interface AnyAgent {
-  streamEvents(
-    input: unknown,
-    opts?: unknown,
-  ): AsyncIterable<{
-    event: string
-    name?: string
-    run_id?: string
-    data?: unknown
-  }>
-  getState(cfg: unknown): Promise<{ tasks?: unknown[]; values?: { messages?: BaseMessage[] } }>
-  invoke(input: unknown, cfg: unknown): Promise<unknown>
-}
-
 /** HITL 中断载荷（langchain humanInTheLoopMiddleware，batched 模式）。 */
 type HitlRequest = {
   actionRequests?: { name?: string; args?: Record<string, unknown> }[]
-}
-
-function textOf(message: BaseMessage): string {
-  const content: unknown = message.content
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part === 'string' ? part : ((part as { text?: string }).text ?? '')))
-      .join('')
-  }
-  return ''
-}
-
-/** 模型思考过程（通道解析的 reasoning_content / thinking 块）；无则 null。 */
-function reasoningOf(message: BaseMessage): string | null {
-  const reasoning = (message as { additional_kwargs?: Record<string, unknown> }).additional_kwargs?.[
-    'reasoning_content'
-  ]
-  return typeof reasoning === 'string' && reasoning.trim().length > 0 ? reasoning : null
-}
-
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
 /** 工具行的紧凑参数摘要（原型 .ta：短小可读，不甩原始 JSON）。 */
@@ -229,33 +191,6 @@ function resultSummaryOf(output: unknown): string | null {
   if (/^ERROR:/.test(trimmed)) return clip(trimmed.replace(/^ERROR:/, ''), 80)
   if (/^[\[{]/.test(trimmed)) return null
   return trimmed.length > 0 ? clip(trimmed, 80) : null
-}
-
-// ---------------------------------------------------------------- 轮内事件落库
-
-/** 轮内一次工具调用的完整记录（收口后落 tool_call 事件）。 */
-type ToolRecord = {
-  callId: string
-  name: string
-  argsSummary: string
-  status: 'running' | 'ok' | 'err'
-  latencyMs: number | null
-  resultSummary: string | null
-}
-
-/** 单个模型迭代的累积缓冲：一段思考 + 一段正文 + 其后的工具行。 */
-type IterationBuffer = {
-  text: string
-  thinking: string
-  thinkingStart: number | null
-  thinkingEnd: number | null
-  tools: ToolRecord[]
-  /** 工具调用的 stream run_id → 在 tools 里的下标（结束事件按 run_id 配对）。 */
-  toolIndex: Map<string, number>
-}
-
-function freshBuffer(): IterationBuffer {
-  return { text: '', thinking: '', thinkingStart: null, thinkingEnd: null, tools: [], toolIndex: new Map() }
 }
 
 /**
@@ -419,119 +354,40 @@ async function runTurn(
   )
   const config = { configurable: { thread_id: `chat/${thread.id}` } }
   const turnStart = Date.now()
-  const usedRuns = new Set<string>()
   const live = new LiveTurnPublisher(thread.id)
   live.startHeartbeat()
-  const toolStart = new Map<string, number>()
-  let buffer = freshBuffer()
   let outcome: AgentRunOutcome = 'completed'
   /** 轮次收口语（run_ended.summary，教师可见）：停止说明 / 失败人话原因。 */
   let endSummary: string | null = null
-  /** 本轮是否有过产出（流式路径的空回复不抛错，靠这个标记识别「没产出」）。 */
-  let produced = false
 
-  /** 迭代边界落库：思考 → 正文 → 已收口的工具行（与模型实际产出同序）。 */
-  const flushIteration = async (b: IterationBuffer): Promise<void> => {
-    // 没跑完的工具行（中断时刻在途）不落库——只有结果行才值得留痕。
-    const tools = b.tools.filter((tool) => tool.status !== 'running')
-    if (b.text.length === 0 && b.thinking.length === 0 && tools.length === 0) return
-    const aiRunId = await takeChatAiRunId(thread.id, usedRuns, turnStart).catch(() => null)
-    if (aiRunId) usedRuns.add(aiRunId)
-    if (b.thinking.length > 0) {
-      const durationMs =
-        b.thinkingStart !== null && b.thinkingEnd !== null ? Math.max(0, b.thinkingEnd - b.thinkingStart) : 0
-      await insertEvent(thread.id, AGENT_EVENT_KIND.thinking, { text: b.thinking, durationMs }, { runId, aiRunId })
-    }
-    if (b.text.length > 0) {
-      await insertEvent(
-        thread.id,
-        AGENT_EVENT_KIND.assistantMessage,
-        { text: b.text, sectionTitle: null },
-        { runId, aiRunId },
-      )
-    }
-    for (const tool of tools) {
-      await insertEvent(
-        thread.id,
-        AGENT_EVENT_KIND.toolCall,
-        {
-          callId: tool.callId,
-          name: tool.name,
-          label: labelOf(tool.name),
-          op: opOf(tool.name),
-          argsSummary: tool.argsSummary || null,
-          resultSummary: tool.resultSummary,
-          ok: tool.status === 'ok',
-          durationMs: tool.latencyMs,
-          sectionTitle: null,
-        },
-        { runId, aiRunId },
-      )
-    }
-  }
+  const flushIteration = createIterationFlusher({
+    threadId: thread.id,
+    runId,
+    sectionTitle: null,
+    takeAiRunId: (used) => takeChatAiRunId(thread.id, used, turnStart),
+    labelOf,
+    opOf,
+  })
 
   try {
-    for await (const ev of agent.streamEvents(input, { version: 'v2', ...config })) {
-      if (ev.event === 'on_chat_model_start') {
-        // 迭代边界：上一段的思考/正文/工具行落库，开新缓冲；顺带查一次停止。
-        await flushIteration(buffer)
-        buffer = freshBuffer()
+    const { produced } = await consumeAgentStream({
+      agent,
+      input,
+      config,
+      flush: flushIteration,
+      live,
+      argsSummaryOf: compactArgs,
+      toolResultOf: (output) => ({
+        ok: !(output instanceof Error || (typeof output === 'string' && /^(Error|ERROR:)/.test(output))),
+        summary: resultSummaryOf(output),
+      }),
+      // 停止响应在迭代边界：教师点停止后最多再等一次模型调用（而不是整轮跑完）。
+      onIterationStart: async () => {
         if (await isCancelRequested(jobId).catch(() => false)) throw new TurnCancelled()
-      } else if (ev.event === 'on_chat_model_stream') {
-        const chunk = (ev.data as { chunk?: BaseMessage } | undefined)?.chunk
-        if (chunk) {
-          const text = textOf(chunk)
-          const thinking = reasoningOf(chunk) ?? ''
-          if (text.length > 0) {
-            produced = true
-            buffer.text += text
-            live.addText(text)
-          }
-          if (thinking.length > 0) {
-            produced = true
-            if (buffer.thinkingStart === null) buffer.thinkingStart = Date.now()
-            buffer.thinkingEnd = Date.now()
-            buffer.thinking += thinking
-            live.addThinking(thinking)
-          }
-        }
-        await live.tick()
-      } else if (ev.event === 'on_tool_start') {
-        produced = true
-        const callId = ev.run_id ?? ''
-        const name = ev.name ?? '工具'
-        const toolInput = (ev.data as { input?: Record<string, unknown> } | undefined)?.input
-        const argsSummary = compactArgs(name, toolInput)
-        toolStart.set(callId, Date.now())
-        buffer.toolIndex.set(callId, buffer.tools.length)
-        buffer.tools.push({ callId, name, argsSummary, status: 'running', latencyMs: null, resultSummary: null })
-        live.startTool(callId, name, labelOf(name), opOf(name), argsSummary)
-        await live.tick()
-      } else if (ev.event === 'on_tool_end') {
-        const callId = ev.run_id ?? ''
-        const startedAt = toolStart.get(callId)
-        if (startedAt === undefined) continue
-        toolStart.delete(callId)
-        const output = (ev.data as { output?: unknown } | undefined)?.output
-        const failed =
-          output instanceof Error || (typeof output === 'string' && /^(Error|ERROR:)/.test(output))
-        const latencyMs = Date.now() - startedAt
-        const index = buffer.toolIndex.get(callId)
-        if (index !== undefined) {
-          const prev = buffer.tools[index]!
-          buffer.tools[index] = {
-            ...prev,
-            status: failed ? 'err' : 'ok',
-            latencyMs,
-            resultSummary: resultSummaryOf(output),
-          }
-          buffer.toolIndex.delete(callId)
-        }
-        live.endTool(callId, failed ? 'err' : 'ok', latencyMs)
-        await live.tick()
-      }
-    }
-    await flushIteration(buffer)
+      },
+      labelOf,
+      opOf,
+    })
     const after = await agent.getState(config)
     const interrupts = extractAskInterrupts((after as { tasks?: unknown[] }).tasks ?? [])
     const requests = interrupts.flatMap((request) =>
@@ -563,8 +419,7 @@ async function runTurn(
     if (!produced) return { empty: true }
     return {}
   } catch (err) {
-    // 中断/出错也要让教师看到走到哪一步：已产出部分尽力落库，失败不掩盖原错误。
-    await flushIteration(buffer).catch(() => undefined)
+    // 中断/出错时已产出部分的落库由 consumeAgentStream 兜底完成，这里只做分级。
     if (err instanceof TurnCancelled) {
       outcome = 'stopped'
       endSummary = STOPPED_SUMMARY

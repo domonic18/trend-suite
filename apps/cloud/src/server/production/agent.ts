@@ -1,18 +1,11 @@
 import 'server-only'
 import { createDeepAgent } from 'deepagents'
-import { type BaseMessage } from '@langchain/core/messages'
-import {
-  AGENT_EVENT_KIND,
-  SECTION_TOOL_LABELS,
-  agentLimits,
-  humanizeSectionFailure,
-  type AgentToolOp,
-} from '@trend-suite/contracts'
+import { SECTION_TOOL_LABELS, agentLimits, humanizeSectionFailure, type AgentToolOp } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
 import { queryOne } from '@/server/lib/db'
 import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-chat/checkpoint'
 import { TrendChatModel } from '@/server/models/channel'
-import { insertEvent } from '@/server/agent-chat/repo'
+import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-chat/runtime'
 import {
   SECTION_LLM_MAX_TOKENS,
   SECTION_LLM_TIMEOUT_MS,
@@ -107,29 +100,6 @@ function opOf(name: string): AgentToolOp {
   return SECTION_TOOL_OPS[name] ?? 'action'
 }
 
-function textOf(message: BaseMessage): string {
-  const content: unknown = message.content
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (typeof part === 'string' ? part : ((part as { text?: string }).text ?? '')))
-      .join('')
-  }
-  return ''
-}
-
-/** 模型思考过程（通道解析的 reasoning_content 块）；无则 null。 */
-function reasoningOf(message: BaseMessage): string | null {
-  const reasoning = (message as { additional_kwargs?: Record<string, unknown> }).additional_kwargs?.[
-    'reasoning_content'
-  ]
-  return typeof reasoning === 'string' && reasoning.trim().length > 0 ? reasoning : null
-}
-
-function clip(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
-}
-
 function productOf(args: Record<string, unknown>): Record<string, unknown> {
   const product = args.product
   return product && typeof product === 'object' && product !== null
@@ -203,33 +173,6 @@ async function takeSectionAiRunId(sectionId: string, used: Set<string>): Promise
   return row?.id ?? null
 }
 
-// ---------------------------------------------------------------- 轮内事件落库
-
-/** 轮内一次工具调用的完整记录（收口后落 tool_call 事件）。 */
-type ToolRecord = {
-  callId: string
-  name: string
-  argsSummary: string
-  status: 'running' | 'ok' | 'err'
-  latencyMs: number | null
-  resultSummary: string | null
-}
-
-/** 单个模型迭代的累积缓冲：一段思考 + 一段正文 + 其后的工具行。 */
-type IterationBuffer = {
-  text: string
-  thinking: string
-  thinkingStart: number | null
-  thinkingEnd: number | null
-  tools: ToolRecord[]
-  /** 工具 run_id → 在 tools 里的下标（结束事件按 run_id 配对）。 */
-  toolIndex: Map<string, number>
-}
-
-function freshBuffer(): IterationBuffer {
-  return { text: '', thinking: '', thinkingStart: null, thinkingEnd: null, tools: [], toolIndex: new Map() }
-}
-
 /**
  * 执行一节的一次 agent 运行。
  *
@@ -278,121 +221,24 @@ export async function runSectionAgent(fields: {
     signal: clock,
   }
   const sink: SectionLiveSink | null = fields.hub ? fields.hub.sink(section.section_id, section.title) : null
-
-  const usedRuns = new Set<string>()
-  const flushIteration = async (buffer: IterationBuffer): Promise<void> => {
-    // 没跑完的工具行（中断时刻在途）不落库——只有结果行才值得留痕。
-    const tools = buffer.tools.filter((tool) => tool.status !== 'running')
-    const hasContent = buffer.text.length > 0 || buffer.thinking.length > 0 || tools.length > 0
-    if (!hasContent || !threadId || !runId) return
-    const aiRunId = await takeSectionAiRunId(section.id, usedRuns).catch(() => null)
-    if (aiRunId) usedRuns.add(aiRunId)
-    if (buffer.thinking.length > 0) {
-      const durationMs =
-        buffer.thinkingStart !== null && buffer.thinkingEnd !== null
-          ? Math.max(0, buffer.thinkingEnd - buffer.thinkingStart)
-          : 0
-      await insertEvent(
-        threadId,
-        AGENT_EVENT_KIND.thinking,
-        { text: buffer.thinking, durationMs },
-        { runId, aiRunId },
-      )
-    }
-    if (buffer.text.length > 0) {
-      await insertEvent(
-        threadId,
-        AGENT_EVENT_KIND.assistantMessage,
-        { text: buffer.text, sectionTitle: section.title },
-        { runId, aiRunId },
-      )
-    }
-    for (const tool of tools) {
-      await insertEvent(
-        threadId,
-        AGENT_EVENT_KIND.toolCall,
-        {
-          callId: tool.callId,
-          name: tool.name,
-          label: labelOf(tool.name),
-          op: opOf(tool.name),
-          argsSummary: tool.argsSummary || null,
-          resultSummary: tool.resultSummary,
-          ok: tool.status === 'ok',
-          durationMs: tool.latencyMs,
-          sectionTitle: section.title,
-        },
-        { runId, aiRunId },
-      )
-    }
-  }
-
-  let buffer = freshBuffer()
-  const toolStart = new Map<string, number>()
-  try {
-    for await (const ev of agent.streamEvents(
-      { messages: [{ role: 'user', content: '开始本节的制作。' }] },
-      { version: 'v2', ...config },
-    )) {
-      if (ev.event === 'on_chat_model_start') {
-        // 迭代边界：上一段的思考/正文/工具行落库，开新缓冲。
-        await flushIteration(buffer)
-        buffer = freshBuffer()
-      } else if (ev.event === 'on_chat_model_stream') {
-        const chunk = (ev.data as { chunk?: BaseMessage } | undefined)?.chunk
-        if (chunk) {
-          const text = textOf(chunk)
-          const thinking = reasoningOf(chunk) ?? ''
-          if (text.length > 0) {
-            buffer.text += text
-            sink?.addText(text)
-          }
-          if (thinking.length > 0) {
-            if (buffer.thinkingStart === null) buffer.thinkingStart = Date.now()
-            buffer.thinkingEnd = Date.now()
-            buffer.thinking += thinking
-            sink?.addThinking(thinking)
-          }
-        }
-        await fields.hub?.tick()
-      } else if (ev.event === 'on_tool_start') {
-        const callId = ev.run_id ?? ''
-        const name = ev.name ?? '工具'
-        const toolInput = (ev.data as { input?: Record<string, unknown> } | undefined)?.input
-        const argsSummary = argsSummaryOf(name, toolInput)
-        toolStart.set(callId, Date.now())
-        buffer.toolIndex.set(callId, buffer.tools.length)
-        buffer.tools.push({ callId, name, argsSummary, status: 'running', latencyMs: null, resultSummary: null })
-        sink?.startTool(callId, name, labelOf(name), opOf(name), argsSummary)
-        await fields.hub?.tick()
-      } else if (ev.event === 'on_tool_end') {
-        const callId = ev.run_id ?? ''
-        const startedAt = toolStart.get(callId)
-        if (startedAt === undefined) continue
-        toolStart.delete(callId)
-        const output = (ev.data as { output?: unknown } | undefined)?.output
-        const outcome = toolOutcomeOf(output)
-        const latencyMs = Date.now() - startedAt
-        const index = buffer.toolIndex.get(callId)
-        if (index !== undefined) {
-          const prev = buffer.tools[index]!
-          buffer.tools[index] = {
-            ...prev,
-            status: outcome.ok ? 'ok' : 'err',
-            latencyMs,
-            resultSummary: outcome.summary,
-          }
-          buffer.toolIndex.delete(callId)
-        }
-        sink?.endTool(callId, outcome.ok ? 'ok' : 'err', latencyMs)
-        await fields.hub?.tick()
-      }
-    }
-    await flushIteration(buffer)
-  } catch (err) {
-    // 中断/出错也要让教师看到走到哪一步：已产出部分尽力落库，失败不掩盖原错误。
-    await flushIteration(buffer).catch(() => undefined)
-    throw err
-  }
+  const flushIteration = createIterationFlusher({
+    threadId,
+    runId,
+    sectionTitle: section.title,
+    takeAiRunId: (used) => takeSectionAiRunId(section.id, used),
+    labelOf,
+    opOf,
+  })
+  await consumeAgentStream({
+    agent,
+    input: { messages: [{ role: 'user', content: '开始本节的制作。' }] },
+    config,
+    flush: flushIteration,
+    live: sink ? { ...sink, tick: () => fields.hub?.tick() ?? Promise.resolve() } : null,
+    argsSummaryOf,
+    toolResultOf: toolOutcomeOf,
+    labelOf,
+    opOf,
+  })
   return { ...(ctx.fatalReason ? { fatal: ctx.fatalReason } : {}) }
 }
