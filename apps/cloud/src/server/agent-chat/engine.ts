@@ -7,15 +7,12 @@ import {
   AGENT_EVENT_KIND,
   AGENT_NOTE_KIND,
   AGENT_TOOL,
-  AGENT_TOOL_LABELS,
-  AGENT_TOOL_OPS,
   AGENT_TOOL_WHITELIST,
   AGENT_TOOLS,
   agentLimits,
   type AgentNoteKind,
   type AgentPhase,
   type AgentRunOutcome,
-  type AgentToolOp,
 } from '@trend-suite/contracts'
 import { queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
@@ -28,25 +25,22 @@ import {
 } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { TrendChatModel } from '@/server/models/channel'
-import { getCheckpointer } from './checkpoint'
+import { getCheckpointer } from '@/server/agent-runtime/checkpoint'
+import { findPendingThread, latestAsk, pendingInputEvents, pendingTeacherEvents, reclaimStaleChatRuns } from './repo'
 import {
   coursePlanAcked,
-  insertEvent,
-  findPendingThread,
   findThreadById,
-  latestAsk,
-  pendingInputEvents,
-  pendingTeacherEvents,
-  reclaimStaleChatRuns,
+  insertEvent,
   type AgentEventRow,
   type AgentThreadRow,
-} from './repo'
+} from '@/server/agent-runtime/repo'
 import { planTools } from './tools-plan'
 import { productionTools } from './tools-production'
 import type { TurnScope } from './tools-shared'
 import { createContextCompactionMiddleware } from './context'
-import { LiveTurnPublisher } from './live'
-import { type AnyAgent, clip, consumeAgentStream, createIterationFlusher } from './runtime'
+import { LiveTurnPublisher } from '@/server/agent-runtime/live'
+import { type AnyAgent, clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
+import { chatLabelOf as labelOf, opOf } from '@/server/agent-runtime/tool-meta'
 import { friendlyRunError } from './runError'
 import * as plansRepo from '@/server/content/plans/repo'
 
@@ -142,15 +136,6 @@ function compactArgs(name: string, args: Record<string, unknown> | undefined): s
       return clip(raw, 40)
     }
   }
-}
-
-/** 活动行的教师口径工序名：契约标签表优先，未登记（不应发生）退工具名。 */
-function labelOf(name: string): string {
-  return AGENT_TOOL_LABELS[name] ?? clip(name, agentLimits.toolLabel)
-}
-
-function opOf(name: string): AgentToolOp {
-  return AGENT_TOOL_OPS[name] ?? 'action'
 }
 
 /**

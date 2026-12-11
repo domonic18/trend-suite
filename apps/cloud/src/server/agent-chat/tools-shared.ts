@@ -2,7 +2,7 @@ import 'server-only'
 import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
 import { AGENT_EVENT_KIND, AGENT_TOOL, agentLimits } from '@trend-suite/contracts'
-import { insertEvent, type AgentThreadRow } from './repo'
+import { insertEvent, type AgentThreadRow } from '@/server/agent-runtime/repo'
 
 /**
  * 两个 phase 共用的工具（arch/08 §4.3 白名单）：ask_question（确认卡）与

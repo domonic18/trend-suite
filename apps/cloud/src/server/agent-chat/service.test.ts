@@ -19,8 +19,9 @@ import { createModelEntry } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
 import { approvePlan } from '@/server/content/plans/service'
 import { ackPlan, answerQuestion, draftPlanFromPage, sendMessage, agentEventsStream, stopAgentRun, stream } from './service'
-import { insertEvent, pendingInputEvents, pendingTeacherEvents, recordSystemEvent } from './repo'
-import { writeLiveTurn } from './live'
+import { pendingInputEvents, pendingTeacherEvents } from './repo'
+import { insertEvent, recordSystemEvent } from '@/server/agent-runtime/repo'
+import { writeLiveTurn } from '@/server/agent-runtime/live'
 
 /**
  * Agent 会话全流程（arch/08 v9 §4.2，mock LLM）：transcript 单源——消息流是

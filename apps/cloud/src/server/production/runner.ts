@@ -1,6 +1,6 @@
 import 'server-only'
 import { AGENT_EVENT_KIND, AGENT_NOTE_KIND } from '@trend-suite/contracts'
-import { ensureCourseThread, insertEvent, openRunStarts, recordSystemEvent } from '@/server/agent-chat/repo'
+import { ensureCourseThread, insertEvent, openRunStarts, recordSystemEvent } from '@/server/agent-runtime/repo'
 import { executeSection, type SectionOutcome } from './engine'
 import { SectionLiveHub } from './live-hub'
 import { findSection, listSections, resetRunningSections } from './repo'

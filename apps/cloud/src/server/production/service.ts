@@ -22,8 +22,8 @@ import {
   requestCancel,
   revokeCancel,
 } from '@/server/pipeline/jobs/repo'
-import { ensureCourseThread, insertEvent, recordSystemEvent } from '@/server/agent-chat/repo'
-import { clearSectionConversation } from '@/server/agent-chat/checkpoint'
+import { ensureCourseThread, insertEvent, recordSystemEvent } from '@/server/agent-runtime/repo'
+import { clearSectionConversation } from '@/server/agent-runtime/checkpoint'
 import * as repo from './repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 

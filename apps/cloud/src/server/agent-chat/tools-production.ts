@@ -10,7 +10,7 @@ import {
 } from '@/server/production/service'
 import { findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
-import { type AgentThreadRow } from './repo'
+import { type AgentThreadRow } from '@/server/agent-runtime/repo'
 import { askQuestionTool, type TurnScope } from './tools-shared'
 
 /**

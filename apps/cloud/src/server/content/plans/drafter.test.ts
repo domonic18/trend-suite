@@ -10,7 +10,7 @@ import { insertAsset } from '@/server/pipeline/repo'
 import { runWorkerOnce } from '@/server/pipeline/jobs/worker'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { AGENT_EVENT_KIND } from '@trend-suite/contracts'
-import { ensureOpenThread, insertEvent, listEventsFrom } from '@/server/agent-chat/repo'
+import { ensureOpenThread, insertEvent, listEventsFrom } from '@/server/agent-runtime/repo'
 import { approvePlan, savePlanInputInternal } from './service'
 import * as repo from './repo'
 
