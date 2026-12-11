@@ -7,6 +7,7 @@ import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-runtime/
 import { TrendChatModel } from '@/server/models/channel'
 import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { opOf, sectionLabelOf as labelOf } from '@/server/agent-runtime/tool-meta'
+import { promptText } from '@/server/prompts/catalog'
 import {
   SECTION_LLM_MAX_TOKENS,
   SECTION_LLM_TIMEOUT_MS,
@@ -34,42 +35,22 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
  * 节系统提示词：节上下文 + 待办清单推导 + 工序参考 + 全局规矩。
+ * 提示词文本在 server/prompts/production.yaml（section.rules / errorNote / closing），
+ * 这里只做节上下文插值与 lastError 条件拼装。
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示三路）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
 export function sectionPrompt(section: SectionRow, lastError?: string): string {
-  const head = `节上下文：course_id=${section.course_id}，section_id=${section.section_id}，标题「${section.title}」，序号 ${section.sort_order}。`
   return [
-    '你是课程生产的节级制作 Agent：本次运行要完成本节全部产物并通过评审。',
-    head,
+    promptText('production.section.rules', {
+      courseId: section.course_id,
+      sectionId: section.section_id,
+      title: section.title,
+      sortOrder: section.sort_order,
+    }),
+    ...(lastError ? ['', promptText('production.section.errorNote', { reason: lastError })] : []),
     '',
-    '先制定待办清单：动手前第一个动作调用 todo_write，把完成本节要做的事写成待办——清单由你根据本节主题与素材情况自行推导，不是固定模板（行情源不可用就不列回放相关工序；需要补证据就列查证项）。正在做的那条标 doing；每做完一件记得推进清单；全部做完后再调用一次 todo_write 把全部标 done。',
-    '',
-    '工序参考（通常顺序如下，可按本节情况微调，但评审必须最后）：',
-    '1. write_case_stocks 案例股——先落库，行情同步读回是服务端自动做的，之后行情类证据工具才可用；',
-    '2. write_figure_spec 教学图示——动笔前先 search_source_units 查证据单元；',
-    '3. write_replay_widget 逐根回放课件——先 list_case_stocks / list_trading_days；行情源不可用会返回 SKIPPED，此时正文不要写 :::replay；',
-    '4. write_section_draft 教材正文——:::figure / :::replay 只能引用已落库的 id；',
-    '5. write_widgets 其余互动课件——术语出自 list_concepts；',
-    '6. submit_review 评审——最后一个动作，pass 时服务端会硬校验产物齐备。',
-    '',
-    '全局规矩：',
-    '- 动笔前先用只读证据工具查证（search_source_units / list_concepts / list_case_stocks / list_figures / list_trading_days）：id、code、日期一律来自工具返回，绝不编造。',
-    '- 每个写入工具的参数结构以工具 schema 为准：照 schema 填字段与取值域，不自造字段、不把数组写成对象、数字不写成字符串。',
-    '- 每个动作前先用一两句话说明你要做什么、为什么（教师在对话流里看得见你的说明）。',
-    '- 收到 REJECTED：读拒绝原因，修正后重新调用同一工具写入完整产物；同一产物连续 3 次被拒会收到 FATAL。',
-    '- 收到 FATAL：停止尝试，不要再调用任何工具，直接结束本轮工作。',
-    '- 收到 CANCELED：已收到停止请求——不要再调用任何工具，直接结束。',
-    '- 收到 SKIPPED：按说明降级处理（不算失败），继续做其余产物。',
-    ...(lastError
-      ? [
-          '',
-          '注意：上一轮运行未完成。失败原因如下——先针对性修正再继续；已落库的产物不丢不重做（先用只读工具查已落库产物，完成的工序在待办清单里直接标 done）。',
-          `失败原因：${lastError}`,
-        ]
-      : []),
-    '',
-    '全部产物落库且 submit_review 返回 ok 后，用一句话总结本节产出并结束。',
+    promptText('production.section.closing'),
   ].join('\n')
 }
 
@@ -206,7 +187,7 @@ export async function runSectionAgent(fields: {
   })
   await consumeAgentStream({
     agent,
-    input: { messages: [{ role: 'user', content: '开始本节的制作。' }] },
+    input: { messages: [{ role: 'user', content: promptText('production.kickoff') }] },
     config,
     flush: flushIteration,
     live: sink ? { ...sink, tick: () => fields.hub?.tick() ?? Promise.resolve() } : null,
