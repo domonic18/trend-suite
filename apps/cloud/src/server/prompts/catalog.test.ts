@@ -11,7 +11,9 @@ import { promptText, renderPrompt } from './catalog'
  * 提示词目录守卫（仿 SasanImmersive prompt-catalog.test）：AST 扫源码钉死
  * ① 每个 promptText 调用：字面量模板 ID、模板存在、实参键集 == 模板占位符集；
  * ② 无孤儿模板（每条模板至少一个调用方——改模板必有人受影响）；
- * ③ 渲染器单遍替换与显式报错。
+ * ③ LLM 调用边界禁硬编码：systemPrompt 属性、runLlmJson 的 system/user 实参、
+ *    提示词变量的初始值出现中文字面量即报「use a YAML template」；
+ * ④ 渲染器单遍替换与显式报错。
  */
 
 const promptsDir = dirname(fileURLToPath(import.meta.url))
@@ -87,6 +89,65 @@ test('每个 promptText 调用引用现存模板且实参键集与占位符集�
     [],
     '孤儿模板（没有任何调用方）',
   )
+})
+
+test('LLM 调用边界禁硬编码：提示词文本只许来自 YAML 模板', () => {
+  const issues: string[] = []
+  const han = /\p{Script=Han}/u
+  for (const root of scanRoots) {
+    for (const file of sourceFiles(root)) {
+      const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+      const where = (node: ts.Node): string =>
+        relative(scanRoots[0]!, file) + ':' + (source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1)
+      const isPromptText = (node: ts.Node): boolean =>
+        ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'promptText'
+      const hanLiteralIn = (node: ts.Node): boolean => {
+        if (isPromptText(node)) return false
+        if (ts.isStringLiteralLike(node)) return han.test(node.text)
+        if (ts.isTemplateExpression(node)) {
+          return (
+            han.test(node.head.text) ||
+            node.templateSpans.some((span) => han.test(span.literal.text) || hanLiteralIn(span.expression))
+          )
+        }
+        return node.getChildren().some(hanLiteralIn)
+      }
+      const inspect = (node: ts.Node): void => {
+        if (
+          ts.isPropertyAssignment(node) &&
+          node.name.getText(source) === 'systemPrompt' &&
+          hanLiteralIn(node.initializer)
+        ) {
+          issues.push(`${where(node)} systemPrompt 内联了中文提示词——use a YAML template（promptText）`)
+        }
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'runLlmJson') {
+          const arg = node.arguments[0]
+          if (arg && ts.isObjectLiteralExpression(arg)) {
+            for (const property of arg.properties) {
+              if (!ts.isPropertyAssignment(property)) continue
+              const name = property.name.getText(source)
+              if ((name === 'system' || name === 'user') && hanLiteralIn(property.initializer)) {
+                issues.push(`${where(property)} runLlmJson 的 ${name} 内联了中文提示词——use a YAML template（promptText）`)
+              }
+            }
+          }
+        }
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+          const name = node.name.text
+          if (
+            (/^(system|user)$/i.test(name) || /prompt/i.test(name)) &&
+            node.initializer !== undefined &&
+            hanLiteralIn(node.initializer)
+          ) {
+            issues.push(`${where(node)} 提示词变量 ${name} 内联了中文——use a YAML template（promptText）`)
+          }
+        }
+        ts.forEachChild(node, inspect)
+      }
+      inspect(source)
+    }
+  }
+  assert.deepEqual(issues, [])
 })
 
 test('渲染器单遍替换：插入值里的 {{}} 保持原样，未知模板与缺参显式报错', () => {
