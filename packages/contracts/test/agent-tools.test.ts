@@ -32,9 +32,8 @@ test('AGENT_TOOL_LABELS 金样：对话车道工序名与收敛前逐字一致',
   })
 })
 
-test('SECTION_TOOL_LABELS 金样：节级车道工序名与收敛前逐字一致（todo_write 换节级名）', () => {
+test('SECTION_TOOL_LABELS 金样：节级车道工序名（不含已移出节级的 todo_write）', () => {
   assert.deepEqual(SECTION_TOOL_LABELS, {
-    todo_write: '更新待办清单',
     write_case_stocks: '选定案例股',
     write_figure_spec: '绘制图示',
     write_replay_widget: '生成回放课件',
@@ -50,7 +49,7 @@ test('SECTION_TOOL_LABELS 金样：节级车道工序名与收敛前逐字一致
   })
 })
 
-test('AGENT_TOOL_OPS 金样：操作类别与收敛前两张表一致（todo_write 两车道同为 write）', () => {
+test('AGENT_TOOL_OPS 金样：操作类别与收敛前两张表一致', () => {
   assert.deepEqual(AGENT_TOOL_OPS, {
     get_plan: 'read',
     get_materials: 'read',

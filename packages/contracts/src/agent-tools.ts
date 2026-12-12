@@ -6,9 +6,8 @@ import type { AgentToolOp } from './agent-chat'
  * 此登记——工序名（教师口径）、操作类别、提示词短语、UI 定向提示。
  * 加一个工具 = 加一条登记，漏填字段是编译错误，不靠人肉同步平行表。
  *
- * 车道差异是数据不是分支：todo_write 双车道共用但工序名不同
- * （对话「制定执行计划」/ 节级「更新待办清单」）——label 是对话车道名，
- * sectionLabel 只在两车道名不同时登记。
+ * 车道差异是数据不是分支：两车道共用工具若工序名不同，label 为对话车道名，
+ * sectionLabel 登记节级名；其余 sectionLabel 为 null。
  */
 
 export type AgentToolLane = 'chat' | 'shared' | 'section'
@@ -74,11 +73,10 @@ export const AGENT_TOOLS = {
   },
   resume_production: { lane: 'chat', label: '继续制作', sectionLabel: null, op: 'action', promptHint: '从停处继续', uiHint: null },
   retry_section: { lane: 'chat', label: '重试挂起节', sectionLabel: null, op: 'action', promptHint: '重试挂起的节', uiHint: null },
-  // ---- 双车道共用
   todo_write: {
-    lane: 'shared',
+    lane: 'chat',
     label: '制定执行计划',
-    sectionLabel: '更新待办清单',
+    sectionLabel: null,
     op: 'write',
     promptHint: '任务清单卡',
     uiHint: null,
@@ -150,7 +148,7 @@ export const AGENT_TOOL_LABELS: Record<string, string> = Object.fromEntries(
   entries.filter(([, meta]) => meta.lane !== 'section').map(([name, meta]) => [name, meta.label]),
 )
 
-/** 节级车道工序名表（同源口径）：六产物 + 证据工具 + todo_write 的节级名。 */
+/** 节级车道工序名表（同源口径）：六产物 + 证据工具。 */
 export const SECTION_TOOL_LABELS: Record<string, string> = Object.fromEntries(
   entries.filter(([, meta]) => meta.lane !== 'chat').map(([name, meta]) => [name, meta.sectionLabel ?? meta.label]),
 )

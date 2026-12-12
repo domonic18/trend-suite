@@ -140,12 +140,26 @@ test('工具行：工序名 / 摘要 / 节标题收敛到契约上限', () => {
 test('执行计划：标题与清单条数、单项标签收敛到契约上限', () => {
   const clamped = clampAgentPayload('plan', {
     title: 't'.repeat(500),
-    items: Array.from({ length: 20 }, () => ({ id: 'i', label: 'c'.repeat(400) })),
+    items: Array.from({ length: 60 }, () => ({ id: 'i', label: 'c'.repeat(400) })),
   })
   const plan = clamped as { title: string; items: { label: string }[] }
   assert.equal(plan.title.length, agentLimits.planTitle)
   assert.equal(plan.items.length, agentLimits.planItemCount)
   assert.equal(plan.items[0]!.label.length, agentLimits.planItemLabel)
+})
+
+test('plan_item 状态支持 pending 与 suspended（课程级总计划回退与挂起态）', () => {
+  for (const state of ['pending', 'active', 'done', 'skipped', 'suspended'] as const) {
+    const parsed = agentEventView.parse(
+      eventBase({ kind: 'plan_item', itemId: 'section-sec_1', state }),
+    )
+    assert.ok(parsed.kind === 'plan_item')
+    assert.equal(parsed.state, state)
+  }
+  assert.equal(
+    agentEventView.safeParse(eventBase({ kind: 'plan_item', itemId: 'section-sec_1', state: 'blocked' })).success,
+    false,
+  )
 })
 
 test('回答附言收敛到契约上限；非字符串说明归一为 null', () => {

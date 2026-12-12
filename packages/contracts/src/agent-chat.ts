@@ -135,6 +135,9 @@ export const agentRunOutcome = z.enum(['completed', 'stopped', 'failed', 'suspen
 /** 活动行的操作类别：读取文件 / 写入 / 检索 / 动作。 */
 export const agentToolOp = z.enum(['read', 'write', 'search', 'action'])
 
+/** 待办条目的状态：pending=未开始/回退、active=进行中、done=完成、skipped=跳过、suspended=挂起待人工。 */
+export const agentPlanItemState = z.enum(['pending', 'active', 'done', 'skipped', 'suspended'])
+
 /**
  * 长度上限（唯一真相源）：契约 schema 与写路径裁剪共用同一组常量——
  * 契约与写入各说一套时，一条超长事件会让整段对话读不出来。
@@ -150,7 +153,8 @@ export const agentLimits = {
   answerNote: 1000,
   planTitle: 200,
   planItemLabel: 200,
-  planItemCount: 12,
+  /** 覆盖单课目录上限（40 课时）+ 余量，避免课程级总计划被静默截断。 */
+  planItemCount: 45,
   toolLabel: 60,
   toolArgs: 300,
   toolName: 100,
@@ -213,7 +217,7 @@ export const agentEventView = z.discriminatedUnion('kind', [
     /** 教师可见的轮次收口语（停止说明 / 失败人话原因）；null = 无。 */
     summary: z.string().max(agentLimits.runSummary).nullable(),
   }),
-  /** 待办清单（整单替换同 run 前单）：模型 todo_write 自拟，置于全部活动行之前。 */
+  /** 待办清单：runId=null 为引擎维护的课程级总执行计划（新一轮原位替换）；runId 非空为对话车道模型 todo_write 自拟清单。 */
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.plan),
     title: z.string().max(agentLimits.planTitle).nullable(),
@@ -224,10 +228,11 @@ export const agentEventView = z.discriminatedUnion('kind', [
       }),
     ).min(1).max(agentLimits.planItemCount),
   }),
+  /** 待办项翻态：runId=null 路由到课程级总计划（按 section-<sectionId> 寻址）；runId 非空路由到同轮清单。 */
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.planItem),
     itemId: z.string().min(1),
-    state: z.enum(['active', 'done', 'skipped']),
+    state: agentPlanItemState,
   }),
   agentEventBase.extend({
     kind: z.literal(AGENT_EVENT_KIND.thinking),
@@ -448,6 +453,7 @@ export function clampAgentPayload(
 
 export type AgentPhase = z.infer<typeof agentPhase>
 export type AgentToolOp = z.infer<typeof agentToolOp>
+export type AgentPlanItemState = z.infer<typeof agentPlanItemState>
 export type AgentQuestionOption = z.infer<typeof agentQuestionOption>
 export type AgentEventView = z.infer<typeof agentEventView>
 export type AgentLiveToolView = z.infer<typeof agentLiveToolView>
