@@ -131,11 +131,14 @@ export function ProductionWorkspace({
   const ready = workspace != null && sections.length > 0
   const runningSection = current?.runStatus === 'running'
 
-  // 大纲页签的树：sections 只有叶子节（标题带章内课时号前缀），篇/章层级
-  // 在 workspace.outline——按 parentId 归拢成树，脱离树上下文的「1. 2. 1.」序号才读得懂。
+  // 大纲页签的树：sections 只有叶子节，章/节层级在 workspace.outline——
+  // 按 parentId 归拢成树，脱离树上下文的章内序号才读得懂。
   const outlineNodes = useMemo(() => workspace?.outline ?? [], [workspace])
   const [closedNodes, setClosedNodes] = useState<string[]>([])
-  const outlineGroups = useMemo(() => buildOutlineTree(outlineNodes), [outlineNodes])
+  const { chapters: outlineChapters, loose: outlineLoose } = useMemo(
+    () => buildOutlineTree(outlineNodes),
+    [outlineNodes],
+  )
   const sectionByNodeId = useMemo(
     () => new Map(sections.map((section) => [section.sectionId, section])),
     [sections],
@@ -514,60 +517,29 @@ export function ProductionWorkspace({
               {suspendedCount > 0 ? (
                 <p className="note err">{suspendedCount} 节挂起待人工——在节行上重试。</p>
               ) : null}
-              {outlineGroups.map((group, groupIndex) => {
-                const partId = group.part?.id
-                const partTitle = group.part?.title
-                const partClosed = partId ? closedNodes.includes(partId) : false
-                const partLessons = [
-                  ...group.chapters.flatMap(({ lessons }) => lessons),
-                  ...group.loose,
-                ]
+              {outlineChapters.map(({ chapter, lessons }) => {
+                const chapterClosed = closedNodes.includes(chapter.id)
                 return (
-                  <div className="ptree" key={partId ?? `group-${groupIndex}`}>
-                    {partId ? (
-                      <div className="pnode lvl1">
-                        <button
-                          type="button"
-                          className="caret"
-                          aria-label={partClosed ? '展开' : '折叠'}
-                          aria-expanded={!partClosed}
-                          onClick={() => toggleNode(partId)}
-                        />
-                        <span className="lbl">篇</span>
-                        <span className="ttl">
-                          <b>{partTitle}</b>
-                          <small>{branchStatsOf(partLessons)}</small>
-                        </span>
-                      </div>
-                    ) : null}
-                    {!partClosed
-                      ? group.chapters.map(({ chapter, lessons }) => {
-                          const chapterClosed = closedNodes.includes(chapter.id)
-                          return (
-                            <div className="pchapter" key={chapter.id}>
-                              <div className="pnode lvl2">
-                                <button
-                                  type="button"
-                                  className="caret"
-                                  aria-label={chapterClosed ? '展开' : '折叠'}
-                                  aria-expanded={!chapterClosed}
-                                  onClick={() => toggleNode(chapter.id)}
-                                />
-                                <span className="lbl">章</span>
-                                <span className="ttl">
-                                  <b>{chapter.title}</b>
-                                  <small>{branchStatsOf(lessons)}</small>
-                                </span>
-                              </div>
-                              {!chapterClosed ? lessons.map(lessonRow) : null}
-                            </div>
-                          )
-                        })
-                      : null}
-                    {!partClosed ? group.loose.map(lessonRow) : null}
+                  <div className="pchapter" key={chapter.id}>
+                    <div className="pnode lvl1">
+                      <button
+                        type="button"
+                        className="caret"
+                        aria-label={chapterClosed ? '展开' : '折叠'}
+                        aria-expanded={!chapterClosed}
+                        onClick={() => toggleNode(chapter.id)}
+                      />
+                      <span className="lbl">章</span>
+                      <span className="ttl">
+                        <b>{chapter.title}</b>
+                        <small>{branchStatsOf(lessons)}</small>
+                      </span>
+                    </div>
+                    {!chapterClosed ? lessons.map(lessonRow) : null}
                   </div>
                 )
               })}
+              {outlineLoose.map(lessonRow)}
               {looseSections.map(sectionRow)}
             </TabsContent>
           </>

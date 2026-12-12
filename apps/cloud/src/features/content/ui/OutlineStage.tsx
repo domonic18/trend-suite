@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  countOutlineLevels,
   type MediaAssetView,
   type PlanResponse,
   type TweakPlanRequest,
@@ -116,6 +117,7 @@ export function OutlineStage({
 
   const plan = data?.plan ?? null
   const review = data?.review ?? null
+  const outlineCounts = plan ? countOutlineLevels(plan.skeleton.nodes) : null
   const jobFailed = job?.status === 'failed'
   const failure = jobFailed ? classifyDraftFailure(job) : null
 
@@ -287,14 +289,9 @@ export function OutlineStage({
               ) : plan ? (
                 <span className="drag-tip">⠿ 拖拽排序 · 跨章移动</span>
               ) : null}
-              {plan && !running ? (
+              {plan && !running && plan.coverage ? (
                 <span className="meta">
-                  {plan.skeleton.nodes.filter((node) => node.level === 1).length} 篇 ·{' '}
-                  {plan.skeleton.nodes.filter((node) => node.level === 2).length} 章 ·{' '}
-                  {plan.skeleton.nodes.filter((node) => node.level === 3).length} 课时
-                  {plan.coverage
-                    ? ` · 覆盖 ${plan.coverage.coveredPoints}/${plan.coverage.totalPoints} 要点`
-                    : ''}
+                  覆盖 {plan.coverage.coveredPoints}/{plan.coverage.totalPoints} 要点
                 </span>
               ) : null}
             </div>
@@ -355,12 +352,9 @@ export function OutlineStage({
                 </div>
               ) : null}
 
-              {draftDone && plan ? (
+              {draftDone && outlineCounts ? (
                 <div className="ogen-done" role="status">
-                  已生成{' '}
-                  {plan.skeleton.nodes.filter((node) => node.level === 1).length} 篇{' '}
-                  {plan.skeleton.nodes.filter((node) => node.level === 2).length} 章{' '}
-                  {plan.skeleton.nodes.filter((node) => node.level === 3).length} 课时，可继续调整
+                  已生成 {outlineCounts.chapters} 章 {outlineCounts.sections} 节，可继续调整
                 </div>
               ) : null}
 
@@ -389,7 +383,6 @@ export function OutlineStage({
                   ) : null}
                   <OutlineTree
                     nodes={plan.skeleton.nodes}
-                    lessons={plan.sectionPlan.lessons}
                     coverage={plan.coverage}
                     busy={busy}
                     onRename={(nodeId, title) => tweak({ op: 'rename_chapter', nodeId, title })}
@@ -397,9 +390,6 @@ export function OutlineStage({
                     onAdd={(parentId, title) => tweak({ op: 'add_chapter', parentId, title })}
                     onMove={(nodeId, newParentId, position) =>
                       tweak({ op: 'move_node', nodeId, newParentId, position })
-                    }
-                    onSetGranularity={(lessonId, subLessonCount) =>
-                      tweak({ op: 'set_granularity', lessonId, subLessonCount })
                     }
                   />
                   <details className="toolcard">
@@ -429,7 +419,7 @@ export function OutlineStage({
                 <>
                   <OutlineSkeleton />
                   <p className="ogen-callout">
-                    Agent 正在按素材要点起草：<b>读要点 → 代拟目录 → 生成课时与术语 → 自检</b>
+                    Agent 正在按素材要点起草：<b>读要点 → 代拟目录 → 生成分节与术语 → 自检</b>
                     。骨架即最终版式，完成时内容原位长出、不跳版。
                   </p>
                 </>
