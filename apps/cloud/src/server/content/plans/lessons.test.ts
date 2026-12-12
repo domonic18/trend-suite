@@ -11,10 +11,9 @@ import type { PlanningUnit } from './planning'
 
 const OUTLINE: CourseOutlineView = {
   nodes: [
-    { id: 'n1', title: '第一篇 交易认知的反思与选择', level: 1, parentId: null },
-    { id: 'n2', title: '第一章 趋势的本质', level: 2, parentId: 'n1' },
-    { id: 'n3', title: '1. 趋势包含方向与能量', level: 3, parentId: 'n2' },
-    { id: 'n4', title: '2. 股票是周期加趋势', level: 3, parentId: 'n2' },
+    { id: 'n1', title: '第一章 趋势的本质', level: 1, parentId: null },
+    { id: 'n2', title: '1. 趋势包含方向与能量', level: 2, parentId: 'n1' },
+    { id: 'n3', title: '2. 股票是周期加趋势', level: 2, parentId: 'n1' },
   ],
 }
 
@@ -34,29 +33,29 @@ function modelLesson(overrides: Partial<ModelLesson> = {}): ModelLesson {
   }
 }
 
-test('lessonNodesOf：有三级节点用三级；只有篇/章时用叶子节点', () => {
+test('lessonNodesOf：有二级节用二级；只有章时用叶子节点', () => {
   assert.deepEqual(
     lessonNodesOf(OUTLINE).map((node) => node.id),
-    ['n3', 'n4'],
+    ['n2', 'n3'],
   )
   const flat: CourseOutlineView = {
     nodes: [
-      { id: 'n1', title: '第一篇 总论', level: 1, parentId: null },
-      { id: 'n2', title: '第一章 什么是趋势', level: 2, parentId: 'n1' },
+      { id: 'n1', title: '第一章 什么是趋势', level: 1, parentId: null },
+      { id: 'n2', title: '第二章 看盘实战', level: 1, parentId: null },
     ],
   }
   assert.deepEqual(
     lessonNodesOf(flat).map((node) => node.id),
-    ['n2'],
+    ['n1', 'n2'],
   )
 })
 
-test('课时标题取教师原文：模型改名不算数', () => {
+test('节标题取教师原文：模型改名不算数', () => {
   const built = buildLessonsFromOutline({
     outline: OUTLINE,
     modelLessons: [
-      modelLesson({ sectionId: 'n3', title: '趋势的玄学解释', sourceUnitIds: ['su_1'] }),
-      modelLesson({ sectionId: 'n4', title: '周期与趋势的叠加', sourceUnitIds: ['su_2'] }),
+      modelLesson({ sectionId: 'n2', title: '趋势的玄学解释', sourceUnitIds: ['su_1'] }),
+      modelLesson({ sectionId: 'n3', title: '周期与趋势的叠加', sourceUnitIds: ['su_2'] }),
     ],
     units: [unit('su_1', 0, 600_000, ['趋势有方向']), unit('su_2', 600_000, 1_200_000, ['周期加趋势'])],
     knownUnitIds: new Set(['su_1', 'su_2']),
@@ -67,7 +66,7 @@ test('课时标题取教师原文：模型改名不算数', () => {
   )
   assert.deepEqual(
     built.lessons.map((lesson) => lesson.sectionId),
-    ['n3', 'n4'],
+    ['n2', 'n3'],
   )
 })
 
@@ -78,7 +77,7 @@ test('模型 sectionId 为空时按标题回挂', () => {
     units: [unit('su_1', 0, 600_000, ['趋势有方向'])],
     knownUnitIds: new Set(['su_1']),
   })
-  assert.equal(built.lessons[0]?.sectionId, 'n3')
+  assert.equal(built.lessons[0]?.sectionId, 'n2')
   assert.deepEqual(built.lessons[0]?.sourceUnitIds, ['su_1'])
 })
 
@@ -98,8 +97,8 @@ test('估时按绑定单元的真实跨度，没有 5 分钟地板', () => {
   const built = buildLessonsFromOutline({
     outline: OUTLINE,
     modelLessons: [
-      modelLesson({ sectionId: 'n3', title: '趋势包含方向与能量', sourceUnitIds: ['su_1'] }),
-      modelLesson({ sectionId: 'n4', title: '股票是周期加趋势', sourceUnitIds: ['su_2'] }),
+      modelLesson({ sectionId: 'n2', title: '趋势包含方向与能量', sourceUnitIds: ['su_1'] }),
+      modelLesson({ sectionId: 'n3', title: '股票是周期加趋势', sourceUnitIds: ['su_2'] }),
     ],
     units: [unit('su_1', 0, 60_000, ['趋势有方向']), unit('su_2', 600_000, 1_200_000, ['周期加趋势'])],
     knownUnitIds: new Set(['su_1', 'su_2']),
@@ -114,7 +113,7 @@ test('没有出处时取模型的估值，参数仍钳在契约区间内', () =>
     outline: OUTLINE,
     modelLessons: [
       modelLesson({
-        sectionId: 'n3',
+        sectionId: 'n2',
         title: '趋势包含方向与能量',
         subLessonCount: 99,
         parallelSlot: 9,
@@ -135,15 +134,15 @@ test('粒度没有模型提示时由要点数推导', () => {
     modelLessons: [],
     units: [unit('su_1', 0, 600_000, ['甲', '乙', '丙'])],
     knownUnitIds: new Set(['su_1']),
-    unitIdsByNodeId: new Map([['n3', ['su_1']]]),
+    unitIdsByNodeId: new Map([['n2', ['su_1']]]),
   })
   assert.equal(built.lessons[0]?.subLessonCount, 3)
 })
 
-test('模型把出处挂在章上：摊到该章下的课时', () => {
+test('模型把出处挂在章上：摊到该章下的节', () => {
   const built = buildLessonsFromOutline({
     outline: OUTLINE,
-    modelLessons: [modelLesson({ sectionId: 'n2', title: '第一章 趋势的本质', sourceUnitIds: ['su_1'] })],
+    modelLessons: [modelLesson({ sectionId: 'n1', title: '第一章 趋势的本质', sourceUnitIds: ['su_1'] })],
     units: [unit('su_1', 0, 600_000, ['趋势有方向'])],
     knownUnitIds: new Set(['su_1']),
   })
@@ -155,7 +154,7 @@ test('引用了不在清单里的证据单元：剔除，只留已处理的痕�
   const built = buildLessonsFromOutline({
     outline: OUTLINE,
     modelLessons: [
-      modelLesson({ sectionId: 'n3', title: '趋势包含方向与能量', sourceUnitIds: ['su_1', 'su_ghost'] }),
+      modelLesson({ sectionId: 'n2', title: '趋势包含方向与能量', sourceUnitIds: ['su_1', 'su_ghost'] }),
     ],
     units: [unit('su_1', 0, 600_000, ['趋势有方向'])],
     knownUnitIds: new Set(['su_1']),

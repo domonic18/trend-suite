@@ -115,15 +115,16 @@ function requireNode(skeleton: PlanSkeletonView, nodeId: string) {
 }
 
 /**
- * 微调后重算匹配度与课时标题。
+ * 微调后重算匹配度与节标题。
  *
  * 匹配度由出处推导（与起草同一口径）：删节、挪位改了节点的归属，
- * 匹配度不能留在旧值——父章节的覆盖率要跟着孩子重算。
+ * 匹配度不能留在旧值——章的覆盖率要跟着下面的节重算。
  * 没有出处的节点保留原值（人工目录模式下模型给的语料判断兜底，不推翻）。
- * 课时标题跟着骨架节点走：改了章名，下面那节课的名字不该还是旧的。
+ * 节标题跟着骨架节点走：改了节点名，下面那节的名字不该还是旧的。
  *
- * 空掉的章 / 篇（一个子节点都不剩）判为证据不足：它没有内容可匹配，
- * 留着会变成一节没有课时的生产节，必须由教师裁决（补内容或删掉）。
+ * 空掉的章（一个节都不剩）判为证据不足：它没有内容可匹配，留着会变成
+ * 一节没有内容的生产节，必须由教师裁决（往里加节或删掉）；往空章加节后
+ * 若所有子节点都是 ok，自动解除空章的证据不足。
  */
 export function refreshAfterTweak(
   content: TweakedContent,
@@ -142,6 +143,7 @@ export function refreshAfterTweak(
     list.push(node.id)
     childIdsByParent.set(node.parentId, list)
   }
+  const nodeById = new Map(content.skeleton.nodes.map((node) => [node.id, node]))
   const titleById = new Map(content.skeleton.nodes.map((node) => [node.id, node.title]))
   return {
     ...content,
@@ -150,10 +152,20 @@ export function refreshAfterTweak(
         const score = derived.get(node.id)
         if (score === undefined) return node
         if (score === null) {
-          // 课时可能是教师主动加的（无证据属教师决策）；空掉的章 / 篇不是。
-          if (node.level === 3) return node
-          if ((childIdsByParent.get(node.id) ?? []).length > 0) return node
-          return { ...node, matchScore: null, matchStatus: 'low_match' as const }
+          // 节可能是教师主动加的（无证据属教师决策）；空掉的章不是。
+          if (node.level === 2) return node
+          const childIds = childIdsByParent.get(node.id) ?? []
+          if (childIds.length === 0) {
+            return { ...node, matchScore: null, matchStatus: 'low_match' as const }
+          }
+          if (
+            node.matchStatus === 'low_match' &&
+            node.matchScore === null &&
+            childIds.every((id) => nodeById.get(id)?.matchStatus === 'ok')
+          ) {
+            return { ...node, matchStatus: 'ok' as const }
+          }
+          return node
         }
         return { ...node, matchScore: score, matchStatus: matchStatusOf(score) }
       }),
@@ -191,8 +203,8 @@ function descendantIds(outline: CourseOutlineView, nodeId: string): Set<string> 
 
 /**
  * 移动章节（教师微调）：换父节点 + 调同级位置。
- * 层级约束守死——篇只能在顶级、章只能挂篇、课时只能挂章；移进自己的子孙被拒。
- * 不允许把父节点搬空：空章会变成一节没有课时的生产节，比没有更糟。
+ * 层级约束守死——章只能在顶级、节只能挂章；移进自己的子孙被拒。
+ * 不允许把章搬空：空章会变成没有节的生产节，比没有更糟。
  */
 function moveNode(
   content: TweakedContent,
@@ -205,14 +217,14 @@ function moveNode(
   if (op.newParentId && !parent) throw badRequest('目标父章节不存在')
 
   if (node.level === 1) {
-    if (parent) throw badRequest('篇只能放在顶级')
-  } else if (!parent || parent.level !== node.level - 1) {
-    throw badRequest(node.level === 3 ? '课时只能放在章下' : '章只能放在篇下')
+    if (parent) throw badRequest('章只能放在顶级')
+  } else if (!parent || parent.level !== 1) {
+    throw badRequest('节只能放在章下')
   }
   if (parent && descendantIds(outline, node.id).has(parent.id)) {
     throw badRequest('不能把章节移进它自己的下级')
   }
-  // 搬空父节点会留下空章 / 空篇——那会变成没有课时的生产节，直接拒。
+  // 搬空章会留下空章——那会变成没有节的生产节，直接拒。
   const oldParentId = node.parentId
   if (oldParentId && oldParentId !== op.newParentId) {
     const siblings = outline.nodes.filter((item) => item.parentId === oldParentId)

@@ -219,7 +219,7 @@ export function courseStatusTagOf(input: CoursePhaseInput): StatusTag {
 export function courseScaleOf(input: CoursePhaseInput): string {
   const parts: string[] = []
   if (input.chapterCount > 0 || input.lessonCount > 0) {
-    parts.push(`${input.chapterCount} 章 · ${input.lessonCount} 课时`)
+    parts.push(`${input.chapterCount} 章 · ${input.lessonCount} 节`)
   }
   if (input.assetCount > 0) {
     parts.push(`${input.assetCount} 个素材`)

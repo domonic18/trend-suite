@@ -47,11 +47,11 @@ test('超阈值：丢掉最旧的部分、留最近若干条', () => {
 test('摘要保留教师此前的指示（去掉引擎的固定尾巴）', () => {
   const digest = digestOf([
     teacherMessage('目标是学会看趋势', 1),
-    teacherMessage('目录：第一篇 总论', 2),
+    teacherMessage('目录：第一章 总论', 2),
     new AIMessage({ id: 'a1', content: '收到，我先读方案。' }),
   ])
   assert.ok(digest.includes('目标是学会看趋势'))
-  assert.ok(digest.includes('目录：第一篇 总论'))
+  assert.ok(digest.includes('目录：第一章 总论'))
   assert.ok(!digest.includes('自你上一条回复以来的新消息'), '摘要不该带引擎的固定尾巴')
 })
 

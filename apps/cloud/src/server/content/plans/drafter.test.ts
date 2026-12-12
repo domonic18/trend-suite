@@ -30,13 +30,12 @@ before(async () => {
   if (url) await resetTestDatabase()
 })
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义'].join('\n')
 
-/** LLM 产物：引用了目录外章节 n99、漏掉了 n3、概念重名、依赖边指向未收录概念、分节参数越界。 */
+/** LLM 产物：引用了目录外章节 n99、漏掉了 n2、概念重名、依赖边指向未收录概念、分节参数越界。 */
 const LLM_OUTPUT = {
   matches: [
     { nodeId: 'n1', matchScore: 0.9 },
-    { nodeId: 'n2', matchScore: 0.9 },
     { nodeId: 'n99', matchScore: 0.5 },
   ],
   concepts: [
@@ -46,7 +45,7 @@ const LLM_OUTPUT = {
   edges: [{ from: '趋势', to: '级别', kind: 'prerequisite' }],
   lessons: [
     {
-      sectionId: 'n3',
+      sectionId: 'n2',
       title: '趋势的定义',
       subLessonCount: 99,
       estimatedMinutes: 1,
@@ -75,9 +74,8 @@ function stubFetchWithOutlineDraft(): () => void {
     const payload = body.includes('目录设计助手')
       ? {
           sections: [
-            { level: 1, title: '总论' },
-            { level: 2, title: '什么是趋势' },
-            { level: 3, title: '趋势的定义' },
+            { level: 1, title: '什么是趋势' },
+            { level: 2, title: '趋势的定义' },
           ],
         }
       : LLM_OUTPUT
@@ -153,10 +151,10 @@ test('worker 认领课程任务并回写草案四件套，目录外章节与重�
 
   const content = draft!.skeleton as { nodes: { id: string; matchStatus: string }[] }
   // 骨架 = 目录全量节点（目录是下界，不是交集）
-  assert.equal(content.nodes.length, 3)
+  assert.equal(content.nodes.length, 2)
   assert.equal(content.nodes[0]?.matchStatus, 'ok')
   // LLM 漏掉的目录节点保留且判为证据不足
-  assert.equal(content.nodes[2]?.matchStatus, 'low_match')
+  assert.equal(content.nodes[1]?.matchStatus, 'low_match')
 
   const violations = draft!.violations as { kind: string; subject: string }[]
   assert.ok(violations.some((v) => v.kind === 'outline_violation' && v.subject === 'n99'))
@@ -173,7 +171,7 @@ test('worker 认领课程任务并回写草案四件套，目录外章节与重�
     lessons: { sectionId: string | null; subLessonCount: number; estimatedMinutes: number; parallelSlot: number }[]
   }
   assert.equal(sectionPlan.lessons.length, 1)
-  assert.equal(sectionPlan.lessons[0]?.sectionId, 'n3')
+  assert.equal(sectionPlan.lessons[0]?.sectionId, 'n2')
   // 越界参数被钳到契约区间
   assert.equal(sectionPlan.lessons[0]?.subLessonCount, 20)
   // 没有出处可依时取模型的估值（不再有 5 分钟地板）
@@ -280,7 +278,6 @@ test('起草完成回灌对话流并唤醒 Agent：事件落线程，agent_chat 
  * 现在匹配度一律由出处推导，课时标题取教师原文，方案能批。
  */
 const MANUAL_OUTLINE = [
-  '第一篇 交易认知的反思与选择',
   '第一章 趋势的本质',
   '1. 趋势包含方向与能量',
   '2. 股票是周期加趋势',
@@ -340,13 +337,12 @@ test('沿用人工目录：匹配度由出处推导、课时标题取教师原�
       { nodeId: 'n1', matchScore: 0.9 },
       { nodeId: 'n2', matchScore: 0.9 },
       { nodeId: 'n3', matchScore: 0.9 },
-      { nodeId: 'n4', matchScore: 0.9 },
     ],
     concepts: [{ name: '趋势', aliases: [], definition: '价格运行方向' }],
     edges: [],
     lessons: [
       {
-        sectionId: 'n3',
+        sectionId: 'n2',
         title: '趋势的方向与能量（模型自己改的名）',
         subLessonCount: 2,
         estimatedMinutes: 30,
@@ -354,7 +350,7 @@ test('沿用人工目录：匹配度由出处推导、课时标题取教师原�
         sourceUnitIds: ['su_m1'],
       },
       {
-        sectionId: 'n4',
+        sectionId: 'n3',
         title: '股票是周期加趋势',
         subLessonCount: 1,
         estimatedMinutes: 30,
@@ -384,7 +380,7 @@ test('沿用人工目录：匹配度由出处推导、课时标题取教师原�
     const content = draft!.skeleton as {
       nodes: { id: string; title: string; matchScore: number | null; matchStatus: string }[]
     }
-    assert.equal(content.nodes.length, 4)
+    assert.equal(content.nodes.length, 3)
     // 每一行都有出处支撑，不再整页飘红
     for (const node of content.nodes) {
       assert.equal(node.matchStatus, 'ok', node.id)
@@ -456,7 +452,7 @@ test('模型漏写 matchScore：不算结构错误，草案照常落库（缺省
   // matches 里只有 nodeId，matchScore 整个键漏掉。
   const payload = {
     ...LLM_OUTPUT,
-    matches: [{ nodeId: 'n1' }, { nodeId: 'n2' }],
+    matches: [{ nodeId: 'n1' }],
   }
   const original = globalThis.fetch
   globalThis.fetch = (async () =>
@@ -505,7 +501,7 @@ function stubSelfCheckFetch(outlines: { sections: unknown[] }[], lessonUnitId: s
           edges: [],
           lessons: [
             {
-              sectionId: 'n3',
+              sectionId: 'n2',
               title: '趋势的方向性',
               subLessonCount: 2,
               estimatedMinutes: 9,
@@ -582,21 +578,19 @@ test('智能规划：自检不通过自动重规划，第二版通过才落库',
 
   const restore = stubSelfCheckFetch(
     [
-      // 第一版：课时没出处且标题是空话 → 自检不通过
+      // 第一版：节没出处且标题是空话 → 自检不通过
       {
         sections: [
-          { level: 1, title: '趋势入门', sourceUnitIds: [] },
-          { level: 2, title: '什么是趋势', sourceUnitIds: [] },
-          { level: 3, title: '概述', sourceUnitIds: [] },
+          { level: 1, title: '什么是趋势', sourceUnitIds: [] },
+          { level: 2, title: '概述', sourceUnitIds: [] },
         ],
       },
       // 第二版：出处齐、标题是知识点 → 通过
       {
         sections: [
-          { level: 1, title: '趋势入门', sourceUnitIds: [] },
-          { level: 2, title: '什么是趋势', sourceUnitIds: [] },
-          { level: 3, title: '趋势的方向性', sourceUnitIds: [course.unitIds[0]] },
-          { level: 3, title: '趋势的级别', sourceUnitIds: [course.unitIds[1]] },
+          { level: 1, title: '什么是趋势', sourceUnitIds: [] },
+          { level: 2, title: '趋势的方向性', sourceUnitIds: [course.unitIds[0]] },
+          { level: 2, title: '趋势的级别', sourceUnitIds: [course.unitIds[1]] },
         ],
       },
     ],
@@ -631,8 +625,8 @@ test('智能规划：自检不通过自动重规划，第二版通过才落库',
   const outline = (await query<{ outline: unknown }>('SELECT outline FROM courses WHERE id = $1', [
     course.id,
   ]))[0]?.outline as { nodes: { title: string }[] }
-  assert.equal(outline.nodes.length, 4)
-  assert.equal(outline.nodes[0]?.title, '第一篇 趋势入门')
+  assert.equal(outline.nodes.length, 3)
+  assert.equal(outline.nodes[0]?.title, '第一章 什么是趋势')
 })
 
 test('智能规划：连续 3 次自检不通过转人工，坏方案一行都不落', { skip }, async () => {
@@ -660,9 +654,8 @@ test('智能规划：连续 3 次自检不通过转人工，坏方案一行都�
     [
       {
         sections: [
-          { level: 1, title: '趋势入门', sourceUnitIds: [] },
-          { level: 2, title: '什么是趋势', sourceUnitIds: [] },
-          { level: 3, title: '概述', sourceUnitIds: [] },
+          { level: 1, title: '什么是趋势', sourceUnitIds: [] },
+          { level: 2, title: '概述', sourceUnitIds: [] },
         ],
       },
     ],
@@ -708,10 +701,9 @@ function stubSmartFetch(): () => void {
     const payload = body.includes('目录设计助手')
       ? {
           sections: [
-            { level: 1, title: '趋势入门', sourceUnitIds: [] },
-            { level: 2, title: '什么是趋势', sourceUnitIds: [] },
-            { level: 3, title: '趋势的方向性', sourceUnitIds: ['su_a1'] },
-            { level: 3, title: '趋势的级别', sourceUnitIds: ['su_a2'] },
+            { level: 1, title: '什么是趋势', sourceUnitIds: [] },
+            { level: 2, title: '趋势的方向性', sourceUnitIds: ['su_a1'] },
+            { level: 2, title: '趋势的级别', sourceUnitIds: ['su_a2'] },
           ],
         }
       : {
@@ -786,7 +778,7 @@ test('智能规划：目录按要点重排、教师原文保留，出处绑进�
 
   const job = await savePlanInputInternal(course.id, teacher.id, {
     goal: '学会看盘',
-    outlineText: '第一篇 总论\n第一章 什么是趋势',
+    outlineText: '第一章 总论\n1. 什么是趋势',
     allowPartial: false,
     mode: 'smart',
   })
@@ -811,25 +803,24 @@ test('智能规划：目录按要点重排、教师原文保留，出处绑进�
     'SELECT outline, outline_text FROM courses WHERE id = $1',
     [course.id],
   )
-  assert.equal(stored[0]?.outline_text, '第一篇 总论\n第一章 什么是趋势')
+  assert.equal(stored[0]?.outline_text, '第一章 总论\n1. 什么是趋势')
   const outline = stored[0]?.outline as { nodes: { id: string; title: string }[] }
-  assert.equal(outline.nodes.length, 4)
-  assert.equal(outline.nodes[0]?.title, '第一篇 趋势入门')
+  assert.equal(outline.nodes.length, 3)
+  assert.equal(outline.nodes[0]?.title, '第一章 什么是趋势')
 
   const draft = await repo.findDraftPlan(course.id)
   assert.ok(draft)
   const content = draft!.skeleton as {
     nodes: { title: string; matchStatus: string; sourceUnitIds: string[] }[]
   }
-  assert.equal(content.nodes.length, 4)
-  // 出处逐条绑定：有出处的课时判匹配
-  assert.deepEqual(content.nodes[2]?.sourceUnitIds, ['su_a1'])
-  assert.equal(content.nodes[2]?.matchStatus, 'ok')
-  assert.deepEqual(content.nodes[3]?.sourceUnitIds, ['su_a2'])
-  assert.equal(content.nodes[3]?.matchStatus, 'ok')
-  // 无出处的篇与章按子节点覆盖比例判定：两个课时都有出处 → 满匹配
-  assert.equal(content.nodes[0]?.matchStatus, 'ok')
+  assert.equal(content.nodes.length, 3)
+  // 出处逐条绑定：有出处的节判匹配
+  assert.deepEqual(content.nodes[1]?.sourceUnitIds, ['su_a1'])
   assert.equal(content.nodes[1]?.matchStatus, 'ok')
+  assert.deepEqual(content.nodes[2]?.sourceUnitIds, ['su_a2'])
+  assert.equal(content.nodes[2]?.matchStatus, 'ok')
+  // 无出处的章按子节点覆盖比例判定：两节都有出处 → 满匹配
+  assert.equal(content.nodes[0]?.matchStatus, 'ok')
 
   // 分节计划的出处进课时，估时以绑定单元时长为准
   const sectionPlan = draft!.section_plan as {
@@ -880,11 +871,10 @@ test('智能规划：课时数超出素材推导的上限时裁掉并留痕', { 
     const payload = body.includes('目录设计助手')
       ? {
           sections: [
-            { level: 1, title: '总论', sourceUnitIds: [] },
-            { level: 2, title: '什么是趋势', sourceUnitIds: [] },
-            { level: 3, title: '趋势的方向性', sourceUnitIds: ['su_b1'] },
-            { level: 3, title: '趋势的级别', sourceUnitIds: ['su_b1'] },
-            { level: 3, title: '趋势的延续', sourceUnitIds: ['su_b1'] },
+            { level: 1, title: '什么是趋势', sourceUnitIds: [] },
+            { level: 2, title: '趋势的方向性', sourceUnitIds: ['su_b1'] },
+            { level: 2, title: '趋势的级别', sourceUnitIds: ['su_b1'] },
+            { level: 2, title: '趋势的延续', sourceUnitIds: ['su_b1'] },
           ],
         }
       : {
@@ -929,8 +919,8 @@ test('智能规划：课时数超出素材推导的上限时裁掉并留痕', { 
   const draft = await repo.findDraftPlan(course.id)
   assert.ok(draft)
   const content = draft!.skeleton as { nodes: { level: number }[] }
-  const lessonNodes = content.nodes.filter((node) => node.level === 3)
-  assert.equal(lessonNodes.length, 1, '超规模的课时被裁掉')
+  const lessonNodes = content.nodes.filter((node) => node.level === 2)
+  assert.equal(lessonNodes.length, 1, '超规模的节被裁掉')
 
   const violations = draft!.violations as { kind: string; subject: string; reason: string }[]
   const scale = violations.find((violation) => violation.subject === '规划规模')
@@ -1049,17 +1039,17 @@ test('教师留空目录时 Agent 代拟一版目录先验并回写，随后按�
   )
   assert.equal(
     after[0]?.outline_text,
-    ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义'].join('\n'),
+    ['第一章 什么是趋势', '1. 趋势的定义'].join('\n'),
   )
   const outline = after[0]?.outline as { nodes: { id: string; level: number }[] }
-  assert.equal(outline.nodes.length, 3)
+  assert.equal(outline.nodes.length, 2)
   assert.equal(outline.nodes[0]?.level, 1)
 
   const draft = await repo.findDraftPlan(course.id)
   assert.ok(draft)
   const content = draft!.skeleton as { nodes: { title: string; matchStatus: string }[] }
-  assert.equal(content.nodes.length, 3)
-  assert.equal(content.nodes[0]?.title, '第一篇 总论')
+  assert.equal(content.nodes.length, 2)
+  assert.equal(content.nodes[0]?.title, '第一章 什么是趋势')
   // 综合起草仍以代拟目录为下界：目录外章节进拒绝记录，目录内漏掉的判证据不足
   const violations = draft!.violations as { kind: string; subject: string }[]
   assert.ok(violations.some((v) => v.kind === 'outline_violation' && v.subject === 'n99'))

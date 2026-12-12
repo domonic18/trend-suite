@@ -2,23 +2,21 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 /**
  * 大纲起草中的骨架卡（「骨架即预览」）：按大纲卡的最终布局拼灰条——
- * 1 篇卡 + 2 章卡（各带 2~3 课行），行高与 .olcard 节奏一致，起草完成
- * 时内容原位长出，不跳版。
+ * 2 章卡（各带 2~3 节行），行高与 .olcard 节奏一致，起草完成时内容原位长出，不跳版。
  */
 export function OutlineSkeleton() {
   return (
     <div className="ol-skel" aria-busy="true" aria-label="正在生成大纲">
-      <Skeleton className="skc lv1" />
-      {[0, 1].map((chapter) => (
+      {[3, 2].map((rows, chapter) => (
         <div className="olchapter" key={chapter}>
-          <Skeleton className="skc lv2" />
-          {[0, 1, 2].map((row) => (
-            <Skeleton key={row} className="skc lv3" style={{ width: `${80 - row * 9}%` }} />
-          ))}
+          <Skeleton className="skc lv1" />
+          <div className="olsections">
+            {Array.from({ length: rows }, (_, row) => (
+              <Skeleton key={row} className="skc lv2" style={{ width: `${82 - row * 9}%` }} />
+            ))}
+          </div>
         </div>
       ))}
-      <Skeleton className="skc lv2" />
-      <Skeleton className="skc lv3" style={{ width: '68%' }} />
     </div>
   )
 }
@@ -36,13 +34,14 @@ export function CourseWorkspaceSkeleton() {
           <Skeleton className="h-[15px] w-20" />
         </div>
         <div className="grid gap-2">
-          <Skeleton className="h-[42px] w-full" />
           {[90, 74].map((width, group) => (
-            <div className="grid gap-2 pl-6" key={group} style={{ width: `${width}%` }}>
-              <Skeleton className="h-[36px] w-full" />
-              {[80, 66].map((row) => (
-                <Skeleton className="h-[32px]" key={row} style={{ width: `${row}%` }} />
-              ))}
+            <div className="grid gap-2" key={group}>
+              <Skeleton className="h-[38px] w-full" />
+              <div className="grid gap-2 pl-6">
+                {[80, 66].map((row) => (
+                  <Skeleton className="h-[32px]" key={row} style={{ width: `${Math.min(width, row)}%` }} />
+                ))}
+              </div>
             </div>
           ))}
         </div>

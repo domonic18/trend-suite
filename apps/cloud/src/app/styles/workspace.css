@@ -581,8 +581,8 @@
   padding: 3px 8px;
 }
 
-/* 大纲页签：篇/章树行（叶子节行沿用 .tnode）。层级徽标同方案页 .olrow .gh 口径。 */
-.ptree + .ptree {
+/* 大纲页签：章/节两层树行（叶子节行沿用 .tnode）。层级徽标同方案页 .olcard .gh 口径。 */
+.pchapter + .pchapter {
   border-top: 1px dashed var(--p-line);
 }
 
@@ -593,11 +593,6 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--p-line);
   background: var(--p-soft);
-}
-
-.pnode.lvl2 {
-  padding-left: 38px;
-  background: none;
 }
 
 .pnode .lbl {
@@ -613,11 +608,6 @@
 }
 
 .pnode.lvl1 .lbl {
-  background: #232b3a;
-  color: #fff;
-}
-
-.pnode.lvl2 .lbl {
   background: var(--p-pri-soft);
   color: var(--p-pri);
 }
@@ -648,9 +638,9 @@
   margin-top: 1px;
 }
 
-/* 树上的课时节行：缩进到章标题之下（章标题起点 ≈ 38 + caret + 徽标 ≈ 86px） */
+/* 树上的节行：缩进到章标题之下（章标题起点 = 12 + caret 10 + gap 8 + 徽标 22 + gap 8 = 60px） */
 .pleaf {
-  margin-left: 84px;
+  margin-left: 60px;
 }
 
 /* 微调后未重批的课时（目录里有、制作里没有）：灰行，不可点 */

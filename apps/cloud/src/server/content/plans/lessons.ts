@@ -30,12 +30,12 @@ export type ModelLesson = {
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max)
 
 /**
- * 课时对应的目录节点：有三级节点就用三级；
- * 教师只给了篇/章（没有课时级）时用叶子节点——叶子即逐节生产的一节。
+ * 节对应的目录节点：有二级节节点就用二级；
+ * 教师只给了章（没有节）时用叶子节点——叶子即逐节生产的一节。
  */
 export function lessonNodesOf(outline: CourseOutlineView): CourseOutlineView['nodes'] {
-  const level3 = outline.nodes.filter((node) => node.level === 3)
-  if (level3.length > 0) return level3
+  const level2 = outline.nodes.filter((node) => node.level === 2)
+  if (level2.length > 0) return level2
   const parents = new Set(outline.nodes.flatMap((node) => (node.parentId ? [node.parentId] : [])))
   return outline.nodes.filter((node) => !parents.has(node.id))
 }

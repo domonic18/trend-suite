@@ -13,11 +13,11 @@ import { idShape } from './ids'
  * + 术语表 + 分节计划；批准锁定基准版，微调结构化生效，打回带意见重起草。
  */
 
-// ---------------------------------------------------------------- 目录树（篇→卷→课时）
+// ---------------------------------------------------------------- 目录树（章→节）
 export const outlineNodeView = z.object({
   id: z.string().min(1).max(64),
   title: z.string().min(1).max(200),
-  level: z.number().int().min(1).max(3),
+  level: z.number().int().min(1).max(2),
   parentId: z.string().nullable(),
 })
 
@@ -27,7 +27,7 @@ export const courseOutlineView = z.object({ nodes: z.array(outlineNodeView) })
 export const planSectionNodeView = z.object({
   id: z.string(),
   title: z.string(),
-  level: z.number().int().min(1).max(3),
+  level: z.number().int().min(1).max(2),
   parentId: z.string().nullable(),
   /** 证据匹配度 0–1；null 表示该章没有任何证据支撑。 */
   matchScore: z.number().min(0).max(1).nullable(),
@@ -109,6 +109,7 @@ export const planCheckCodes = [
   'duplicate_lesson_title',
   'lesson_count_out_of_range',
   'empty_chapter',
+  // 历史三级目录评审记录读兼容，新自检不再产出
   'empty_part',
   'orphan_node',
   'vague_lesson_title',
@@ -270,7 +271,7 @@ export const tweakPlanRequest = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('move_node'),
     nodeId: z.string().min(1),
-    /** 新的父节点；null = 移到顶级（篇）。章只能挂篇，课时只能挂章。 */
+    /** 新的父节点；null = 移到顶级（章）。章只能放顶级，节只能挂章。 */
     newParentId: z.string().nullable(),
     /** 在新父节点下的位置（0 起）；超出则追加到末尾。 */
     position: z.number().int().min(0).default(0),

@@ -54,7 +54,7 @@ before(async () => {
   await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义'].join('\n')
 
 async function seedApprovedCourse(name: string): Promise<{ courseId: string; sectionId: string }> {
   const username = `laoshi-${randomBytes(4).toString('hex')}`

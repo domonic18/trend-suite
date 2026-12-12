@@ -1,11 +1,12 @@
 import 'server-only'
 import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
-import { AGENT_TOOL, tweakPlanRequest } from '@trend-suite/contracts'
+import { AGENT_TOOL, normalizeOutlineNodes, tweakPlanRequest } from '@trend-suite/contracts'
 import { findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { listAssetsByCourse } from '@/server/pipeline/repo'
 import { listUnitCountsByAssets } from '@/server/pipeline/processing/repo'
+import { resolveCourseOutline } from '@/server/content/plans/outline'
 import {
   rejectPlanInternal,
   savePlanInputInternal,
@@ -43,7 +44,7 @@ async function guard(fn: () => Promise<string>): Promise<string> {
   }
 }
 
-type PlanNode = { id: string; title: string; level: number; matchStatus?: string }
+type PlanNode = { id: string; title: string; level: number; parentId?: string | null; matchStatus?: string }
 type PlanLesson = { id: string; title: string; subLessonCount?: number; estimatedMinutes?: number }
 type PlanViolation = { kind?: string; message?: string; resolved?: boolean; nodeId?: string }
 
@@ -68,17 +69,21 @@ export function planTools(thread: AgentThreadRow, scope: TurnScope) {
             hint: '没有方案。教师提交目标与目录后可用 draft_plan 起草。',
           })
         }
-        const skeleton = (row.skeleton as { nodes?: PlanNode[] } | null)?.nodes ?? []
+        const rawSkeleton = (row.skeleton as { nodes?: PlanNode[] } | null)?.nodes ?? []
+        const skeleton = normalizeOutlineNodes(
+          rawSkeleton.map((node) => ({ ...node, parentId: node.parentId ?? null })),
+        )
         const lessons = ((row.section_plan as { lessons?: PlanLesson[] } | null)?.lessons ?? []) as PlanLesson[]
         const glossary = (row.glossary as { terms?: unknown[] } | null)?.terms ?? []
         const violations = ((row.violations ?? []) as PlanViolation[]) ?? []
         const unresolved = violations.filter((v) => !v.resolved)
         const input = await plansRepo.findCoursePlanInput(courseId)
+        const outline = input ? resolveCourseOutline(input) : null
         return text({
           status: row.status,
           version: row.version,
           goal: input?.goal ?? null,
-          outline: input?.outline ?? null,
+          outline,
           skeletonNodes: skeleton.map((node) => ({
             id: node.id,
             title: node.title,

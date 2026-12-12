@@ -14,16 +14,16 @@ export { normalizeLessonTitle }
  * 规划自检（迭代 8，纯函数）：智能规划产出后逐条核对，**不通过就不呈现给教师**。
  *
  * 自检只做确定性规则——能量化的不交给模型判：
- * - 出处：每个课时必须绑定证据单元，且单元在本次输入清单里；
- * - 规模：课时数落在素材推导的区间内；
- * - 层级：篇下有章、章下有课时，不许断链、不许空章空篇；
- * - 粒度：课时标题不重复、不写空话。
+ * - 出处：每一节必须绑定证据单元，且单元在本次输入清单里；
+ * - 规模：节数落在素材推导的区间内；
+ * - 层级：章下有节、节归属章，不许断链、不许空章；
+ * - 粒度：节标题不重复、不写空话。
  *
  * 失败项既能回喂给模型重规划，也能给教师看（转人工时列清楚）。
  */
 
 export type PlanCheckInput = {
-  /** 目录树（篇 / 章 / 课时三级）。 */
+  /** 目录树（章 / 节两级）。 */
   nodes: CourseOutlineView['nodes']
   /** 节点绑定的证据单元（智能规划按教学要点绑定）。 */
   unitIdsByNodeId: Map<string, string[]>
@@ -98,49 +98,35 @@ export function checkPlanDraft(input: PlanCheckInput): PlanCheckIssueView[] {
     })
   }
 
-  const lessonNodes = input.nodes.filter((node) => node.level === 3)
+  const lessonNodes = input.nodes.filter((node) => node.level === 2)
 
-  // 规模：课时数必须落在素材推导的区间内（太少 = 素材没覆盖够）。
+  // 规模：节数必须落在素材推导的区间内（太少 = 素材没覆盖够）。
   if (input.budget) {
     const count = lessonNodes.length
     if (count < input.budget.min || count > input.budget.max) {
       issues.push({
         code: 'lesson_count_out_of_range',
         subject: '规划规模',
-        message: `课时数 ${count} 不在素材推导的区间 ${input.budget.min}～${input.budget.max} 内`,
+        message: `节数 ${count} 不在素材推导的区间 ${input.budget.min}～${input.budget.max} 内`,
       })
     }
   }
 
-  // 层级：章要有父篇、课时要有父章；篇下有章、章下有课时。
+  // 层级：节要有父章、章下要有节（不再存在「篇」，不产出 empty_part）。
   for (const node of input.nodes) {
     const parent = node.parentId ? byId.get(node.parentId) : undefined
     if (node.level === 2 && (!parent || parent.level !== 1)) {
       issues.push({
         code: 'orphan_node',
         subject: node.title,
-        message: `章「${node.title}」没有归属的篇`,
-      })
-    }
-    if (node.level === 3 && (!parent || parent.level !== 2)) {
-      issues.push({
-        code: 'orphan_node',
-        subject: node.title,
-        message: `课时「${node.title}」没有归属的章`,
+        message: `节「${node.title}」没有归属的章`,
       })
     }
     if (node.level === 1 && (children.get(node.id) ?? []).length === 0) {
       issues.push({
-        code: 'empty_part',
-        subject: node.title,
-        message: `篇「${node.title}」下面没有章`,
-      })
-    }
-    if (node.level === 2 && (children.get(node.id) ?? []).length === 0) {
-      issues.push({
         code: 'empty_chapter',
         subject: node.title,
-        message: `章「${node.title}」下面没有课时`,
+        message: `章「${node.title}」下面没有节`,
       })
     }
   }

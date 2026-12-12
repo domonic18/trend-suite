@@ -7,7 +7,7 @@ import { hintOf, liveSignature, SILENT_HINT_MS } from './tool-hints'
 
 test('hintOf：按工具名查契约 registry——长工序给定向提示，读类短工序与未登记返回 null', () => {
   assert.equal(hintOf('write_section_draft'), '正在撰写本节正文，完成后自动出现在右栏课件页签')
-  assert.equal(hintOf('draft_plan'), '正在起草大纲，完成后可在右侧大纲页签逐篇预览、调整')
+  assert.equal(hintOf('draft_plan'), '正在起草大纲，完成后可在右侧大纲页签逐章预览、调整')
   assert.equal(hintOf('get_materials'), null, '读类短工序不值得打扰')
   assert.equal(hintOf('todo_write'), null)
   assert.equal(hintOf('unknown_tool'), null)

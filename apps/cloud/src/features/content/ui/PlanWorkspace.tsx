@@ -152,7 +152,6 @@ export function PlanWorkspace({
               ) : null}
               <OutlineTree
                 nodes={plan.skeleton.nodes}
-                lessons={plan.sectionPlan.lessons}
                 coverage={plan.coverage}
                 busy={busy}
                 onRename={(nodeId, title) => onTweak({ op: 'rename_chapter', nodeId, title })}
@@ -160,9 +159,6 @@ export function PlanWorkspace({
                 onAdd={(parentId, title) => onTweak({ op: 'add_chapter', parentId, title })}
                 onMove={(nodeId, newParentId, position) =>
                   onTweak({ op: 'move_node', nodeId, newParentId, position })
-                }
-                onSetGranularity={(lessonId, subLessonCount) =>
-                  onTweak({ op: 'set_granularity', lessonId, subLessonCount })
                 }
               />
             </>

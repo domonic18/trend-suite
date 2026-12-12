@@ -11,6 +11,7 @@ import {
   courseThemeId,
   courseThemeIds,
   COURSE_THEMES,
+  outlineNodeView,
   planAckResponse,
   productionWorkspaceView,
   submitPlanInputRequest,
@@ -87,11 +88,15 @@ test('productionWorkspaceView：大纲页签的树源（outline）缺省为空�
   const workspace = productionWorkspaceView.parse({
     ...base,
     outline: [
-      { id: 'n1', title: '第一篇 总论', level: 1, parentId: null },
-      { id: 'n2', title: '第一章 什么是趋势', level: 2, parentId: 'n1' },
+      { id: 'n1', title: '第一章 什么是趋势', level: 1, parentId: null },
+      { id: 'n2', title: '1. 趋势的定义', level: 2, parentId: 'n1' },
     ],
   })
   assert.equal(workspace.outline[1]?.parentId, 'n1')
+  assert.equal(
+    outlineNodeView.safeParse({ id: 'n3', title: '三级节点', level: 3, parentId: 'n2' }).success,
+    false,
+  )
   // 百分比越界即坏数据（前端进度条直接崩）
   assert.equal(productionWorkspaceView.safeParse({ ...base, pct: 101 }).success, false)
 })

@@ -36,7 +36,7 @@ export const AGENT_TOOLS = {
     sectionLabel: null,
     op: 'write',
     promptHint: '落库起草输入并触发起草',
-    uiHint: '正在起草大纲，完成后可在右侧大纲页签逐篇预览、调整',
+    uiHint: '正在起草大纲，完成后可在右侧大纲页签逐章预览、调整',
   },
   revise_plan: {
     lane: 'chat',

@@ -3,15 +3,17 @@
 import { Button } from '@/components/ui/button'
 
 import { useMemo, useState } from 'react'
-import type { PlanLessonView, PlanSectionNodeView } from '@trend-suite/contracts'
+import type { PlanSectionNodeView } from '@trend-suite/contracts'
 import { buildOutlineTree, countOutlineLevels } from '@trend-suite/contracts'
 import { Check, GripVertical, X } from 'lucide-react'
 import {
   DndContext,
   PointerSensor,
   closestCenter,
+  pointerWithin,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
@@ -21,15 +23,13 @@ import { descendantLessonCounts, dragMoveRequest } from './outlineGroup'
 /**
  * 课程大纲（唯一载体）：一棵树就是大纲本体。
  *
- * 行即节点——篇 / 章 / 课三层，篇与章可折叠；课行带匹配度与时长；
- * 改名 / 删除 / 加节点都是行内编辑，**挪位走拖拽**（grip 手柄拖到同层
- * 落点上，映射 move_node 微调——同层重排 / 跨章换挂靠，非法落点回弹）。
+ * 行即节点——章 / 节两层，章可折叠并显示节数，仅证据不足节点标红提醒；
+ * 改名 / 删除 / 加节点都是行内编辑，挪位走拖拽（同层重排 / 跨章换挂靠，非法落点回弹）。
  */
 
 function OutlineCard({
   node,
   level,
-  lesson,
   lessonCount,
   isClosed,
   hasChildren,
@@ -37,12 +37,10 @@ function OutlineCard({
   onRename,
   onRemove,
   onAdd,
-  onSetGranularity,
   onToggle,
 }: {
   node: PlanSectionNodeView
-  level: 1 | 2 | 3
-  lesson: PlanLessonView | undefined
+  level: 1 | 2
   lessonCount: number
   isClosed: boolean
   hasChildren: boolean
@@ -50,7 +48,6 @@ function OutlineCard({
   onRename: (nodeId: string, title: string) => void
   onRemove: (nodeId: string) => void
   onAdd: (parentId: string, title: string) => void
-  onSetGranularity: (lessonId: string, subLessonCount: number) => void
   onToggle: (nodeId: string) => void
 }) {
   const [renaming, setRenaming] = useState(false)
@@ -73,7 +70,7 @@ function OutlineCard({
         <GripVertical className="size-3.5" aria-hidden="true" />
       </span>
       <span className="gh">
-        {level < 3 ? (
+        {level === 1 ? (
           <button
             type="button"
             className="caret"
@@ -82,7 +79,7 @@ function OutlineCard({
             onClick={() => onToggle(node.id)}
           />
         ) : null}
-        {level === 1 ? '篇' : level === 2 ? '章' : '课'}
+        {level === 1 ? '章' : '节'}
       </span>
 
       <span className="ttl">
@@ -120,37 +117,8 @@ function OutlineCard({
         ) : (
           <b>{node.title}</b>
         )}
-        {level === 3 ? (
-          <>
-            <span className="sc">
-              {node.matchScore === null ? '未匹配' : `${Math.round(node.matchScore * 100)}%`}
-            </span>
-            {lesson ? <span className="dur">{lesson.estimatedMinutes} 分钟</span> : null}
-            {lesson ? (
-              <span className="gran">
-                子节
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  defaultValue={lesson.subLessonCount}
-                  disabled={busy}
-                  aria-label={`${node.title} 的子节数`}
-                  onBlur={(e) => {
-                    const next = Number(e.target.value)
-                    if (Number.isInteger(next) && next >= 1 && next <= 20) {
-                      if (next !== lesson.subLessonCount) onSetGranularity(lesson.id, next)
-                    } else {
-                      e.target.value = String(lesson.subLessonCount)
-                    }
-                  }}
-                />
-              </span>
-            ) : null}
-          </>
-        ) : (
-          <span className="cnt">{lessonCount} 课时</span>
-        )}
+        {level === 1 ? <span className="cnt">{lessonCount} 节</span> : null}
+        {low ? <span className="low">证据不足</span> : null}
       </span>
 
       <span className="acts">
@@ -168,11 +136,11 @@ function OutlineCard({
             ✎
           </Button>
         ) : null}
-        {level < 3 ? (
+        {level === 1 ? (
           <Button
             variant="link" size="sm"
-            title={level === 1 ? '在这一篇下加一章' : '在这一章下加一课时'}
-            aria-label={level === 1 ? '加一章' : '加一课时'}
+            title="在这一章下加一节"
+            aria-label="加一节"
             disabled={busy}
             onClick={() => {
               setAdding(adding ? false : true)
@@ -200,8 +168,8 @@ function OutlineCard({
           <input
             value={addTitle}
             maxLength={200}
-            placeholder={level === 1 ? '新章标题' : '新课时标题'}
-            aria-label={level === 1 ? '新章标题' : '新课时标题'}
+            placeholder="新节标题"
+            aria-label="新节标题"
             onChange={(e) => setAddTitle(e.target.value)}
           />
           <Button
@@ -233,43 +201,38 @@ function OutlineCard({
   )
 }
 
+// 节卡右缩进使中心 X 偏右，先按指针命中再回退 closestCenter，避免拖章过中线误吸附下方节卡。
+const outlineCollision: CollisionDetection = (args) => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : closestCenter(args)
+}
+
 export function OutlineTree({
   nodes,
-  lessons,
   coverage = null,
   onRename,
   onRemove,
   onAdd,
   onMove,
-  onSetGranularity,
   busy,
 }: {
   nodes: PlanSectionNodeView[]
-  /** 分节计划里的课时（树上的课行据此显示时长与子节数）。 */
-  lessons: PlanLessonView[]
   /** 素材覆盖率：目录覆盖了素材里多少条教学要点。 */
   coverage?: { coveredPoints: number; totalPoints: number; ratio: number } | null
   onRename: (nodeId: string, title: string) => void
   onRemove: (nodeId: string) => void
-  /** 加节点：父节点为空 = 顶级篇，父为篇 = 章，父为章 = 课时。 */
+  /** 加节点：父节点为空 = 顶级章，父为章 = 节。 */
   onAdd: (parentId: string | null, title: string) => void
   /** 移动节点：拖拽落点映射成 move_node 微调（newParentId + position）。 */
   onMove: (nodeId: string, newParentId: string | null, position: number) => void
-  /** 改课时的子节数。 */
-  onSetGranularity: (lessonId: string, subLessonCount: number) => void
   busy: boolean
 }) {
   const [closed, setClosed] = useState<string[]>([])
+  const [addingChapter, setAddingChapter] = useState(false)
+  const [newChapterTitle, setNewChapterTitle] = useState('')
 
   const counts = countOutlineLevels(nodes)
-  const groups = useMemo(() => buildOutlineTree(nodes), [nodes])
-  const lessonBySection = useMemo(() => {
-    const map = new Map<string, PlanLessonView>()
-    for (const lesson of lessons) {
-      if (lesson.sectionId) map.set(lesson.sectionId, lesson)
-    }
-    return map
-  }, [lessons])
+  const { chapters, loose } = useMemo(() => buildOutlineTree(nodes), [nodes])
   const childIds = useMemo(
     () => new Set(nodes.map((node) => node.parentId).filter((id): id is string => !!id)),
     [nodes],
@@ -290,12 +253,11 @@ export function OutlineTree({
     if (request) onMove(request.nodeId, request.newParentId, request.position)
   }
 
-  const card = (node: PlanSectionNodeView, level: 1 | 2 | 3) => (
+  const card = (node: PlanSectionNodeView, level: 1 | 2) => (
     <OutlineCard
       key={node.id}
       node={node}
       level={level}
-      lesson={level === 3 ? lessonBySection.get(node.id) : undefined}
       lessonCount={lessonCounts.get(node.id) ?? 0}
       isClosed={closed.includes(node.id)}
       hasChildren={childIds.has(node.id)}
@@ -303,7 +265,6 @@ export function OutlineTree({
       onRename={onRename}
       onRemove={onRemove}
       onAdd={onAdd}
-      onSetGranularity={onSetGranularity}
       onToggle={toggleClosed}
     />
   )
@@ -313,49 +274,105 @@ export function OutlineTree({
       <div className="card-top">
         <b>课程大纲</b>
         <span className="meta">
-          {counts.parts} 篇 · {counts.chapters} 章 · {counts.lessons} 课时
+          {counts.chapters} 章 · {counts.sections} 节
           {coverage
             ? ` · 素材覆盖 ${Math.round(coverage.ratio * 100)}%（${coverage.coveredPoints}/${coverage.totalPoints} 要点）`
             : ''}
         </span>
       </div>
 
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={outlineCollision} onDragEnd={handleDragEnd}>
         <div className="ol">
           <SortableContext
-            items={groups.flatMap((group) => (group.part ? [group.part.id] : []))}
+            items={chapters.map((item) => item.chapter.id)}
             strategy={verticalListSortingStrategy}
           >
-            {groups.map((group, groupIndex) => {
-              const partClosed = group.part ? closed.includes(group.part.id) : false
+            {chapters.map((chapter) => {
+              const chapterClosed = closed.includes(chapter.chapter.id)
               return (
-                <div className="olgroup" key={group.part?.id ?? `group-${groupIndex}`}>
-                  {group.part ? card(group.part, 1) : null}
-                  {!partClosed
-                    ? group.chapters.map((chapter) => {
-                        const chapterClosed = closed.includes(chapter.chapter.id)
-                        return (
-                          <div className="olchapter" key={chapter.chapter.id}>
-                            {card(chapter.chapter, 2)}
-                            {!chapterClosed ? (
-                              <SortableContext
-                                items={chapter.lessons.map((lesson) => lesson.id)}
-                                strategy={verticalListSortingStrategy}
-                              >
-                                {chapter.lessons.map((lesson) => card(lesson, 3))}
-                              </SortableContext>
-                            ) : null}
-                          </div>
-                        )
-                      })
-                    : null}
-                  {!partClosed
-                    ? group.loose.map((lesson) => card(lesson, 3))
-                    : null}
+                <div className="olchapter" key={chapter.chapter.id}>
+                  {card(chapter.chapter, 1)}
+                  {!chapterClosed && chapter.lessons.length > 0 ? (
+                    <div className="olsections">
+                      <SortableContext
+                        items={chapter.lessons.map((lesson) => lesson.id)}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        {chapter.lessons.map((lesson) => card(lesson, 2))}
+                      </SortableContext>
+                    </div>
+                  ) : null}
                 </div>
               )
             })}
           </SortableContext>
+          {loose.length > 0 ? (
+            <div className="olsections">
+              {loose.map((lesson) => card(lesson, 2))}
+            </div>
+          ) : null}
+          <div className="olcard ol-add">
+            {addingChapter ? (
+              <span className="oe-inline ol-add-form">
+                <input
+                  value={newChapterTitle}
+                  maxLength={200}
+                  placeholder="新章标题"
+                  aria-label="新章标题"
+                  autoFocus
+                  onChange={(e) => setNewChapterTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !busy && newChapterTitle.trim().length > 0) {
+                      onAdd(null, newChapterTitle.trim())
+                      setAddingChapter(false)
+                      setNewChapterTitle('')
+                    } else if (e.key === 'Escape') {
+                      setAddingChapter(false)
+                      setNewChapterTitle('')
+                    }
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  title="保存"
+                  aria-label="保存"
+                  disabled={busy || newChapterTitle.trim().length === 0}
+                  onClick={() => {
+                    onAdd(null, newChapterTitle.trim())
+                    setAddingChapter(false)
+                    setNewChapterTitle('')
+                  }}
+                >
+                  <Check className="size-3.5" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  title="取消"
+                  aria-label="取消"
+                  onClick={() => {
+                    setAddingChapter(false)
+                    setNewChapterTitle('')
+                  }}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                className="ol-new-btn"
+                disabled={busy}
+                onClick={() => {
+                  setAddingChapter(true)
+                  setNewChapterTitle('')
+                }}
+              >
+                ＋ 新增一章
+              </button>
+            )}
+          </div>
         </div>
       </DndContext>
     </div>

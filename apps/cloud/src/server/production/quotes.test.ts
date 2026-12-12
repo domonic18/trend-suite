@@ -60,7 +60,7 @@ before(async () => {
   await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
 
 /** 本节案例股是银行股时的合规正文（锚与案例股清单一致；素材单元占位由 mock 按 course_id 替换）。 */
 const MOCK_DRAFT_FOR_BANKS = [

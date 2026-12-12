@@ -104,7 +104,7 @@ test('AGENT_TOOL_UI_HINTS 金样：长工序定向提示逐字不变，短工序
   assert.deepEqual(AGENT_TOOL_UI_HINTS, {
     get_plan: null,
     get_materials: null,
-    draft_plan: '正在起草大纲，完成后可在右侧大纲页签逐篇预览、调整',
+    draft_plan: '正在起草大纲，完成后可在右侧大纲页签逐章预览、调整',
     revise_plan: '正在按你的意见重新起草大纲，完成后右侧同步更新',
     apply_tweak: '正在按你的意见调整大纲，改完会在右侧同步',
     ask_question: null,
