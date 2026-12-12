@@ -3,6 +3,7 @@ import {
   AGENT_NOTE_KIND,
   type AgentEventView,
   type AgentLiveTurnView,
+  type AgentPlanItemState,
   type AgentToolOp,
 } from '@trend-suite/contracts'
 
@@ -16,13 +17,17 @@ import {
  * 流尾补一个进行中块。已收口但零内容的块整块不渲染（空回复轮不留空壳）——
  * 例外是带收口语的块（run_ended.summary：停止说明 / 失败人话原因）。
  *
+ * runId=null 的 plan / plan_item 是**课程级总执行计划**（生产引擎确定性维护，
+ * 每节一条）：折成独立 plan-board 一块，不随节收口块折叠；新一轮制作写入新
+ * plan 时原位替换（全流始终只有一张卡，eventId 保留首帧维持 React 身份）。
+ *
  * note 是审计事件，**一律不进对话流渲染**（教师端需求 T21「对话流里只有对话与
  * 工作过程」）：只认两个特例——production_completed 升级成小结卡、plan_approved
  * 前插阶段分界。
  */
 
-/** 清单项（plan ⊕ plan_item 推导）：待办 / 进行中 / 完成 / 跳过。 */
-export type PlanItem = { id: string; label: string; state: 'pending' | 'active' | 'done' | 'skipped' }
+/** 清单项（plan ⊕ plan_item 推导）：待办 / 进行中 / 完成 / 跳过 / 挂起（引擎态，契约枚举）。 */
+export type PlanItem = { id: string; label: string; state: AgentPlanItemState }
 
 export type PlanView = { title: string | null; items: PlanItem[] }
 
@@ -69,6 +74,7 @@ export type RunBlock = {
 
 export type FoldItem =
   | { kind: 'user'; event: EventOf<'user_message'> }
+  | { kind: 'plan-board'; plan: PlanView; eventId: string }
   | { kind: 'run'; block: RunBlock }
   | { kind: 'assistant'; event: EventOf<'assistant_message'> }
   | { kind: 'ask'; event: EventOf<'ask'> }
@@ -82,6 +88,7 @@ export function foldEvents(
 ): FoldItem[] {
   const out: FoldItem[] = []
   const blocks = new Map<string, RunBlock>()
+  let board: Extract<FoldItem, { kind: 'plan-board' }> | null = null
 
   const blockOf = (event: AgentEventView): RunBlock => {
     const runId = event.runId!
@@ -161,8 +168,28 @@ export function foldEvents(
       continue
     }
 
-    // 无 runId：教师消息 / 散叙述 / 服务端补发卡，按时间序平铺。
+    // 无 runId：教师消息 / 课程级总计划 / 散叙述 / 服务端补发卡，按时间序平铺。
     switch (event.kind) {
+      case AGENT_EVENT_KIND.plan: {
+        const fresh: PlanView = {
+          title: event.title,
+          items: event.items.map((item) => ({ id: item.id, label: item.label, state: 'pending' })),
+        }
+        if (board) {
+          board.plan = fresh
+        } else {
+          board = { kind: 'plan-board', plan: fresh, eventId: event.id }
+          out.push(board)
+        }
+        break
+      }
+      case AGENT_EVENT_KIND.planItem: {
+        if (board) {
+          const item = board.plan.items.find((candidate) => candidate.id === event.itemId)
+          if (item) item.state = event.state
+        }
+        break
+      }
       case AGENT_EVENT_KIND.userMessage:
         out.push({ kind: 'user', event })
         break
@@ -334,4 +361,30 @@ export function hasDialogue(events: AgentEventView[]): boolean {
       event.kind === AGENT_EVENT_KIND.assistantMessage ||
       event.kind === AGENT_EVENT_KIND.ask,
   )
+}
+
+function isCoursePlanEvent(event: AgentEventView): boolean {
+  return (
+    event.runId === null &&
+    (event.kind === AGENT_EVENT_KIND.plan || event.kind === AGENT_EVENT_KIND.planItem)
+  )
+}
+
+/** 末尾窗口裁剪时钉住课程级总计划及全部进度事件，避免长课超窗后总计划消失。 */
+export function windowEvents(
+  events: AgentEventView[],
+  visibleCount: number,
+): { events: AgentEventView[]; hiddenCount: number } {
+  if (events.length <= visibleCount) return { events, hiddenCount: 0 }
+  const cutoff = events.length - visibleCount
+  const pinned: AgentEventView[] = []
+  for (let i = 0; i < cutoff; i += 1) {
+    const event = events[i]!
+    if (isCoursePlanEvent(event)) pinned.push(event)
+  }
+  const tail = events.slice(cutoff)
+  return {
+    events: pinned.length > 0 ? [...pinned, ...tail] : tail,
+    hiddenCount: cutoff - pinned.length,
+  }
 }

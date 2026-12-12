@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AgentEventView, AgentLiveTurnView } from '@trend-suite/contracts'
-import { answersOf, foldEvents, hasDialogue, type RunBlock } from './fold-events'
+import { answersOf, foldEvents, hasDialogue, windowEvents, type PlanView, type RunBlock } from './fold-events'
 
 /**
  * 渲染前折叠（arch/08 v9）：transcript 单源——runId 归块、plan ⊕ plan_item
@@ -231,4 +231,131 @@ test('两轮各自归块，位置随首个事件', () => {
   ])
   assert.deepEqual(items.map((item) => item.kind), ['run', 'user', 'run'])
   assert.equal((items[2] as { block: RunBlock }).block.liveActive, false)
+})
+
+test('runId=null 课程级总计划：独立成 plan-board，支持并行多 active / suspended / done', () => {
+  const base = [
+    note('方案已批准', { noteKind: 'plan_approved', level: 'ok' }),
+    ev('plan', {
+      title: null,
+      items: [
+        { id: 'section-s1', label: '趋势的定义' },
+        { id: 'section-s2', label: '趋势的级别' },
+        { id: 'section-s3', label: '回撤与止损' },
+      ],
+    }),
+    ev('run_started', { runKind: 'production', sectionId: 's1', sectionTitle: '趋势的定义' }, runA),
+    ev('plan_item', { itemId: 'section-s1', state: 'active' }),
+    ev('run_started', { runKind: 'production', sectionId: 's2', sectionTitle: '趋势的级别' }, runB),
+    ev('plan_item', { itemId: 'section-s2', state: 'active' }),
+  ]
+
+  const mid = foldEvents(base)
+  const midBoard = mid.find((item) => item.kind === 'plan-board') as { kind: 'plan-board'; plan: PlanView }
+  assert.deepEqual(
+    midBoard.plan.items.map((item) => item.state),
+    ['active', 'active', 'pending'],
+    '并行制作中支持多节同时处于 active',
+  )
+
+  const items = foldEvents([
+    ...base,
+    ev('run_ended', { outcome: 'completed', summary: null }, runA),
+    ev('plan_item', { itemId: 'section-s1', state: 'done' }),
+    ev('run_ended', { outcome: 'suspended', summary: '连续 3 次未通过' }, runB),
+    ev('plan_item', { itemId: 'section-s2', state: 'suspended' }),
+  ])
+
+  assert.deepEqual(items.map((item) => item.kind), ['divider', 'plan-board', 'run'])
+  const board = items[1] as { kind: 'plan-board'; plan: PlanView; eventId: string }
+  assert.equal(board.plan.title, null)
+  assert.deepEqual(
+    board.plan.items.map((item) => [item.id, item.label, item.state]),
+    [
+      ['section-s1', '趋势的定义', 'done'],
+      ['section-s2', '趋势的级别', 'suspended'],
+      ['section-s3', '回撤与止损', 'pending'],
+    ],
+  )
+})
+
+test('新一轮制作写入新 plan(runId=null) 时原位替换总计划卡，不增第二张卡', () => {
+  const firstPlan = ev('plan', {
+    title: null,
+    items: [
+      { id: 'section-s1', label: '趋势的定义' },
+      { id: 'section-s2', label: '趋势的级别' },
+    ],
+  })
+  const items = foldEvents([
+    firstPlan,
+    ev('plan_item', { itemId: 'section-s1', state: 'done' }),
+    ev('plan_item', { itemId: 'section-s2', state: 'suspended' }),
+    ev('run_started', { runKind: 'production', sectionId: 's1', sectionTitle: '趋势的定义' }, runA),
+    tool('c1', '撰写正文'),
+    ev('run_ended', { outcome: 'completed', summary: null }, runA),
+    // 重试轮：新 plan 覆盖旧总计划并同步补回已完成节 done
+    ev('plan', {
+      title: null,
+      items: [
+        { id: 'section-s1', label: '趋势的定义' },
+        { id: 'section-s2', label: '趋势的级别' },
+      ],
+    }),
+    ev('plan_item', { itemId: 'section-s1', state: 'done' }),
+    ev('plan_item', { itemId: 'section-s2', state: 'active' }),
+  ])
+
+  const boards = items.filter((item) => item.kind === 'plan-board')
+  assert.equal(boards.length, 1, '全流仅一张总计划卡')
+  assert.equal(items[0]?.kind, 'plan-board', '原位保持在首次制作开始处')
+  const board = boards[0] as { kind: 'plan-board'; plan: PlanView; eventId: string }
+  assert.equal(board.eventId, firstPlan.id, '原位替换复用首卡 key')
+  assert.deepEqual(
+    board.plan.items.map((item) => [item.id, item.state]),
+    [
+      ['section-s1', 'done'],
+      ['section-s2', 'active'],
+    ],
+  )
+})
+
+test('windowEvents 截断长对话时钉住窗口外的课程级总计划与全部进度事件', () => {
+  const events: AgentEventView[] = [
+    user('开始'),
+    ev('plan', {
+      title: null,
+      items: [
+        { id: 'section-s1', label: '第一节' },
+        { id: 'section-s2', label: '第二节' },
+        { id: 'section-s3', label: '第三节' },
+      ],
+    }),
+    ev('plan_item', { itemId: 'section-s1', state: 'done' }),
+    ev('plan_item', { itemId: 'section-s2', state: 'done' }),
+  ]
+  // 插入 200 条普通工具事件，把早期总计划挤出 120 窗口
+  for (let i = 0; i < 200; i += 1) {
+    events.push(tool(`c_${i}`, '撰写正文'))
+  }
+  events.push(ev('plan_item', { itemId: 'section-s3', state: 'active' }))
+
+  const { events: windowed, hiddenCount } = windowEvents(events, 120)
+  // 总计 205 条；前 85 条中有 3 条课程级计划事件被钉住，剩余 82 条真正隐藏
+  assert.equal(hiddenCount, 82)
+  assert.equal(windowed.length, 123)
+
+  const folded = foldEvents(windowed)
+  const board = folded.find((item) => item.kind === 'plan-board') as
+    | { kind: 'plan-board'; plan: PlanView }
+    | undefined
+  assert.ok(board, '超窗后总计划卡仍存在')
+  assert.deepEqual(
+    board.plan.items.map((item) => [item.id, item.state]),
+    [
+      ['section-s1', 'done'],
+      ['section-s2', 'done'],
+      ['section-s3', 'active'],
+    ],
+  )
 })
