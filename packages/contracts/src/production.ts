@@ -56,7 +56,7 @@ export const productionWorkspaceView = z.object({
   sections: z.array(productionSectionRow),
   /**
    * 课程目录树（courses.outline 口径：文本优先、jsonb 兜底）：大纲页签按
-   * parentId 归拢成篇/章/课时树——sections 只有叶子节，层级全在这里。
+   * parentId 归拢成章/节两级树——sections 只有叶子节，层级全在这里。
    * 空数组 = 没有目录树（演示课等），前端回退平铺。
    */
   outline: z.array(outlineNodeView).default([]),
