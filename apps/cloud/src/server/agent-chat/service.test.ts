@@ -140,7 +140,7 @@ after(async () => {
 
 // ---------------------------------------------------------------- 种子
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
 
 type DraftContent = {
   skeleton: unknown
@@ -172,7 +172,7 @@ function draftContent(): DraftContent {
       lessons: [
         {
           id: 'l1',
-          sectionId: outline.nodes[2]!.id,
+          sectionId: outline.nodes[1]!.id,
           title: '趋势的定义',
           subLessonCount: 3,
           estimatedMinutes: 18,

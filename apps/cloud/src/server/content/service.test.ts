@@ -83,7 +83,7 @@ test('建课带目录先验：原文与目录树同源落库；认不出的行�
   })
 
   const course = await createCourse(teacher.id, '有目录的课', {
-    outlineText: '第一篇 总论\n第一章 什么是趋势\n1. 趋势的定义\n2. 趋势与波动',
+    outlineText: '第一章 什么是趋势\n1. 趋势的定义\n2. 趋势与波动',
   })
 
   const [row] = await query<{ outline_text: string | null; outline: unknown }>(
@@ -91,11 +91,11 @@ test('建课带目录先验：原文与目录树同源落库；认不出的行�
     [course.id],
   )
   assert.ok(row)
-  assert.equal(row.outline_text, '第一篇 总论\n第一章 什么是趋势\n1. 趋势的定义\n2. 趋势与波动')
+  assert.equal(row.outline_text, '第一章 什么是趋势\n1. 趋势的定义\n2. 趋势与波动')
   const outline = row.outline as { nodes?: { level: number; title: string }[] }
-  assert.equal(outline.nodes?.length, 4)
+  assert.equal(outline.nodes?.length, 3)
   assert.equal(outline.nodes?.[0]?.level, 1)
-  assert.equal(outline.nodes?.[3]?.level, 3)
+  assert.equal(outline.nodes?.[2]?.level, 2)
 
   // 格式认不出的行：原文照存，目录树不落——教师可在方案页改格式重提。
   const bad = await createCourse(teacher.id, '坏格式目录的课', { outlineText: '这一行认不出层级' })
@@ -107,7 +107,7 @@ test('建课带目录先验：原文与目录树同源落库；认不出的行�
   assert.equal(badRow?.outline, null)
 })
 
-test('课程摘要：素材数、方案状态、章·课时数与生产进度一次取齐', { skip }, async () => {
+test('课程摘要：存量三级骨架仍按章/节计数，素材与生产进度一次取齐', { skip }, async () => {
   const teacher = await createAccount({
     username: 'laoshi-summary',
     password: 'correct-horse',
@@ -162,6 +162,41 @@ test('课程摘要：素材数、方案状态、章·课时数与生产进度一
   assert.equal(summary.doneSectionCount, 1)
 })
 
+test('课程摘要：两级章/节骨架正确计数', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-summary-two-level',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '两级摘要课')
+  await query(
+    `INSERT INTO course_plans (id, course_id, version, status, skeleton, concept_map, glossary, section_plan, created_by)
+     VALUES ($1, $2, 1, 'draft', $3::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, $4)`,
+    [
+      `pl_sum2_${course.id}`,
+      course.id,
+      JSON.stringify({
+        nodes: [
+          { id: 'n1', level: 1 },
+          { id: 'n2', level: 2 },
+          { id: 'n3', level: 2 },
+          { id: 'n4', level: 1 },
+          { id: 'n5', level: 2 },
+        ],
+      }),
+      teacher.id,
+    ],
+  )
+  const [summary] = await listCourseSummariesFor({
+    id: teacher.id,
+    username: teacher.username,
+    role: teacher.role,
+    displayName: teacher.displayName,
+  })
+  assert.equal(summary?.chapterCount, 2)
+  assert.equal(summary?.lessonCount, 3)
+})
+
 test('建课只带目标与目录先验：素材勾选改在方案页（建课不收 assetIds）', { skip }, async () => {
   const teacher = await createAccount({
     username: 'laoshi-asset',
@@ -188,14 +223,14 @@ test('建课只带目标与目录先验：素材勾选改在方案页（建课�
   assert.equal(row?.plan_mode, 'smart')
 
   const withOutline = await createCourse(teacher.id, '有目录的新课', {
-    outlineText: '第一篇 总论',
+    outlineText: '第一章 总论',
   })
   const [outlineRow] = await query<{ plan_mode: string | null; outline_text: string | null }>(
     'SELECT plan_mode, outline_text FROM courses WHERE id = $1',
     [withOutline.id],
   )
   assert.equal(outlineRow?.plan_mode, 'follow_manual')
-  assert.equal(outlineRow?.outline_text, '第一篇 总论')
+  assert.equal(outlineRow?.outline_text, '第一章 总论')
 })
 
 test('删除课程幂等：二次删除不抛错（不存在视为已删除）', { skip }, async () => {

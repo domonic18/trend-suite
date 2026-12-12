@@ -2,6 +2,7 @@ import 'server-only'
 import { z } from 'zod'
 import {
   MAX_OUTLINE_NODES,
+  normalizeOutlineNodes,
   parseOutlineText,
   type CourseOutlineView,
   type OutlineNode,
@@ -12,7 +13,7 @@ import {
 import { badRequest } from '@/server/lib/http'
 
 /**
- * 目录先验（arch/05 §5 阶段三）：人工目录（篇→卷→课时三级）是骨架的唯一来源，
+ * 目录先验（arch/05 §5 阶段三）：人工目录（章→节两级）是骨架的唯一来源，
  * 方案不得发明目录之外的章节。解析失败给出行号让教师改格式。
  *
  * 解析规则本身在 @trend-suite/contracts（前后端共用）：教师端据此本地逐行提示、
@@ -24,7 +25,7 @@ export const MATCH_THRESHOLD = 0.5
 
 export type { OutlineNode }
 
-/** 「第X篇 / 第一章 / 一、/ 1.」三级行文 → 目录树；无法识别的行直接 400（带行号）。 */
+/** 「第一章 / 一、/ 1.」两级行文 → 目录树；无法识别的行直接 400（带行号）。 */
 export function parseOutline(text: string): CourseOutlineView {
   const lines = text
     .split(/\r?\n/)
@@ -96,9 +97,9 @@ export function buildSkeleton(
 }
 
 /**
- * 由证据绑定推导匹配度（智能规划用）：课时有出处即 1，无出处即无证据；
- * 章与篇取子节点的覆盖比例——孩子里有一半没出处，父章节就不该显示满匹配。
- * 全部子节点都没出处时父章节同样无证据（null）。
+ * 由证据绑定推导匹配度（智能规划用）：节有出处即 1，无出处即无证据；
+ * 章取子节点的覆盖比例——孩子里有一半没出处，章就不该显示满匹配。
+ * 全部子节点都没出处时章同样无证据（null）。
  */
 export function deriveMatchesFromUnits(
   outline: CourseOutlineView,
@@ -117,7 +118,7 @@ export function deriveMatchesFromUnits(
     const node = outline.nodes.find((item) => item.id === nodeId)
     if (!node) return null
     let score: number | null
-    if (node.level === 3) {
+    if (node.level === 2) {
       score = (unitIdsByNodeId.get(nodeId)?.length ?? 0) > 0 ? 1 : null
     } else {
       const childIds = children.get(nodeId) ?? []
@@ -135,32 +136,26 @@ export function deriveMatchesFromUnits(
 }
 
 /**
- * 规模裁剪（智能规划）：模型给的课时数超出素材推导的上限时裁掉多出来的，
+ * 规模裁剪（智能规划）：模型给的节数超出素材推导的上限时裁掉多出来的，
  * 并把裁掉的数量带出去记拒绝记录——不能静默接受，也不能让模型自由铺开。
  *
- * 裁剪后清掉空章与空篇：没有课时的章、章都空的篇留着只是噪声。
+ * 裁剪后清掉空章：没有节的章留着只是噪声。
  */
 export function trimOutlineToBudget(
   outline: CourseOutlineView,
   maxLessons: number,
 ): { outline: CourseOutlineView; trimmed: number } {
-  const lessons = outline.nodes.filter((node) => node.level === 3)
+  const lessons = outline.nodes.filter((node) => node.level === 2)
   if (lessons.length <= maxLessons) return { outline, trimmed: 0 }
   const kept = new Set(lessons.slice(0, maxLessons).map((node) => node.id))
-  const hasChild = new Set(
-    outline.nodes.filter((node) => node.parentId && kept.has(node.id)).map((node) => node.parentId!),
-  )
   const keptChapter = new Set(
-    outline.nodes.filter((node) => node.level === 2 && hasChild.has(node.id)).map((node) => node.id),
+    outline.nodes
+      .filter((node) => node.level === 2 && node.parentId && kept.has(node.id))
+      .map((node) => node.parentId!),
   )
-  const hasChapter = new Set(
-    outline.nodes.filter((node) => node.level === 2 && keptChapter.has(node.id)).map((node) => node.parentId!),
+  const nodes = outline.nodes.filter((node) =>
+    node.level === 2 ? kept.has(node.id) : keptChapter.has(node.id),
   )
-  const nodes = outline.nodes.filter((node) => {
-    if (node.level === 3) return kept.has(node.id)
-    if (node.level === 2) return keptChapter.has(node.id)
-    return hasChapter.has(node.id)
-  })
   return { outline: { nodes }, trimmed: lessons.length - maxLessons }
 }
 
@@ -182,11 +177,14 @@ export function appendOutlineNode(
   if (input.parentId && !parent) {
     throw badRequest('父章节不存在')
   }
-  const level = parent ? Math.min(parent.level + 1, 3) : 1
+  if (parent && parent.level === 2) {
+    throw badRequest('节下面不能再加子节——请加在章下')
+  }
+  const level: 1 | 2 = parent ? 2 : 1
   const node: OutlineNode = {
     id: `n${maxSeq + 1}`,
     title: input.title,
-    level: level as 1 | 2 | 3,
+    level,
     parentId: input.parentId,
   }
   return { outline: { nodes: [...outline.nodes, node] }, node }
@@ -197,6 +195,7 @@ export function isLeafNode(outline: CourseOutlineView, nodeId: string): boolean 
   return !outline.nodes.some((node) => node.parentId === nodeId)
 }
 
+/** 存量库里可能还留着 1/2/3 三级行，解析入口照旧接纳再经 normalizeOutlineNodes 归一为两级。 */
 const storedOutlineSchema = z.object({
   nodes: z.array(
     z.object({
@@ -208,28 +207,43 @@ const storedOutlineSchema = z.object({
   ),
 })
 
-/** courses.outline jsonb → 目录树；损坏返回 null（调用方自行定级：API 500 / worker 终态失败）。 */
+/** courses.outline jsonb → 两级目录树（存量三级读时归一并保留原 id）；损坏返回 null。 */
 export function parseStoredOutline(raw: unknown): CourseOutlineView | null {
   const parsed = storedOutlineSchema.safeParse(raw)
-  return parsed.success ? parsed.data : null
+  return parsed.success ? { nodes: normalizeOutlineNodes(parsed.data.nodes) } : null
+}
+
+/** 判定渲染后的文本重新解析是否逐节点还原当前目录树的 id / level / parentId（防存量课 ID 漂移）。 */
+export function textReproducesOutline(text: string, outline: CourseOutlineView): boolean {
+  const { nodes, issues } = parseOutlineText(text)
+  if (issues.length > 0 || nodes.length !== outline.nodes.length) return false
+  return nodes.every((node, index) => {
+    const target = outline.nodes[index]
+    return (
+      target !== undefined &&
+      node.id === target.id &&
+      node.level === target.level &&
+      node.parentId === target.parentId
+    )
+  })
 }
 
 /**
- * 课程目录的**唯一**解析口径：**文本优先，jsonb 兜底**。
- *
- * 起草与微调必须看同一棵目录——两边各认一份，就会出现「方案里明明有目录，
- * 微调却说目录缺失」（文本有、jsonb 为空时必现）。
+ * 课程目录的**唯一**解析口径：已落库目录树优先（保留节点 id、兼容存量三级与微调重排），
+ * 树为空时回退文本解析（仅有教师原文时起草与微调仍看同一棵目录）。
  */
 export function resolveCourseOutline(input: {
   outline_text: string | null
   outline: unknown
 }): CourseOutlineView | null {
+  const stored = parseStoredOutline(input.outline)
+  if (stored && stored.nodes.length > 0) return stored
   const text = (input.outline_text ?? '').trim()
   if (text.length > 0) {
     const { nodes, issues } = parseOutlineText(text)
     if (issues.length === 0) return { nodes }
   }
-  return parseStoredOutline(input.outline)
+  return stored
 }
 
 export function matchStatusOf(score: number | null): (typeof sectionMatchStatuses)[number] {

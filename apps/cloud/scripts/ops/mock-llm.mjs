@@ -7,8 +7,8 @@
  * worker 与 dev server 的模型调用就会打到本进程。
  *
  * 行为：按 system 提示词里的角色分流——
- *  - 「课程目录设计助手」（方案起草的目录代拟阶段）：回一份固定三级目录；
- *    智能规划时按「素材讲解要点」清单给课时逐条绑定出处，并按规模边界裁课时数；
+ *  - 「课程目录设计助手」（方案起草的目录代拟阶段）：回一份固定两级目录（章 → 节）；
+ *    智能规划时按「素材讲解要点」清单给每一节逐条绑定出处，并按规模边界裁节数；
  *  - 「课程方案起草助手」（方案起草的草案阶段）：解析 user 提示词里
  *    「目录（id: 标题）」段，为每个目录节点产出匹配、概念与课时计划；
  *  - 「阶段 Agent」（方案期/制作期的对话那条线）：回一段分片正文 + 一段思考，
@@ -76,29 +76,33 @@ function curriculumOutline(user) {
   const units = parseUnitIds(user)
   const cap = parseLessonCap(user)
   const sections = [
-    { level: 1, title: '基础篇' },
-    { level: 2, title: '核心概念' },
-    { level: 3, title: '趋势的定义' },
-    { level: 3, title: '趋势的三要素' },
-    { level: 2, title: '实战应用' },
-    { level: 3, title: '案例解析' },
+    { level: 1, title: '核心概念' },
+    { level: 2, title: '趋势的定义' },
+    { level: 2, title: '趋势的三要素' },
+    { level: 1, title: '实战应用' },
+    { level: 2, title: '案例解析' },
   ]
-  // 课时数按规模边界裁（智能规划时规模由素材推导）
+  // 节数按规模边界裁（智能规划时规模由素材推导），同时清掉空章避免触发 empty_chapter
   let lessons = 0
   const kept = []
   for (const section of sections) {
-    if (section.level === 3) {
+    if (section.level === 2) {
       if (lessons >= cap) continue
       lessons += 1
     }
     kept.push(section)
   }
+  const pruned = kept.filter((section, idx) => {
+    if (section.level === 2) return true
+    const next = kept[idx + 1]
+    return next !== undefined && next.level === 2
+  })
   let used = 0
   return {
-    sections: kept.map((section) => ({
+    sections: pruned.map((section) => ({
       ...section,
       sourceUnitIds:
-        section.level === 3 && units.length > 0 ? [units[used++ % units.length]] : [],
+        section.level === 2 && units.length > 0 ? [units[used++ % units.length]] : [],
     })),
   }
 }

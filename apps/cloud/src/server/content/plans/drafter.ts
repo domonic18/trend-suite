@@ -124,14 +124,14 @@ function describeDraftFailure(code: string, message: string): string {
   }
 }
 
-/** Agent 代拟目录的结构（篇=1 / 章=2 / 课时=3）。 */
+/** Agent 代拟目录的结构（章=1 / 节=2）。 */
 const outlineDraftSchema = z.object({
   sections: z
     .array(
       z.object({
-        level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+        level: z.union([z.literal(1), z.literal(2)]),
         title: z.string().min(1),
-        /** 课时级条目覆盖的证据单元 id（智能规划时逐条绑定出处）。 */
+        /** 节级条目覆盖的证据单元 id（智能规划时逐条绑定出处）。 */
         sourceUnitIds: z.array(z.string()).default([]),
       }),
     )
@@ -438,7 +438,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
             scaleViolations.push({
               kind: 'outline_violation',
               subject: '规划规模',
-              reason: `课时数超出素材推导的上限（${budget.max} 课时），已裁掉 ${trimmed.trimmed} 个`,
+              reason: `节数超出素材推导的上限（${budget.max} 节），已裁掉 ${trimmed.trimmed} 个`,
               resolved: true,
             })
           }

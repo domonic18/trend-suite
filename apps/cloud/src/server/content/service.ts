@@ -60,7 +60,7 @@ function toCourseSummaryView(row: repo.CourseSummaryRow): CourseSummaryView {
     planVersion: row.plan_version,
     planAcked: row.plan_ack_at != null,
     chapterCount: counts.chapters,
-    lessonCount: counts.lessons,
+    lessonCount: counts.sections,
     sectionCount: row.section_count,
     doneSectionCount: row.done_section_count,
   }

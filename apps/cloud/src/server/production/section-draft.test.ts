@@ -56,7 +56,7 @@ before(async () => {
   await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
 
 /** 概念表外术语的正文：其余全部合规，唯独 :::sidenote 用了未收录的「均线」。 */
 const BAD_DRAFT = [

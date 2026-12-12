@@ -1,6 +1,7 @@
 import 'server-only'
 import {
   AGENT_NOTE_KIND,
+  type CourseOutlineView,
   type PlanCoverageView,
   type PlanJobView,
   type PlanMaterialView,
@@ -12,6 +13,8 @@ import {
   conceptEdgeRecordView,
   conceptView,
   conceptsResponse,
+  normalizeOutlineNodes,
+  parseOutlineText,
   planJobView,
   planView,
   renderOutlineText,
@@ -32,7 +35,12 @@ import {
 import { enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { seedProduction } from '@/server/production/repo'
-import { parseOutline, resolveCourseOutline } from './outline'
+import {
+  parseOutline,
+  parseStoredOutline,
+  resolveCourseOutline,
+  textReproducesOutline,
+} from './outline'
 import { applyTweak, describeTweak, refreshAfterTweak, type PlanLesson, type TweakedContent } from './tweak'
 import * as repo from './repo'
 
@@ -103,7 +111,8 @@ async function planCoverageOf(
 async function toPlanView(row: repo.CoursePlanRow): Promise<PlanView> {
   const lessons = (row.section_plan as TweakedContent['sectionPlan']).lessons ?? []
   const coverage = await planCoverageOf(row.course_id, lessons)
-  const skeleton = (row.skeleton as TweakedContent['skeleton']) ?? { nodes: [] }
+  const rawSkeleton = (row.skeleton as TweakedContent['skeleton']) ?? { nodes: [] }
+  const skeleton = { nodes: normalizeOutlineNodes(rawSkeleton.nodes ?? []) }
   return planView.parse({
     id: row.id,
     courseId: row.course_id,
@@ -122,8 +131,9 @@ async function toPlanView(row: repo.CoursePlanRow): Promise<PlanView> {
 }
 
 function contentOf(row: repo.CoursePlanRow): TweakedContent {
+  const rawSkeleton = (row.skeleton as TweakedContent['skeleton']) ?? { nodes: [] }
   return {
-    skeleton: row.skeleton as TweakedContent['skeleton'],
+    skeleton: { nodes: normalizeOutlineNodes(rawSkeleton.nodes ?? []) },
     conceptMap: row.concept_map as TweakedContent['conceptMap'],
     glossary: row.glossary as TweakedContent['glossary'],
     sectionPlan: row.section_plan as TweakedContent['sectionPlan'],
@@ -147,7 +157,19 @@ export async function savePlanInputInternal(
   const existing = await repo.findCoursePlanInput(courseId)
   // 目录先验可留空（原型口径）：留空则由 Agent 依据目标与素材代拟一版并回写。
   const outlineText = body.outlineText.trim()
-  const outline = outlineText.length > 0 ? parseOutline(outlineText) : null
+  let outline: CourseOutlineView | null = null
+  if (outlineText.length > 0) {
+    const parsed = parseOutlineText(outlineText)
+    if (parsed.issues.length === 0) {
+      outline = parseOutline(outlineText)
+    } else {
+      // 存量三级原文原样回传（大纲页「重新生成」/ Agent draft_plan）：
+      // 若库内目录树有效则沿用归一后的树，避免历史课重新生成误报 400。
+      const sameAsStored = outlineText === (existing?.outline_text ?? '').trim()
+      const stored = sameAsStored ? parseStoredOutline(existing?.outline) : null
+      outline = stored ?? parseOutline(outlineText)
+    }
+  }
 
   // 就绪度门禁（T7）：素材未全部就绪不可触发起草（partial 本迭代不开放）。
   // 参与本次规划的是教师勾选的那几份（可跨课）；不勾就是本课素材。
@@ -416,13 +438,17 @@ export async function tweakPlanInternal(
     return row
   })
   await repo.updateCourseOutline(courseId, tweaked.outline)
-  // 目录文本与树同源：微调后同步回写文本，否则重起草会读到微调前的旧文本。
-  await repo.updateCourseOutlineText(
-    courseId,
-    renderOutlineText(
-      tweaked.outline.nodes.map((node) => ({ level: node.level as 1 | 2 | 3, title: node.title })),
-    ),
+  // 仅当文本可逐节点还原当前目录树 id（或本次本就以文本为源）时回写 outline_text，
+  // 防止存量三级课归一或重排后文本重新解析导致节点 id 漂移。
+  const rendered = renderOutlineText(
+    tweaked.outline.nodes.map((node) => ({ level: node.level as 1 | 2, title: node.title })),
   )
+  const textWasSource =
+    !(parseStoredOutline(inputRow?.outline)?.nodes.length) &&
+    Boolean(inputRow?.outline_text?.trim() && parseOutlineText(inputRow.outline_text).issues.length === 0)
+  if (textWasSource || textReproducesOutline(rendered, tweaked.outline)) {
+    await repo.updateCourseOutlineText(courseId, rendered)
+  }
   // 微调留痕：写在这里（唯一的变更执行点），右栏直连与 Agent 的 apply_tweak
   // 都经过它——教师改了什么，对话流里都有据可查，Agent 下一轮也读得到。
   await recordSystemEvent(

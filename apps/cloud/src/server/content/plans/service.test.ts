@@ -22,7 +22,7 @@ const url = testDatabaseUrl()
 if (url) process.env.DATABASE_URL = url
 const skip = url ? false : '未配置 TEST_DATABASE_URL'
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义'].join('\n')
 
 before(async () => {
   if (url) await resetTestDatabase()
@@ -73,7 +73,7 @@ function draftContent(): DraftContent {
       lessons: [
         {
           id: 'l1',
-          sectionId: outline.nodes[2]!.id,
+          sectionId: outline.nodes[1]!.id,
           title: '趋势的定义',
           subLessonCount: 3,
           estimatedMinutes: 18,
@@ -418,7 +418,6 @@ test('微调：结构化即时生效，版本 +1 且不调模型', { skip }, asy
 })
 
 const MOVE_OUTLINE_TEXT = [
-  '第一篇 总论',
   '第一章 甲',
   '1. 甲一',
   '2. 甲二',
@@ -461,8 +460,8 @@ test('微调：移动章节换父节点，目录树与骨架同步落库', { ski
   })
 
   const nodes = moveOutline.nodes
-  const chapterB = nodes[4]!
-  const lessonA2 = nodes[3]!
+  const chapterB = nodes[3]!
+  const lessonA2 = nodes[2]!
   const tweaked = await tweakPlan(teacher, course.id, {
     op: 'move_node',
     nodeId: lessonA2.id,
@@ -601,4 +600,173 @@ test('权限：admin 兼具 producer 权限，可提交与批准他人课程方�
   await insertDraft(course.id, teacher.id)
   const approved = await approvePlan(admin, course.id)
   assert.equal(approved.status, 'approved')
+})
+
+test('存量三级课兼容：读视图幂等归一两级、连续两次微调保留节点 id 且不漂移、sections 挂靠有效', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-legacy-3level',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '存量三级课')
+  const legacyText = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
+  const legacyOutline = {
+    nodes: [
+      { id: 'n1', title: '第一篇 总论', level: 1, parentId: null },
+      { id: 'n2', title: '第一章 什么是趋势', level: 2, parentId: 'n1' },
+      { id: 'n3', title: '1. 趋势的定义', level: 3, parentId: 'n2' },
+      { id: 'n4', title: '2. 级别的概念', level: 3, parentId: 'n2' },
+    ],
+  }
+  const legacySkeleton = {
+    nodes: legacyOutline.nodes.map((node) => ({
+      ...node,
+      matchScore: 0.9,
+      matchStatus: 'ok',
+      sourceUnitIds: [],
+    })),
+  }
+  await query(
+    `UPDATE courses SET goal = '学会看盘', outline_text = $2, outline = $3::jsonb WHERE id = $1`,
+    [course.id, legacyText, JSON.stringify(legacyOutline)],
+  )
+  await repo.insertPlan({
+    id: newId('plan'),
+    courseId: course.id,
+    version: 1,
+    status: 'draft',
+    origin: 'initial',
+    createdBy: teacher.id,
+    skeleton: legacySkeleton,
+    conceptMap: { concepts: [], edges: [] },
+    glossary: { items: [] },
+    sectionPlan: {
+      lessons: [
+        {
+          id: 'l1',
+          sectionId: 'n3',
+          title: '趋势的定义',
+          subLessonCount: 2,
+          estimatedMinutes: 10,
+          parallelSlot: 1,
+          sourceUnitIds: [],
+        },
+        {
+          id: 'l2',
+          sectionId: 'n4',
+          title: '级别的概念',
+          subLessonCount: 2,
+          estimatedMinutes: 10,
+          parallelSlot: 1,
+          sourceUnitIds: [],
+        },
+      ],
+    },
+    violations: [],
+  })
+  // 模拟存量已落库的 sections 行：外键式 section_id 挂在原三级节点 n3 上
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, status)
+     VALUES ($1, $2, 'n3', '1. 趋势的定义', 'complete')`,
+    [newId('section'), course.id],
+  )
+
+  // 1) 读视图不 500：自动归一为两级，且保留 n2/n3/n4 原 id
+  const initial = await getPlanFor(teacher, course.id)
+  assert.ok(initial.plan)
+  assert.deepEqual(
+    initial.plan.skeleton.nodes.map((node) => ({ id: node.id, level: node.level, parentId: node.parentId })),
+    [
+      { id: 'n2', level: 1, parentId: null },
+      { id: 'n3', level: 2, parentId: 'n2' },
+      { id: 'n4', level: 2, parentId: 'n2' },
+    ],
+  )
+
+  // 2) 连续两次微调：节点 id 保持 n2/n3/n4 不漂移成 n1/n2/n3
+  const first = await tweakPlan(teacher, course.id, {
+    op: 'rename_chapter',
+    nodeId: 'n3',
+    title: '1. 趋势的新定义',
+  })
+  assert.equal(first.version, 2)
+  assert.deepEqual(first.skeleton.nodes.map((node) => node.id), ['n2', 'n3', 'n4'])
+  assert.equal(first.sectionPlan.lessons[0]?.sectionId, 'n3')
+  assert.equal(first.sectionPlan.lessons[0]?.title, '1. 趋势的新定义')
+
+  const second = await tweakPlan(teacher, course.id, {
+    op: 'rename_chapter',
+    nodeId: 'n4',
+    title: '2. 级别的新概念',
+  })
+  assert.equal(second.version, 3)
+  assert.deepEqual(second.skeleton.nodes.map((node) => node.id), ['n2', 'n3', 'n4'])
+
+  // 存量旧文本不被误回写成会重新解析出 n1.. 的文本，courses.outline 保留原 id
+  const stored = await query<{ outline: { nodes: { id: string }[] }; outline_text: string }>(
+    `SELECT outline, outline_text FROM courses WHERE id = $1`,
+    [course.id],
+  )
+  assert.deepEqual(stored[0]?.outline.nodes.map((node) => node.id), ['n2', 'n3', 'n4'])
+  assert.equal(stored[0]?.outline_text, legacyText)
+
+  // sections.section_id 仍然命中目录节点
+  const [sec] = await query<{ section_id: string }>(`SELECT section_id FROM sections WHERE course_id = $1`, [
+    course.id,
+  ])
+  assert.ok(stored[0]?.outline.nodes.some((node) => node.id === sec?.section_id))
+})
+
+test('存量三级课兼容：原样回传旧 outline_text 重新生成不误报 400，新粘贴含篇文本仍报 400', { skip }, async () => {
+  const teacher = await createAccount({
+    username: 'laoshi-plan-legacy-redraft',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(teacher.id, '存量重生成课')
+  await seedReadyAsset(course.id, teacher.id)
+  const legacyText = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义'].join('\n')
+  const legacyOutline = {
+    nodes: [
+      { id: 'n1', title: '第一篇 总论', level: 1, parentId: null },
+      { id: 'n2', title: '第一章 什么是趋势', level: 2, parentId: 'n1' },
+      { id: 'n3', title: '1. 趋势的定义', level: 3, parentId: 'n2' },
+    ],
+  }
+  await query(
+    `UPDATE courses SET goal = '学会看盘', outline_text = $2, outline = $3::jsonb WHERE id = $1`,
+    [course.id, legacyText, JSON.stringify(legacyOutline)],
+  )
+
+  // 原样回传已存三级原文 → 沿用已存树归一后起草，不误报 400
+  const job = await savePlanInputInternal(course.id, teacher.id, {
+    goal: '学会看盘',
+    outlineText: legacyText,
+    allowPartial: false,
+    mode: 'follow_manual',
+  })
+  assert.equal(job.status, 'queued')
+  const stored = await query<{ outline: { nodes: { id: string; level: number }[] } }>(
+    `SELECT outline FROM courses WHERE id = $1`,
+    [course.id],
+  )
+  assert.deepEqual(stored[0]?.outline.nodes.map((node) => ({ id: node.id, level: node.level })), [
+    { id: 'n2', level: 1 },
+    { id: 'n3', level: 2 },
+  ])
+
+  // 新粘贴含「第X篇」的文本 → 照常 400 提示改用两级编号
+  await assert.rejects(
+    () =>
+      savePlanInputInternal(course.id, teacher.id, {
+        goal: '学会看盘',
+        outlineText: ['第一篇 新篇', '第一章 新章', '1. 新节'].join('\n'),
+        allowPartial: false,
+        mode: 'follow_manual',
+      }),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.status === 400 &&
+      Boolean(err.firstIssue?.message.includes('两级')),
+  )
 })

@@ -70,7 +70,7 @@ before(async () => {
   await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
 })
 
-const OUTLINE_TEXT = ['第一篇 总论', '第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
+const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
 
 async function seedApprovedCourse(
   name: string,
@@ -711,18 +711,18 @@ test('停止动作写线程：production_stopped 留痕带节级停止点，「�
   await assertCourseDone(courseId)
 })
 
-test('工作区带目录树：大纲页签按篇/章/课时呈现层级（sections 只有叶子）', { skip }, async () => {
+test('工作区带目录树：大纲页签按章/节两级呈现层级（sections 只有叶子）', { skip }, async () => {
   const { teacherId, courseId } = await seedApprovedCourse('目录树课')
   const workspace = await getProductionWorkspaceInternal(courseId)
 
-  // sections 只有叶子节（标题带章内课时号前缀），outline 带全树。
+  // sections 只有叶子节（标题带章内节号前缀），outline 带全树。
   assert.equal(workspace.sections.length, 2)
-  assert.equal(workspace.outline.length, 4)
-  const part = workspace.outline.find((node) => node.level === 1)
-  const chapter = workspace.outline.find((node) => node.level === 2)
-  assert.equal(part?.title, '第一篇 总论')
-  assert.equal(chapter?.parentId, part?.id)
-  // 节号 = 目录叶子节点 id：树上的课时行与节行一一对应。
+  assert.equal(workspace.outline.length, 3)
+  const chapter = workspace.outline.find((node) => node.level === 1)
+  const lesson = workspace.outline.find((node) => node.level === 2)
+  assert.equal(chapter?.title, '第一章 什么是趋势')
+  assert.equal(lesson?.parentId, chapter?.id)
+  // 节号 = 目录叶子节点 id：树上的节行与节行一一对应。
   for (const section of workspace.sections) {
     assert.ok(workspace.outline.some((node) => node.id === section.sectionId))
   }
