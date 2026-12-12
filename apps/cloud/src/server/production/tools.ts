@@ -1,10 +1,9 @@
 import 'server-only'
 import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
-import { AGENT_EVENT_KIND, batchWidgetDraftList, figureDraftProduct, replayWidgetDraftList } from '@trend-suite/contracts'
+import { batchWidgetDraftList, figureDraftProduct, replayWidgetDraftList } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
 import { LlmError } from '@/server/content/agents/llm'
-import { insertEvent } from '@/server/agent-runtime/repo'
 import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import { conceptTerms } from '@/server/content/textbook/section-content'
@@ -207,11 +206,8 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   '- 服务端逐条程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等），任一条不成立则整批不入库；拒绝原因会指明哪个字段、什么问题、怎么改——按它改，不要瞎试。',
 ].join('\n')
 
-/** 六个产物工具 + 自拟待办清单 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
-export function buildSectionTools(
-  ctx: SectionRunContext,
-  scope: { threadId: string; runId: string } | null,
-): DynamicStructuredTool[] {
+/** 六个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
+export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool[] {
   const write = (
     name: string,
     description: string,
@@ -373,53 +369,7 @@ export function buildSectionTools(
       }),
   )
 
-  // 自拟待办清单（arch/08 §4.2）：模型动手前按任务推导 todo，plan/plan_item 事件
-  // 直接落线程——func 内先写，天然早于本工具自己的 tool_call 事件（迭代边界才 flush）。
-  // 无课程线程时（过程可见缺席）只回执不落事件，不打断模型流程。
-  const todoWrite = new DynamicStructuredTool({
-    name: 'todo_write',
-    description:
-      '制定/更新本节的待办清单（动手前先调用一次：把完成本节要做的工序写成 3~8 条待办，正在做的那条标 doing、其余 pending；全部做完后再调用一次把它们全部标 done）。清单由你按本节任务自行推导，不是固定模板——有回放课件就列上，行情源不可用跳过的工序不要列。',
-    schema: z.object({
-      items: z
-        .array(
-          z.object({
-            content: z.string().min(1).max(200).describe('待办内容（教师可读的人话工序名）'),
-            status: z.enum(['pending', 'doing', 'done']).describe('pending 未开始 / doing 进行中 / done 已完成'),
-          }),
-        )
-        .min(1)
-        .max(12),
-    }) as never,
-    func: async (input: unknown) => {
-      const items = ((input as { items?: unknown } | null)?.items ?? []) as { content: string; status: string }[]
-      if (scope) {
-        try {
-          await insertEvent(
-            scope.threadId,
-            AGENT_EVENT_KIND.plan,
-            { title: null, items: items.map((item, index) => ({ id: `item-${index}`, label: item.content })) },
-            { runId: scope.runId },
-          )
-          for (const [index, item] of items.entries()) {
-            if (item.status === 'pending') continue
-            await insertEvent(
-              scope.threadId,
-              AGENT_EVENT_KIND.planItem,
-              { itemId: `item-${index}`, state: item.status === 'done' ? 'done' : 'active' },
-              { runId: scope.runId },
-            )
-          }
-        } catch {
-          // 过程可见不参与业务判定：事件写失败不炸工具。
-        }
-      }
-      return '执行计划已展示给教师。'
-    },
-  })
-
   return [
-    todoWrite,
     writeCaseStocks,
     writeFigureSpec,
     writeReplayWidget,

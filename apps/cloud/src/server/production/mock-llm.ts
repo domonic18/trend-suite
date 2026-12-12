@@ -4,10 +4,9 @@ import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
 
 /**
  * 测试用 mock LLM（openai 协议）：模拟节级 Agent 的工具调用序列——
- * 按系统提示词里的节上下文认出 course/section，先 todo_write 自拟待办清单，
- * 再从对话历史里数已调用过的工具，按建议顺序补下一个 write_* 调用；全部调用完
- * → todo_write 收尾全勾 → 最终答复。对话历史驱动、无进程内状态：checkpointer
- * 续跑（崩溃恢复/节级重试）天然接得上。
+ * 按系统提示词里的节上下文认出 course/section，从对话历史里数已调用过的工具，
+ * 按建议顺序补下一个 write_* 调用；全部调用完 → 最终答复。对话历史驱动、无进程内
+ * 状态：checkpointer 续跑（崩溃恢复/节级重试）天然接得上。
  *
  * 注入面（不打真实网络）：
  * - failSection：提示词含该 sectionId → 上游 500（可重试错误 → 节级重试 → 挂起）。
@@ -34,16 +33,6 @@ const SCRIPT_ORDER = [
   'write_widgets',
   'submit_review',
 ] as const
-
-/** mock 自拟待办清单（模型推导形态的回放样本）：与 SCRIPT_ORDER 对应的人话工序。 */
-const TODO_ITEMS = [
-  '选定本节案例股',
-  '查证证据并绘制教学图示',
-  '生成逐根回放课件',
-  '撰写教材正文',
-  '生成互动课件',
-  '收尾自检并提交评审',
-]
 
 export type MockLlm = {
   url: string
@@ -420,47 +409,6 @@ export async function startMockLlm(): Promise<MockLlm> {
       reply({
         choices: [{ message: { content: text } }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },
-      })
-      return
-    }
-
-    // 待办清单（模型自拟形态）：动手前先 todo_write 列清单（首项 doing），全部
-    // 产物成功后再 todo_write 收尾全勾——对话历史驱动，续跑天然接得上。
-    const todoCalls = called.get('todo_write') ?? 0
-    const allScriptDone = SCRIPT_ORDER.every((tool) => succeeded.has(tool))
-    if (todoCalls === 0 || (allScriptDone && todoCalls < 2)) {
-      const done = todoCalls > 0
-      const argsJson = JSON.stringify({
-        items: TODO_ITEMS.map((content, index) => ({
-          content,
-          status: done ? 'done' : index === 0 ? 'doing' : 'pending',
-        })),
-      })
-      const narration = done
-        ? { reasoning: '全部产物都落库了，把待办清单收尾全勾。', text: '最后更新待办清单，全部标完成。' }
-        : { reasoning: '先根据本节任务推导要做的工序，列出待办清单。', text: '先制定本节待办清单，再逐项落实。' }
-      if (streaming) {
-        streamReply({
-          toolCall: { id: `call_mock_${totalCalls + 1}`, name: 'todo_write', argsJson, narration },
-        })
-        return
-      }
-      reply({
-        choices: [
-          {
-            message: {
-              content: narration.text,
-              tool_calls: [
-                {
-                  id: `call_mock_${totalCalls + 1}`,
-                  type: 'function',
-                  function: { name: 'todo_write', arguments: argsJson },
-                },
-              ],
-            },
-          },
-        ],
-        usage: { prompt_tokens: 120, completion_tokens: 40 },
       })
       return
     }

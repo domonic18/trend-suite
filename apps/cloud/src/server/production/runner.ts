@@ -3,6 +3,7 @@ import { AGENT_EVENT_KIND, AGENT_NOTE_KIND } from '@trend-suite/contracts'
 import { ensureCourseThread, insertEvent, openRunStarts, recordSystemEvent } from '@/server/agent-runtime/repo'
 import { executeSection, type SectionOutcome } from './engine'
 import { SectionLiveHub } from './live-hub'
+import { markCoursePlanItem, openCoursePlan } from './plan-board'
 import { findSection, listSections, resetRunningSections } from './repo'
 import { MAX_SECTIONS_PARALLEL } from './limits'
 import * as jobs from '@/server/pipeline/jobs/repo'
@@ -41,7 +42,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
   // 写进生产行键；无线程（课程刚删等）hub 惰性，live 缺席不影响生产。
   const thread = await ensureCourseThread(courseId, 'production').catch(() => null)
   if (thread) await reclaimStaleSectionRuns(thread.id)
-  // 本轮起点入对话流：教师在制作台一眼看到「这轮要产几节」。
+  // 本轮起点入对话流：教师在制作台一眼看到「这轮要产几节」，并写课程级总执行计划。
   await recordSystemEvent(
     courseId,
     'production',
@@ -49,6 +50,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
     `本轮制作开始：${pending.length} 节待产，每节一次 Agent 自主完成全部产物。`,
     'info',
   )
+  if (thread) await openCoursePlan(thread.id, sections)
   const hub = new SectionLiveHub()
   hub.bind(thread?.id ?? null)
   hub.startHeartbeat()
@@ -112,6 +114,7 @@ async function reclaimStaleSectionRuns(threadId: string): Promise<void> {
       { outcome: 'interrupted', summary: '这节制作因服务重启而中断，已自动续跑。' },
       { runId: row.run_id },
     ).catch(() => undefined)
+    if (row.section_id) await markCoursePlanItem(threadId, row.section_id, 'pending')
   }
 }
 

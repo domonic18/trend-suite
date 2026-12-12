@@ -5,6 +5,7 @@ import {
   friendlyModelError,
   humanizeSectionFailure,
   type AgentNoteKind,
+  type AgentPlanItemState,
   type AgentRunOutcome,
 } from '@trend-suite/contracts'
 import { newId } from '@/server/lib/ids'
@@ -12,6 +13,7 @@ import { LlmError } from '@/server/content/agents/llm'
 import { insertEvent, recordSystemEvent } from '@/server/agent-runtime/repo'
 import { MAX_SECTION_ATTEMPTS } from './limits'
 import { runSectionAgent } from './agent'
+import { markCoursePlanItem } from './plan-board'
 import {
   findSection,
   requeueSectionRun,
@@ -26,12 +28,11 @@ import type { SectionLiveHub } from './live-hub'
 /**
  * 节执行（arch/05 §6 + arch/08 §4.2）：一节一次 agent 运行跑完全部产物，在对话流
  * 里是一个显式轮次——run_started{production, sectionId} 开、run_ended 收口；
- * 待办清单由模型动手前经 todo_write 自拟（plan 事件先于产物工具事件），不是
- * 引擎托管的固定工序模板。失败分级（arch/05 §7 节级化）：
- * 工具三连拒的 FATAL 与预算触线 → 挂起；其余（模型超时/网络/评审未放行）→ 回
- * pending 由同 job 立即重试（attempts 上限 MAX_SECTION_ATTEMPTS，重试续跑同一
- * checkpointer 对话）；停止请求以工具边界生效——模型收到 CANCELED 结束后，这里
- * 再核一次取消即返回 stopped。节完成不问审阅——做完直接认领下一节（arch/08 §1）。
+ * 课程级总执行计划由引擎在节起止时确定性翻态（plan_item, run_id=null）。失败分级
+ * （arch/05 §7 节级化）：工具三连拒的 FATAL 与预算触线 → 挂起；其余（模型超时/网络/
+ * 评审未放行）→ 回 pending 由同 job 立即重试（attempts 上限 MAX_SECTION_ATTEMPTS，
+ * 重试续跑同一 checkpointer 对话）；停止请求以工具边界生效——模型收到 CANCELED 结束后，
+ * 这里再核一次取消即返回 stopped。节完成不问审阅——做完直接认领下一节（arch/08 §1）。
  */
 
 export type SectionOutcome = 'completed' | 'suspended' | 'stopped' | 'retryable'
@@ -59,6 +60,7 @@ export async function executeSection(
       { runKind: 'production', sectionId, sectionTitle: section.title },
       { runId },
     ).catch(() => undefined)
+    await markCoursePlanItem(threadId, sectionId, 'active')
   }
   const ctx = new SectionRunContext({ section, jobId })
   let failure: string | null = null
@@ -95,12 +97,12 @@ export async function executeSection(
   // 但这一轮确实是被停的，不能误判成评审未放行。
   if (ctx.cancelSeen || (await ctx.cancelled())) {
     await stopSectionRun(courseId, sectionId)
-    await closeRun(threadId, runId, 'stopped', null)
+    await closeRun(threadId, runId, sectionId, 'stopped', null)
     return 'stopped'
   }
   if (failure !== null && fatal) {
     await suspendSectionRun(courseId, sectionId, failure)
-    await closeRun(threadId, runId, 'suspended', failureHuman ?? failure)
+    await closeRun(threadId, runId, sectionId, 'suspended', failureHuman ?? failure)
     await recordSectionEvent(
       section,
       AGENT_NOTE_KIND.sectionSuspended,
@@ -113,7 +115,7 @@ export async function executeSection(
     // 评审放行以 sections.status 为准：submit_review pass 且产物齐备才翻 complete。
     const final = await findSection(courseId, sectionId)
     if (final?.status === 'complete') {
-      await closeRun(threadId, runId, 'completed', null)
+      await closeRun(threadId, runId, sectionId, 'completed', null)
       return 'completed'
     }
     // 模型口径（喂重试提示词，带工具名）与教师口径（run_ended/留痕，人话）分开。
@@ -125,7 +127,7 @@ export async function executeSection(
   const current = await findSection(courseId, sectionId)
   if ((current?.run_attempts ?? 0) < MAX_SECTION_ATTEMPTS) {
     await requeueSectionRun(courseId, sectionId, failure)
-    await closeRun(threadId, runId, 'failed', failureHuman ?? failure)
+    await closeRun(threadId, runId, sectionId, 'failed', failureHuman ?? failure)
     await recordSectionEvent(
       section,
       AGENT_NOTE_KIND.sectionFailed,
@@ -135,7 +137,7 @@ export async function executeSection(
     return 'retryable'
   }
   await suspendSectionRun(courseId, sectionId, failure)
-  await closeRun(threadId, runId, 'suspended', failureHuman ?? failure)
+  await closeRun(threadId, runId, sectionId, 'suspended', failureHuman ?? failure)
   await recordSectionEvent(
     section,
     AGENT_NOTE_KIND.sectionSuspended,
@@ -145,10 +147,19 @@ export async function executeSection(
   return 'suspended'
 }
 
-/** 轮次收口（无线程则缺席——过程可见不参与业务判定）。 */
+const PLAN_STATE_BY_OUTCOME: Record<AgentRunOutcome, AgentPlanItemState> = {
+  completed: 'done',
+  suspended: 'suspended',
+  stopped: 'pending',
+  failed: 'pending',
+  interrupted: 'pending',
+}
+
+/** 轮次收口并同步课程级总计划条目（无线程则缺席——过程可见不参与业务判定）。 */
 async function closeRun(
   threadId: string | null,
   runId: string | null,
+  sectionId: string,
   outcome: AgentRunOutcome,
   summary: string | null,
 ): Promise<void> {
@@ -156,6 +167,7 @@ async function closeRun(
   await insertEvent(threadId, AGENT_EVENT_KIND.runEnded, { outcome, summary }, { runId }).catch(
     () => undefined,
   )
+  await markCoursePlanItem(threadId, sectionId, PLAN_STATE_BY_OUTCOME[outcome])
 }
 
 /** 节级事实行（挂起/失败）审计留痕：note 不进对话流渲染，测试与排障靠它断言。 */

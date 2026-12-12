@@ -191,10 +191,13 @@ export function listEventsAfter(threadId: string, seq: number): Promise<AgentEve
  * sectionId 为空 = chat 轮，非空 = 节级生产轮。两车道共线程并行，崩溃补写
  * 各归各（chat 引擎只认领 chat 轮，生产 runner 只认领生产轮，互不误杀在途轮次）。
  */
-export function openRunStarts(threadId: string, lane: 'chat' | 'section'): Promise<{ run_id: string; seq: string }[]> {
+export function openRunStarts(
+  threadId: string,
+  lane: 'chat' | 'section',
+): Promise<{ run_id: string; seq: string; section_id: string | null }[]> {
   const lanePredicate = lane === 'chat' ? `e.payload->>'sectionId' IS NULL` : `e.payload->>'sectionId' IS NOT NULL`
-  return query<{ run_id: string; seq: string }>(
-    `SELECT e.run_id, e.seq FROM agent_events e
+  return query<{ run_id: string; seq: string; section_id: string | null }>(
+    `SELECT e.run_id, e.seq, e.payload->>'sectionId' AS section_id FROM agent_events e
      WHERE e.thread_id = $1 AND e.kind = 'run_started' AND e.run_id IS NOT NULL
        AND ${lanePredicate}
        AND NOT EXISTS (

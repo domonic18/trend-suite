@@ -21,10 +21,9 @@ import type { SectionRow } from './repo'
 import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
- * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 deepagents 运行，todo_write
- * 自拟待办清单 + 六个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序
- * （系统提示词只给推导要求与工序参考；各产物自己的 DSL/断言细则下沉到对应工具
- * description）。
+ * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 deepagents 运行，六个
+ * write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序参考；
+ * 各产物自己的 DSL/断言细则下沉到对应工具 description；课程级总执行计划由引擎维护）。
  * thread_id = courseId/sectionId/section：崩溃与节级重试由 PG checkpointer 续跑
  * 同一段对话（模型记得写过什么、被拒过什么）；权威状态仍在 sections.run_*。
  *
@@ -37,7 +36,7 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 // ---------------------------------------------------------------- 系统提示词（单提示词承载全局规矩）
 
 /**
- * 节系统提示词：节上下文 + 待办清单推导 + 工序参考 + 全局规矩。
+ * 节系统提示词：节上下文 + 工序参考 + 全局规矩。
  * 提示词文本在 server/prompts/production.yaml（section.rules / errorNote / closing），
  * 这里只做节上下文插值与 lastError 条件拼装。
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示三路）在 write_* 工具的
@@ -72,11 +71,6 @@ function productOf(args: Record<string, unknown>): Record<string, unknown> {
 function argsSummaryOf(name: string, args: Record<string, unknown> | undefined): string {
   const product = productOf(args ?? {})
   switch (name) {
-    case 'todo_write': {
-      // 待办清单的 args 不带 product 包装。
-      const items = (args ?? {}).items
-      return Array.isArray(items) ? `${items.length} 项` : ''
-    }
     case 'write_case_stocks':
       return Array.isArray(product.stocks) ? `${product.stocks.length} 只` : ''
     case 'write_figure_spec':
