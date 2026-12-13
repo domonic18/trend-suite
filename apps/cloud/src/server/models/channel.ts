@@ -34,8 +34,12 @@ import {
   type LlmPurpose,
 } from '@/server/content/agents/llm'
 import {
+  anthropicCached,
   createAnthropicStreamParser,
   createOpenaiStreamParser,
+  openaiCached,
+  openaiReasoning,
+  type OpenaiUsage,
   type StreamDelta,
 } from './stream-parse'
 
@@ -167,6 +171,9 @@ type WireCompletion = {
   toolCalls: WireToolCall[]
   tokensIn: number | null
   tokensOut: number | null
+  /** 缓存/思考细分（arch/07 §9.1 归一口径）；厂商没给为 null。 */
+  tokensCached: number | null
+  tokensReasoning: number | null
 }
 
 function textOf(message: BaseMessage): string {
@@ -380,6 +387,8 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
         runId,
         tokensIn: completion.tokensIn,
         tokensOut: completion.tokensOut,
+        tokensCached: completion.tokensCached,
+        tokensReasoning: completion.tokensReasoning,
         latencyMs,
         summary,
       })
@@ -411,6 +420,11 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
         runId,
         code: isLlm ? err.code : 'llm_internal',
         message: (err as Error).message,
+        tokensIn: isLlm ? err.tokensIn : null,
+        tokensOut: isLlm ? err.tokensOut : null,
+        tokensCached: isLlm ? err.tokensCached : null,
+        tokensReasoning: isLlm ? err.tokensReasoning : null,
+        latencyMs: Date.now() - started,
       }).catch(() => undefined)
       if (isLlm) throw err
       throw new LlmError(`模型调用失败：${(err as Error).message}`, {
@@ -548,6 +562,11 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     const runId = newId('aiRun')
     await startRun({ task: this.task, refType: this.refType, refId: this.refId, channel, runId })
     const started = Date.now()
+    // 用量提升到 try 外：流中途失败时已到的 usage 也要进失败台账（花了钱不能不算）。
+    let tokensIn: number | null = null
+    let tokensOut: number | null = null
+    let tokensCached: number | null = null
+    let tokensReasoning: number | null = null
     try {
       const anthropic = channel.protocol === 'anthropic'
       const parser = anthropic ? createAnthropicStreamParser() : createOpenaiStreamParser()
@@ -589,8 +608,6 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
       /** 工具调用 id → 分片序号（langchain 按 index 合并 tool_call_chunks）。 */
       const toolIndexes = new Map<string, number>()
       let toolCount = 0
-      let tokensIn: number | null = null
-      let tokensOut: number | null = null
       let text = ''
 
       const emit = (deltas: StreamDelta[]): ChatGenerationChunk[] => {
@@ -648,6 +665,8 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
             case 'usage':
               tokensIn = delta.tokensIn
               tokensOut = delta.tokensOut
+              tokensCached = delta.tokensCached
+              tokensReasoning = delta.tokensReasoning
               break
             case 'error':
               throw new LlmError(`上游返回错误：${delta.message}`, {
@@ -693,6 +712,8 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
         runId,
         tokensIn,
         tokensOut,
+        tokensCached,
+        tokensReasoning,
         latencyMs: Date.now() - started,
         summary,
       })
@@ -718,6 +739,11 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
         runId,
         code: isLlm ? err.code : 'llm_internal',
         message: (err as Error).message,
+        tokensIn,
+        tokensOut,
+        tokensCached,
+        tokensReasoning,
+        latencyMs: Date.now() - started,
       }).catch(() => undefined)
       if (isLlm) throw err
       throw new LlmError(`模型调用失败：${(err as Error).message}`, {
@@ -759,7 +785,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
           tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[]
         }
       }[]
-      usage?: { prompt_tokens?: number; completion_tokens?: number }
+      usage?: OpenaiUsage
     }>(text)
     const message = payload.choices?.[0]?.message
     const content = typeof message?.content === 'string' ? message.content : ''
@@ -797,6 +823,8 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
       toolCalls,
       tokensIn: payload.usage?.prompt_tokens ?? null,
       tokensOut: payload.usage?.completion_tokens ?? null,
+      tokensCached: openaiCached(payload.usage),
+      tokensReasoning: openaiReasoning(payload.usage),
     }
   }
 
@@ -826,7 +854,12 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     const payload = parseJsonPayload<{
       content?: { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown }[]
       stop_reason?: string
-      usage?: { input_tokens?: number; output_tokens?: number }
+      usage?: {
+        input_tokens?: number
+        output_tokens?: number
+        cache_read_input_tokens?: number
+        cache_creation_input_tokens?: number
+      }
     }>(text)
     if (payload.stop_reason === 'max_tokens') {
       throw new LlmError('模型输出因 max_tokens 截断', { retryable: false, code: 'llm_truncated' })
@@ -864,6 +897,8 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
       toolCalls,
       tokensIn: payload.usage?.input_tokens ?? null,
       tokensOut: payload.usage?.output_tokens ?? null,
+      tokensCached: anthropicCached(payload.usage),
+      tokensReasoning: null,
     }
   }
 }

@@ -161,3 +161,63 @@ test('openai：工具参数按 index 归并到同一次调用', () => {
     ],
   )
 })
+
+test('anthropic：message_start 的缓存细分（读命中 + 写入）随用量帧带出', () => {
+  const parser = createAnthropicStreamParser()
+  const sse = [
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":30,"cache_creation_input_tokens":20}}}',
+    '',
+    'data: {"type":"message_delta","usage":{"output_tokens":5},"delta":{"stop_reason":"end_turn"}}',
+    '',
+  ].join('\n')
+  const deltas = [...parser.push(sse), ...parser.flush()]
+  const usage = deltas.find((delta) => delta.kind === 'usage')
+  assert.ok(usage && usage.kind === 'usage')
+  assert.deepEqual(
+    {
+      in: usage.tokensIn,
+      out: usage.tokensOut,
+      cached: usage.tokensCached,
+      reasoning: usage.tokensReasoning,
+    },
+    { in: 100, out: 5, cached: 50, reasoning: null },
+  )
+})
+
+test('openai：prompt_tokens_details.cached_tokens 与 reasoning_tokens 被采集', () => {
+  const parser = createOpenaiStreamParser()
+  const sse = [
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":80,"completion_tokens":40,"prompt_tokens_details":{"cached_tokens":64},"completion_tokens_details":{"reasoning_tokens":12}}}',
+    '',
+    'data: [DONE]',
+    '',
+    '',
+  ].join('\n')
+  const deltas = [...parser.push(sse), ...parser.flush()]
+  const usage = deltas.find((delta) => delta.kind === 'usage')
+  assert.ok(usage && usage.kind === 'usage')
+  assert.equal(usage.tokensCached, 64)
+  assert.equal(usage.tokensReasoning, 12)
+})
+
+test('openai：DeepSeek 的 prompt_cache_hit_tokens 是缓存细分的兼容口径', () => {
+  const parser = createOpenaiStreamParser()
+  const sse =
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":10,"prompt_cache_hit_tokens":32,"prompt_cache_miss_tokens":18}}\n\n'
+  const deltas = [...parser.push(sse), ...parser.flush()]
+  const usage = deltas.find((delta) => delta.kind === 'usage')
+  assert.ok(usage && usage.kind === 'usage')
+  assert.equal(usage.tokensCached, 32)
+  assert.equal(usage.tokensReasoning, null)
+})
+
+test('usage 细分：厂商没给缓存/思考字段时保持 null，不误记为 0', () => {
+  const parser = createOpenaiStreamParser()
+  const sse =
+    'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2}}\n\n'
+  const deltas = [...parser.push(sse), ...parser.flush()]
+  const usage = deltas.find((delta) => delta.kind === 'usage')
+  assert.ok(usage && usage.kind === 'usage')
+  assert.equal(usage.tokensCached, null)
+  assert.equal(usage.tokensReasoning, null)
+})

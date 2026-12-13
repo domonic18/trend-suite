@@ -17,7 +17,14 @@ export type StreamDelta =
   | { kind: 'tool_start'; id: string; name: string }
   /** 工具参数的一段（JSON 文本片段，按序拼起来才是完整参数）。 */
   | { kind: 'tool_args'; id: string; argsDelta: string }
-  | { kind: 'usage'; tokensIn: number | null; tokensOut: number | null }
+  /** 用量帧；cached/reasoning 是 in/out 总量的细分（arch/07 §9.1），厂商没给为 null。 */
+  | {
+      kind: 'usage'
+      tokensIn: number | null
+      tokensOut: number | null
+      tokensCached: number | null
+      tokensReasoning: number | null
+    }
   | { kind: 'done'; stopReason: string | null }
   /** 上游明确报错（流里带 error 事件）。 */
   | { kind: 'error'; message: string }
@@ -82,6 +89,41 @@ function parseJson(text: string): Record<string, unknown> | null {
   }
 }
 
+type AnthropicUsage = {
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
+}
+
+/** Anthropic 缓存细分 = 读命中 + 写入（两者都是输入侧的缓存计量）。流式与非流式共用。 */
+export function anthropicCached(usage: AnthropicUsage | undefined): number | null {
+  const read = usage?.cache_read_input_tokens
+  const create = usage?.cache_creation_input_tokens
+  const parts = [read, create].filter((v): v is number => typeof v === 'number')
+  return parts.length > 0 ? parts.reduce((sum, v) => sum + v, 0) : null
+}
+
+export type OpenaiUsage = {
+  prompt_tokens?: number
+  completion_tokens?: number
+  /** DeepSeek 兼容端点的缓存命口径（与 OpenAI 的 prompt_tokens_details 并存一家只给其一）。 */
+  prompt_cache_hit_tokens?: number
+  prompt_tokens_details?: { cached_tokens?: number }
+  completion_tokens_details?: { reasoning_tokens?: number }
+}
+
+export function openaiCached(usage: OpenaiUsage | undefined): number | null {
+  const details = usage?.prompt_tokens_details?.cached_tokens
+  if (typeof details === 'number') return details
+  return typeof usage?.prompt_cache_hit_tokens === 'number' ? usage.prompt_cache_hit_tokens : null
+}
+
+export function openaiReasoning(usage: OpenaiUsage | undefined): number | null {
+  const tokens = usage?.completion_tokens_details?.reasoning_tokens
+  return typeof tokens === 'number' ? tokens : null
+}
+
 // ------------------------------------------------------------------ anthropic
 
 /**
@@ -97,6 +139,7 @@ export function createAnthropicStreamParser(): StreamParser {
   const toolIds = new Map<number, string>()
   let tokensIn: number | null = null
   let tokensOut: number | null = null
+  let tokensCached: number | null = null
   let stopReason: string | null = null
 
   const handle = (frame: ServerFrame): StreamDelta[] => {
@@ -105,9 +148,10 @@ export function createAnthropicStreamParser(): StreamParser {
     const type = typeof payload.type === 'string' ? payload.type : frame.event ?? ''
     switch (type) {
       case 'message_start': {
-        const message = payload.message as { usage?: { input_tokens?: number } } | undefined
-        const input = message?.usage?.input_tokens
-        if (typeof input === 'number') tokensIn = input
+        const message = payload.message as { usage?: AnthropicUsage } | undefined
+        if (typeof message?.usage?.input_tokens === 'number') tokensIn = message.usage.input_tokens
+        const cached = anthropicCached(message?.usage)
+        if (cached !== null) tokensCached = cached
         return []
       }
       case 'content_block_start': {
@@ -148,12 +192,14 @@ export function createAnthropicStreamParser(): StreamParser {
         return []
       }
       case 'message_delta': {
-        const usage = payload.usage as { output_tokens?: number } | undefined
+        const usage = payload.usage as AnthropicUsage | undefined
         if (typeof usage?.output_tokens === 'number') tokensOut = usage.output_tokens
+        const cached = anthropicCached(usage)
+        if (cached !== null) tokensCached = cached
         const delta = payload.delta as { stop_reason?: string } | undefined
         if (typeof delta?.stop_reason === 'string') stopReason = delta.stop_reason
         return tokensIn !== null || tokensOut !== null
-          ? [{ kind: 'usage', tokensIn, tokensOut }]
+          ? [{ kind: 'usage', tokensIn, tokensOut, tokensCached, tokensReasoning: null }]
           : []
       }
       case 'message_stop':
@@ -199,6 +245,8 @@ export function createOpenaiStreamParser(): StreamParser {
   const toolIds = new Map<number, string>()
   let tokensIn: number | null = null
   let tokensOut: number | null = null
+  let tokensCached: number | null = null
+  let tokensReasoning: number | null = null
   let stopReason: string | null = null
 
   const handle = (frame: ServerFrame): StreamDelta[] => {
@@ -207,18 +255,27 @@ export function createOpenaiStreamParser(): StreamParser {
     const payload = parseJson(raw)
     if (!payload) return []
     const deltas: StreamDelta[] = []
-    const usage = payload.usage as
-      | { prompt_tokens?: number; completion_tokens?: number }
-      | undefined
+    const usage = payload.usage as OpenaiUsage | undefined
     if (typeof usage?.prompt_tokens === 'number') tokensIn = usage.prompt_tokens
     if (typeof usage?.completion_tokens === 'number') tokensOut = usage.completion_tokens
+    const cached = openaiCached(usage)
+    if (cached !== null) tokensCached = cached
+    const reasoningTokens = openaiReasoning(usage)
+    if (reasoningTokens !== null) tokensReasoning = reasoningTokens
 
     const choice = (payload.choices as
       | { delta?: Record<string, unknown>; finish_reason?: string | null }[]
       | undefined)?.[0]
     const delta = choice?.delta
     if (choice?.finish_reason) stopReason = choice.finish_reason
-    if (!delta) return usage ? [{ kind: 'usage', tokensIn, tokensOut }] : deltas
+    const usageDelta: StreamDelta = {
+      kind: 'usage',
+      tokensIn,
+      tokensOut,
+      tokensCached,
+      tokensReasoning,
+    }
+    if (!delta) return usage ? [usageDelta] : deltas
 
     const content = delta.content
     if (typeof content === 'string' && content.length > 0) {
@@ -243,7 +300,7 @@ export function createOpenaiStreamParser(): StreamParser {
         deltas.push({ kind: 'tool_args', id, argsDelta: args })
       }
     }
-    if (usage) deltas.push({ kind: 'usage', tokensIn, tokensOut })
+    if (usage) deltas.push(usageDelta)
     return deltas
   }
 
