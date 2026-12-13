@@ -36,6 +36,13 @@ const ICON_TOOLS = (
   />
 )
 
+const ICON_USAGE = (
+  <>
+    <path d="M4 19h16" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    <path d="M7 15v-4M12 15V7M17 15v-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </>
+)
+
 const ICON_WORKBENCH = (
   <path
     d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5zM20 17H6.5A2.5 2.5 0 0 0 4 19.5"
@@ -48,6 +55,7 @@ const ICON_WORKBENCH = (
 function currentSection(pathname: string): { key: string; label: string } {
   if (pathname.startsWith(routes.opsPrompts)) return { key: 'prompts', label: '提示词' }
   if (pathname.startsWith(routes.opsTools)) return { key: 'tools', label: '工具接口' }
+  if (pathname.startsWith(routes.opsUsage)) return { key: 'usage', label: '运行统计' }
   return { key: 'ops', label: '运营配置' }
 }
 
@@ -69,26 +77,40 @@ export function OpsShell(props: { children: ReactNode }) {
     <ConsoleShell
       areaLabel="运营控制台"
       nav={
-        <ShellNav
-          group="配置"
-          items={[
-            { key: 'ops', label: '运营配置', href: routes.ops, icon: ICON_CONFIG, active: active.key === 'ops' },
-            {
-              key: 'prompts',
-              label: '提示词',
-              href: routes.opsPrompts,
-              icon: ICON_PROMPTS,
-              active: active.key === 'prompts',
-            },
-            {
-              key: 'tools',
-              label: '工具接口',
-              href: routes.opsTools,
-              icon: ICON_TOOLS,
-              active: active.key === 'tools',
-            },
-          ]}
-        />
+        <>
+          <ShellNav
+            group="配置"
+            items={[
+              { key: 'ops', label: '运营配置', href: routes.ops, icon: ICON_CONFIG, active: active.key === 'ops' },
+              {
+                key: 'prompts',
+                label: '提示词',
+                href: routes.opsPrompts,
+                icon: ICON_PROMPTS,
+                active: active.key === 'prompts',
+              },
+              {
+                key: 'tools',
+                label: '工具接口',
+                href: routes.opsTools,
+                icon: ICON_TOOLS,
+                active: active.key === 'tools',
+              },
+            ]}
+          />
+          <ShellNav
+            group="可观测"
+            items={[
+              {
+                key: 'usage',
+                label: '运行统计',
+                href: routes.opsUsage,
+                icon: ICON_USAGE,
+                active: active.key === 'usage',
+              },
+            ]}
+          />
+        </>
       }
       sidebarExtra={
         <Link className="ops-entry" href={routes.workbench.index}>

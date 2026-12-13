@@ -10,6 +10,7 @@ export const routes = {
   ops: '/ops',
   opsPrompts: '/ops/prompts',
   opsTools: '/ops/tools',
+  opsUsage: '/ops/usage',
   workbench: {
     index: '/workbench',
     /** 课程列表页内嵌创建面板（#create 锚点）。 */
