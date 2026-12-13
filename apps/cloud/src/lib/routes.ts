@@ -8,6 +8,8 @@ export const routes = {
   home: '/',
   login: '/login',
   ops: '/ops',
+  opsPrompts: '/ops/prompts',
+  opsTools: '/ops/tools',
   workbench: {
     index: '/workbench',
     /** 课程列表页内嵌创建面板（#create 锚点）。 */

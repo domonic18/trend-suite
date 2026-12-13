@@ -1,0 +1,234 @@
+{
+  "agent-chat.pending.tail": [
+    {
+      "file": "src/server/agent-chat/context.ts",
+      "line": 45
+    },
+    {
+      "file": "src/server/agent-chat/turn.ts",
+      "line": 58
+    }
+  ],
+  "agent-chat.resume.noAnswer": [
+    {
+      "file": "src/server/agent-chat/engine.ts",
+      "line": 123
+    }
+  ],
+  "agent-chat.resume.superseded": [
+    {
+      "file": "src/server/agent-chat/engine.ts",
+      "line": 131
+    }
+  ],
+  "agent-chat.system.plan": [
+    {
+      "file": "src/server/agent-chat/prompts.ts",
+      "line": 28
+    }
+  ],
+  "agent-chat.system.production": [
+    {
+      "file": "src/server/agent-chat/prompts.ts",
+      "line": 29
+    }
+  ],
+  "content-plans.corpus.empty": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 202
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 229
+    }
+  ],
+  "content-plans.outline.corpus.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 224
+    }
+  ],
+  "content-plans.outline.smart.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 249
+    }
+  ],
+  "content-plans.plan.matchRule.smart": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 187
+    }
+  ],
+  "content-plans.plan.matchRule.strict": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 188
+    }
+  ],
+  "content-plans.plan.selfCheckFeedback": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 602
+    }
+  ],
+  "content-plans.plan.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 185
+    }
+  ],
+  "content-plans.plan.unitsRule.with": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 190
+    }
+  ],
+  "content-plans.plan.unitsRule.without": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 191
+    }
+  ],
+  "content-plans.user.budget.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 257
+    }
+  ],
+  "content-plans.user.budget.plan": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 205
+    }
+  ],
+  "content-plans.user.corpus": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 201
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 228
+    }
+  ],
+  "content-plans.user.feedback.draft": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 198
+    }
+  ],
+  "content-plans.user.feedback.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 227
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 255
+    }
+  ],
+  "content-plans.user.goal": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 196
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 226
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 254
+    }
+  ],
+  "content-plans.user.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 197
+    }
+  ],
+  "content-plans.user.units": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 200
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 256
+    }
+  ],
+  "processing.frames": [
+    {
+      "file": "src/server/pipeline/processing/understand.ts",
+      "line": 169
+    }
+  ],
+  "processing.noFrames": [
+    {
+      "file": "src/server/pipeline/processing/understand.ts",
+      "line": 170
+    }
+  ],
+  "processing.system": [
+    {
+      "file": "src/server/pipeline/processing/understand.ts",
+      "line": 184
+    }
+  ],
+  "processing.user": [
+    {
+      "file": "src/server/pipeline/processing/understand.ts",
+      "line": 171
+    }
+  ],
+  "production.kickoff": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 190
+    }
+  ],
+  "production.section.closing": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 53
+    }
+  ],
+  "production.section.errorNote": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 51
+    }
+  ],
+  "production.section.rules": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 45
+    }
+  ],
+  "production.tool.canceled": [
+    {
+      "file": "src/server/production/tools.ts",
+      "line": 77
+    }
+  ],
+  "production.tool.fatal": [
+    {
+      "file": "src/server/production/tools.ts",
+      "line": 66
+    }
+  ],
+  "production.tool.fatalReason": [
+    {
+      "file": "src/server/production/tools.ts",
+      "line": 65
+    }
+  ],
+  "production.tool.rejected": [
+    {
+      "file": "src/server/production/tools.ts",
+      "line": 68
+    }
+  ]
+}

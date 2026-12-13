@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { AgentToolOp } from './agent-chat'
 
 /**
@@ -163,3 +164,44 @@ export const AGENT_TOOL_OPS: Record<string, AgentToolOp> = Object.fromEntries(
 export const AGENT_TOOL_UI_HINTS: Record<string, string | null> = Object.fromEntries(
   entries.map(([name, meta]) => [name, meta.uiHint]),
 )
+
+// ---------------------------------------------------------------- 工具接口只读目录契约（运营台需求 §5）
+
+export const toolCatalogSource = z.enum(['builtin', 'mcp'])
+export type ToolCatalogSource = z.infer<typeof toolCatalogSource>
+
+export const toolCatalogLane = z.enum([
+  'chat_plan',
+  'chat_production',
+  'shared',
+  'section_write',
+  'section_read',
+  'mcp',
+])
+export type ToolCatalogLane = z.infer<typeof toolCatalogLane>
+
+export const toolCatalogItemView = z.object({
+  name: z.string().min(1),
+  label: z.string().min(1),
+  sectionLabel: z.string().nullable(),
+  source: toolCatalogSource,
+  lane: toolCatalogLane,
+  group: z.string().min(1),
+  op: z.enum(['read', 'write', 'search', 'action']),
+  description: z.string(),
+  promptHint: z.string().nullable(),
+  uiHint: z.string().nullable(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  mcpServerId: z.string().nullable().default(null),
+  mcpServerName: z.string().nullable().default(null),
+  mcpLanes: z.array(z.enum(['chat', 'section'])).default([]),
+})
+
+export type ToolCatalogItemView = z.infer<typeof toolCatalogItemView>
+
+export const toolCatalogResponse = z.object({
+  items: z.array(toolCatalogItemView),
+  groups: z.array(z.string()),
+})
+
+export type ToolCatalogResponse = z.infer<typeof toolCatalogResponse>
