@@ -1,5 +1,5 @@
 import 'server-only'
-import { DynamicStructuredTool } from '@langchain/core/tools'
+import type { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
 import { batchWidgetDraftList, figureDraftProduct, replayWidgetDraftList } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
@@ -19,15 +19,18 @@ import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
 import { completeSectionRun, findSection, sectionProductCounts, type SectionRow } from './repo'
+import { createDeferredTool, formatSchemaError } from './schema-errors'
 import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
- * 一节一次 agent 运行，模型经六个 write_* 工具分产物落库——工具 schema 是第一层
- * 形状关（模型看得见字段与取值域），工具 func 内做云端复检（第二层）+ 确定性落库
- * （第三层入口），拒绝时返回 `REJECTED: 原因` 字符串让模型**同对话自纠**（这是与旧
- * 九步「外层回灌重启 agent」的关键差异：拒绝不再烧整轮）。同一产物累计
- * MAX_TOOL_REJECTS 次拒绝 → `FATAL:`（节挂起，原因带回去喂重试提示词）。
+ * 一节一次 agent 运行，模型经六个 write_* 工具分产物落库——完整 schema 照常发给
+ * 模型（模型看得见字段与取值域），但形状校验延迟到 func 内（createDeferredTool）：
+ * 形状不过与云端复检拒绝同样走 ctx.reject——照常发 on_tool_start/end 回调、计入
+ * 三连拒熔断，模型只拿到字段级中文诊断，不回显入参 JSON。拒绝时返回
+ * `REJECTED: 原因` 字符串让模型**同对话自纠**（这是与旧九步「外层回灌重启 agent」
+ * 的关键差异：拒绝不再烧整轮）。同一产物累计 MAX_TOOL_REJECTS 次拒绝 → `FATAL:`
+ * （节挂起，原因带回去喂重试提示词）。
  * 每个工具入口前置取消检查——停止粒度是工具边界，在途工具落定即停，不会有半成品。
  */
 
@@ -197,9 +200,18 @@ async function missingProducts(courseId: string, sectionId: string): Promise<str
 
 // ---------------------------------------------------------------- 工具集
 
+/**
+ * 入参格式硬规矩：MiniMax 在长上下文下的高发病是数组包 {"item":[...]}、布尔写成
+ * "true"、秒数写成毫秒（生产 2026-12-13 两轮撞满墙钟的取证结论）——形状进了 schema
+ * 模型仍会犯，描述里明说一遍，拒绝诊断（formatSchemaError）再兜一层。
+ */
+const FORMAT_RULES =
+  '- 入参格式：数组直接写 [...]，不要包成 {"item":[...]}；布尔值直接写 true/false，不加引号；数字直接写数字，不加引号。'
+
 /** write_widgets 的描述（导出供范文漂移测试断言「范文确实进了描述」）。 */
 export const WRITE_WIDGETS_DESCRIPTION = [
-  '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，2~4 份）。动笔前 list_concepts 查术语表（课件里的术语必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
+  '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，1~6 份）。动笔前 list_concepts 查术语表（课件里的术语必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
+  FORMAT_RULES,
   '- citations 至少 1 个真实素材单元 id；涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算。',
   '- branching-scenario 是最高频的拒绝来源：next / entryId / optimalPath 只能填本课件 nodes 里已定义的节点 id；选项走到尽头写 JSON null（不带引号）——"null"、"/" 这类字符串不是节点 id，会被当场拒绝。按这个范文的结构写（citations 换成真实单元 id）：',
   BRANCHING_SCENARIO_EXAMPLE_JSON,
@@ -211,17 +223,20 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const write = (
     name: string,
     description: string,
-    schema: z.ZodType,
+    productSchema: z.ZodType,
     run: (product: unknown) => Promise<string>,
-  ): DynamicStructuredTool =>
-    new DynamicStructuredTool({
+  ): DynamicStructuredTool => {
+    const schema = z.object({ product: productSchema })
+    return createDeferredTool({
       name,
       description,
-      schema: z.object({ product: schema }) as never,
-      func: async (input: { product?: unknown }) => {
+      schema,
+      func: async (raw) => {
         if (await ctx.cancelled()) return CANCELED
+        const parsed = schema.safeParse(raw)
+        if (!parsed.success) return ctx.reject(name, formatSchemaError(parsed.error, raw))
         try {
-          const result = await run(input.product)
+          const result = await run(parsed.data.product)
           ctx.accept(name)
           return result
         } catch (err) {
@@ -230,10 +245,12 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
         }
       },
     })
+  }
 
   const writeCaseStocks = write(
     'write_case_stocks',
-    '写入本节案例股清单（2–4 只最能支撑教学的 A 股）。每只给：6 位代码、名称、交易所 SH/SZ、K 线周期（1d 日线或 1w 周线）、时间窗 windowStart/windowEnd（YYYY-MM-DD，起 ≤ 止；日线窗口不得早于 2024-03，更早请用 1w）、≤5 个落在窗口内的事件锚点（date + ≤30 字说明，如财报日、行业政策日）。落库成功后服务端自动同步并读回行情（免模型），随后即可用行情类证据工具。',
+    '写入本节案例股清单（2–4 只最能支撑教学的 A 股）。每只给：6 位代码、名称、交易所 SH/SZ、K 线周期（1d 日线或 1w 周线）、时间窗 windowStart/windowEnd（YYYY-MM-DD，起 ≤ 止；日线窗口不得早于 2024-03，更早请用 1w）、≤5 个落在窗口内的事件锚点（date + ≤30 字说明，如财报日、行业政策日）。落库成功后服务端自动同步并读回行情（免模型），随后即可用行情类证据工具。\n' +
+      FORMAT_RULES,
     caseStockProduct(),
     async (product) => {
       const count = await persistCaseStocks(ctx.courseId, ctx.sectionId, product)
@@ -251,9 +268,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     'write_figure_spec',
     [
       '写入本节教学图示规格，动笔前先 search_source_units 检索与本节主题相关的证据单元。三路（每节 keyframe ≤6、diagram ≤2、generated ≤2，宁缺毋滥）：',
-      '- keyframe 讲师原始画面帧：必带 unitId（search_source_units 返回的 id，不可编造）与 caption；secHint 可选（该单元窗内的秒数，缺省取单元中点）。',
+      '- keyframe 讲师原始画面帧：必带 unitId（search_source_units 返回的 id，不可编造）与 caption；secHint 可选（该单元窗内的秒数——单位是秒、非负整数，不是毫秒；缺省取单元中点）。',
       '- diagram 参数化 SVG 示意图：template 只能是 chip-contrast / chip-horizontal / timeline / stat-inline；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。',
       '- generated 纯装饰图（章节扉页/氛围图）：只给 caption 与 prompt（画面描述），禁止承载任何教学信息或具体数字。',
+      FORMAT_RULES,
     ].join('\n'),
     figureSpecProduct(),
     async (product) => {
@@ -274,6 +292,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       '- decisions ≥1 个判断点：atDate 必须是该股真实交易日；correct 必须与某选项的 label 完全一致；判断点日期严格递增；每个判断点之后都要有可揭晓的标注（标注日期不早于判断点日期）。',
       '- annotations ≥1 条：unitId 真实存在、atMs 落在该单元时间窗内、d 落在案例窗内且是真实交易日、label ≤30 字。',
       '- 其余 10 类课件请用 write_widgets，不要混进来。',
+      FORMAT_RULES,
     ].join('\n'),
     replayWidgetDraftList,
     async (product) => {
@@ -355,19 +374,8 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     },
   )
 
-  // 证据工具包一层取消检查（只读、快，但行情读回等也可能久）——停止请求尽早生效。
-  const guardedEvidence = evidenceTools(ctx.courseId, ctx.sectionId).map(
-    (tool) =>
-      new DynamicStructuredTool({
-        name: tool.name,
-        description: tool.description,
-        schema: tool.schema as never,
-        func: async (input: unknown) => {
-          if (await ctx.cancelled()) return CANCELED
-          return tool.invoke(input as never)
-        },
-      }),
-  )
+  // 证据工具与产物工具共用取消检查与拒绝计数（schema 失败同样计入熔断）。
+  const evidence = evidenceTools(ctx.courseId, ctx.sectionId, ctx)
 
   return [
     writeCaseStocks,
@@ -376,6 +384,6 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     writeWidgets,
     writeSectionDraft,
     submitReview,
-    ...guardedEvidence,
+    ...evidence,
   ]
 }
