@@ -8,6 +8,8 @@ import { TrendChatModel } from '@/server/models/channel'
 import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { opOf, sectionLabelOf as labelOf } from '@/server/agent-runtime/tool-meta'
 import { traceWriterFor } from '@/server/observability/trace'
+import { redactText, redactValue } from '@/server/observability/mask'
+import { loadMcpToolsFor } from '@/server/mcp/mount'
 import { promptText } from '@/server/prompts/catalog'
 import {
   SECTION_LLM_MAX_TOKENS,
@@ -41,7 +43,8 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示三路）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
-export function sectionPrompt(section: SectionRow, lastError?: string): string {
+export function sectionPrompt(section: SectionRow, lastError?: string, mcpToolList?: string): string {
+  const extraMcp = mcpToolList?.trim()
   return [
     promptText('production.section.rules', {
       courseId: section.course_id,
@@ -50,6 +53,7 @@ export function sectionPrompt(section: SectionRow, lastError?: string): string {
       sortOrder: section.sort_order,
     }),
     ...(lastError ? ['', promptText('production.section.errorNote', { reason: lastError })] : []),
+    ...(extraMcp ? ['', promptText('production.section.mcpGuidance', { mcpToolList: extraMcp })] : []),
     '',
     promptText('production.section.closing'),
   ].join('\n')
@@ -89,7 +93,8 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
     case 'search_source_units':
       return typeof product.query === 'string' && product.query ? `「${clip(product.query, 26)}」` : ''
     default: {
-      const raw = JSON.stringify(args ?? {})
+      // 外部 MCP 工具走默认分支：入参可能带凭据，摘录前先脱敏。
+      const raw = JSON.stringify(redactValue(args ?? {}) ?? {})
       if (raw === '{}') return ''
       return clip(raw, 40)
     }
@@ -102,16 +107,20 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
  * 工具返回里，教师只看人话。
  */
 function toolOutcomeOf(output: unknown): { ok: boolean; summary: string | null } {
-  if (output instanceof Error) return { ok: false, summary: clip(humanizeSectionFailure(output.message), 120) }
+  if (output instanceof Error)
+    return { ok: false, summary: redactText(clip(humanizeSectionFailure(output.message), 120)) }
   if (typeof output !== 'string') return { ok: true, summary: null }
   const trimmed = output.trim()
   if (/^(REJECTED|FATAL):/.test(trimmed)) {
-    return { ok: false, summary: clip(humanizeSectionFailure(trimmed), 120) }
+    return { ok: false, summary: redactText(clip(humanizeSectionFailure(trimmed), 120)) }
+  }
+  if (/^ERROR:/.test(trimmed)) {
+    return { ok: false, summary: redactText(clip(trimmed.replace(/^ERROR:\s*/, ''), 120)) }
   }
   if (/^CANCELED:/.test(trimmed)) return { ok: true, summary: '收到停止请求，本步未执行' }
   // 证据工具返回原始 JSON——数据体现在 Agent 的叙述里，不甩给教师。
   if (/^[\[{]/.test(trimmed)) return { ok: true, summary: null }
-  return { ok: true, summary: trimmed.length > 0 ? clip(trimmed, 120) : null }
+  return { ok: true, summary: trimmed.length > 0 ? redactText(clip(trimmed, 120)) : null }
 }
 
 /**
@@ -166,11 +175,12 @@ export async function runSectionAgent(fields: {
   })
   const threadId = fields.threadId ?? null
   const runId = fields.runId ?? null
+  const mcp = await loadMcpToolsFor('section')
   const agent = createDeepAgent({
     model,
-    tools: buildSectionTools(ctx, threadId && runId ? { threadId, runId } : null),
+    tools: [...buildSectionTools(ctx, threadId && runId ? { threadId, runId } : null), ...mcp.tools],
     checkpointer: await getCheckpointer(),
-    systemPrompt: sectionPrompt(section, fields.lastError),
+    systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText),
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)
   const config = {

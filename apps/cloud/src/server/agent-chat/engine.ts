@@ -19,7 +19,8 @@ import { productionTools } from './tools-production'
 import type { TurnScope } from './tools-shared'
 import { createContextCompactionMiddleware } from './context'
 import { type AnyAgent } from '@/server/agent-runtime/runtime'
-import { SYSTEM_PROMPT, TASK_KEY } from './prompts'
+import { loadMcpToolsFor } from '@/server/mcp/mount'
+import { systemPromptFor, TASK_KEY } from './prompts'
 import { extractAskInterrupts, renderPending, runTurn } from './turn'
 import { maybePostApprovalQuestion } from './approval'
 import { promptText } from '@/server/prompts/catalog'
@@ -74,6 +75,7 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
   const scope: TurnScope = { runId: null }
 
   try {
+    const mcp = await loadMcpToolsFor('chat')
     const agent = createDeepAgent({
       model: new TrendChatModel({
         task: TASK_KEY[thread.phase],
@@ -86,9 +88,9 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
         // 节级生产由生产 runner 自己开流式。
         streaming: true,
       }),
-      tools: toolsFor(thread, scope),
+      tools: [...toolsFor(thread, scope), ...mcp.tools],
       checkpointer: await getCheckpointer(),
-      systemPrompt: SYSTEM_PROMPT[thread.phase],
+      systemPrompt: systemPromptFor(thread.phase, mcp.toolListText),
       // 上下文压缩：消息条数超阈值就把旧消息换成摘要（同名即替换 deepagents
       // 内置的 SummarizationMiddleware——内置那套只改本次请求，还会把历史
       // 转存进 checkpoint 里的 backend 文件）。

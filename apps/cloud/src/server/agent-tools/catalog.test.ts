@@ -20,6 +20,8 @@ test('listToolCatalog 覆盖 AGENT_TOOLS 全部内置工具并产出合法 JSON 
   assert.equal(byName.get('todo_write')?.sectionLabel, '更新待办清单')
   assert.equal(byName.get('write_case_stocks')?.lane, 'section_write')
   assert.equal(byName.get('search_source_units')?.lane, 'section_read')
+  assert.equal(byName.get('search_source_units')?.exposedByMcpServer, true)
+  assert.equal(byName.get('ask_question')?.exposedByMcpServer, false)
 
   const draftProps = (byName.get('draft_plan')?.inputSchema.properties ?? {}) as Record<
     string,
@@ -50,6 +52,7 @@ test('listToolCatalog 支持拼接外部工具并按序汇总分组', () => {
         mcpServerId: 'mcs_123456',
         mcpServerName: '探针服务',
         mcpLanes: ['chat', 'section'],
+        exposedByMcpServer: false,
       },
     ]),
   )
