@@ -1,10 +1,11 @@
 import 'server-only'
 import { z } from 'zod'
-import { query } from '@/server/lib/db'
+import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
 import { findBinding, findDefaultModel, findModelById, type ModelRow } from '@/server/models/repo'
 import { normalizeBaseUrl } from '@/server/models/service'
+import { anthropicCached, openaiCached, openaiReasoning, type OpenaiUsage } from '@/server/models/stream-parse'
 
 /**
  * 课程生产 LLM 通道（arch/07 §9/§10）：按任务键解析绑定 → openai/anthropic
@@ -32,10 +33,19 @@ export class LlmError extends Error {
   /** 上游已返回时的用量（失败调用也要入台账，否则重试的花费不可见）。 */
   readonly tokensIn: number | null
   readonly tokensOut: number | null
+  readonly tokensCached: number | null
+  readonly tokensReasoning: number | null
 
   constructor(
     message: string,
-    options: { retryable: boolean; code: string; tokensIn?: number | null; tokensOut?: number | null },
+    options: {
+      retryable: boolean
+      code: string
+      tokensIn?: number | null
+      tokensOut?: number | null
+      tokensCached?: number | null
+      tokensReasoning?: number | null
+    },
   ) {
     super(message)
     this.name = 'LlmError'
@@ -43,6 +53,8 @@ export class LlmError extends Error {
     this.code = options.code
     this.tokensIn = options.tokensIn ?? null
     this.tokensOut = options.tokensOut ?? null
+    this.tokensCached = options.tokensCached ?? null
+    this.tokensReasoning = options.tokensReasoning ?? null
   }
 }
 
@@ -92,7 +104,13 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>
 /** 多模态消息携带的图片（base64，adapter 按协议封装）。 */
 export type LlmImage = { mediaType: 'image/jpeg' | 'image/png'; base64: string }
 
-type RawCompletion = { text: string; tokensIn: number | null; tokensOut: number | null }
+type RawCompletion = {
+  text: string
+  tokensIn: number | null
+  tokensOut: number | null
+  tokensCached: number | null
+  tokensReasoning: number | null
+}
 
 function upstreamSnippet(text: string): string {
   return text.replace(/\s+/g, ' ').slice(0, 200)
@@ -157,16 +175,20 @@ async function callOpenai(
   }
   const payload = JSON.parse(text) as {
     choices?: { message?: { content?: string }; finish_reason?: string }[]
-    usage?: { prompt_tokens?: number; completion_tokens?: number }
+    usage?: OpenaiUsage
   }
   const tokensIn = payload.usage?.prompt_tokens ?? null
   const tokensOut = payload.usage?.completion_tokens ?? null
+  const tokensCached = openaiCached(payload.usage)
+  const tokensReasoning = openaiReasoning(payload.usage)
   if (payload.choices?.[0]?.finish_reason === 'length') {
     throw new LlmError('模型输出因 max_tokens 截断，JSON 不完整', {
       retryable: true,
       code: 'llm_truncated',
       tokensIn,
       tokensOut,
+      tokensCached,
+      tokensReasoning,
     })
   }
   const content = payload.choices?.[0]?.message?.content
@@ -177,6 +199,8 @@ async function callOpenai(
     text: content,
     tokensIn,
     tokensOut,
+    tokensCached,
+    tokensReasoning,
   }
 }
 
@@ -235,7 +259,12 @@ async function callAnthropic(
   const payload = JSON.parse(text) as {
     content?: { type: string; text?: string }[]
     stop_reason?: string
-    usage?: { input_tokens?: number; output_tokens?: number }
+    usage?: {
+      input_tokens?: number
+      output_tokens?: number
+      cache_read_input_tokens?: number
+      cache_creation_input_tokens?: number
+    }
   }
   if (payload.stop_reason === 'max_tokens') {
     // 推理型模型的思考与正文共用 max_tokens 预算：截断是可再试的（换次思考长度往往就过）。
@@ -244,6 +273,7 @@ async function callAnthropic(
       code: 'llm_truncated',
       tokensIn: payload.usage?.input_tokens ?? null,
       tokensOut: payload.usage?.output_tokens ?? null,
+      tokensCached: anthropicCached(payload.usage),
     })
   }
   const content = (payload.content ?? [])
@@ -257,6 +287,8 @@ async function callAnthropic(
     text: content,
     tokensIn: payload.usage?.input_tokens ?? null,
     tokensOut: payload.usage?.output_tokens ?? null,
+    tokensCached: anthropicCached(payload.usage),
+    tokensReasoning: null,
   }
 }
 
@@ -265,16 +297,38 @@ function clipSummary(summary: string): string {
   return clipped === summary ? clipped : `${clipped}…`
 }
 
+/**
+ * 记账归属 → 课程归属的解析（与迁移 029 的历史回填同一口径）：
+ * course 直取；agent_thread / production_section / media_asset / figure 经关联表。
+ * 解析不出（未登记的 ref_type、引用已删）返回 null——运行统计按「无课程归属」处理。
+ */
+export async function resolveRunCourseId(refType: string, refId: string): Promise<string | null> {
+  const lookup: Record<string, string> = {
+    course: `SELECT id AS course_id FROM courses WHERE id = $1`,
+    agent_thread: `SELECT course_id FROM agent_threads WHERE id = $1`,
+    production_section: `SELECT course_id FROM sections WHERE id = $1`,
+    media_asset: `SELECT course_id FROM media_assets WHERE id = $1`,
+    figure: `SELECT course_id FROM figures WHERE id = $1`,
+  }
+  const sql = lookup[refType]
+  if (!sql) return null
+  const row = await queryOne<{ course_id: string | null }>(sql, [refId]).catch(() => null)
+  return row?.course_id ?? null
+}
+
 export async function startRun(input: {
   task: string
   refType: string
   refId: string
   channel: LlmChannel
   runId: string
+  /** 操作者账号（actor_id 列）；系统任务可省略。 */
+  actorId?: string
 }): Promise<void> {
+  const courseId = await resolveRunCourseId(input.refType, input.refId)
   await query(
-    `INSERT INTO ai_runs (id, source, task_key, ref_type, ref_id, model_id, model, provider, status)
-     VALUES ($1, 'producer', $2, $3, $4, $5, $6, $7, 'running')`,
+    `INSERT INTO ai_runs (id, source, task_key, ref_type, ref_id, model_id, model, provider, status, course_id, actor_id)
+     VALUES ($1, 'producer', $2, $3, $4, $5, $6, $7, 'running', $8, $9)`,
     [
       input.runId,
       input.task,
@@ -283,6 +337,8 @@ export async function startRun(input: {
       input.channel.modelId,
       input.channel.model,
       input.channel.provider,
+      courseId,
+      input.actorId ?? null,
     ],
   )
 }
@@ -291,15 +347,26 @@ export async function finishRun(input: {
   runId: string
   tokensIn: number | null
   tokensOut: number | null
+  tokensCached?: number | null
+  tokensReasoning?: number | null
   latencyMs: number
   summary: string
 }): Promise<void> {
   await query(
     `UPDATE ai_runs
-     SET status = 'succeeded', tokens_in = $2, tokens_out = $3, latency_ms = $4,
-         summary = $5, finished_at = now()
+     SET status = 'succeeded', tokens_in = $2, tokens_out = $3,
+         tokens_cached = $6, tokens_reasoning = $7,
+         latency_ms = $4, summary = $5, finished_at = now()
      WHERE id = $1`,
-    [input.runId, input.tokensIn, input.tokensOut, input.latencyMs, clipSummary(input.summary)],
+    [
+      input.runId,
+      input.tokensIn,
+      input.tokensOut,
+      input.latencyMs,
+      clipSummary(input.summary),
+      input.tokensCached ?? null,
+      input.tokensReasoning ?? null,
+    ],
   )
   if (input.tokensIn !== null || input.tokensOut !== null) {
     await query(
@@ -316,12 +383,16 @@ export async function failRun(input: {
   message: string
   tokensIn?: number | null
   tokensOut?: number | null
+  tokensCached?: number | null
+  tokensReasoning?: number | null
   /** 失败也要记时延：超时的排查靠它（历史上失败行没有时延，只能靠墙钟猜）。 */
   latencyMs?: number | null
 }): Promise<void> {
   await query(
     `UPDATE ai_runs
-     SET status = 'failed', tokens_in = $3, tokens_out = $4, latency_ms = $5, summary = $2, finished_at = now()
+     SET status = 'failed', tokens_in = $3, tokens_out = $4,
+         tokens_cached = $6, tokens_reasoning = $7,
+         latency_ms = $5, summary = $2, finished_at = now()
      WHERE id = $1`,
     [
       input.runId,
@@ -329,6 +400,8 @@ export async function failRun(input: {
       input.tokensIn ?? null,
       input.tokensOut ?? null,
       input.latencyMs ?? null,
+      input.tokensCached ?? null,
+      input.tokensReasoning ?? null,
     ],
   )
   // 上游已回的用量照样入台账：失败调用（尤其会重试的）花了钱不能不算。
@@ -393,6 +466,8 @@ export async function runLlmJson<T>(input: {
       runId,
       tokensIn: raw.tokensIn,
       tokensOut: raw.tokensOut,
+      tokensCached: raw.tokensCached,
+      tokensReasoning: raw.tokensReasoning,
       latencyMs,
       summary: prefix + (input.summarize ? input.summarize(result.data) : 'ok'),
     })
@@ -405,6 +480,8 @@ export async function runLlmJson<T>(input: {
       message: (err as Error).message,
       tokensIn: isLlm ? err.tokensIn : null,
       tokensOut: isLlm ? err.tokensOut : null,
+      tokensCached: isLlm ? err.tokensCached : null,
+      tokensReasoning: isLlm ? err.tokensReasoning : null,
       latencyMs: Date.now() - started,
     }).catch(() => undefined)
     if (isLlm) throw err

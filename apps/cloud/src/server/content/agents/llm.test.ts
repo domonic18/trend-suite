@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
+import { createAccount } from '@/server/accounts/service'
+import { createCourse } from '@/server/content/service'
 import { LlmError, runLlmJson } from './llm'
 
 /**
@@ -205,4 +207,38 @@ test('上游 5xx 与坏 JSON：可重试分类并留失败台账', { skip }, asy
   )
   assert.equal(failed[0]?.status, 'failed')
   assert.ok((failed[0]?.summary ?? '').includes('llm_upstream'))
+})
+
+test('用量采集增强：缓存/思考细分与课程归属随调用落库（arch/07 §9.1）', { skip }, async () => {
+  await seedModel('openai')
+  const owner = await createAccount({ username: 'llm_capture', password: 'Passw0rd!x', role: 'producer' })
+  const course = await createCourse(owner.id, '采集验证课')
+  const { runId } = await runLlmJson({
+    task: 'content.curriculum',
+    purpose: 'llm',
+    refType: 'course',
+    refId: course.id,
+    system: 's',
+    user: 'u',
+    maxTokens: 256,
+    schema,
+    fetchImpl: async () =>
+      jsonResponse({
+        choices: [{ message: { content: '{"title":"ok","count":1}' } }],
+        usage: {
+          prompt_tokens: 500,
+          completion_tokens: 100,
+          prompt_tokens_details: { cached_tokens: 400 },
+          completion_tokens_details: { reasoning_tokens: 60 },
+        },
+      }),
+  })
+  const row = await query<{
+    course_id: string | null
+    tokens_cached: number | null
+    tokens_reasoning: number | null
+  }>('SELECT course_id, tokens_cached, tokens_reasoning FROM ai_runs WHERE id = $1', [runId])
+  assert.equal(row[0]?.course_id, course.id)
+  assert.equal(row[0]?.tokens_cached, 400)
+  assert.equal(row[0]?.tokens_reasoning, 60)
 })
