@@ -59,6 +59,7 @@ function ToolInspector({ item }: { item: ToolCatalogItemView }) {
             <Badge variant="outline">
               {item.source === 'mcp' ? `MCP · ${item.mcpServerName ?? '外部服务'}` : '内置工具'}
             </Badge>
+            {item.exposedByMcpServer ? <Badge variant="secondary">对外 MCP</Badge> : null}
             {item.sectionLabel ? <Badge variant="outline">节级口径：{item.sectionLabel}</Badge> : null}
             {item.mcpLanes.map((lane) => (
               <Badge key={lane} variant="secondary">
@@ -147,6 +148,7 @@ export function ToolCatalogPanel() {
         item.promptHint ?? '',
         item.uiHint ?? '',
         item.mcpServerName ?? '',
+        item.exposedByMcpServer ? '对外 mcp' : '',
         JSON.stringify(item.inputSchema),
       ]
         .join(' ')
@@ -163,7 +165,7 @@ export function ToolCatalogPanel() {
         <div>
           <h1>工具接口</h1>
           <p className="catalog-subtitle">
-            只读查阅 Agent 各车道内置工具的真实 JSON Schema、参数说明与模型侧描述。
+            只读查阅 Agent 各车道内置工具与已启用外部 MCP 工具的真实 JSON Schema、参数说明与模型侧描述。
           </p>
         </div>
       </header>

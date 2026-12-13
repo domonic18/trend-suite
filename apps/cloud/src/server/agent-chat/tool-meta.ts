@@ -1,6 +1,7 @@
 import 'server-only'
 import { AGENT_TOOL } from '@trend-suite/contracts'
 import { clip } from '@/server/agent-runtime/runtime'
+import { redactText, redactValue } from '@/server/observability/mask'
 import { ARGS_SUMMARY_CLIP, RESULT_SUMMARY_MAX } from './limits'
 
 /**
@@ -29,7 +30,8 @@ export function compactArgs(name: string, args: Record<string, unknown> | undefi
     case AGENT_TOOL.retrySection:
       return typeof a.sectionId === 'string' && a.sectionId ? `{${clip(a.sectionId, ARGS_SUMMARY_CLIP.sectionId)}}` : ''
     default: {
-      const raw = JSON.stringify(a)
+      // 外部 MCP 工具走默认分支：入参可能带凭据，摘录前先脱敏（教师可见面与事件表都不落明文）。
+      const raw = JSON.stringify(redactValue(a) ?? {})
       if (raw === '{}') return ''
       return clip(raw, ARGS_SUMMARY_CLIP.raw)
     }
@@ -41,10 +43,10 @@ export function compactArgs(name: string, args: Record<string, unknown> | undefi
  * ERROR 前缀不进教师可见面——数据读取的结果体现在 Agent 的回复里，不甩给教师。
  */
 export function resultSummaryOf(output: unknown): string | null {
-  if (output instanceof Error) return clip(output.message, RESULT_SUMMARY_MAX)
+  if (output instanceof Error) return redactText(clip(output.message, RESULT_SUMMARY_MAX))
   if (typeof output !== 'string') return null
   const trimmed = output.trim()
-  if (/^ERROR:/.test(trimmed)) return clip(trimmed.replace(/^ERROR:/, ''), RESULT_SUMMARY_MAX)
+  if (/^ERROR:/.test(trimmed)) return redactText(clip(trimmed.replace(/^ERROR:/, ''), RESULT_SUMMARY_MAX))
   if (/^[\[{]/.test(trimmed)) return null
-  return trimmed.length > 0 ? clip(trimmed, RESULT_SUMMARY_MAX) : null
+  return trimmed.length > 0 ? redactText(clip(trimmed, RESULT_SUMMARY_MAX)) : null
 }

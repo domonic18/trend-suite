@@ -36,6 +36,20 @@ const ICON_TOOLS = (
   />
 )
 
+const ICON_MCP = (
+  <>
+    <path d="M12 22v-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <path d="M9 8V2M15 8V2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    <path
+      d="M18 8v4a6 6 0 0 1-12 0V8z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+  </>
+)
+
 const ICON_USAGE = (
   <>
     <path d="M4 19h16" fill="none" stroke="currentColor" strokeWidth="1.6" />
@@ -66,6 +80,7 @@ const ICON_WORKBENCH = (
 function currentSection(pathname: string): { key: string; label: string; isRunDetail?: boolean } {
   if (pathname.startsWith(routes.opsPrompts)) return { key: 'prompts', label: '提示词' }
   if (pathname.startsWith(routes.opsTools)) return { key: 'tools', label: '工具接口' }
+  if (pathname.startsWith(routes.opsMcp)) return { key: 'mcp', label: 'MCP 服务' }
   if (pathname.startsWith(routes.opsUsage)) return { key: 'usage', label: '运行统计' }
   if (pathname === routes.opsRuns || pathname.startsWith(`${routes.opsRuns}/`)) {
     return { key: 'runs', label: '运行记录', isRunDetail: pathname !== routes.opsRuns }
@@ -116,6 +131,13 @@ export function OpsShell(props: { children: ReactNode }) {
                 href: routes.opsTools,
                 icon: ICON_TOOLS,
                 active: active.key === 'tools',
+              },
+              {
+                key: 'mcp',
+                label: 'MCP 服务',
+                href: routes.opsMcp,
+                icon: ICON_MCP,
+                active: active.key === 'mcp',
               },
             ]}
           />

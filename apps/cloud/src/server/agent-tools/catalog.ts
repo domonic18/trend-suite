@@ -15,6 +15,7 @@ import type { TurnScope } from '@/server/agent-chat/tools-shared'
 import { evidenceTools } from '@/server/production/evidence'
 import type { SectionRow } from '@/server/production/repo'
 import { buildSectionTools, SectionRunContext } from '@/server/production/tools'
+import { EXPOSED_BUILTIN_TOOL_NAMES } from '@/server/mcp/server-tools'
 
 const LANE_GROUPS: Record<Exclude<ToolCatalogLane, 'mcp'>, string> = {
   chat_plan: '对话·方案',
@@ -154,6 +155,7 @@ function buildBuiltinItems(): ToolCatalogItemView[] {
       mcpServerId: null,
       mcpServerName: null,
       mcpLanes: [],
+      exposedByMcpServer: EXPOSED_BUILTIN_TOOL_NAMES.has(snap.name),
     })
   }
 

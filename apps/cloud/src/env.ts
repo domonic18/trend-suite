@@ -37,6 +37,8 @@ const envSchema = z.object({
   COS_SECRET_KEY: z.string().min(1).optional(),
   // 行情源基址（arch/06 §5）：默认腾讯前复权端点，测试注入 mock 源时改写。
   MARKET_QUOTES_BASE_URL: z.string().url().default('https://web.ifzq.gtimg.cn'),
+  // 对外 /v1/mcp 服务端按 API 令牌每分钟限流（arch/02 §15）。
+  RATE_LIMIT_MCP_PER_MINUTE: z.coerce.number().int().positive().default(120),
 })
 
 export type AppEnv = z.infer<typeof envSchema>

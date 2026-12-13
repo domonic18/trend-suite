@@ -29,6 +29,8 @@ export const idPrefix = {
   agentRun: 'run',
   toolTrace: 'att',
   marketSource: 'mqs',
+  apiToken: 'tok',
+  mcpServer: 'mcs',
 } as const
 
 export const idShape = {
@@ -58,6 +60,8 @@ export const idShape = {
   agentRun: /^run_[0-9a-f]{16}$/,
   toolTrace: /^att_[0-9a-f]{16}$/,
   marketSource: /^mqs_[0-9a-f]{16}$/,
+  apiToken: /^tok_[0-9a-f]{16}$/,
+  mcpServer: /^mcs_[0-9a-f]{16}$/,
 } as const
 
 export type IdKind = keyof typeof idShape

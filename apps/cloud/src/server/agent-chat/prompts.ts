@@ -29,4 +29,11 @@ const SYSTEM_PROMPT: Record<AgentPhase, string> = {
   production: promptText('agent-chat.system.production', { toolList: toolList('production') }),
 }
 
+export function systemPromptFor(phase: AgentPhase, mcpToolList?: string): string {
+  const base = SYSTEM_PROMPT[phase]
+  const extra = mcpToolList?.trim()
+  if (!extra) return base
+  return `${base}\n\n${promptText('agent-chat.system.mcpGuidance', { mcpToolList: extra })}`
+}
+
 export { SYSTEM_PROMPT }

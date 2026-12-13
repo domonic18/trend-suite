@@ -12,13 +12,19 @@
   "agent-chat.resume.noAnswer": [
     {
       "file": "src/server/agent-chat/engine.ts",
-      "line": 123
+      "line": 125
     }
   ],
   "agent-chat.resume.superseded": [
     {
       "file": "src/server/agent-chat/engine.ts",
-      "line": 131
+      "line": 133
+    }
+  ],
+  "agent-chat.system.mcpGuidance": [
+    {
+      "file": "src/server/agent-chat/prompts.ts",
+      "line": 36
     }
   ],
   "agent-chat.system.plan": [
@@ -186,25 +192,31 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 194
+      "line": 204
     }
   ],
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 54
+      "line": 58
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 52
+      "line": 55
+    }
+  ],
+  "production.section.mcpGuidance": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 56
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 46
+      "line": 49
     }
   ],
   "production.tool.canceled": [

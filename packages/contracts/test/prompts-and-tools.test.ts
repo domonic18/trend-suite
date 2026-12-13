@@ -94,5 +94,6 @@ test('toolCatalogResponse 接受内置与 MCP 工具并填充外部字段默认�
   })
   assert.equal(parsed.items[0]?.mcpServerId, null)
   assert.deepEqual(parsed.items[0]?.mcpLanes, [])
+  assert.equal(parsed.items[0]?.exposedByMcpServer, false)
   assert.equal(parsed.items[1]?.mcpServerName, '天气服务')
 })
