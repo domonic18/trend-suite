@@ -323,6 +323,7 @@ type ItemRow = pg.QueryResultRow & {
   tokens_cached: number | null
   tokens_reasoning: number | null
   latency_ms: number | null
+  agent_run_id: string | null
 }
 
 const ITEM_SELECT = `
@@ -330,7 +331,10 @@ const ITEM_SELECT = `
   r.course_id, c.title AS course_title,
   COALESCE(u.display_name, u.username) AS actor_name,
   r.model, r.provider, r.status,
-  r.tokens_in, r.tokens_out, r.tokens_cached, r.tokens_reasoning, r.latency_ms
+  r.tokens_in, r.tokens_out, r.tokens_cached, r.tokens_reasoning, r.latency_ms,
+  (SELECT ae.run_id FROM agent_events ae
+   WHERE ae.ai_run_id = r.id AND ae.run_id IS NOT NULL
+   ORDER BY ae.seq ASC LIMIT 1) AS agent_run_id
 FROM ai_runs r
 LEFT JOIN courses c ON c.id = r.course_id
 LEFT JOIN users u ON u.id = r.actor_id`
@@ -354,6 +358,7 @@ function itemOf(row: ItemRow): UsageReportResponse['items'][number] {
     tokensCached: row.tokens_cached,
     tokensReasoning: row.tokens_reasoning,
     latencyMs: row.latency_ms,
+    agentRunId: row.agent_run_id,
   }
 }
 
