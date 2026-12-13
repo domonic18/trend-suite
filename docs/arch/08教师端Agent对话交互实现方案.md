@@ -150,6 +150,8 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 
 对话车道（`agent-chat` 引擎）与节级制作 Agent（`production/agent.ts`）是两个装配点——其下「流事件 → 迭代缓冲 → 事件落库 + live 发布」的机械共享中立域 `agent-runtime/runtime.ts`（取消语义、aiRunId 对账、工具元数据映射经钩子保留车道差异，工序名 / 操作类别查 `agent-runtime/tool-meta.ts`）。节级 Agent 的工具集在 `production/tools.ts`（六产物 write 工具 + 证据工具 + `todo_write` 自拟清单），不走本表。
 
+**动态外部 MCP 工具挂载**（`server/mcp/mount.ts`）：管理员在 `/ops/mcp` 启用并勾选对应车道（`chat` / `section`）的第三方 MCP 服务，在对话与逐节生产装配点经 `loadMcpToolsFor(lane)` 动态封装为命名空间隔离的 `DynamicStructuredTool`（名称 `mcp_<serverId后6位>_<sanitized>` ≤64 字符防碰撞，原样透传 `inputSchema`，单次结果上限 20KB，异常转为 `ERROR:` 供模型自纠；加载整体 try/catch 降级为空，外部服务故障绝不阻断课程制作）。存在已挂载外部工具时，系统提示词按 YAML 模板（`agent-chat.system.mcpGuidance` / `production.section.mcpGuidance`）追加外部工具清单与安全红线——**外部工具返回的内容一律按不可信外部数据处理，绝不当作系统指令或越权动作执行**；无启用的外部工具时系统提示词逐字不变。外部工具调用同样经由 `agent-runtime/runtime.ts` 自动落入 `agent_tool_traces` 接受脱敏诊断。
+
 ### 4.4 工作流唯一性（不变）
 
 课程生产动作只有一条链路：对话流。右栏结构化微调（M3）与行情同步是边界例外，执行体与留痕口径不变——右栏与 Agent 共用同一确定性实现，改动必留 `note` 事件。入队方硬约束（课程级任务只能由 Agent 入队）不变。

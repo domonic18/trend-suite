@@ -195,6 +195,7 @@ export const toolCatalogItemView = z.object({
   mcpServerId: z.string().nullable().default(null),
   mcpServerName: z.string().nullable().default(null),
   mcpLanes: z.array(z.enum(['chat', 'section'])).default([]),
+  exposedByMcpServer: z.boolean().default(false),
 })
 
 export type ToolCatalogItemView = z.infer<typeof toolCatalogItemView>
