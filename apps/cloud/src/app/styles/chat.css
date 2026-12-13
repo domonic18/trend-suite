@@ -570,6 +570,22 @@
   color: var(--p-mut);
 }
 
+/* 课程级总计划的章名小标题（节标题是章内序号，脱离章读不懂） */
+.atodo-g {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--p-faint);
+  padding: 7px 2px 1px;
+  margin-top: 3px;
+  border-top: 1px dashed var(--p-line);
+}
+
+.atodo-list .atodo-g:first-child {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 2px;
+}
+
 .atodo-box {
   width: 14px;
   height: 14px;
@@ -628,6 +644,39 @@
   font-weight: 600;
   color: var(--p-pri);
   background: var(--p-pri-soft);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-top: 1px;
+}
+
+.atodo-board {
+  margin: 2px 0;
+}
+
+.atodo-board .atodo-list {
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  margin-top: 6px;
+}
+
+.atodo-i.susp {
+  color: var(--p-warn);
+  font-weight: 600;
+}
+
+.atodo-i.susp .atodo-box {
+  background: var(--p-warn-soft);
+  border-color: var(--p-warn);
+  color: var(--p-warn);
+}
+
+.atodo-susp {
+  margin-left: auto;
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--p-warn);
+  background: var(--p-warn-soft);
   border-radius: 999px;
   padding: 1px 7px;
   margin-top: 1px;

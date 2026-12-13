@@ -23,6 +23,7 @@ import {
   stopProductionInternal,
 } from './service'
 import { listSections } from './repo'
+import { planItemIdOf } from './plan-board'
 import { SECTION_LLM_MAX_TOKENS } from './limits'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
@@ -36,8 +37,9 @@ import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
  * ④ 两课并行互不阻塞；终态无部分产物（对外只认 sections.status=complete）
  * 另补：可重试错误按节自动重试（attempts 上限后挂起）、统一输出预算、
  * production_tasks 停写（九步状态机已拆除）、重试的业务门禁。
- * 过程可见（v9 主流形态）：节轮 run_started→待办清单（模型 todo_write 自拟）→
- * 活动行→run_ended，节完成不问审阅（零审阅卡）。
+ * 过程可见（v9 主流形态）：制作开始处由引擎写入课程级总执行计划（run_id=null，
+ * 每节一条、随节起止与挂起/重试确定性翻态）；节轮 run_started→活动行→run_ended，
+ * 节内零 todo_write，节完成不问审阅（零审阅卡）。
  * 停止/继续（工具边界中止）在本文件后半。
  */
 
@@ -320,6 +322,22 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
     assert.ok(summary[0], '有本轮收尾事件')
     assert.match(String(summary[0]?.payload.text ?? ''), /1\/2 节完成/)
     assert.match(String(summary[0]?.payload.text ?? ''), /1 节挂起待人工/)
+
+    // 课程级总计划：挂起节落 suspended，已完成节落 done。
+    const threadId = await openProductionThread(courseId)
+    const round1Plan = await query<EventRow>(
+      `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+        WHERE thread_id = $1 AND run_id IS NULL AND kind IN ('plan', 'plan_item')
+        ORDER BY seq ASC`,
+      [threadId],
+    )
+    assert.equal(round1Plan.filter((r) => r.kind === AGENT_EVENT_KIND.plan).length, 1, '首轮恰一条总计划')
+    const latest1 = new Map<string, string>()
+    for (const row of round1Plan.filter((r) => r.kind === AGENT_EVENT_KIND.planItem)) {
+      latest1.set(String(row.payload.itemId), String(row.payload.state))
+    }
+    assert.equal(latest1.get(planItemIdOf(suspendedId)), 'suspended', '总计划挂起节标 suspended')
+    assert.equal(latest1.get(planItemIdOf(sectionIds[1] ?? '')), 'done', '总计划完成节标 done')
   } finally {
     mock.needsWorkFor = null
   }
@@ -331,6 +349,27 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
   assert.equal(retried?.run_last_error, null, '重试清空失败原因')
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(courseId)
+
+  // 重试新轮写入第 2 条总计划（前端原位替换），立即补齐已完成节 done，重试节 active→done。
+  const threadId2 = await openProductionThread(courseId)
+  const allPlan = await query<EventRow>(
+    `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+      WHERE thread_id = $1 AND run_id IS NULL AND kind IN ('plan', 'plan_item')
+      ORDER BY seq ASC`,
+    [threadId2],
+  )
+  const plans = allPlan.filter((r) => r.kind === AGENT_EVENT_KIND.plan)
+  assert.equal(plans.length, 2, '重试新一轮写入第 2 条课程级总计划')
+  const round2Seq = Number(plans[1]!.seq)
+  const round2Items = allPlan.filter((r) => r.kind === AGENT_EVENT_KIND.planItem && Number(r.seq) > round2Seq)
+  assert.ok(
+    round2Items.some((r) => r.payload.itemId === planItemIdOf(sectionIds[1] ?? '') && r.payload.state === 'done'),
+    '新轮总计划补齐已完成节为 done',
+  )
+  const retriedStates = round2Items
+    .filter((r) => r.payload.itemId === planItemIdOf(suspendedId))
+    .map((r) => String(r.payload.state))
+  assert.deepEqual(retriedStates, ['active', 'done'], '重试节在总计划中 active → done')
 })
 
 test('可重试错误按节自动重试：attempts 上限内回 pending 立即重跑，烧满挂起', { skip }, async () => {
@@ -464,6 +503,21 @@ test('停止制作：工具边界中止、被停节回 pending、成果保留、
     '被停节回到干净的待产态',
   )
 
+  // 课程级总计划：被停节不得残留在 active，应回退为 pending（未开跑的节无 plan_item，同样保持 pending）。
+  const stopThreadId = await openProductionThread(courseId)
+  const stopPlanItems = await query<EventRow>(
+    `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+      WHERE thread_id = $1 AND run_id IS NULL AND kind = 'plan_item'
+      ORDER BY seq ASC`,
+    [stopThreadId],
+  )
+  const stopState = new Map<string, string>()
+  for (const row of stopPlanItems) stopState.set(String(row.payload.itemId), String(row.payload.state))
+  for (const section of stopped) {
+    const state = stopState.get(planItemIdOf(section.section_id)) ?? 'pending'
+    assert.equal(state, 'pending', `被停节 ${section.section_id} 总计划回到 pending`)
+  }
+
   // 完成节的 attempts 快照：继续时不得重跑它们。
   const doneAttempts = new Map(
     sections.filter((s) => s.status === 'complete').map((s) => [s.section_id, s.run_attempts]),
@@ -551,7 +605,7 @@ test('继续制作：worker 还在工具边界收尾时继续——撤销停止�
   await assertCourseDone(courseId)
 })
 
-test('过程入对话流（v9 主流形态）：节轮 run_started→待办清单（模型自拟）→活动行→run_ended，全程零审阅卡', { skip }, async () => {
+test('过程入对话流（v9 主流形态）：课程级总执行计划（run_id=null）+ 节轮活动行→run_ended，零节级 todo_write 与审阅卡', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('事件课')
   assert.equal(await runWorkerOnce(workerId()), true)
 
@@ -575,9 +629,38 @@ test('过程入对话流（v9 主流形态）：节轮 run_started→待办清�
   assert.ok(started, '有本轮起点事件')
   assert.match(String(started?.payload.text ?? ''), /每节一次/)
 
+  // 课程级总执行计划：全线程恰一条 plan 且 run_id IS NULL，条目与全量节一一对应。
+  const sections = await listSections(courseId)
+  const allPlans = rows.filter((row) => row.kind === AGENT_EVENT_KIND.plan)
+  assert.equal(allPlans.length, 1, '全线程恰一条课程级总计划')
+  assert.equal(allPlans[0]?.run_id, null, '总计划不绑定单节 run_id')
+  assert.ok(Number(allPlans[0]?.seq) > Number(started?.seq), '总计划紧随制作开始落流')
+  const coursePlan = allPlans[0]?.payload as {
+    title: string | null
+    items: { id: string; label: string; group: string | null }[]
+  }
+  assert.equal(coursePlan.title, null)
+  assert.deepEqual(
+    coursePlan.items,
+    sections.map((section) => ({
+      id: planItemIdOf(section.section_id),
+      label: section.title,
+      group: '第一章 什么是趋势',
+    })),
+    '总计划条目按目录顺序覆盖全量节，并以所属章名分组（节标题是章内序号，脱离章读不懂）',
+  )
+
+  const allPlanItems = rows.filter((row) => row.kind === AGENT_EVENT_KIND.planItem)
+  assert.ok(allPlanItems.every((row) => row.run_id === null), '所有 plan_item 均归属课程级总计划')
+  for (const sectionId of sectionIds) {
+    const states = allPlanItems
+      .filter((row) => row.payload.itemId === planItemIdOf(sectionId))
+      .map((row) => String(row.payload.state))
+    assert.deepEqual(states, ['active', 'done'], `节 ${sectionId} 在总计划中经历 active → done`)
+  }
+
   // 每节一个显式轮次（arch/08 §4.2）：run_started{production, sectionId} 开、
-  // 待办清单（模型 todo_write 自拟，工具 func 内先落事件）先于任何工具事件、
-  // run_ended 收口——节做完不问审阅，没有服务端补发的确认卡。
+  // 节内不再写 plan/plan_item 也不调 todo_write、run_ended 收口——节做完不问审阅。
   for (const sectionId of sectionIds) {
     const runStart = rows.find(
       (row) => row.kind === AGENT_EVENT_KIND.runStarted && row.payload.sectionId === sectionId,
@@ -587,30 +670,19 @@ test('过程入对话流（v9 主流形态）：节轮 run_started→待办清�
     assert.ok(runStart?.run_id, '节轮带 run_id（前端按它折叠节工作块）')
     const runRows = rows.filter((row) => row.run_id === runStart?.run_id)
 
-    // 清单紧随 run_started，且先于任何工具事件。
-    assert.equal(runRows[1]?.kind, AGENT_EVENT_KIND.plan, '待办清单先于一切活动')
-    const firstTool = runRows.findIndex((row) => row.kind === AGENT_EVENT_KIND.toolCall)
-    assert.ok(firstTool > 1, '工具行在待办清单之后')
-    // 清单是模型推导形态：无引擎模板标题，条目是模型自拟的人话工序。
-    const plan = runRows[1]?.payload as { title: string | null; items: { id: string; label: string }[] }
-    assert.equal(plan.title, null, '清单不带引擎模板标题')
-    assert.equal(plan.items.length, 6, 'mock 模型按本节任务推导出六道工序')
-    assert.match(plan.items[0]?.label ?? '', /案例股/, '清单项是模型自拟的人话工序')
-
-    // 清单勾选由 plan ⊕ plan_item 推导：收口时全 done（收尾 todo_write 全勾）。
-    const flips = new Map<string, string>()
-    for (const row of runRows.filter((r) => r.kind === AGENT_EVENT_KIND.planItem)) {
-      flips.set(String(row.payload.itemId), String(row.payload.state))
-    }
-    assert.equal(flips.size, plan.items.length, '每道工序都有勾选流转')
-    assert.ok(
-      [...flips.values()].every((state) => state === 'done'),
-      `收口清单全勾：${[...flips.values()].join(',')}`,
+    assert.equal(
+      runRows.filter((row) => row.kind === AGENT_EVENT_KIND.plan || row.kind === AGENT_EVENT_KIND.planItem).length,
+      0,
+      '节轮内零 plan / plan_item（总计划已解耦到课程级）',
     )
 
-    // 活动行（统一可折叠形态）：tool_call 带人话 label / op / 模型调用账目。
+    // 活动行（统一可折叠形态）：tool_call 带人话 label / op / 模型调用账目，且无 todo_write。
     const toolCalls = runRows.filter((row) => row.kind === AGENT_EVENT_KIND.toolCall)
     assert.ok(toolCalls.length >= 6, '六个产物工具都有留痕')
+    assert.ok(
+      toolCalls.every((row) => row.payload.name !== 'todo_write'),
+      '节级 Agent 不再调用 todo_write',
+    )
     assert.ok(toolCalls.every((row) => String(row.payload.label ?? '').length > 0), '工具行有人话工序名')
     assert.ok(
       toolCalls.every((row) => ['read', 'write', 'search', 'action'].includes(String(row.payload.op))),

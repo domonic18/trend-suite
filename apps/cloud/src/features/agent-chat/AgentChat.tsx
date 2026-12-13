@@ -4,8 +4,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useMemo, useRef, useState } from 'react'
 import { agentLimits, type AgentEventView } from '@trend-suite/contracts'
 import { ChatMarkdown } from './ChatMarkdown'
+import { PlanList } from './PlanList'
 import { QuestionCard } from './QuestionCard'
-import { answersOf, foldEvents, hasDialogue, type FoldItem } from './fold-events'
+import { answersOf, foldEvents, hasDialogue, windowEvents, type FoldItem } from './fold-events'
 import { heartbeatText } from './status'
 import { useSilentHint } from './useSilentHint'
 import { useChatScroll } from './useChatScroll'
@@ -59,11 +60,10 @@ export function AgentChat({
   const busy = alive || draftingLabel != null
   const silentHint = useSilentHint(live, live !== null)
   const [visibleCount, setVisibleCount] = useState(VISIBLE_EVENT_WINDOW)
-  const visibleEvents = useMemo(
-    () => (events.length > visibleCount ? events.slice(-visibleCount) : events),
+  const { events: visibleEvents, hiddenCount } = useMemo(
+    () => windowEvents(events, visibleCount),
     [events, visibleCount],
   )
-  const hiddenCount = events.length - visibleEvents.length
   const items = useMemo(() => foldEvents(visibleEvents, live), [visibleEvents, live])
   // 线程里有没有「对话」（user/assistant/ask）——自动触发的生产只写工作过程
   // 事件，此时仍显示引导语，告诉教师可以吩咐 Agent（停止/继续/重试）。
@@ -182,6 +182,15 @@ export function AgentChat({
               </div>
             </div>
           </div>
+        )
+      case 'plan-board':
+        return (
+          <PlanList
+            key={`board-${item.eventId}`}
+            title={item.plan.title}
+            items={item.plan.items}
+            variant="board"
+          />
         )
       case 'run':
         // key 用块首事件位置：下标会随「展开更早的事件」整体位移。

@@ -192,55 +192,55 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 204
+      "line": 198
     }
   ],
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 58
+      "line": 57
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 55
+      "line": 54
     }
   ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 56
+      "line": 55
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 49
+      "line": 48
     }
   ],
   "production.tool.canceled": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 77
+      "line": 76
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 66
+      "line": 65
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 65
+      "line": 64
     }
   ],
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 68
+      "line": 67
     }
   ]
 }
