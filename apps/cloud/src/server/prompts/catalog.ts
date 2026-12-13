@@ -12,11 +12,16 @@ import { parse } from 'yaml'
  * 「调用实参键集 == 模板占位符集」与「无孤儿模板」，并在 LLM 调用边界禁硬编码。
  */
 
-const directory = join(process.cwd(), 'src', 'server', 'prompts')
+export const PROMPTS_DIR = join(process.cwd(), 'src', 'server', 'prompts')
+export const PROMPT_PARAM_PATTERN = /\{\{([a-zA-Z_][a-zA-Z_0-9]*)\}\}/g
 const catalogs = new Map<string, Readonly<Record<string, string>>>()
 
+export function promptParamsOf(template: string): string[] {
+  return [...new Set(Array.from(template.matchAll(PROMPT_PARAM_PATTERN), (m) => m[1]!))].sort()
+}
+
 function readCatalog(group: string): Readonly<Record<string, string>> {
-  const parsed: unknown = parse(readFileSync(join(directory, `${group}.yaml`), 'utf8'))
+  const parsed: unknown = parse(readFileSync(join(PROMPTS_DIR, `${group}.yaml`), 'utf8'))
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     throw new Error(`无效的提示词目录：${group}`)
   }
@@ -44,7 +49,7 @@ export function renderPrompt(
 ): string {
   const template = catalog[key]
   if (template === undefined) throw new Error(`未知的提示词：${key}`)
-  return template.replace(/\{\{([a-zA-Z_][a-zA-Z_0-9]*)\}\}/g, (_, name: string) => {
+  return template.replace(PROMPT_PARAM_PATTERN, (_, name: string) => {
     if (!Object.hasOwn(values, name)) throw new Error(`缺少提示词参数：${key}.${name}`)
     return String(values[name])
   })

@@ -19,6 +19,7 @@
     "db:down": "docker compose down",
     "migrate": "node --env-file-if-exists=.env --import tsx scripts/db/migrate.ts",
     "seed": "node --env-file-if-exists=.env --conditions=react-server --import tsx scripts/db/seed.ts",
+    "prompts:usage": "node --import tsx scripts/ops/gen-prompt-usage.ts",
     "loadtest": "node scripts/ops/load-test.mjs"
   },
   "dependencies": {
