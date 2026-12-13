@@ -1,14 +1,14 @@
 import 'server-only'
-import type { BaseMessage } from '@langchain/core/messages'
+import { ToolMessage, type BaseMessage } from '@langchain/core/messages'
 import { AGENT_EVENT_KIND, type AgentToolOp } from '@trend-suite/contracts'
 import { insertEvent } from './repo'
 
 /**
  * 双车道公共 agent 运行时（chat 对话轮 production/agent.ts 的节级轮共用）。
  *
- * 两个 createDeepAgent 装配点（agent-chat/engine.ts 与 production/agent.ts）的
- * 差异只在声明面：模型参数、工具集、checkpointer 键、取消边界（chat 轮边界
- * throw，节级工具边界 CANCELED）、提示词。它们之下那套「流事件 → 迭代缓冲 →
+ * 两个装配点（agent-chat/engine.ts 的 createDeepAgent 与 production/agent.ts 的
+ * createAgent）的差异只在声明面：模型参数、工具集、checkpointer 键、取消边界（chat
+ * 轮边界 throw，节级工具边界 CANCELED）、提示词。它们之下那套「流事件 → 迭代缓冲 →
  * agent_events 落库 + live 行发布」的机械完全同构，收敛在这里单源维护。
  *
  * 不变量：
@@ -18,7 +18,7 @@ import { insertEvent } from './repo'
  * - 过程可见不参与业务判定：ai_run 对账失败按 null 继续落事件。
  */
 
-/** 流循环所需的 agent 最小面（对齐 deepagents 返回的图实例）。 */
+/** 流循环所需的 agent 最小面（对齐 langchain createAgent 返回的图实例）。 */
 export interface AnyAgent {
   streamEvents(input: unknown, config: unknown): AsyncIterable<unknown>
   getState(config: unknown): Promise<unknown>
@@ -172,9 +172,10 @@ export function createIterationFlusher(fields: {
 }
 
 /**
- * 消费一次 agent 流：streamEvents v2 的四类事件进迭代缓冲，迭代边界 flush，
- * live 实时发布。循环正常结束做终 flush；异常时 best-effort flush 后原样上抛
- * （已产出部分对教师可见，失败不掩盖原错误）——调用点 catch 不再 flush。
+ * 消费一次 agent 流：streamEvents v2 的事件进迭代缓冲（工具抛错走 on_tool_error，
+ * 没有 on_tool_end），迭代边界 flush，live 实时发布。循环正常结束做终 flush；
+ * 异常时 best-effort flush 后原样上抛（已产出部分对教师可见，失败不掩盖原错误）
+ * ——调用点 catch 不再 flush。
  *
  * produced：本轮是否有过产出（正文/思考分片/工具调用；流式路径的空回复不抛
  * 错，靠它识别「没产出」）。
@@ -188,6 +189,7 @@ export async function consumeAgentStream(opts: {
   flush: (buffer: IterationBuffer) => Promise<void>
   live: RuntimeLiveSink | null
   argsSummaryOf: (name: string, input: Record<string, unknown> | undefined) => string
+  /** output 是工具返回串（ToolMessage 已拆）或抛出的 Error。 */
   toolResultOf: (output: unknown) => { ok: boolean; summary: string | null }
   onIterationStart?: () => Promise<void>
 } & ToolMeta): Promise<{ produced: boolean }> {
@@ -245,7 +247,10 @@ export async function consumeAgentStream(opts: {
         const startedAt = toolStart.get(callId)
         if (startedAt === undefined) continue
         toolStart.delete(callId)
-        const output = (ev as { data?: { output?: unknown } }).data?.output
+        const raw = (ev as { data?: { output?: unknown } }).data?.output
+        // ToolNode 带 tool_call_id 调工具，StructuredTool 把返回串包成 ToolMessage
+        // （status 恒为 success，REJECTED 也在 content 里）——车道判定只认 content。
+        const output = raw instanceof ToolMessage ? textOf(raw) : raw
         const outcome = opts.toolResultOf(output)
         const latencyMs = Date.now() - startedAt
         const index = buffer.toolIndex.get(callId)
@@ -256,11 +261,34 @@ export async function consumeAgentStream(opts: {
             status: outcome.ok ? 'ok' : 'err',
             latencyMs,
             resultSummary: outcome.summary,
-            rawResult: output,
+            rawResult: raw,
           }
           buffer.toolIndex.delete(callId)
         }
         opts.live?.endTool(callId, outcome.ok ? 'ok' : 'err', latencyMs)
+        await opts.live?.tick()
+      } else if (event === 'on_tool_error') {
+        // 工具抛错没有 on_tool_end：这里收口，否则行永远「进行中」、轨迹缺一条。
+        const callId = (ev as { run_id?: string }).run_id ?? ''
+        const startedAt = toolStart.get(callId)
+        if (startedAt === undefined) continue
+        toolStart.delete(callId)
+        const error = (ev as { data?: { error?: unknown } }).data?.error
+        const outcome = opts.toolResultOf(error)
+        const latencyMs = Date.now() - startedAt
+        const index = buffer.toolIndex.get(callId)
+        if (index !== undefined) {
+          const prev = buffer.tools[index]!
+          buffer.tools[index] = {
+            ...prev,
+            status: 'err',
+            latencyMs,
+            resultSummary: outcome.summary,
+            rawResult: error,
+          }
+          buffer.toolIndex.delete(callId)
+        }
+        opts.live?.endTool(callId, 'err', latencyMs)
         await opts.live?.tick()
       }
     }

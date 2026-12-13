@@ -493,6 +493,10 @@ const MODEL_ERROR_PATTERNS: { re: RegExp; text: string }[] = [
     text: '还没有可用的模型配置——请联系运营在运营控制台配置并绑定',
   },
   {
+    re: /llm_canceled|调用已取消/,
+    text: '本节运行超过时间上限被取消——稍后自动重试',
+  },
+  {
     re: /超时|timeout|etimedout/i,
     text: '模型响应超时——稍后重试',
   },

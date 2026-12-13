@@ -18,3 +18,11 @@ export const MAX_TOOL_REJECTS = 3
 export const SECTION_LLM_MAX_TOKENS = 32_000
 export const SECTION_LLM_TIMEOUT_MS = 600_000
 export const SECTION_WALL_CLOCK_MS = 45 * 60 * 1000
+
+/**
+ * 节运行的图步数上限：沿用 deepagents 旧默认——真正的边界是墙钟与三连拒熔断，
+ * 不是它；取值只需保证正常节（几十次工具调用）永远碰不到。
+ */
+export const SECTION_RECURSION_LIMIT = 10_000
+/** ai_run 对账的时间下界回看余量：只挡历史轮次留下的孤儿行，本轮归属仍靠 FIFO。 */
+export const SECTION_AI_RUN_LOOKBACK_MS = 5_000

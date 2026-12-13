@@ -1,5 +1,6 @@
 import 'server-only'
-import { createDeepAgent } from 'deepagents'
+import { createPatchToolCallsMiddleware } from 'deepagents'
+import { createAgent } from 'langchain'
 import { humanizeSectionFailure } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
 import { queryOne } from '@/server/lib/db'
@@ -12,8 +13,10 @@ import { redactText, redactValue } from '@/server/observability/mask'
 import { loadMcpToolsFor } from '@/server/mcp/mount'
 import { promptText } from '@/server/prompts/catalog'
 import {
+  SECTION_AI_RUN_LOOKBACK_MS,
   SECTION_LLM_MAX_TOKENS,
   SECTION_LLM_TIMEOUT_MS,
+  SECTION_RECURSION_LIMIT,
   SECTION_WALL_CLOCK_MS,
 } from './limits'
 import { buildSectionTools, SectionRunContext } from './tools'
@@ -21,9 +24,15 @@ import type { SectionRow } from './repo'
 import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
- * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 deepagents 运行，六个
- * write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序参考；
- * 各产物自己的 DSL/断言细则下沉到对应工具 description；课程级总执行计划由引擎维护）。
+ * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 langchain createAgent 运行，
+ * 六个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序
+ * 参考；各产物自己的 DSL/断言细则下沉到对应工具 description；课程级总执行计划由
+ * 引擎维护）。
+ * 不经 deepagents 的 createDeepAgent：它会恒定注入空文件系统 8 工具、通用子 Agent
+ * 与「先读文件」提示词（生产取证 2026-12-13：模型写不对就去空文件系统里找 schema，
+ * 一轮 429 次废调用）——对节级生产全是负资产。只保留 deepagents 的悬空 tool_call
+ * 修补中间件：崩溃/停止后续跑旧 checkpoint 时，上一轮没等到结果的 tool_call 会被
+ * 补上占位结果，不卡死模型轮。
  * thread_id = courseId/sectionId/section：崩溃与节级重试由 PG checkpointer 续跑
  * 同一段对话（模型记得写过什么、被拒过什么）；权威状态仍在 sections.run_*。
  *
@@ -96,7 +105,8 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
 }
 
 /**
- * 工具结果的教师视角收口：ok 与摘要一次算清（落事件与 live 行共用）。
+ * 工具结果的教师视角收口（ok 与摘要一次算清，落事件与 live 行共用）：入参是
+ * 工具返回串或抛出的 Error（ToolMessage 已在 runtime 拆开）。
  * REJECTED/FATAL 的内部码经 humanizeSectionFailure 归一——给模型的精确原因留在
  * 工具返回里，教师只看人话。
  */
@@ -119,16 +129,22 @@ function toolOutcomeOf(output: unknown): { ok: boolean; summary: string | null }
 
 /**
  * 迭代消息挂账（FIFO 消费制）：节内模型调用严格按序，flush 顺序与之一致，
- * 取本节最早未消费的 ai_run 即当前迭代——不比墙钟（JS 毫秒与 PG 微秒有偏斜，
- * `created_at >= since` 在并行节交错时会漏配）。
+ * 取本轮起点之后最早未消费的 ai_run 即当前迭代——不按墙钟对账（JS 毫秒与 PG
+ * 微秒有偏斜）；created_at 下界只挡历史轮次留下的孤儿行（崩溃轮的隐形调用不挂
+ * 在任何事件上，不挡就会被新一轮冒领），留足回看余量。
  */
-async function takeSectionAiRunId(sectionId: string, used: Set<string>): Promise<string | null> {
+async function takeSectionAiRunId(
+  sectionId: string,
+  used: Set<string>,
+  since: Date,
+): Promise<string | null> {
   const row = await queryOne<{ id: string }>(
     `SELECT id FROM ai_runs
      WHERE ref_type = 'production_section' AND ref_id = $1 AND NOT (id = ANY($2::text[]))
+       AND created_at >= $3
      ORDER BY created_at ASC
      LIMIT 1`,
-    [sectionId, [...used]],
+    [sectionId, [...used], since],
   )
   return row?.id ?? null
 }
@@ -169,24 +185,27 @@ export async function runSectionAgent(fields: {
   })
   const threadId = fields.threadId ?? null
   const runId = fields.runId ?? null
+  const since = new Date(Date.now() - SECTION_AI_RUN_LOOKBACK_MS)
   const mcp = await loadMcpToolsFor('section')
-  const agent = createDeepAgent({
+  const agent = createAgent({
     model,
     tools: [...buildSectionTools(ctx), ...mcp.tools],
     checkpointer: await getCheckpointer(),
     systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText),
+    middleware: [createPatchToolCallsMiddleware()],
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)
   const config = {
     configurable: { thread_id: sectionCheckpointerKey(section.course_id, section.section_id) },
     signal: clock,
+    recursionLimit: SECTION_RECURSION_LIMIT,
   }
   const sink: SectionLiveSink | null = fields.hub ? fields.hub.sink(section.section_id, section.title) : null
   const flushIteration = createIterationFlusher({
     threadId,
     runId,
     sectionTitle: section.title,
-    takeAiRunId: (used) => takeSectionAiRunId(section.id, used),
+    takeAiRunId: (used) => takeSectionAiRunId(section.id, used, since),
     ...(threadId && runId
       ? { recordTrace: traceWriterFor({ threadId, runId, courseId: section.course_id, lane: 'section' }) }
       : {}),
