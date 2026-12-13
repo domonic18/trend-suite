@@ -1,8 +1,10 @@
 'use client'
 
+import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
+  ArrowUpRight,
   BarChart3,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { routes } from '@/lib/routes'
 import { downloadUsageCsv, fetchUsageReport, type UsageQuery } from '../api'
 
 const ALL = '__all__'
@@ -803,6 +806,7 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
                     <TableHead className="text-right">输出 Token</TableHead>
                     <TableHead className="text-right">总 Token</TableHead>
                     <TableHead className="text-right">失败</TableHead>
+                    <TableHead className="text-right">运行诊断</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -834,6 +838,15 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
                           ) : (
                             '0'
                           )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Link
+                            href={`${routes.opsRuns}?courseId=${encodeURIComponent(row.courseId)}`}
+                            className="obs-inline-link"
+                          >
+                            查看运行
+                            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                          </Link>
                         </TableCell>
                       </TableRow>
                     )
@@ -868,6 +881,7 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
                       <TableHead className="text-right">缓存 / 思考</TableHead>
                       <TableHead className="text-right">耗时</TableHead>
                       <TableHead>状态</TableHead>
+                      <TableHead className="text-right">运行轨迹</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -916,6 +930,20 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
                           <span className={`obs-status is-${item.status}`}>
                             {STATUS_LABELS[item.status]}
                           </span>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {item.agentRunId ? (
+                            <Link
+                              href={routes.opsRunDetail(item.agentRunId)}
+                              className="obs-inline-link"
+                              title={`打开运行轨迹 ${item.agentRunId}`}
+                            >
+                              查看轨迹
+                              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                            </Link>
+                          ) : (
+                            <span className="text-xs text-mut">—</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}

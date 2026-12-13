@@ -32,7 +32,19 @@ export type ToolRecord = {
   status: 'running' | 'ok' | 'err'
   latencyMs: number | null
   resultSummary: string | null
+  rawArgs?: unknown
+  rawResult?: unknown
 }
+
+export type ToolTraceSink = (entry: {
+  callId: string
+  toolName: string
+  rawArgs: unknown
+  rawResult: unknown
+  ok: boolean
+  latencyMs: number | null
+  aiRunId: string | null
+}) => Promise<void>
 
 export type IterationBuffer = {
   text: string
@@ -95,6 +107,7 @@ export function createIterationFlusher(fields: {
   runId: string | null
   sectionTitle: string | null
   takeAiRunId: (used: Set<string>) => Promise<string | null>
+  recordTrace?: ToolTraceSink
 } & ToolMeta): (buffer: IterationBuffer) => Promise<void> {
   const usedRuns = new Set<string>()
   return async (buffer) => {
@@ -141,6 +154,19 @@ export function createIterationFlusher(fields: {
         },
         { runId: fields.runId, aiRunId },
       )
+      if (fields.recordTrace) {
+        await fields
+          .recordTrace({
+            callId: tool.callId,
+            toolName: tool.name,
+            rawArgs: tool.rawArgs,
+            rawResult: tool.rawResult,
+            ok: tool.status === 'ok',
+            latencyMs: tool.latencyMs,
+            aiRunId,
+          })
+          .catch(() => undefined)
+      }
     }
   }
 }
@@ -203,7 +229,15 @@ export async function consumeAgentStream(opts: {
         const argsSummary = opts.argsSummaryOf(name, toolInput)
         toolStart.set(callId, Date.now())
         buffer.toolIndex.set(callId, buffer.tools.length)
-        buffer.tools.push({ callId, name, argsSummary, status: 'running', latencyMs: null, resultSummary: null })
+        buffer.tools.push({
+          callId,
+          name,
+          argsSummary,
+          status: 'running',
+          latencyMs: null,
+          resultSummary: null,
+          rawArgs: toolInput,
+        })
         opts.live?.startTool(callId, name, opts.labelOf(name), opts.opOf(name), argsSummary)
         await opts.live?.tick()
       } else if (event === 'on_tool_end') {
@@ -222,6 +256,7 @@ export async function consumeAgentStream(opts: {
             status: outcome.ok ? 'ok' : 'err',
             latencyMs,
             resultSummary: outcome.summary,
+            rawResult: output,
           }
           buffer.toolIndex.delete(callId)
         }

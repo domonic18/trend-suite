@@ -35,6 +35,8 @@ const candidates: Array<[string, string]> = [
   ['opsPrompts', routes.opsPrompts],
   ['opsTools', routes.opsTools],
   ['opsUsage', routes.opsUsage],
+  ['opsRuns', routes.opsRuns],
+  ['opsRunDetail', routes.opsRunDetail('run_x')],
   ['workbench.index', routes.workbench.index],
   ['workbench.library', routes.workbench.library],
   ['workbench.course', routes.workbench.course('crs_x')],

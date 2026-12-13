@@ -7,6 +7,7 @@ import { LiveTurnPublisher } from '@/server/agent-runtime/live'
 import { insertEvent, type AgentEventRow, type AgentThreadRow } from '@/server/agent-runtime/repo'
 import { type AnyAgent, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { chatLabelOf as labelOf, opOf } from '@/server/agent-runtime/tool-meta'
+import { traceWriterFor } from '@/server/observability/trace'
 import { promptText } from '@/server/prompts/catalog'
 import type { TurnScope } from './tools-shared'
 import { compactArgs, resultSummaryOf } from './tool-meta'
@@ -146,6 +147,7 @@ export async function runTurn(
     runId,
     sectionTitle: null,
     takeAiRunId: (used) => takeChatAiRunId(thread.id, used, turnStart),
+    recordTrace: traceWriterFor({ threadId: thread.id, runId, courseId: thread.course_id, lane: 'chat' }),
     labelOf,
     opOf,
   })

@@ -6,7 +6,7 @@
     },
     {
       "file": "src/server/agent-chat/turn.ts",
-      "line": 58
+      "line": 59
     }
   ],
   "agent-chat.resume.noAnswer": [
@@ -186,25 +186,25 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 190
+      "line": 194
     }
   ],
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 53
+      "line": 54
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 51
+      "line": 52
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 45
+      "line": 46
     }
   ],
   "production.tool.canceled": [

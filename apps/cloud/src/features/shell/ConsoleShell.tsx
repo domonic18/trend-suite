@@ -63,6 +63,7 @@ export function ConsoleShell({
   navExtra,
   sidebarExtra,
   crumb,
+  topExtra,
   chatCenter = false,
   children,
 }: {
@@ -74,6 +75,8 @@ export function ConsoleShell({
   /** 侧栏底部 footer 槽（运营台入口等，细分隔线压在版本行上方）。 */
   sidebarExtra?: ReactNode
   crumb: ReactNode
+  /** 顶栏右侧在主题切换前的紧凑操作槽（如课程工作台直达运行诊断）。 */
+  topExtra?: ReactNode
   /** 对话工作台形态：主区通栏全高（WorkbenchSplit 贴顶到底）。 */
   chatCenter?: boolean
   children: ReactNode
@@ -104,6 +107,7 @@ export function ConsoleShell({
         <header className="ops-top">
           {crumb}
           <div className="ops-corner">
+            {topExtra}
             <ThemeIconButton theme={theme} onToggle={toggle} />
             <UserMenu
               name={user?.displayName ?? user?.username ?? ''}

@@ -105,6 +105,8 @@ export const usageCallRowView = z.object({
   tokensCached: z.number().int().min(0).nullable(),
   tokensReasoning: z.number().int().min(0).nullable(),
   latencyMs: z.number().int().min(0).nullable(),
+  /** 关联的 Agent 运行 ID（agent_events.ai_run_id 反查，供运行统计页直达诊断页）。 */
+  agentRunId: z.string().min(1).nullable().default(null),
 })
 
 export type UsageCallRowView = z.infer<typeof usageCallRowView>
@@ -140,3 +142,109 @@ export const usageReportResponse = z.object({
 })
 
 export type UsageReportResponse = z.infer<typeof usageReportResponse>
+
+// ---------------------------------------------------------------- Agent 运行过程可视化诊断（运营台需求 §7）
+
+export const agentRunLanes = ['plan_chat', 'prod_chat', 'section'] as const
+export type AgentRunLane = (typeof agentRunLanes)[number]
+
+export const agentRunStatuses = ['running', 'done', 'failed', 'waiting', 'stopped'] as const
+export type AgentRunStatus = (typeof agentRunStatuses)[number]
+
+export const agentTraceStepGroups = ['thinking', 'model', 'tool', 'message', 'question', 'system'] as const
+export type AgentTraceStepGroup = (typeof agentTraceStepGroups)[number]
+
+export const agentTraceStepStatuses = ['ok', 'err', 'running', 'info'] as const
+export type AgentTraceStepStatus = (typeof agentTraceStepStatuses)[number]
+
+export const agentRunsQueryParams = z.object({
+  courseId: z.string().min(1).optional(),
+  lane: z.enum(agentRunLanes).optional(),
+  status: z.enum(agentRunStatuses).optional(),
+  cursor: z.string().min(1).optional(),
+  limit: z.number().int().min(1).max(100).default(30),
+})
+
+export type AgentRunsQueryParams = z.input<typeof agentRunsQueryParams>
+
+export const agentRunSummaryView = z.object({
+  runId: z.string().min(1),
+  threadId: z.string().min(1),
+  courseId: z.string().min(1),
+  courseTitle: z.string().min(1),
+  lane: z.enum(agentRunLanes),
+  sectionId: z.string().nullable(),
+  sectionTitle: z.string().nullable(),
+  status: z.enum(agentRunStatuses),
+  outcome: z.string().nullable(),
+  startedAt: z.string().min(1),
+  endedAt: z.string().nullable(),
+  durationMs: z.number().int().min(0).nullable(),
+  stepCount: z.number().int().min(0),
+  toolCallCount: z.number().int().min(0),
+  errorCount: z.number().int().min(0),
+  modelCallCount: z.number().int().min(0),
+  totalTokensIn: z.number().int().min(0),
+  totalTokensOut: z.number().int().min(0),
+  totalTokensCached: z.number().int().min(0),
+  totalTokensReasoning: z.number().int().min(0),
+  summary: z.string().nullable(),
+})
+
+export type AgentRunSummaryView = z.infer<typeof agentRunSummaryView>
+
+export const agentRunListResponse = z.object({
+  items: z.array(agentRunSummaryView),
+  nextCursor: z.string().nullable(),
+  courses: z.array(
+    z.object({
+      courseId: z.string().min(1),
+      courseTitle: z.string().min(1),
+    }),
+  ),
+})
+
+export type AgentRunListResponse = z.infer<typeof agentRunListResponse>
+
+export const agentTraceModelMetaView = z.object({
+  aiRunId: z.string().min(1),
+  model: z.string().min(1),
+  provider: z.string().min(1),
+  taskKey: z.string().min(1),
+  status: z.enum(['running', 'succeeded', 'failed']),
+  tokensIn: z.number().int().min(0).nullable(),
+  tokensOut: z.number().int().min(0).nullable(),
+  tokensCached: z.number().int().min(0).nullable(),
+  tokensReasoning: z.number().int().min(0).nullable(),
+  latencyMs: z.number().int().min(0).nullable(),
+})
+
+export type AgentTraceModelMetaView = z.infer<typeof agentTraceModelMetaView>
+
+export const agentTraceStepView = z.object({
+  seq: z.number().int().min(1),
+  time: z.string().min(1),
+  group: z.enum(agentTraceStepGroups),
+  kind: z.string().min(1),
+  label: z.string().min(1),
+  toolName: z.string().nullable(),
+  callId: z.string().nullable(),
+  aiRunId: z.string().nullable(),
+  status: z.enum(agentTraceStepStatuses),
+  durationMs: z.number().int().min(0).nullable(),
+  snippet: z.string(),
+  modelMeta: agentTraceModelMetaView.nullable(),
+  args: z.unknown().optional(),
+  result: z.string().nullable().optional(),
+  text: z.string().nullable().optional(),
+  truncated: z.boolean().optional(),
+})
+
+export type AgentTraceStepView = z.infer<typeof agentTraceStepView>
+
+export const agentRunTraceResponse = z.object({
+  run: agentRunSummaryView,
+  steps: z.array(agentTraceStepView),
+})
+
+export type AgentRunTraceResponse = z.infer<typeof agentRunTraceResponse>

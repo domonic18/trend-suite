@@ -7,6 +7,7 @@ import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-runtime/
 import { TrendChatModel } from '@/server/models/channel'
 import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { opOf, sectionLabelOf as labelOf } from '@/server/agent-runtime/tool-meta'
+import { traceWriterFor } from '@/server/observability/trace'
 import { promptText } from '@/server/prompts/catalog'
 import {
   SECTION_LLM_MAX_TOKENS,
@@ -182,6 +183,9 @@ export async function runSectionAgent(fields: {
     runId,
     sectionTitle: section.title,
     takeAiRunId: (used) => takeSectionAiRunId(section.id, used),
+    ...(threadId && runId
+      ? { recordTrace: traceWriterFor({ threadId, runId, courseId: section.course_id, lane: 'section' }) }
+      : {}),
     labelOf,
     opOf,
   })
