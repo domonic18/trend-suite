@@ -101,6 +101,31 @@ test('anthropic：CRLF 换行与心跳注释不影响解析', () => {
   assert.deepEqual(shape(deltas), [{ t: 'text', v: '行尾' }])
 })
 
+test('anthropic：官方 text_delta / thinking_delta 照常解析，收尾帧的 input_tokens 为准', () => {
+  // message_start 里的 input_tokens 只是首片估算：以 message_delta 的最终计数覆盖。
+  const parser = createAnthropicStreamParser()
+  const sse = [
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":3}}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"官方思考"}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"官方正文"}}',
+    '',
+    'data: {"type":"message_delta","usage":{"input_tokens":1200,"output_tokens":8},"delta":{"stop_reason":"end_turn"}}',
+    '',
+    'data: {"type":"message_stop"}',
+    '',
+    '',
+  ].join('\n')
+  const deltas = [...parser.push(sse), ...parser.flush()]
+  assert.deepEqual(shape(deltas), [
+    { t: 'think', v: '官方思考' },
+    { t: 'text', v: '官方正文' },
+    { t: 'usage', in: 1200, out: 8 },
+    { t: 'done' },
+  ])
+})
+
 test('anthropic：流里的 error 事件被解析成错误增量', () => {
   const parser = createAnthropicStreamParser()
   const deltas = parser.push('event: error\ndata: {"type":"error","error":{"message":"上游炸了"}}\n\n')

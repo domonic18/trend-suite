@@ -6,7 +6,7 @@
 
 monorepo（pnpm workspaces + Turborepo）：**一个云端服务 + 一个学员端插件 + 跨端契约包**。
 
-- **云端**（`apps/cloud`）：**Next.js（App Router，React 19）+ shadcn/ui + Tailwind CSS v4** + PostgreSQL + pgvector——门户（SSG/ISR）、管理台、教师生产工作台、全部 `/v1/*` API（Route Handlers）、生产 Agent（deepagents TS 进程内）、媒体管线、额度计费。
+- **云端**（`apps/cloud`）：**Next.js（App Router，React 19）+ shadcn/ui + Tailwind CSS v4** + PostgreSQL + pgvector——门户（SSG/ISR）、管理台、教师生产工作台、全部 `/v1/*` API（Route Handlers）、生产 Agent（langchain / deepagents TS 进程内）、媒体管线、额度计费。
 - **学员端**（`apps/coach`）：DSH（DeepSeek Harness）框架上的 trend-coach 插件；推理上云，插件零密钥。
 - **教师端无独立应用**：浏览器工作台由云端提供（生产端服务端化）。
 
@@ -69,5 +69,5 @@ pnpm preview:cloud        # 127.0.0.1:3940（生产构建 + next start + worker�
 | 生产端服务端化 | 教师浏览器工作台 + 云端 worker + 模型云端预置 |
 | 学员推理上云 | 推理与额度计费都在云端，学员零配置（无 BYOK 通道） |
 | 目录组织基线 | monorepo 结构、依赖纪律、文档位置（详见 docs/arch/01 §四） |
-| 云端 Agent | 节级 Agent 自主生产（工具级复检 + 三连拒挂起，stopper 不经模型）+ deepagents（npm TS）进程内 + 自定义 BaseChatModel + assistant-ui |
+| 云端 Agent | 节级 Agent 自主生产（工具级复检 + 三连拒挂起，stopper 不经模型）+ langchain createAgent（节级）/ deepagents（对话）进程内 + 自定义 BaseChatModel + assistant-ui |
 | 云端 Web 框架 | Next.js（App Router）：门户 SSG/ISR + 管理台/工作台 + 全部 `/v1/*` API（Route Handlers，Node runtime） |

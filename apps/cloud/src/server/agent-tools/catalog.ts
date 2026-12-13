@@ -105,7 +105,7 @@ function buildBuiltinItems(): ToolCatalogItemView[] {
   const sectionCtx = new SectionRunContext({ section: DUMMY_SECTION, jobId: 'job_catalog' })
   const sectionSnapshots = buildSectionTools(sectionCtx).map((tool) => snapshotOf(tool))
   const evidenceNames = new Set<string>(
-    evidenceTools(DUMMY_SECTION.course_id, DUMMY_SECTION.section_id).map((t) => t.name),
+    evidenceTools(DUMMY_SECTION.course_id, DUMMY_SECTION.section_id, sectionCtx).map((t) => t.name),
   )
 
   const planNames = new Set(planSnapshots.map((t) => t.name))

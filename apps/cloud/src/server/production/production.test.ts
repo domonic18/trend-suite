@@ -24,7 +24,7 @@ import {
 } from './service'
 import { listSections } from './repo'
 import { planItemIdOf } from './plan-board'
-import { SECTION_LLM_MAX_TOKENS } from './limits'
+import { MAX_TOOL_REJECTS, SECTION_LLM_MAX_TOKENS } from './limits'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
@@ -370,6 +370,84 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
     .filter((r) => r.payload.itemId === planItemIdOf(suspendedId))
     .map((r) => String(r.payload.state))
   assert.deepEqual(retriedStates, ['active', 'done'], '重试节在总计划中 active → done')
+})
+
+test('形状不过同样走复检口径：同产物三连拒即挂起，工具行落 err 带字段级诊断', { skip }, async () => {
+  // 生产实案（2026-12-13 两轮撞满 45min 墙钟）：MiniMax 把数组写成 {"item":[...]}——
+  // 修复前 schema 校验失败零回调、熔断计数不到、入参整段回显，模型空转数百次。
+  const { courseId, sectionIds } = await seedApprovedCourse('形状课')
+  const sectionId = sectionIds[0] ?? ''
+  mock.rejectFor = {
+    sectionId,
+    tool: 'write_figure_spec',
+    times: MAX_TOOL_REJECTS,
+    product: { figures: { item: [{ kind: 'generated', caption: '扉页装饰', prompt: 'p' }] } },
+  }
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_status, 'suspended', '形状三连拒挂起，不空转到墙钟')
+    assert.match(section?.run_last_error ?? '', /write_figure_spec 连续 3 次复检拒绝：参数格式错误：figures：应为 JSON 数组/)
+    assert.ok(!String(section?.run_last_error ?? '').includes('扉页装饰'), '诊断只给字段级定位，不回显入参正文')
+
+    // 对话流工具行（并行节共线程：按本节轮次 run_id 过滤）：三次都落 err 并带人话原因——
+    // 既不是「进行中」也不是成功。
+    const threadId = await openProductionThread(courseId)
+    const runStart = await query<{ run_id: string }>(
+      `SELECT run_id FROM agent_events
+        WHERE thread_id = $1 AND kind = $2 AND payload->>'sectionId' = $3`,
+      [threadId, AGENT_EVENT_KIND.runStarted, sectionId],
+    )
+    assert.ok(runStart[0]?.run_id, '节轮有 run_id')
+    const calls = await query<EventRow>(
+      `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+        WHERE thread_id = $1 AND run_id = $2 AND kind = $3 AND payload->>'name' = 'write_figure_spec'`,
+      [threadId, runStart[0]!.run_id, AGENT_EVENT_KIND.toolCall],
+    )
+    assert.equal(calls.length, MAX_TOOL_REJECTS)
+    assert.ok(calls.every((row) => row.payload.ok === false), 'REJECTED 行落 ok:false')
+    assert.ok(
+      calls.every((row) => /参数格式错误：figures：应为 JSON 数组/.test(String(row.payload.resultSummary ?? ''))),
+      '教师看到字段级原因',
+    )
+    const suspended = (await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)).filter(
+      (row) => row.payload.sectionId === sectionId,
+    )
+    assert.ok(suspended.length >= 1)
+    assert.match(String(suspended[0]?.payload.text ?? ''), /连续 3 次未通过检查/)
+  } finally {
+    mock.rejectFor = null
+    // 收尾：挂起节重试追平，课程回到全完成态（后续用例假定前序课程都已跑完）。
+    await retryProductionSectionInternal(courseId, sectionId).catch(() => undefined)
+    await runWorkerOnce(workerId())
+  }
+  await assertCourseDone(courseId)
+})
+
+test('ai_run 对账只认本轮：历史轮留下的孤儿行不被新轮冒领', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('对账课')
+  const sectionId = sectionIds[0] ?? ''
+  const section = (await listSections(courseId)).find((s) => s.section_id === sectionId)
+  assert.ok(section)
+  // 崩溃轮的隐形调用：status 停在 running、创建时间在回看窗（5s）之外。
+  const orphanId = newId('aiRun')
+  await query(
+    `INSERT INTO ai_runs (id, source, task_key, ref_type, ref_id, model, provider, status, created_at)
+     VALUES ($1, 'producer', 'content.section_agent', 'production_section', $2, 'orphan-model', 'Test', 'running',
+             now() - interval '10 minutes')`,
+    [orphanId, section.id],
+  )
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(courseId)
+
+  const claimed = await query<{ id: string }>(`SELECT id FROM agent_events WHERE ai_run_id = $1`, [orphanId])
+  assert.deepEqual(claimed, [], '孤儿行不挂到本轮任何事件上')
+  // 本轮自己的模型调用逐条对上账（一节 ≥6 次调用，每条工具行都挂到本轮 ai_run）。
+  const own = await query<{ count: string }>(
+    `SELECT COUNT(*)::int AS count FROM ai_runs WHERE ref_type = 'production_section' AND ref_id = $1 AND status = 'succeeded'`,
+    [section.id],
+  )
+  assert.ok(Number(own[0]?.count ?? 0) >= 6, '本轮模型调用有账本')
 })
 
 test('可重试错误按节自动重试：attempts 上限内回 pending 立即重跑，烧满挂起', { skip }, async () => {

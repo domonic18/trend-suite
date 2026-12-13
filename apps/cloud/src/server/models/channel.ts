@@ -273,7 +273,23 @@ function wireToolNames(tools: unknown[] | undefined): WireToolDef[] {
   })
 }
 
-function toFetchError(err: unknown): LlmError {
+/** 调用方取消的统一口径（ai_runs.summary 与引擎喂回重试提示词的都是这句）。 */
+const CALLER_CANCELED_MESSAGE = '模型调用已取消（节运行墙钟到期或收到停止请求）'
+
+/** 单次调用超时与调用方的取消信号（节运行墙钟/停止请求）合并：任一先到都断开在途请求。 */
+function requestSignal(timeoutMs: number, caller?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  return caller ? AbortSignal.any([timeout, caller]) : timeout
+}
+
+function toFetchError(err: unknown, caller?: AbortSignal): LlmError {
+  // 调用方主动取消不是模型的错：不冷却主模型、不换备候选（备候选的请求同样会被立刻取消）。
+  if (caller?.aborted) {
+    return new LlmError(CALLER_CANCELED_MESSAGE, {
+      retryable: false,
+      code: 'llm_canceled',
+    })
+  }
   const name = (err as Error).name
   if (name === 'TimeoutError' || name === 'AbortError') {
     return new LlmError('模型调用超时', { retryable: true, code: 'llm_timeout' })
@@ -567,6 +583,8 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     let tokensOut: number | null = null
     let tokensCached: number | null = null
     let tokensReasoning: number | null = null
+    /** 记账是否已收口：finally 兜底要靠它区分「已记完成/失败」与「消费方中途停了」。 */
+    let closed = false
     try {
       const anthropic = channel.protocol === 'anthropic'
       const parser = anthropic ? createAnthropicStreamParser() : createOpenaiStreamParser()
@@ -591,10 +609,10 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
                 'content-type': 'application/json',
               },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(this.timeoutMs),
+          signal: requestSignal(this.timeoutMs, options.signal),
         })
       } catch (err) {
-        throw toFetchError(err)
+        throw toFetchError(err, options.signal)
       }
       if (!res.ok) {
         const text = await res.text()
@@ -717,6 +735,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
         latencyMs: Date.now() - started,
         summary,
       })
+      closed = true
       // 用量挂在最后一片上：langchain 从 chunk 的 usage_metadata 取 token 数。
       // 两支写开（exactOptionalPropertyTypes 下条件展开会带出 undefined）。
       const usage =
@@ -734,22 +753,45 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
           : new AIMessageChunk({ content: '' }),
       })
     } catch (err) {
-      const isLlm = err instanceof LlmError
+      // 读流中途被调用方取消（墙钟/停止请求）：reader.read() 抛的是裸 AbortError，
+      // 按取消收口——不记成模型内部错误，也不触发冷却。
+      const mapped =
+        err instanceof LlmError
+          ? err
+          : options.signal?.aborted
+            ? toFetchError(err, options.signal)
+            : new LlmError(`模型调用失败：${(err as Error).message}`, {
+                retryable: true,
+                code: 'llm_internal',
+              })
       await failRun({
         runId,
-        code: isLlm ? err.code : 'llm_internal',
-        message: (err as Error).message,
+        code: mapped.code,
+        message: mapped.message,
         tokensIn,
         tokensOut,
         tokensCached,
         tokensReasoning,
         latencyMs: Date.now() - started,
       }).catch(() => undefined)
-      if (isLlm) throw err
-      throw new LlmError(`模型调用失败：${(err as Error).message}`, {
-        retryable: true,
-        code: 'llm_internal',
-      })
+      closed = true
+      throw mapped
+    } finally {
+      // 消费方中途停止迭代也要收口记账：langchain 在分片之间查到 signal 已取消会
+      // 直接抛、不经本层 catch——没有这一笔，ai_runs 就留一条永远 running 的孤儿行。
+      if (!closed) {
+        const canceled = options.signal?.aborted === true
+        await failRun({
+          runId,
+          code: canceled ? 'llm_canceled' : 'llm_internal',
+          message: canceled ? CALLER_CANCELED_MESSAGE : '模型流被提前关闭',
+          tokensIn,
+          tokensOut,
+          tokensCached,
+          tokensReasoning,
+          latencyMs: Date.now() - started,
+        }).catch(() => undefined)
+      }
     }
   }
 
@@ -768,10 +810,10 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: requestSignal(this.timeoutMs, options.signal),
       })
     } catch (err) {
-      throw toFetchError(err)
+      throw toFetchError(err, options.signal)
     }
     const text = await res.text()
     throwForStatus(res.status, text)
@@ -844,10 +886,10 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: requestSignal(this.timeoutMs, options.signal),
       })
     } catch (err) {
-      throw toFetchError(err)
+      throw toFetchError(err, options.signal)
     }
     const text = await res.text()
     throwForStatus(res.status, text)

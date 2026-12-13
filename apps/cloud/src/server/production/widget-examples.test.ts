@@ -44,6 +44,8 @@ test('引用门卫经工具层到达模型：坏样本在工具调用当场被�
     section: { course_id: 'c1', section_id: 'n1' } as never,
     jobId: 'j1',
   })
+  // 本用例只验形状关：取消检查要查库，直接判「未取消」。
+  ctx.cancelled = async () => false
   const tool = buildSectionTools(ctx).find((item) => item.name === 'write_widgets')
   assert.ok(tool)
   const bad = {
@@ -62,13 +64,22 @@ test('引用门卫经工具层到达模型：坏样本在工具调用当场被�
       },
     ],
   }
-  // 工具 schema 拒绝 = 模型自纠的导航（langgraph 把该错误原样回给模型，不烧复检拒绝预算）。
-  await assert.rejects(() => tool.invoke({ product: bad }), (err: Error) => {
-    const message = String(err.message)
-    assert.match(message, /不是本课件已定义的节点 id/)
-    assert.match(message, /JSON null/)
-    assert.match(message, /nodes\[0\]\.options\[0\]\.next/)
-    assert.doesNotMatch(message, /有环/)
-    return true
+  // 形状关落在工具 func 内：拒绝照常发 on_tool_start/end、计入熔断，模型拿到的是
+  // 字段级中文诊断——不再是零回调的 ToolInputParsingException + 入参全量回显。
+  const events: string[] = []
+  const result = await tool.invoke({ product: bad }, {
+    callbacks: [
+      {
+        handleToolStart() { events.push('start') },
+        handleToolEnd() { events.push('end') },
+      },
+    ],
   })
+  assert.deepEqual(events, ['start', 'end'])
+  const message = String(result)
+  assert.match(message, /^REJECTED: /)
+  assert.match(message, /不是本课件已定义的节点 id/)
+  assert.match(message, /JSON null/)
+  assert.match(message, /widgets\[0\]\.nodes\[0\]\.options\[0\]\.next/)
+  assert.doesNotMatch(message, /有环/)
 })

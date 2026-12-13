@@ -166,15 +166,21 @@ export function createAnthropicStreamParser(): StreamParser {
         return []
       }
       case 'content_block_delta': {
+        // delta.type 兼容两种写法：Anthropic 官方是 text_delta / thinking_delta，
+        // 部分兼容端点发 text / thinking——只认一种就会把正文或思考整段吞掉。
         const delta = payload.delta as
           | { type?: string; text?: string; thinking?: string; partial_json?: string }
           | undefined
         if (!delta) return []
-        if (delta.type === 'text' && typeof delta.text === 'string' && delta.text.length > 0) {
+        if (
+          (delta.type === 'text_delta' || delta.type === 'text') &&
+          typeof delta.text === 'string' &&
+          delta.text.length > 0
+        ) {
           return [{ kind: 'text', text: delta.text }]
         }
         if (
-          delta.type === 'thinking' &&
+          (delta.type === 'thinking_delta' || delta.type === 'thinking') &&
           typeof delta.thinking === 'string' &&
           delta.thinking.length > 0
         ) {
@@ -192,7 +198,10 @@ export function createAnthropicStreamParser(): StreamParser {
         return []
       }
       case 'message_delta': {
+        // 收尾帧会带最终 usage：output_tokens 是累计输出，input_tokens 是最终
+        // 输入计数（message_start 里的可能只是首片估算）——以收尾帧为准。
         const usage = payload.usage as AnthropicUsage | undefined
+        if (typeof usage?.input_tokens === 'number' && usage.input_tokens > 0) tokensIn = usage.input_tokens
         if (typeof usage?.output_tokens === 'number') tokensOut = usage.output_tokens
         const cached = anthropicCached(usage)
         if (cached !== null) tokensCached = cached

@@ -1,6 +1,7 @@
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { ToolMessage } from '@langchain/core/messages'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { createAccount } from '@/server/accounts/service'
@@ -183,6 +184,64 @@ test('未登记 callId 的 tool_end 跳过，不炸不落行', async () => {
   })
   assert.equal(buffers[0]!.tools.length, 0)
   assert.equal(buffers[0]!.text, '正文')
+})
+
+/** 生产口径的工具结果判定：REJECTED/FATAL 是失败，其余串算成功（ToolMessage 已拆）。 */
+const laneToolResultOf = (output: unknown) =>
+  typeof output === 'string' && /^(REJECTED|FATAL):/.test(output.trim())
+    ? { ok: false, summary: '人话原因' }
+    : { ok: true, summary: typeof output === 'string' ? output : null }
+
+test('ToolNode 把结果包成 ToolMessage：车道判定只认 content，REJECTED 落成 err 行', async () => {
+  // 生产实案：StructuredTool 的返回串被包成 status:'success' 的 ToolMessage，
+  // 按对象判定会把 REJECTED 记成「工具成功」——教师看到的与熔断计数对不上。
+  const { buffers, flush } = collector()
+  const rejected = new ToolMessage({
+    status: 'success',
+    content: 'REJECTED: 参数格式错误：figures：应为 JSON 数组',
+    tool_call_id: 'c2',
+  })
+  await consumeAgentStream({
+    agent: fakeAgent([toolStart('c2', 'write_figure_spec'), toolEnd('c2', rejected)]),
+    input: {},
+    config: {},
+    flush,
+    live: null,
+    argsSummaryOf,
+    toolResultOf: laneToolResultOf,
+    labelOf,
+    opOf,
+  })
+  const tool = buffers[0]!.tools[0]!
+  assert.equal(tool.status, 'err')
+  assert.equal(tool.resultSummary, '人话原因')
+  assert.equal(tool.rawResult, rejected, 'trace 留原始回执（ToolMessage 本体）')
+})
+
+test('on_tool_error 收口抛错的工具行：落成 err 并实时发布 end，不留「进行中」', async () => {
+  const { buffers, flush } = collector()
+  const { live, calls } = fakeLive()
+  const boom = new Error('工具内部炸了')
+  await consumeAgentStream({
+    agent: fakeAgent([
+      toolStart('c3', 'write_widgets'),
+      { event: 'on_tool_error', run_id: 'c3', name: 'write_widgets', data: { error: boom } },
+    ]),
+    input: {},
+    config: {},
+    flush,
+    live,
+    argsSummaryOf,
+    toolResultOf: (output) => ({ ok: !(output instanceof Error), summary: output instanceof Error ? output.message : null }),
+    labelOf,
+    opOf,
+  })
+  const tool = buffers[0]!.tools[0]!
+  assert.equal(tool.status, 'err')
+  assert.equal(tool.resultSummary, '工具内部炸了')
+  assert.equal(tool.rawResult, boom)
+  assert.ok(typeof tool.latencyMs === 'number')
+  assert.ok(calls.includes('end:c3:err'))
 })
 
 test('onIterationStart 只在迭代边界触发（chat 车道停止检查的挂点）', async () => {

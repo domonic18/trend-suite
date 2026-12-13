@@ -21,6 +21,7 @@ process.env.MEDIA_STORAGE = 'local'
 process.env.AI_TOKEN_BUDGET_DAILY = '500'
 
 const { TrendChatModel, resolveTaskCandidates, assertProducerBudget } = await import('./channel')
+const { LlmError } = await import('@/server/content/agents/llm')
 const { createModelEntry, updateTaskBinding } = await import('@/server/models/service')
 const { AIMessage, HumanMessage, SystemMessage } = await import('@langchain/core/messages')
 type ChatGenerationChunk = import('@langchain/core/outputs').ChatGenerationChunk
@@ -297,6 +298,150 @@ test('非流式通道（生产九步）：走一次性 _generate，不发 token 
     assert.equal(chunks.length, 1, '非流式通道只出一片')
     assert.equal(chunks[0]?.text, '一次性答复')
     assert.deepEqual(tokens, [], '非流式通道不发 token 事件')
+  } finally {
+    await upstream.close()
+  }
+})
+
+/** 只收不回的上游：请求进来就挂着——验证调用方取消能掐断在途请求。 */
+async function hangServer(firstFrame?: string): Promise<TestServer> {
+  return startServer((_body, res) => {
+    if (firstFrame) {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.write(firstFrame)
+    }
+    // 不 end：之后的流一直挂着
+  })
+}
+
+/** failRun 的 summary 固定带码前缀（`code: message`）。 */
+const CANCELED_SUMMARY = 'llm_canceled: 模型调用已取消（节运行墙钟到期或收到停止请求）'
+
+/**
+ * 调用方取消（节运行 45min 墙钟 / 教师停止）：在途请求要立刻断、账要照记。
+ * 取消不是模型的错——不冷却主模型、不换备候选（备的请求同样会被立刻取消）。
+ * 生产实案：墙钟到期后只靠 worker 停滞检测收场，ai_runs 留 running 孤儿行。
+ */
+test('调用方取消：掐断在途请求记 llm_canceled，不冷却主模型、不换备', { skip }, async () => {
+  const hung = await hangServer()
+  const good = await okServer('备模型不应被调用')
+  try {
+    const primary = await createModelEntry({
+      name: '挂起主模型',
+      purposes: ['llm'],
+      provider: 'Test',
+      protocol: 'openai',
+      model: 'hang-model',
+      baseUrl: hung.url,
+      apiKey: 'sk-hang',
+    })
+    const backup = await createModelEntry({
+      name: '取消备模型',
+      purposes: ['llm'],
+      provider: 'Test',
+      protocol: 'openai',
+      model: 'cancel-backup',
+      baseUrl: good.url,
+      apiKey: 'sk-cancel-backup',
+    })
+    await updateTaskBinding({ task: TASK, primaryModelId: primary.id, backupModelId: backup.id })
+
+    const caller = new AbortController()
+    setTimeout(() => caller.abort(), 100)
+    const model = new TrendChatModel({
+      task: TASK,
+      purpose: 'llm',
+      refType: 'unit_test',
+      refId: 'canceled_case',
+      timeoutMs: 30_000,
+    })
+    await assert.rejects(
+      () => model.invoke([new HumanMessage('你好')], { signal: caller.signal }),
+      (err: unknown) => err instanceof LlmError && err.code === 'llm_canceled' && !err.retryable,
+    )
+
+    assert.equal(good.hitCount(), 0, '取消不是模型的错：不换备候选')
+    const cooled = await queryOne<{ cooldown_until: Date | null }>(
+      `SELECT cooldown_until FROM ai_models WHERE id = $1`,
+      [primary.id],
+    )
+    assert.equal(cooled?.cooldown_until ?? null, null, '主模型不进冷却')
+    const runs = await query<{ status: string; summary: string | null }>(
+      `SELECT status, summary FROM ai_runs WHERE ref_id = 'canceled_case'`,
+    )
+    assert.deepEqual(runs, [{ status: 'failed', summary: CANCELED_SUMMARY }])
+  } finally {
+    await hung.close()
+    await good.close()
+  }
+})
+
+test('流式取消：读流中被掐断按 llm_canceled 收口；消费方在分片间停止也不留孤儿行', { skip }, async () => {
+  // 第一片正文立刻到，之后流挂着：覆盖「分片之间」与「读流阻塞中」两种取消时机。
+  const upstream = await hangServer('data: {"choices":[{"delta":{"content":"先到一片"}}]}\n\n')
+  try {
+    const entry = await createModelEntry({
+      name: '流式挂起模型',
+      purposes: ['llm'],
+      provider: 'Test',
+      protocol: 'openai',
+      model: 'stream-hang',
+      baseUrl: upstream.url,
+      apiKey: 'sk-stream-hang',
+    })
+    await updateTaskBinding({ task: TASK, primaryModelId: entry.id, backupModelId: null })
+    const model = new TrendChatModel({
+      task: TASK,
+      purpose: 'llm',
+      refType: 'unit_test',
+      refId: 'stream_canceled',
+      streaming: true,
+      timeoutMs: 30_000,
+    })
+
+    // 读流阻塞中被取消：第一片到手后取消，下一轮 reader.read() 抛裸 AbortError，
+    // 本层按取消收口后上抛。
+    const caller = new AbortController()
+    const first: string[] = []
+    await assert.rejects(
+      async () => {
+        for await (const chunk of model._streamResponseChunks(
+          [new HumanMessage('你好')],
+          { signal: caller.signal },
+          fakeRunManager([]),
+        )) {
+          first.push(chunk.text)
+          caller.abort()
+        }
+      },
+      (err: unknown) => err instanceof LlmError && err.code === 'llm_canceled',
+    )
+    assert.deepEqual(first.filter((text) => text.length > 0), ['先到一片'])
+
+    // 消费方在分片之间停止（langchain 查到 signal 已取消会直接抛，不经本层 catch）：
+    // finally 兜底收口记账。
+    const caller2 = new AbortController()
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of model._streamResponseChunks(
+          [new HumanMessage('你好')],
+          { signal: caller2.signal },
+          fakeRunManager([]),
+        )) {
+          caller2.abort()
+          throw new Error('aborted between chunks')
+        }
+      },
+      /aborted between chunks/,
+    )
+
+    const runs = await query<{ status: string; summary: string | null }>(
+      `SELECT status, summary FROM ai_runs WHERE ref_id = 'stream_canceled' ORDER BY created_at`,
+    )
+    assert.deepEqual(runs, [
+      { status: 'failed', summary: CANCELED_SUMMARY },
+      { status: 'failed', summary: CANCELED_SUMMARY },
+    ])
   } finally {
     await upstream.close()
   }
