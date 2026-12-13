@@ -131,6 +131,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 - **production 轮**（`runProductionRun`）：课程级互斥 → 逐节认领 → **每节一个 run_id**：`run_started{production, sectionId}` → agent 循环（提示词要求动手前先 `todo_write` **自拟待办清单**——`plan` / `plan_item` 事件天然先于产物工具事件，清单内容按本节任务推导而非引擎模板；`streamEvents` v2：思考分片 / 工具起止 / 正文分片进 live 行；收口落 `thinking` / `tool_call` / `assistant_message` 事件）→ `run_ended`（completed / suspended / failed，summary 携带人话收口语）——**不逐节补发审阅 ask**，节做完直接认领下一节。
 - **失联恢复**：job 崩溃 → `reclaimStaleJobs` 重投 → 引擎起点为失联 run 补 `run_ended{interrupted}` + note（人话「上一轮中断，已续跑」）→ 新 `run_started`。checkpointer 续跑同一节线程，已成功落库的工具不重做（arch/05 §6 断点续跑双保险不变）。
 - **stop**：协作取消请求 → 工具边界安全中止 → `run_ended{stopped, summary:停止说明}` + note（审计）+ 服务端「如何继续」ask；已落库产物不丢。
+- **工具调用诊断追踪**：双车道公共运行时 `createIterationFlusher` 在每轮迭代完成 `aiRunId` FIFO 对账、落 `tool_call` 事件后，顺带回调 `observability/trace` 将该工具的脱敏入参与执行回执写入 `agent_tool_traces`（48KB 预算、敏感键与 `Bearer`/base64 递归掩码、30 天留存、失败静默降级不阻断主流程），供运营台 `/ops/runs/[runId]` 与 `agent_events`、`ai_runs` 合并展示。
 
 ### 4.3 起草闭环与工具白名单（沿用）
 
