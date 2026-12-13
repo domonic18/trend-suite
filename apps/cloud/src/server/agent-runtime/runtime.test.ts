@@ -2,8 +2,10 @@ import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { query } from '@/server/lib/db'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
+import { traceWriterFor } from '@/server/observability/trace'
 import { ensureCourseThread, listEventsFrom } from './repo'
 import {
   consumeAgentStream,
@@ -120,6 +122,8 @@ test('迭代边界 flush 与产出同序：思考→正文→工具行，live �
   assert.equal(buffers[1]!.tools.length, 1)
   assert.equal(buffers[1]!.tools[0]!.status, 'ok')
   assert.equal(buffers[1]!.tools[0]!.resultSummary, '正文 10 字已落库')
+  assert.deepEqual(buffers[1]!.tools[0]!.rawArgs, { product: { markdown: 'x'.repeat(10) } })
+  assert.equal(buffers[1]!.tools[0]!.rawResult, '正文 10 字已落库')
   assert.equal(buffers[2]!.text, '收尾')
   assert.ok(calls.includes('think:先想想') && calls.includes('text:你好'))
   assert.ok(calls.includes('start:c1') && calls.includes('end:c1:ok'))
@@ -201,6 +205,7 @@ test('onIterationStart 只在迭代边界触发（chat 车道停止检查的挂�
 // ---------------------------------------------------------------- createIterationFlusher（DB：真落库）
 
 let threadId = ''
+let courseId = ''
 before(async () => {
   if (!url) return
   await resetTestDatabase()
@@ -210,6 +215,7 @@ before(async () => {
     role: 'producer',
   })
   const course = await createCourse(teacher.id, '运行时单测课')
+  courseId = course.id
   const thread = await ensureCourseThread(course.id, 'plan')
   threadId = thread!.id
 })
@@ -276,4 +282,59 @@ test('锚可空：无线程/轮次时跳过落库，不炸', { skip }, async () 
   const buffer = freshBuffer()
   buffer.text = '无处可落'
   await flush(buffer)
+})
+
+test('recordTrace 写脱敏追踪行，且追踪异常静默降级不破坏事件落库', { skip }, async () => {
+  const flushOk = createIterationFlusher({
+    threadId,
+    runId: 'run_trace_ok',
+    sectionTitle: '第一节',
+    takeAiRunId: async () => null,
+    recordTrace: traceWriterFor({ threadId, runId: 'run_trace_ok', courseId, lane: 'section' }),
+    labelOf,
+    opOf,
+  })
+  const buf1 = freshBuffer()
+  buf1.tools.push({
+    callId: 'call_tr_1',
+    name: 'write_section_draft',
+    argsSummary: '10 字',
+    status: 'ok',
+    latencyMs: 88,
+    resultSummary: '已落库',
+    rawArgs: { api_key: 'sk-top-secret', markdown: '测试内容' },
+    rawResult: 'Authorization: Bearer token123456',
+  })
+  await flushOk(buf1)
+
+  const traces = await query<{ call_id: string; args: Record<string, unknown>; result: string | null }>(
+    `SELECT call_id, args, result FROM agent_tool_traces WHERE run_id = $1`,
+    ['run_trace_ok'],
+  )
+  assert.equal(traces.length, 1)
+  assert.equal(traces[0]?.call_id, 'call_tr_1')
+  assert.deepEqual(traces[0]?.args, { api_key: '[REDACTED]', markdown: '测试内容' })
+  assert.equal(traces[0]?.result, 'Authorization: Bearer [REDACTED]')
+
+  // 即使 recordTrace 抛错，后续工具事件仍正常落库且不抛异常
+  const flushBroken = createIterationFlusher({
+    threadId,
+    runId: 'run_trace_err',
+    sectionTitle: null,
+    takeAiRunId: async () => null,
+    recordTrace: async () => {
+      throw new Error('trace_sink_down')
+    },
+    labelOf,
+    opOf,
+  })
+  const buf2 = freshBuffer()
+  buf2.tools.push(
+    { callId: 'call_e1', name: 'get_plan', argsSummary: '', status: 'ok', latencyMs: 10, resultSummary: null },
+    { callId: 'call_e2', name: 'get_materials', argsSummary: '', status: 'ok', latencyMs: 12, resultSummary: null },
+  )
+  await flushBroken(buf2)
+  const events = await listEventsFrom(threadId, 0)
+  const calls = events.filter((e) => e.run_id === 'run_trace_err' && e.kind === 'tool_call')
+  assert.equal(calls.length, 2)
 })
