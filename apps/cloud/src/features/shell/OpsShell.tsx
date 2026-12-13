@@ -1,40 +1,104 @@
 'use client'
 
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { routes } from '@/lib/routes'
 import { ConsoleShell, Crumb, ShellNav } from './ConsoleShell'
 
 const ICON_CONFIG = (
   <path
-    d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.86z"
+    d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.08a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.08a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.86z"
     fill="none"
     stroke="currentColor"
     strokeWidth="1.6"
   />
 )
 
-/** 运营控制台外壳：ConsoleShell 的配置（运营配置 + 返回工作台）。 */
+const ICON_PROMPTS = (
+  <>
+    <path
+      d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+    />
+    <path d="M14 2v6h6M8 13h8M8 17h6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+  </>
+)
+
+const ICON_TOOLS = (
+  <path
+    d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+  />
+)
+
+const ICON_WORKBENCH = (
+  <path
+    d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5zM20 17H6.5A2.5 2.5 0 0 0 4 19.5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+  />
+)
+
+function currentSection(pathname: string): { key: string; label: string } {
+  if (pathname.startsWith(routes.opsPrompts)) return { key: 'prompts', label: '提示词' }
+  if (pathname.startsWith(routes.opsTools)) return { key: 'tools', label: '工具接口' }
+  return { key: 'ops', label: '运营配置' }
+}
+
+/** 运营控制台多页外壳：挂在 (console)/ops/layout 上，切换设置页不卸载壳。 */
 export function OpsShell(props: { children: ReactNode }) {
+  const pathname = usePathname()
+  const active = currentSection(pathname)
+
+  const crumbItems =
+    active.key === 'ops'
+      ? [{ label: '生产工作台', href: routes.workbench.index }, { label: '运营配置' }]
+      : [
+          { label: '生产工作台', href: routes.workbench.index },
+          { label: '运营控制台', href: routes.ops },
+          { label: active.label },
+        ]
+
   return (
     <ConsoleShell
       areaLabel="运营控制台"
       nav={
         <ShellNav
-          group="系统"
+          group="配置"
           items={[
-            { key: 'ops', label: '运营配置', href: routes.ops, icon: ICON_CONFIG, active: true },
-            { key: 'workbench', label: '生产工作台', href: routes.workbench.index },
+            { key: 'ops', label: '运营配置', href: routes.ops, icon: ICON_CONFIG, active: active.key === 'ops' },
+            {
+              key: 'prompts',
+              label: '提示词',
+              href: routes.opsPrompts,
+              icon: ICON_PROMPTS,
+              active: active.key === 'prompts',
+            },
+            {
+              key: 'tools',
+              label: '工具接口',
+              href: routes.opsTools,
+              icon: ICON_TOOLS,
+              active: active.key === 'tools',
+            },
           ]}
         />
       }
-      crumb={
-        <Crumb
-          items={[
-            { label: '生产工作台', href: routes.workbench.index },
-            { label: '运营配置' },
-          ]}
-        />
+      sidebarExtra={
+        <Link className="ops-entry" href={routes.workbench.index}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {ICON_WORKBENCH}
+          </svg>
+          生产工作台
+        </Link>
       }
+      crumb={<Crumb items={crumbItems} />}
     >
       {props.children}
     </ConsoleShell>
