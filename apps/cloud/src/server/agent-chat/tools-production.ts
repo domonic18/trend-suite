@@ -16,7 +16,7 @@ import { askQuestionTool, type TurnScope } from './tools-shared'
 /**
  * 制作阶段的工具白名单（arch/08 §4.3）：get_production_status / stop_production /
  * resume_production / retry_section / ask_question。对话车道不配 todo_write——
- * 待办清单属于节级制作 Agent（另一个运行时，由模型经 todo_write 自拟）。
+ * 制作期的总执行计划由生产引擎确定性维护（课程级，不经模型）。
  * 「批准方案」等确认类动作不在任何白名单（红线）。
  *
  * 所有工具都在线程授权语境下运行（sendMessage/answer 时已校验属主与角色），

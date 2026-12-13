@@ -172,7 +172,7 @@ export async function runSectionAgent(fields: {
   const mcp = await loadMcpToolsFor('section')
   const agent = createDeepAgent({
     model,
-    tools: [...buildSectionTools(ctx, threadId && runId ? { threadId, runId } : null), ...mcp.tools],
+    tools: [...buildSectionTools(ctx), ...mcp.tools],
     checkpointer: await getCheckpointer(),
     systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText),
   })

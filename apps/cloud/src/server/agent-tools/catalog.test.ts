@@ -16,8 +16,9 @@ test('listToolCatalog 覆盖 AGENT_TOOLS 全部内置工具并产出合法 JSON 
   }
 
   assert.equal(byName.get('ask_question')?.lane, 'shared')
-  assert.equal(byName.get('todo_write')?.lane, 'shared')
-  assert.equal(byName.get('todo_write')?.sectionLabel, '更新待办清单')
+  // 节级 Agent 不再自拟待办清单（课程级总计划由引擎维护）：todo_write 只在方案对话车道
+  assert.equal(byName.get('todo_write')?.lane, 'chat_plan')
+  assert.equal(byName.get('todo_write')?.sectionLabel, null)
   assert.equal(byName.get('write_case_stocks')?.lane, 'section_write')
   assert.equal(byName.get('search_source_units')?.lane, 'section_read')
   assert.equal(byName.get('search_source_units')?.exposedByMcpServer, true)
