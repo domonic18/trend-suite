@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  agentRunListResponse,
+  agentRunsQueryParams,
+  agentRunTraceResponse,
+  idShape,
   usageCallRowView,
   usageQueryParams,
   usageReportResponse,
@@ -126,4 +130,79 @@ test('usageReportResponse 校验拆解行与区间回显', () => {
   })
   assert.equal(report.from, '2026-11-14')
   assert.equal(report.byModel[0]?.key, 'glm-4.6')
+})
+
+test('toolTrace ID 形状与 Agent 运行诊断契约校验', () => {
+  assert.ok(idShape.toolTrace.test('att_0123456789abcdef'))
+  assert.equal(idShape.toolTrace.test('run_0123456789abcdef'), false)
+
+  const q = agentRunsQueryParams.parse({})
+  assert.equal(q.limit, 30)
+  assert.throws(() => agentRunsQueryParams.parse({ lane: 'invalid' }))
+  assert.throws(() => agentRunsQueryParams.parse({ status: 'unknown' }))
+
+  const summary = {
+    runId: 'run_0123456789abcdef',
+    threadId: 'thr_0123456789abcdef',
+    courseId: 'crs_0123456789abcdef',
+    courseTitle: '演示课',
+    lane: 'section' as const,
+    sectionId: '1.1',
+    sectionTitle: '第一章第一节',
+    status: 'done' as const,
+    outcome: 'completed',
+    startedAt: '2026-12-13T00:00:00.000Z',
+    endedAt: '2026-12-13T00:01:00.000Z',
+    durationMs: 60000,
+    stepCount: 4,
+    toolCallCount: 2,
+    errorCount: 0,
+    modelCallCount: 2,
+    totalTokensIn: 500,
+    totalTokensOut: 200,
+    totalTokensCached: 100,
+    totalTokensReasoning: 50,
+    summary: null,
+  }
+  const list = agentRunListResponse.parse({
+    items: [summary],
+    nextCursor: null,
+    courses: [{ courseId: summary.courseId, courseTitle: summary.courseTitle }],
+  })
+  assert.equal(list.items.length, 1)
+
+  const trace = agentRunTraceResponse.parse({
+    run: summary,
+    steps: [
+      {
+        seq: 10,
+        time: '2026-12-13T00:00:10.000Z',
+        group: 'tool',
+        kind: 'tool_call',
+        label: '撰写正文',
+        toolName: 'write_section_draft',
+        callId: 'call_1',
+        aiRunId: 'air_0123456789abcdef',
+        status: 'ok',
+        durationMs: 120,
+        snippet: '正文 100 字已落库',
+        modelMeta: {
+          aiRunId: 'air_0123456789abcdef',
+          model: 'glm-4.6',
+          provider: 'zhipu',
+          taskKey: 'content.section_agent',
+          status: 'succeeded',
+          tokensIn: 500,
+          tokensOut: 200,
+          tokensCached: 100,
+          tokensReasoning: 50,
+          latencyMs: 1200,
+        },
+        args: { product: { markdown: 'hello' } },
+        result: '已落库',
+        truncated: false,
+      },
+    ],
+  })
+  assert.equal(trace.steps[0]?.toolName, 'write_section_draft')
 })
