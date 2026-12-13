@@ -27,7 +27,13 @@ import {
  */
 
 /** 清单项（plan ⊕ plan_item 推导）：待办 / 进行中 / 完成 / 跳过 / 挂起（引擎态，契约枚举）。 */
-export type PlanItem = { id: string; label: string; state: AgentPlanItemState }
+export type PlanItem = {
+  id: string
+  label: string
+  /** 分组小标题（课程级总计划 = 所属章名）；null = 不分组。 */
+  group: string | null
+  state: AgentPlanItemState
+}
 
 export type PlanView = { title: string | null; items: PlanItem[] }
 
@@ -124,10 +130,7 @@ export function foldEvents(
           break
         case AGENT_EVENT_KIND.plan: {
           // 整单替换同 run 前单：在原位换内容，勾选状态重置。
-          const fresh: PlanView = {
-            title: event.title,
-            items: event.items.map((item) => ({ id: item.id, label: item.label, state: 'pending' })),
-          }
+          const fresh = planViewOf(event)
           const existing = block.entries.find((entry) => entry.kind === 'plan')
           if (existing && existing.kind === 'plan') existing.plan = fresh
           else block.entries.push({ kind: 'plan', plan: fresh })
@@ -171,10 +174,7 @@ export function foldEvents(
     // 无 runId：教师消息 / 课程级总计划 / 散叙述 / 服务端补发卡，按时间序平铺。
     switch (event.kind) {
       case AGENT_EVENT_KIND.plan: {
-        const fresh: PlanView = {
-          title: event.title,
-          items: event.items.map((item) => ({ id: item.id, label: item.label, state: 'pending' })),
-        }
+        const fresh = planViewOf(event)
         if (board) {
           board.plan = fresh
         } else {
@@ -351,6 +351,13 @@ export function answersOf(events: AgentEventView[]): Map<string, { optionIndex: 
     }
   }
   return index
+}
+
+function planViewOf(event: EventOf<'plan'>): PlanView {
+  return {
+    title: event.title,
+    items: event.items.map((item) => ({ id: item.id, label: item.label, group: item.group ?? null, state: 'pending' })),
+  }
 }
 
 /** 线程里有没有「对话」（user / assistant / ask）——空态判定。 */

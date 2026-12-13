@@ -137,15 +137,31 @@ test('工具行：工序名 / 摘要 / 节标题收敛到契约上限', () => {
   assert.equal(tool.sectionTitle.length, agentLimits.sectionTitle)
 })
 
-test('执行计划：标题与清单条数、单项标签收敛到契约上限', () => {
+test('执行计划：标题与清单条数、单项标签与章名分组收敛到契约上限', () => {
   const clamped = clampAgentPayload('plan', {
     title: 't'.repeat(500),
-    items: Array.from({ length: 60 }, () => ({ id: 'i', label: 'c'.repeat(400) })),
+    items: Array.from({ length: 60 }, () => ({ id: 'i', label: 'c'.repeat(400), group: 'g'.repeat(400) })),
   })
-  const plan = clamped as { title: string; items: { label: string }[] }
+  const plan = clamped as { title: string; items: { label: string; group: string | null }[] }
   assert.equal(plan.title.length, agentLimits.planTitle)
   assert.equal(plan.items.length, agentLimits.planItemCount)
   assert.equal(plan.items[0]!.label.length, agentLimits.planItemLabel)
+  assert.equal(plan.items[0]!.group?.length, agentLimits.planItemLabel)
+  // 分组键可省略（对话车道清单不填）可为 null；裁剪后的超长章名仍可读出。
+  const legacy = agentEventView.parse(
+    eventBase({ kind: 'plan', title: null, items: [{ id: 'i', label: 'c' }] }),
+  )
+  assert.ok(legacy.kind === 'plan')
+  assert.equal(legacy.items[0]?.group, undefined)
+  const clampedView = agentEventView.parse(eventBase({ kind: 'plan', ...clamped }))
+  assert.ok(clampedView.kind === 'plan')
+  assert.equal(clampedView.items[0]?.group?.length, agentLimits.planItemLabel)
+  assert.equal(
+    agentEventView.safeParse(
+      eventBase({ kind: 'plan', title: null, items: [{ id: 'i', label: 'c', group: 5 }] }),
+    ).success,
+    false,
+  )
 })
 
 test('plan_item 状态支持 pending 与 suspended（课程级总计划回退与挂起态）', () => {

@@ -50,7 +50,7 @@ export async function runProductionRun(job: PipelineJobRow): Promise<void> {
     `本轮制作开始：${pending.length} 节待产，每节一次 Agent 自主完成全部产物。`,
     'info',
   )
-  if (thread) await openCoursePlan(thread.id, sections)
+  if (thread) await openCoursePlan(thread.id, courseId, sections)
   const hub = new SectionLiveHub()
   hub.bind(thread?.id ?? null)
   hub.startHeartbeat()

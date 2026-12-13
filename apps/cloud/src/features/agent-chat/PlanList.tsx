@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import type { PlanItem } from './fold-events'
 
 /**
@@ -59,8 +59,12 @@ export function PlanList({
         </span>
       </div>
       <ul ref={listRef} className="atodo-list">
-        {items.map((item) => (
-          <li key={item.id} className={itemClass(item.state)} data-plan-state={item.state}>
+        {items.map((item, index) => (
+          <Fragment key={item.id}>
+            {item.group !== null && item.group !== items[index - 1]?.group ? (
+              <li className="atodo-g">{item.group}</li>
+            ) : null}
+            <li className={itemClass(item.state)} data-plan-state={item.state}>
             <span className="atodo-box" aria-hidden="true">
               {item.state === 'done' ? (
                 <svg viewBox="0 0 12 12">
@@ -91,7 +95,8 @@ export function PlanList({
             {item.state === 'active' ? <span className="atodo-run">进行中</span> : null}
             {item.state === 'skipped' ? <span className="atodo-run">已跳过</span> : null}
             {item.state === 'suspended' ? <span className="atodo-susp">挂起</span> : null}
-          </li>
+            </li>
+          </Fragment>
         ))}
       </ul>
     </div>

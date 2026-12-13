@@ -225,6 +225,8 @@ export const agentEventView = z.discriminatedUnion('kind', [
       z.object({
         id: z.string().min(1),
         label: z.string().min(1).max(agentLimits.planItemLabel),
+        /** 分组小标题：课程级总计划填所属章名（节标题是章内序号，脱离章读不懂）；对话车道清单不填。 */
+        group: z.string().max(agentLimits.planItemLabel).nullable().optional(),
       }),
     ).min(1).max(agentLimits.planItemCount),
   }),
@@ -388,7 +390,11 @@ export function clampAgentPayload(
         title: clipNullableText(payload.title, agentLimits.planTitle),
         items: items.slice(0, agentLimits.planItemCount).map((item) => {
           const entry = (item ?? {}) as Record<string, unknown>
-          return { ...entry, label: clipText(entry.label, agentLimits.planItemLabel) }
+          return {
+            ...entry,
+            label: clipText(entry.label, agentLimits.planItemLabel),
+            group: clipNullableText(entry.group, agentLimits.planItemLabel),
+          }
         }),
       }
     }

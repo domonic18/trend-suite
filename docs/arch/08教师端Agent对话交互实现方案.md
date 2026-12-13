@@ -26,7 +26,7 @@
 - **定向静默心跳**：在途轮 live 流静默 ≥2.5s（正文/思考/工具状态无变化）时，「正在处理」行升级为按当前工序的定向提示（如「正在撰写正文，完成后自动出现在右栏课件页签」）；有动静或短工序保持「正在处理」。
 - **失败安抚**：轮次失败收口时块尾一行灰字「本轮已写入的产物已保留——可让 Agent 重试或继续」——失败不销毁，节级事实由右栏工作区承载（节行状态 + 就地重试），对话流不插系统留痕行。
 - **执行计划（双轨分流）**：
-  - **制作期（课程级总执行计划，`run_id = null`）**：由生产引擎在制作开始处确定性写入一张全课程总 TODO 卡片（每节一条，`itemId = section-<sectionId>`），不随单节折叠，随节轮起止实时翻态（待产 / 进行中 / 已完成 / 挂起），新一轮制作（重试/续跑）整单原位替换、保留已完成节；节级 Agent 不再各自生成待办清单。
+  - **制作期（课程级总执行计划，`run_id = null`）**：由生产引擎在制作开始处确定性写入一张全课程总 TODO 卡片（每节一条，`itemId = section-<sectionId>`，按目录顺序排列并以章名分组——节标题是章内序号，脱离章读不懂），不随单节折叠，随节轮起止实时翻态（待产 / 进行中 / 已完成 / 挂起），新一轮制作（重试/续跑）整单原位替换、保留已完成节；节级 Agent 不再各自生成待办清单。
   - **方案期（对话车道 `todo_write`，`run_id != null`）**：chat 车道保留 `todo_write`——模型可按需自拟轮次待办清单，置于该轮活动行之前，轮完成后常驻可展开回看。
 - **收口后活动行常驻**：轮次结束，计划与活动行**不折成胶囊**——原位保留为可折叠行（同在途形态），块内最后一条叙述是终稿，其余中间叙述折成「过程叙述 N 条」一行（展开逐条回看）；已收口且零内容的轮次块整块不渲染。
 - **所有确认统一 AskUserQuestion 形态**（header「制作 Agent 提问」+ 问题大标题 + 编号选项带说明 + 输入框直答）——素材缺口、停止接续、存量课批准同一形态；**确认卡只在需要教师裁决时出现——不逐节问「审阅通过」，节做完直接进下一节**；选项可带「推荐」徽章（至多一项：服务端自建卡由发卡处标，模型卡经 ask_question 的 recommended 参数、写路径裁剪归一）；作答后原位折叠为「问 + 答」回执（问题降灰一行 + 所选答案高亮胶囊），可展开回看。没有审阅卡 / 提问卡等不同卡片。
@@ -72,7 +72,7 @@ CREATE UNIQUE INDEX agent_events_answer_once ON agent_events(thread_id, payload-
 | `assistant_message` | `{text, sectionTitle?}` | 模型迭代收口（终稿叙述） |
 | `run_started` | `{kind:'chat'\|'production', sectionId?, sectionTitle?}` | 引擎（轮次开头，必写） |
 | `run_ended` | `{outcome:'completed'\|'stopped'\|'failed'\|'suspended'\|'interrupted', summary?, error?}` | 引擎 finally（**必写**；崩溃由重认领路径补写 `interrupted`） |
-| `plan` | `{title?, items:[{id,label}]}` | `run_id = null`：生产引擎在制作开始处写入课程级总执行计划（每节一条，新一轮原位替换）；`run_id != null`：方案期对话车道 `todo_write` 自拟清单（整单替换同 run 前单） |
+| `plan` | `{title?, items:[{id,label,group?}]}` | `run_id = null`：生产引擎在制作开始处写入课程级总执行计划（每节一条，`group` = 所属章名、按目录顺序分组排列，新一轮原位替换）；`run_id != null`：方案期对话车道 `todo_write` 自拟清单（整单替换同 run 前单，不填 `group`） |
 | `plan_item` | `{itemId, state:'pending'\|'active'\|'done'\|'skipped'\|'suspended'}` | `run_id = null`：生产引擎在节轮起止 / 挂起 / 停止 / 崩溃重认领时按 `section-<sectionId>` 确定性翻态；`run_id != null`：对话车道 `todo_write` 状态变化写入 |
 | `thinking` | `{text, durationMs}` | 模型思考块收口（思考分片走 live 行运输） |
 | `tool_call` | `{callId, name, label, op:'read'\|'write'\|'search'\|'action', args?, result?, ok, durationMs, sectionTitle?}` | 工具起止收口；`label` 人话工序名，`args/result` 为教师视角摘录（截断），原始 JSON 不落 |

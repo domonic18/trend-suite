@@ -279,6 +279,29 @@ test('runId=null 课程级总计划：独立成 plan-board，支持并行多 act
   )
 })
 
+test('课程级总计划条目带章名分组：折叠透传，存量缺键归一为 null', () => {
+  const items = foldEvents([
+    ev('plan', {
+      title: null,
+      items: [
+        { id: 'section-n2', label: '1. 趋势的定义', group: '第一章 认识趋势' },
+        { id: 'section-n3', label: '2. 趋势的级别', group: '第一章 认识趋势' },
+        { id: 'section-demo', label: '演示节' },
+      ],
+    }),
+  ])
+  const board = items[0] as { kind: 'plan-board'; plan: PlanView }
+  assert.equal(board.kind, 'plan-board')
+  assert.deepEqual(
+    board.plan.items.map((item) => [item.label, item.group]),
+    [
+      ['1. 趋势的定义', '第一章 认识趋势'],
+      ['2. 趋势的级别', '第一章 认识趋势'],
+      ['演示节', null],
+    ],
+  )
+})
+
 test('新一轮制作写入新 plan(runId=null) 时原位替换总计划卡，不增第二张卡', () => {
   const firstPlan = ev('plan', {
     title: null,

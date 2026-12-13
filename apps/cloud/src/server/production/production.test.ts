@@ -635,12 +635,19 @@ test('过程入对话流（v9 主流形态）：课程级总执行计划（run_i
   assert.equal(allPlans.length, 1, '全线程恰一条课程级总计划')
   assert.equal(allPlans[0]?.run_id, null, '总计划不绑定单节 run_id')
   assert.ok(Number(allPlans[0]?.seq) > Number(started?.seq), '总计划紧随制作开始落流')
-  const coursePlan = allPlans[0]?.payload as { title: string | null; items: { id: string; label: string }[] }
+  const coursePlan = allPlans[0]?.payload as {
+    title: string | null
+    items: { id: string; label: string; group: string | null }[]
+  }
   assert.equal(coursePlan.title, null)
   assert.deepEqual(
     coursePlan.items,
-    sections.map((section) => ({ id: planItemIdOf(section.section_id), label: section.title })),
-    '总计划条目按目录顺序覆盖全量节',
+    sections.map((section) => ({
+      id: planItemIdOf(section.section_id),
+      label: section.title,
+      group: '第一章 什么是趋势',
+    })),
+    '总计划条目按目录顺序覆盖全量节，并以所属章名分组（节标题是章内序号，脱离章读不懂）',
   )
 
   const allPlanItems = rows.filter((row) => row.kind === AGENT_EVENT_KIND.planItem)
