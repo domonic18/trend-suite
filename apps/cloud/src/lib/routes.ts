@@ -10,6 +10,7 @@ export const routes = {
   ops: '/ops',
   opsPrompts: '/ops/prompts',
   opsTools: '/ops/tools',
+  opsMcp: '/ops/mcp',
   opsUsage: '/ops/usage',
   opsRuns: '/ops/runs',
   opsRunDetail: (runId: string) => `/ops/runs/${encodeURIComponent(runId)}`,

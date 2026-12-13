@@ -34,6 +34,7 @@ const candidates: Array<[string, string]> = [
   ['ops', routes.ops],
   ['opsPrompts', routes.opsPrompts],
   ['opsTools', routes.opsTools],
+  ['opsMcp', routes.opsMcp],
   ['opsUsage', routes.opsUsage],
   ['opsRuns', routes.opsRuns],
   ['opsRunDetail', routes.opsRunDetail('run_x')],
