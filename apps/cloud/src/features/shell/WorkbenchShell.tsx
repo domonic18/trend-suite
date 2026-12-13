@@ -44,6 +44,16 @@ const ICON_OPS = (
     strokeWidth="1.6"
   />
 )
+const ICON_RUNS = (
+  <path
+    d="M3 12h4l2.5-6 5 12 2.5-6H21"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.7"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+)
 
 export function WorkbenchShell(props: { children: ReactNode }) {
   const pathname = usePathname()
@@ -101,6 +111,20 @@ export function WorkbenchShell(props: { children: ReactNode }) {
         ) : null
       }
       crumb={<Crumb items={crumbItems} />}
+      topExtra={
+        courseId && user && isOpsRole(user) ? (
+          <Link
+            className="ops-top-link"
+            href={`${routes.opsRuns}?courseId=${encodeURIComponent(courseId)}`}
+            title="查看本课程的 Agent 运行诊断记录"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {ICON_RUNS}
+            </svg>
+            运行诊断
+          </Link>
+        ) : null
+      }
     >
       {props.children}
     </ConsoleShell>

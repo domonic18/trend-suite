@@ -43,6 +43,17 @@ const ICON_USAGE = (
   </>
 )
 
+const ICON_RUNS = (
+  <path
+    d="M3 12h4l2.5-6 5 12 2.5-6H21"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.7"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  />
+)
+
 const ICON_WORKBENCH = (
   <path
     d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5zM20 17H6.5A2.5 2.5 0 0 0 4 19.5"
@@ -52,10 +63,13 @@ const ICON_WORKBENCH = (
   />
 )
 
-function currentSection(pathname: string): { key: string; label: string } {
+function currentSection(pathname: string): { key: string; label: string; isRunDetail?: boolean } {
   if (pathname.startsWith(routes.opsPrompts)) return { key: 'prompts', label: '提示词' }
   if (pathname.startsWith(routes.opsTools)) return { key: 'tools', label: '工具接口' }
   if (pathname.startsWith(routes.opsUsage)) return { key: 'usage', label: '运行统计' }
+  if (pathname === routes.opsRuns || pathname.startsWith(`${routes.opsRuns}/`)) {
+    return { key: 'runs', label: '运行记录', isRunDetail: pathname !== routes.opsRuns }
+  }
   return { key: 'ops', label: '运营配置' }
 }
 
@@ -67,11 +81,18 @@ export function OpsShell(props: { children: ReactNode }) {
   const crumbItems =
     active.key === 'ops'
       ? [{ label: '生产工作台', href: routes.workbench.index }, { label: '运营配置' }]
-      : [
-          { label: '生产工作台', href: routes.workbench.index },
-          { label: '运营控制台', href: routes.ops },
-          { label: active.label },
-        ]
+      : active.isRunDetail
+        ? [
+            { label: '生产工作台', href: routes.workbench.index },
+            { label: '运营控制台', href: routes.ops },
+            { label: '运行记录', href: routes.opsRuns },
+            { label: '运行详情' },
+          ]
+        : [
+            { label: '生产工作台', href: routes.workbench.index },
+            { label: '运营控制台', href: routes.ops },
+            { label: active.label },
+          ]
 
   return (
     <ConsoleShell
@@ -107,6 +128,13 @@ export function OpsShell(props: { children: ReactNode }) {
                 href: routes.opsUsage,
                 icon: ICON_USAGE,
                 active: active.key === 'usage',
+              },
+              {
+                key: 'runs',
+                label: '运行记录',
+                href: routes.opsRuns,
+                icon: ICON_RUNS,
+                active: active.key === 'runs',
               },
             ]}
           />

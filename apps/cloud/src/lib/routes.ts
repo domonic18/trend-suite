@@ -11,6 +11,8 @@ export const routes = {
   opsPrompts: '/ops/prompts',
   opsTools: '/ops/tools',
   opsUsage: '/ops/usage',
+  opsRuns: '/ops/runs',
+  opsRunDetail: (runId: string) => `/ops/runs/${encodeURIComponent(runId)}`,
   workbench: {
     index: '/workbench',
     /** 课程列表页内嵌创建面板（#create 锚点）。 */

@@ -577,6 +577,35 @@ dialog::backdrop {
   margin-left: auto;
 }
 
+.ops-top-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--p-line);
+  background: var(--p-soft);
+  color: var(--p-mut);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.ops-top-link svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.ops-top-link:hover {
+  color: var(--p-pri);
+  border-color: var(--p-pri);
+  background: var(--p-pri-soft);
+}
+
 .ops-ava {
   width: 30px;
   height: 30px;
