@@ -11,7 +11,7 @@ export type FigureRow = {
   id: string
   course_id: string
   section_id: string
-  kind: 'keyframe' | 'diagram' | 'generated'
+  kind: 'keyframe' | 'diagram' | 'generated' | 'svg'
   caption: string
   unit_id: string | null
   asset_id: string | null

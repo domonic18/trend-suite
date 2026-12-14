@@ -10,9 +10,9 @@ import { persistFigures, type FigureSpec } from './figures-service'
 import * as repo from './repo'
 
 /**
- * 图示三路落库（arch/05 §8 / 验收③）：配额越界被明确拒绝（阻塞性 issue），
- * keyframe 证据接地（unitId/sec/帧），diagram 模板白名单，generated 一切失败
- * 剔除 + note 不挂步，覆盖更新保 id（正文引用不失效）。
+ * 图示四路落库（arch/05 §8 / 验收③）：配额越界被明确拒绝（阻塞性 issue），
+ * keyframe 证据接地（unitId/sec/帧），diagram 模板白名单，svg 自由矢量图过
+ * 清洗器，generated 一切失败剔除 + note 不挂步，覆盖更新保 id（正文引用不失效）。
  */
 
 const url = testDatabaseUrl()
@@ -273,4 +273,94 @@ test('keyframe 毫秒口径 atMs、secHint 误填毫秒容错、5-6 项 stat-inl
   })
   assert.deepEqual(supplemented.issues, [])
   assert.equal((await repo.listFigures(courseId, '1-3')).length, 2)
+})
+
+const FREE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320">' +
+  '<path d="M40 260 L240 180 L440 120 L680 60" fill="none" stroke="var(--k-up)" stroke-width="3"/>' +
+  '<text x="40" y="290" font-size="16">趋势线</text>' +
+  '</svg>'
+
+test('svg 自由矢量图：清洗通过才落库，剥离项记 note，缺 fill 的文字补主题墨色', { skip }, async () => {
+  const { courseId, unitId: UNIT_ID } = await seedCourse('自由矢量图课')
+  const result = await persistFigures({
+    courseId,
+    sectionId: '1-1',
+    specs: [{ kind: 'svg', caption: '上升趋势线结构', svg: FREE_SVG, unitId: UNIT_ID }],
+  })
+  assert.deepEqual(result.issues, [])
+  assert.equal(result.persisted, 1)
+  const row = (await repo.listFigures(courseId, '1-1'))[0]
+  assert.equal(row?.kind, 'svg')
+  assert.equal(row?.unit_id, UNIT_ID, '临摹讲师原片时保留证据锚')
+  assert.equal(row?.path, null, '矢量图不落文件')
+  assert.ok(row?.svg?.includes('fill="var(--p-ink)"'), '文字缺 fill 时由清洗器补主题墨色')
+  assert.ok(row?.svg?.includes('font-family='), '根元素补默认字体族')
+  assert.equal(row?.svg?.includes('stroke="var(--k-up)"'), true, '主题变量原样保留')
+
+  const stripped = await persistFigures({
+    courseId,
+    sectionId: '1-2',
+    specs: [
+      {
+        kind: 'svg',
+        caption: '带脚本的图',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320"><script>alert(1)</script><text x="10" y="20">甲</text></svg>',
+      },
+    ],
+  })
+  assert.deepEqual(stripped.issues, [])
+  assert.ok(stripped.notes.some((note) => note.includes('script')), '剥离项必须可见')
+  const cleaned = (await repo.listFigures(courseId, '1-2'))[0]
+  assert.equal(cleaned?.svg?.includes('script'), false)
+  assert.equal(cleaned?.svg?.includes('alert'), false)
+})
+
+test('svg 清洗不过 / 证据锚编造都是阻塞性 issue，模型可据回灌改对', { skip }, async () => {
+  const { courseId } = await seedCourse('自由矢量图拒课')
+
+  const hardcoded = await persistFigures({
+    courseId,
+    sectionId: '1-1',
+    specs: [
+      {
+        kind: 'svg',
+        caption: '硬编码颜色',
+        svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320"><rect x="0" y="0" width="10" height="10" fill="#ff0000"/></svg>',
+      },
+    ],
+  })
+  assert.deepEqual(codeOf(hardcoded.issues), ['svg_not_safe'])
+  assert.ok(hardcoded.issues[0]?.message.includes('var(--p-ink)'), '拒因带可用主题变量清单')
+  assert.equal((await repo.listFigures(courseId, '1-1')).length, 0)
+
+  const noViewBox = await persistFigures({
+    courseId,
+    sectionId: '1-2',
+    specs: [{ kind: 'svg', caption: '缺 viewBox', svg: '<svg xmlns="http://www.w3.org/2000/svg"><text x="1" y="2">甲</text></svg>' }],
+  })
+  assert.deepEqual(codeOf(noViewBox.issues), ['svg_not_safe'])
+
+  const fakeUnit = await persistFigures({
+    courseId,
+    sectionId: '1-3',
+    specs: [{ kind: 'svg', caption: '编造证据', svg: FREE_SVG, unitId: `su_${'c'.repeat(16)}` }],
+  })
+  assert.deepEqual(codeOf(fakeUnit.issues), ['unit_ref_unknown'])
+  assert.equal((await repo.listFigures(courseId, '1-3')).length, 0)
+})
+
+test('svg 配额：4 张放行、5 张拒（阻塞性，一张都不落）', { skip }, async () => {
+  const { courseId } = await seedCourse('自由矢量图配额课')
+  const specs = (n: number): FigureSpec[] =>
+    Array.from({ length: n }, (_, i) => ({ kind: 'svg', caption: `矢量图${i}`, svg: FREE_SVG }))
+
+  const ok4 = await persistFigures({ courseId, sectionId: '1-1', specs: specs(4) })
+  assert.deepEqual(ok4.issues, [])
+  assert.equal(ok4.persisted, 4)
+
+  const result = await persistFigures({ courseId, sectionId: '1-2', specs: specs(5) })
+  assert.ok(codeOf(result.issues).includes('svg_quota_exceeded'))
+  assert.equal(result.persisted, 0)
+  assert.equal((await repo.listFigures(courseId, '1-2')).length, 0)
 })

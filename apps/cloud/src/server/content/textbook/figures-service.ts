@@ -16,16 +16,19 @@ import { getMediaStore } from '@/server/pipeline/store'
 import { extractFrameAt } from '@/server/pipeline/processing/frames'
 import * as procRepo from '@/server/pipeline/processing/repo'
 import { renderDiagram } from './diagram-renderer'
+import { sanitizeSvg } from './svg-sanitizer'
 import { diagramParamsByTemplate } from '@trend-suite/contracts'
 import * as repo from './repo'
 
 /**
- * 图示三路落库编排（arch/05 §8 / arch/06 §3）：keyframe 按 source unit 时间戳
- * 选帧（无帧 ffmpeg 补抽）、diagram 确定性渲 SVG、generated 文生图（仅装饰）。
+ * 图示四路落库编排（arch/05 §8 / arch/06 §3）：keyframe 按 source unit 时间戳
+ * 选帧（无帧 ffmpeg 补抽）、diagram 确定性渲 SVG、svg 模型自绘矢量图经清洗器
+ * 放行、generated 文生图（仅装饰）。
  *
  * 失败语义：
- * - 配额越界（keyframe/diagram）→ 阻塞性 issue，引擎回灌重写（验收③）；
- * - unitId 不存在 / sec 落窗外 / diagram 模板或参数不合法 → 阻塞性 issue 回灌；
+ * - 配额越界（keyframe/diagram/svg）→ 阻塞性 issue，引擎回灌重写（验收③）；
+ * - unitId 不存在 / sec 落窗外 / diagram 模板或参数不合法 / svg 过不了清洗器
+ *   → 阻塞性 issue 回灌；
  * - generated 一切失败（含未绑模型）→ 剔除 + note，不挂步——装饰图禁止承载
  *   教学信息，缺它不损 grounded。
  */
@@ -33,6 +36,7 @@ import * as repo from './repo'
 export type FigureSpec =
   | { kind: 'keyframe'; caption: string; unitId: string; atMs?: number; secHint?: number }
   | { kind: 'diagram'; caption: string; unitId?: string; template: string; params: Record<string, unknown> }
+  | { kind: 'svg'; caption: string; unitId?: string; svg: string }
   | { kind: 'generated'; caption: string; prompt: string }
 
 export type PersistFiguresResult = {
@@ -59,6 +63,7 @@ export async function persistFigures(input: {
   const counts = new Map<FigureKind, number>([
     ['keyframe', existing.filter((f) => f.kind === 'keyframe').length],
     ['diagram', existing.filter((f) => f.kind === 'diagram').length],
+    ['svg', existing.filter((f) => f.kind === 'svg').length],
     ['generated', existing.filter((f) => f.kind === 'generated').length],
   ])
   for (const spec of input.specs) {
@@ -79,6 +84,14 @@ export async function persistFigures(input: {
       code: 'diagram_quota_exceeded',
       line: null,
       message: `diagram 图示超出每节配额（≤${diagramQuota}，本节将达 ${counts.get('diagram')} 张）`,
+    })
+  }
+  const svgQuota = figureQuotas.svg
+  if ((counts.get('svg') ?? 0) > svgQuota) {
+    issues.push({
+      code: 'svg_quota_exceeded',
+      line: null,
+      message: `svg 自由矢量图超出每节配额（≤${svgQuota}，本节将达 ${counts.get('svg')} 张）`,
     })
   }
 
@@ -189,6 +202,46 @@ export async function persistFigures(input: {
         path: null,
         frameId: null,
         svg,
+      })
+      persisted += 1
+      continue
+    }
+
+    if (spec.kind === 'svg') {
+      const sanitized = sanitizeSvg(spec.svg)
+      if (!sanitized.ok) {
+        issues.push({
+          code: 'svg_not_safe',
+          line: null,
+          message: `svg「${spec.caption}」未通过清洗器：${sanitized.reason}`,
+        })
+        continue
+      }
+      if (spec.unitId && !unitById.has(spec.unitId)) {
+        issues.push({
+          code: 'unit_ref_unknown',
+          line: null,
+          message: `svg「${spec.caption}」的 unitId=${spec.unitId} 在本课程素材单元中不存在`,
+        })
+        continue
+      }
+      for (const note of sanitized.notes) notes.push(`svg「${spec.caption}」${note}`)
+      await repo.upsertFigure({
+        id: figureId,
+        courseId: input.courseId,
+        sectionId: input.sectionId,
+        kind: 'svg',
+        caption: spec.caption,
+        unitId: spec.unitId ?? null,
+        assetId: null,
+        sec: null,
+        template: null,
+        params: null,
+        prompt: null,
+        imageModelId: null,
+        path: null,
+        frameId: null,
+        svg: sanitized.svg,
       })
       persisted += 1
       continue
