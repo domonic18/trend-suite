@@ -31,8 +31,35 @@ const SCRIPT_ORDER = [
   'write_replay_widget',
   'write_section_draft',
   'write_widgets',
+  'write_interactive_artifact',
   'submit_review',
 ] as const
+
+/** mock 创意槽位产出：单文件 HTML，过静态安检与语法校验（零外联、零存储、只用主题变量）。 */
+const MOCK_ARTIFACT_HTML = [
+  '<style>',
+  '  .lab { padding: 16px; font-family: var(--p-font-sans); color: var(--p-ink); background: var(--c-bg-soft); border-radius: var(--r-panel); }',
+  '  .lab input { vertical-align: middle; }',
+  '  .lab output { display: block; margin-top: 12px; min-height: 1.5em; color: var(--p-pri-deep); }',
+  '</style>',
+  '<div class="lab">',
+  '  <p>拖动观察：仓位越重，同样的回撤对账户伤害越大。</p>',
+  '  <label>仓位 <input id="pos" type="range" min="10" max="100" step="10" value="50"></label>',
+  '  <output id="out"></output>',
+  '</div>',
+  '<script>',
+  '  (function () {',
+  "    var pos = document.getElementById('pos');",
+  "    var out = document.getElementById('out');",
+  '    function render() {',
+  '      var ratio = Number(pos.value) / 100;',
+  "      out.textContent = '仓位 ' + pos.value + '%：回撤 10% 时账户缩水 ' + Math.round(ratio * 10) + '%——轻仓是活下来的前提。';",
+  '    }',
+  "    pos.addEventListener('input', render);",
+  '    render();',
+  '  })();',
+  '</script>',
+].join('\n')
 
 export type MockLlm = {
   url: string
@@ -47,6 +74,8 @@ export type MockLlm = {
   overrides: { courseId: string; tool: string; product: unknown }[]
   /** 每次调用的人为延迟毫秒数（拉开停止/崩溃窗口）。 */
   delayMs: number
+  /** 创意槽位（write_interactive_artifact 触发的 runLlmText）的产出队列：按调用次序弹出，耗尽回落到默认好 HTML。 */
+  artifactReplies: string[]
   close(): Promise<void>
 }
 
@@ -148,6 +177,21 @@ const MOCK_OTHER_WIDGETS = {
   ],
 }
 
+/** mock 互动实验脚本：案例股与行情 fixture 同源（600519 周线，行情在手）。 */
+const MOCK_ARTIFACT_BRIEFS = {
+  artifacts: [
+    {
+      key: 'position-lab',
+      title: '仓位与回撤实验',
+      citations: [MOCK_UNIT_TOKEN],
+      goal: '体会仓位轻重对账户回撤的影响，建立轻仓意识。',
+      design: '一个仓位滑块（10%~100%），拖动后即时显示回撤 10% 时账户缩水比例，并给一句结论。',
+      stockCodes: ['600519'],
+      sizeHint: 'compact',
+    },
+  ],
+}
+
 /** 好产物（按脚本顺序）：全部过 schema 与服务端复检。 */
 const GOOD_PRODUCTS: Record<string, unknown> = {
   write_case_stocks: { stocks: FIXTURE_STOCKS },
@@ -172,6 +216,7 @@ const GOOD_PRODUCTS: Record<string, unknown> = {
   write_replay_widget: { widgets: [MOCK_REPLAY_WIDGET] },
   write_section_draft: { markdown: MOCK_DRAFT_MARKDOWN },
   write_widgets: MOCK_OTHER_WIDGETS,
+  write_interactive_artifact: MOCK_ARTIFACT_BRIEFS,
   submit_review: { verdict: 'pass', notes: '占位评审通过' },
 }
 
@@ -274,7 +319,8 @@ export async function startMockLlm(): Promise<MockLlm> {
     rejectFor: { sectionId: string; tool: string; times: number; product?: unknown } | null
     overrides: { courseId: string; tool: string; product: unknown }[]
     delayMs: number
-  } = { failSection: null, needsWorkFor: null, rejectFor: null, overrides: [], delayMs: 0 }
+    artifactReplies: string[]
+  } = { failSection: null, needsWorkFor: null, rejectFor: null, overrides: [], delayMs: 0, artifactReplies: [] }
   const calls: { path: string; body: Record<string, unknown> }[] = []
 
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -389,6 +435,17 @@ export async function startMockLlm(): Promise<MockLlm> {
     }
     const streaming = body.stream === true
 
+    // 创意槽位调用（非流式 runLlmText，系统提示词是互动实验实现工程师）：回纯文本 HTML。
+    // 产出队列按调用次序弹出（坏→好的自纠注入），耗尽回落到默认好 HTML。
+    if (!streaming && transcript.includes('互动教学课件的实现工程师')) {
+      const html = state.artifactReplies.length > 0 ? state.artifactReplies.shift() : MOCK_ARTIFACT_HTML
+      reply({
+        choices: [{ message: { content: html } }],
+        usage: { prompt_tokens: 300, completion_tokens: 200 },
+      })
+      return
+    }
+
     if (state.failSection && state.failSection === sectionId) {
       res.writeHead(500, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ error: { message: 'injected failure' } }))
@@ -444,6 +501,12 @@ export async function startMockLlm(): Promise<MockLlm> {
         : override
           ? JSON.parse(JSON.stringify(override.product).replaceAll(MOCK_UNIT_TOKEN, mockUnitIdFor(courseId)))
           : productFor(next, courseId, bad)
+
+    // 自纠仿真：互动实验脚本被拒（案例股不在清单 / 没行情）后，真模型会按反馈改脚本——
+    // mock 从第二次起去掉 stockCodes（纯参数实验），不再拿同一份脚本硬重试撞步数上限。
+    if (next === 'write_interactive_artifact' && badCalls >= 1 && product && typeof product === 'object' && 'artifacts' in product) {
+      for (const artifact of (product as { artifacts: Record<string, unknown>[] }).artifacts) delete artifact.stockCodes
+    }
 
     const toolCall = {
       id: `call_mock_${totalCalls + 1}`,
@@ -509,6 +572,12 @@ export async function startMockLlm(): Promise<MockLlm> {
     },
     set delayMs(value: number) {
       state.delayMs = value
+    },
+    get artifactReplies() {
+      return state.artifactReplies
+    },
+    set artifactReplies(value: string[]) {
+      state.artifactReplies = value
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

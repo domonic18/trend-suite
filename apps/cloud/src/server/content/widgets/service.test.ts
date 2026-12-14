@@ -1,12 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
+import { normalizeArtifactKey } from '@trend-suite/contracts'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
-import { persistWidgets } from './service'
+import { checkArtifactRefs, listArtifactKeys, persistArtifacts, persistWidgets } from './service'
+import type { WidgetAssertionDeps } from './assertions'
 import * as repo from './repo'
 
 /**
@@ -14,6 +16,7 @@ import * as repo from './repo'
  * - **按份独立证明与落库**：合法份先落库保留，失败份返回精确定位；全败不触库；
  * - **重跑不增殖 + 增量补交**：默认整批替换，merge='append' 保留既有并追加；
  * - **回放按覆盖键**：(节, code) 覆盖写，widgetId 不变、version+1；
+ * - **互动实验（L3）**：按 (节, key) 覆盖、每节 ≤2、整批替换不触及、断言层兜底安检；
  * - **步与类型绑定**：回放步只收 bar-replay-decision，其余步只收别的类型；
  * - **只存程序证明**：widget_validations 无任何学员作答列。
  */
@@ -337,4 +340,198 @@ test('省略 assertions + 混批部分落库 + merge=append 增量补交 + 全�
   assert.deepEqual(appended.issues, [])
   assert.equal(appended.persisted, 1)
   assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 2)
+})
+
+/** 过安检与语法的最小互动实验 HTML。 */
+const ARTIFACT_HTML =
+  '<style>.lab{color:var(--p-ink)}</style>' +
+  '<div class="lab"><input id="pos" type="range" min="10" max="100"><output id="out"></output></div>' +
+  '<script>(function(){var pos=document.getElementById("pos");var out=document.getElementById("out");' +
+  'function render(){out.textContent=pos.value+"%"}pos.addEventListener("input",render);render()})();</script>'
+
+function artifactDraft(unitId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { key: 'position-lab', title: '仓位与回撤实验', html: ARTIFACT_HTML, citations: [unitId], ...overrides }
+}
+
+test('互动实验落库：三条断言证明、code=归一化 key、同 key 覆盖 version+1', { skip }, async () => {
+  await resetTestDatabase()
+  const { courseId, unitId } = await seedCourse('互动实验课')
+
+  const first = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft(unitId, { key: 'Position_Lab', stockCodes: [CODE] })] as never,
+  })
+  assert.deepEqual(first.issues, [])
+  assert.equal(first.persisted, 1)
+
+  const row = (await repo.listWidgets(courseId, SECTION_ID))[0]!
+  assert.equal(row.type, 'interactive-artifact')
+  assert.equal(row.code, 'position-lab', 'key 归一化（小写、_→-）后存 code 列')
+  assert.equal(row.version, 1)
+  assert.deepEqual((row.spec as { stockCodes?: string[] }).stockCodes, [CODE])
+  assert.deepEqual(
+    new Set((await repo.listValidations([row.id])).map((proof) => proof.assertion)),
+    new Set(['artifactWithinSize', 'artifactNoExternalRefs', 'artifactScriptSyntax']),
+  )
+  assert.ok((await repo.listValidations([row.id])).every((proof) => proof.status === 'pass'))
+  assert.deepEqual([...(await listArtifactKeys(courseId, SECTION_ID))], ['position-lab'])
+
+  const second = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft(unitId, { key: 'position-lab', title: '改版实验' })] as never,
+  })
+  assert.deepEqual(second.issues, [])
+  const covered = (await repo.listWidgets(courseId, SECTION_ID))[0]!
+  assert.equal(covered.id, row.id, '同 key 覆盖不改 widgetId')
+  assert.equal(covered.version, 2)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 1)
+  assert.equal((await repo.listValidations([row.id])).length, 3, '证明整体替换不增殖')
+})
+
+test('互动实验配额：每节 ≤2 份，第三个新 key 拒绝并提示复用旧 key', { skip }, async () => {
+  await resetTestDatabase()
+  const { courseId, unitId } = await seedCourse('实验配额课')
+
+  const two = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft(unitId, { key: 'lab-a' }), artifactDraft(unitId, { key: 'lab-b' })] as never,
+  })
+  assert.deepEqual(two.issues, [])
+  assert.equal(two.persisted, 2)
+
+  const third = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft(unitId, { key: 'lab-c' })] as never,
+  })
+  assert.equal(third.persisted, 0)
+  assert.equal(third.issues[0]?.code, 'artifact_quota_exceeded')
+  assert.match(third.issues[0]?.message ?? '', /lab-a、lab-b/)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 2)
+
+  // 覆盖已有 key 不占新配额。
+  const overwrite = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft(unitId, { key: 'lab-a', title: '覆盖写' })] as never,
+  })
+  assert.deepEqual(overwrite.issues, [])
+  assert.equal(overwrite.persisted, 1)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 2)
+})
+
+test('互动实验引用关：stockCodes 须是本节有行情的案例股、citations 须真实', { skip }, async () => {
+  await resetTestDatabase()
+  const { courseId, unitId } = await seedCourse('实验引用课')
+
+  const unknownStock = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft(unitId, { stockCodes: ['000001'] })] as never,
+  })
+  assert.equal(unknownStock.persisted, 0)
+  assert.equal(unknownStock.issues[0]?.code, 'artifact_stock_unknown')
+
+  const unknownCitation = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [artifactDraft('su_ffffffffffffffff')] as never,
+  })
+  assert.equal(unknownCitation.persisted, 0)
+  assert.equal(unknownCitation.issues[0]?.code, 'citation_unknown')
+  assert.deepEqual(await repo.listWidgets(courseId, SECTION_ID), [])
+})
+
+test('断言层兜底：绕过工具层预检的坏 HTML 在落库前被 artifactNoExternalRefs 拒', { skip }, async () => {
+  await resetTestDatabase()
+  const { courseId, unitId } = await seedCourse('实验安检课')
+
+  const result = await persistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [
+      artifactDraft(unitId, {
+        html: `${ARTIFACT_HTML}<script>fetch("https://example.invalid")</script>`,
+      }),
+    ] as never,
+  })
+  assert.equal(result.persisted, 0)
+  assert.equal(result.issues[0]?.assertion, 'artifactNoExternalRefs')
+  assert.match(result.issues[0]?.message ?? '', /第 1 份实验/)
+  assert.deepEqual(await repo.listWidgets(courseId, SECTION_ID), [])
+})
+
+test('write_widgets 整批替换不触及互动实验；batch 清单拒收 artifact 入参', { skip }, async () => {
+  await resetTestDatabase()
+  const { courseId, unitId } = await seedCourse('实验共存课')
+
+  await persistArtifacts({ courseId, sectionId: SECTION_ID, drafts: [artifactDraft(unitId)] as never })
+  await persistWidgets({ courseId, sectionId: SECTION_ID, drafts: [mcqDraft(unitId)], mode: 'batch' })
+
+  const replaced = await persistWidgets({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [mcqDraft(unitId, { question: '换一道题' })],
+    mode: 'batch',
+  })
+  assert.equal(replaced.persisted, 1)
+  const rows = await repo.listWidgets(courseId, SECTION_ID)
+  assert.deepEqual(
+    rows.map((row) => row.type).sort(),
+    ['interactive-artifact', 'mcq-quiz'],
+    '整批替换只换声明式课件，互动实验保留',
+  )
+
+  const smuggled = await persistWidgets({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [
+      {
+        type: 'interactive-artifact',
+        citations: [unitId],
+        assertions: {},
+        key: 'smuggled',
+        title: '混进批量工具',
+        html: ARTIFACT_HTML,
+      },
+    ],
+    mode: 'batch',
+  })
+  assert.equal(smuggled.persisted, 0)
+  assert.match(smuggled.issues[0]?.message ?? '', /write_interactive_artifact/)
+})
+
+test('checkArtifactRefs：覆盖已有 key 不占新配额、本批新 key 按序占用、归一化后比对', () => {
+  const deps = {
+    units: new Map([['su_a', { assetId: 'm', startMs: 0, endMs: 1 }]]),
+    barsByCode: new Map([['600519', [{ d: '2023-01-06', o: 1, h: 1, l: 1, c: 1, v: 1 }]]]),
+  } as unknown as WidgetAssertionDeps
+  const base = { label: '第 1 份实验', key: 'lab', citations: ['su_a'] }
+
+  const fresh = checkArtifactRefs({
+    deps,
+    existingKeys: new Set(),
+    items: [base, { ...base, label: '第 2 份实验', key: 'Lab_2' }, { ...base, label: '第 3 份实验', key: 'lab-3' }],
+  })
+  assert.deepEqual(fresh.failed, [2])
+  assert.equal(fresh.issues[0]?.code, 'artifact_quota_exceeded')
+
+  const overwrite = checkArtifactRefs({
+    deps,
+    existingKeys: new Set(['lab', 'lab-2']),
+    items: [{ ...base, key: 'LAB' }, { ...base, label: '第 2 份实验', key: 'lab-2', stockCodes: ['600519'] }],
+  })
+  assert.deepEqual(overwrite, { issues: [], failed: [] })
+
+  const badStock = checkArtifactRefs({
+    deps,
+    existingKeys: new Set(),
+    items: [{ ...base, stockCodes: ['000001'] }],
+  })
+  assert.equal(badStock.issues[0]?.code, 'artifact_stock_unknown')
+  assert.deepEqual(badStock.failed, [0])
+  assert.equal(normalizeArtifactKey('Position_Lab'), 'position-lab')
 })

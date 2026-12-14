@@ -76,17 +76,18 @@ const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级
 
 async function seedApprovedCourse(
   name: string,
+  outlineText: string = OUTLINE_TEXT,
 ): Promise<{ teacherId: string; username: string; courseId: string; sectionIds: string[] }> {
   const username = `laoshi-${randomBytes(4).toString('hex')}`
   const teacher = await createAccount({ username, password: 'correct-horse', role: 'producer' })
   const course = await createCourse(teacher.id, name)
 
-  const outline = parseOutline(OUTLINE_TEXT)
+  const outline = parseOutline(outlineText)
   // 工作区大纲树的树源是 courses.outline / outline_text（真实链路里由提交目标与
   // 目录写入）；直插 plan 的验收助手也要写上这一步，树源才是完整的。
   await plansRepo.updateCoursePlanInput(course.id, {
     goal: '学会看盘',
-    outlineText: OUTLINE_TEXT,
+    outlineText,
     outline,
   })
   const { skeleton } = buildSkeleton(
@@ -280,6 +281,66 @@ test('验收② 工具拒绝自纠：坏产物 REJECTED 回对话，同对话修
     assert.equal(failedNotes.length + suspendedNotes.length, 0, '自纠成功不产生失败事件')
   } finally {
     mock.rejectFor = null
+  }
+})
+
+test('互动实验：创意产出两坏 → 工具 REJECTED 回对话自纠 → 落库；创意调用记自己的账不被迭代冒领', { skip }, async () => {
+  // 单节课程：创意产出队列是全局 FIFO，并行节会互相消费，单节才能钉死调用次序。
+  const { courseId, sectionIds } = await seedApprovedCourse('互动实验课', '第一章 什么是趋势\n1. 趋势的定义')
+  const sectionId = sectionIds[0] ?? ''
+  assert.equal(sectionIds.length, 1, '单节课程')
+  // 创意槽位前两次产出带 fetch( 的 HTML：工具内带反馈重试一次仍不过 → 工具 REJECTED（计熔断 1 次）；
+  // 节 Agent 同对话再调一次工具，产出队列已耗尽 → 默认好 HTML 落库。
+  const bad = `<style>.lab{color:var(--p-ink)}</style><div class="lab">实验</div><script>fetch("https://example.invalid")</script>`
+  mock.artifactReplies = [bad, bad]
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1, '拒绝在对话内消化，不烧外层重试')
+
+    const widgets = await query<{ code: string | null }>(
+      `SELECT code FROM widget_specs WHERE course_id = $1 AND section_id = $2 AND type = 'interactive-artifact'`,
+      [courseId, sectionId],
+    )
+    assert.deepEqual(
+      widgets.map((row) => row.code),
+      ['position-lab'],
+      '落库的是修正后的实验（key 存 code 列）',
+    )
+
+    const threadId = await openProductionThread(courseId)
+    const runStart = await query<{ run_id: string }>(
+      `SELECT run_id FROM agent_events
+        WHERE thread_id = $1 AND kind = $2 AND payload->>'sectionId' = $3`,
+      [threadId, AGENT_EVENT_KIND.runStarted, sectionId],
+    )
+    const calls = await query<EventRow>(
+      `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+        WHERE thread_id = $1 AND run_id = $2 AND kind = $3 AND payload->>'name' = 'write_interactive_artifact'
+        ORDER BY seq ASC`,
+      [threadId, runStart[0]!.run_id, AGENT_EVENT_KIND.toolCall],
+    )
+    assert.equal(calls.length, 2, '一次 REJECTED + 一次成功')
+    assert.equal(calls[0]?.payload.ok, false)
+    assert.match(String(calls[0]?.payload.resultSummary ?? ''), /fetch\(\)/, '教师看到的拒绝原因带安检命中项')
+    assert.equal(calls[1]?.payload.ok, true)
+
+    // 创意调用记自己的 task_key（content.courseware_creative），不挂到节迭代的任何事件上。
+    const creative = await query<{ id: string; status: string; summary: string }>(
+      `SELECT id, status, summary FROM ai_runs
+        WHERE ref_type = 'production_section' AND ref_id = $1 AND task_key = 'content.courseware_creative'`,
+      [section!.id],
+    )
+    assert.ok(creative.length >= 3, '两次坏 + 一次好，逐次调用都有账本')
+    assert.ok(creative.every((row) => row.status === 'succeeded'), '坏 HTML 也是成功调用（模型侧没错，是产出不过安检）')
+    assert.ok(creative.every((row) => row.summary.startsWith('artifact: ')), 'summary 带 artifact 阶段前缀')
+    const claimed = await query<{ id: string }>(`SELECT id FROM agent_events WHERE ai_run_id = ANY($1::text[])`, [
+      creative.map((row) => row.id),
+    ])
+    assert.deepEqual(claimed, [], '创意调用不被节迭代挂账冒领')
+  } finally {
+    mock.artifactReplies = []
   }
 })
 

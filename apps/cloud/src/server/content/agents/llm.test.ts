@@ -7,7 +7,7 @@ import { query } from '@/server/lib/db'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
-import { LlmError, runLlmJson } from './llm'
+import { LlmError, runLlmJson, runLlmText } from './llm'
 
 /**
  * LLM 通道用例：openai / anthropic 双协议报文、max_tokens 截断、ai_runs 记账。
@@ -241,4 +241,47 @@ test('用量采集增强：缓存/思考细分与课程归属随调用落库（a
   assert.equal(row[0]?.course_id, course.id)
   assert.equal(row[0]?.tokens_cached, 400)
   assert.equal(row[0]?.tokens_reasoning, 60)
+})
+
+test('runLlmText：纯文本产出不带 JSON 模式、不解析；截断判 llm_truncated', { skip }, async () => {
+  await seedModel('openai')
+  const calls: string[] = []
+  const { text, runId } = await runLlmText({
+    task: 'content.curriculum',
+    purpose: 'llm',
+    refType: 'course',
+    refId: 'crs_text',
+    system: 's',
+    user: 'u',
+    maxTokens: 512,
+    temperature: 0.3,
+    phase: 'artifact',
+    fetchImpl: async (_url, init) => {
+      calls.push(String(init.body))
+      return jsonResponse({
+        choices: [{ message: { content: '<p>不是 JSON 也可以</p>' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 20, completion_tokens: 8 },
+      })
+    },
+  })
+  assert.equal(text, '<p>不是 JSON 也可以</p>')
+  assert.ok(!calls[0]?.includes('response_format'), '纯文本任务不发 response_format')
+  assert.ok(calls[0]?.includes('"temperature":0.3'))
+  const row = await query<{ summary: string }>('SELECT summary FROM ai_runs WHERE id = $1', [runId])
+  assert.match(row[0]?.summary ?? '', /^artifact: /)
+
+  await assert.rejects(
+    runLlmText({
+      task: 'content.curriculum',
+      purpose: 'llm',
+      refType: 'course',
+      refId: 'crs_text',
+      system: 's',
+      user: 'u',
+      maxTokens: 512,
+      fetchImpl: async () =>
+        jsonResponse({ choices: [{ message: { content: '<p>截断' }, finish_reason: 'length' }] }),
+    }),
+    (err: unknown) => err instanceof LlmError && err.code === 'llm_truncated' && err.retryable,
+  )
 })

@@ -1,6 +1,8 @@
 import 'server-only'
 import {
+  ARTIFACTS_PER_SECTION_MAX,
   missingRequiredAssertions,
+  normalizeArtifactKey,
   type WidgetIssue,
   type WidgetSpec,
 } from '@trend-suite/contracts'
@@ -32,7 +34,7 @@ export type WidgetMode = 'replay' | 'batch'
 export type WidgetMergeMode = 'replace' | 'append'
 
 /** 落库前的依赖装配（概念词表 / 素材单元 / 本节图示集 / 案例股真实行情）。 */
-async function loadDeps(courseId: string, sectionId: string): Promise<WidgetAssertionDeps> {
+export async function loadWidgetDeps(courseId: string, sectionId: string): Promise<WidgetAssertionDeps> {
   const [conceptRows, unitRows, figureRows, stocks] = await Promise.all([
     listConceptRows(courseId),
     listSourceUnitsByCourse(courseId),
@@ -98,6 +100,15 @@ export async function persistWidgets(input: {
       })
       continue
     }
+    // 互动实验的 HTML 只能来自创意槽位（write_interactive_artifact），绝不作为 write_widgets 入参。
+    if (spec.type === 'interactive-artifact') {
+      issues.push({
+        code: 'widget_spec_invalid',
+        message: `第 ${index + 1} 份课件：互动实验只能经 write_interactive_artifact 生成，不在 write_widgets 清单内`,
+        detail: spec.type,
+      })
+      continue
+    }
     const missing = missingRequiredAssertions(spec)
     if (missing.length > 0) {
       issues.push({
@@ -112,7 +123,7 @@ export async function persistWidgets(input: {
 
   if (candidates.length === 0) return { issues, notes, persisted: 0 }
 
-  const deps = await loadDeps(input.courseId, input.sectionId)
+  const deps = await loadWidgetDeps(input.courseId, input.sectionId)
   const unitIds = new Set(deps.units.keys())
   const proven: { spec: WidgetSpec; proofs: AssertionProof[] }[] = []
 
@@ -169,7 +180,7 @@ export async function persistWidgets(input: {
         })
         continue
       }
-      await repo.upsertReplayWidget({
+      await repo.upsertWidgetByCode({
         courseId: input.courseId,
         sectionId: input.sectionId,
         type: payload.type,
@@ -197,6 +208,181 @@ export async function persistWidgets(input: {
   }
 
   return { issues, notes, persisted }
+}
+
+/** 互动实验待落库草稿（artifact-service 组装：HTML 已过安检与语法校验）。 */
+export type ArtifactDraftInput = {
+  key: string
+  title: string
+  html: string
+  citations: string[]
+  stockCodes?: string[] | undefined
+}
+
+/** 本节已落库互动实验的 key 集（code 列）。 */
+export async function listArtifactKeys(courseId: string, sectionId: string): Promise<Set<string>> {
+  const rows = await repo.listWidgets(courseId, sectionId)
+  return new Set(
+    rows.filter((row) => row.type === 'interactive-artifact' && row.code !== null).map((row) => row.code as string),
+  )
+}
+
+/**
+ * 互动实验的引用与配额校验——工具层预检（动创意模型之前）与落库前二次校验
+ * 共用这一份，两边判据不会各判各的：
+ * - citations 指向本课程真实素材单元（arch/06 §8「citations ≥1」）；
+ * - stockCodes 必须是本节案例股且真实行情已在手（行情只经只读桥注入，不在手即空数据）；
+ * - key 不超每节配额：覆盖已有 key 不占新配额，本批新 key 按出现顺序占用。
+ * 返回 issues（带各份 label 定位）与未通过的份下标。
+ */
+export function checkArtifactRefs(input: {
+  deps: WidgetAssertionDeps
+  existingKeys: ReadonlySet<string>
+  items: { label: string; key: string; citations: string[]; stockCodes?: string[] | undefined }[]
+}): { issues: WidgetIssue[]; failed: number[] } {
+  const unitIds = new Set(input.deps.units.keys())
+  const keys = new Set(input.existingKeys)
+  const issues: WidgetIssue[] = []
+  const failed: number[] = []
+  for (const [index, item] of input.items.entries()) {
+    const unknownCitation = item.citations.find((citation) => !unitIds.has(citation))
+    if (unknownCitation) {
+      issues.push({
+        code: 'citation_unknown',
+        message: `${item.label}引用的素材单元 ${unknownCitation} 不存在`,
+        detail: unknownCitation,
+      })
+      failed.push(index)
+      continue
+    }
+    const unknownStock = (item.stockCodes ?? []).find((code) => {
+      const bars = input.deps.barsByCode.get(code)
+      return !bars || bars.length === 0
+    })
+    if (unknownStock) {
+      issues.push({
+        code: 'artifact_stock_unknown',
+        message: `${item.label}引用的案例股 ${unknownStock} 不在本节案例股清单内或没有行情——改用清单内的代码，或去掉 stockCodes 做纯参数实验`,
+        detail: unknownStock,
+      })
+      failed.push(index)
+      continue
+    }
+    const key = normalizeArtifactKey(item.key)
+    if (!keys.has(key)) {
+      if (keys.size >= ARTIFACTS_PER_SECTION_MAX) {
+        issues.push({
+          code: 'artifact_quota_exceeded',
+          message: `${item.label}的 key「${key}」超出每节 ${ARTIFACTS_PER_SECTION_MAX} 份上限——复用已有 key（${
+            [...input.existingKeys].join('、') || '无'
+          }）覆盖写，或合并实验`,
+          detail: key,
+        })
+        failed.push(index)
+        continue
+      }
+      keys.add(key)
+    }
+  }
+  return { issues, failed }
+}
+
+/**
+ * 互动实验落库（arch/06 §12）：草稿由 artifact-service 在服务端组装（创意槽位产出
+ * 已过工具层安检与语法校验），这里仍是**入库前的程序证明**——断言层与工具层
+ * 双跑是有意冗余（工具层给模型快速反馈，断言层才是门槛）。按 key 覆盖写
+ * （同节同 key widgetId 不变、version+1），每节 ≤ ARTIFACTS_PER_SECTION_MAX 份。
+ */
+export async function persistArtifacts(input: {
+  courseId: string
+  sectionId: string
+  drafts: ArtifactDraftInput[]
+}): Promise<PersistWidgetsResult> {
+  const issues: WidgetIssue[] = []
+  const notes: string[] = []
+  const candidates: { index: number; spec: Extract<WidgetSpec, { type: 'interactive-artifact' }> }[] = []
+
+  for (const [index, draft] of input.drafts.entries()) {
+    const materialized = materializeWidget({
+      type: 'interactive-artifact',
+      citations: draft.citations,
+      key: normalizeArtifactKey(draft.key),
+      title: draft.title,
+      html: draft.html,
+      ...(draft.stockCodes && draft.stockCodes.length > 0 ? { stockCodes: draft.stockCodes } : {}),
+    })
+    if (!materialized.spec) {
+      issues.push(
+        ...materialized.issues.map((issue) => ({
+          ...issue,
+          message: `第 ${index + 1} 份实验：${issue.message}`,
+        })),
+      )
+      continue
+    }
+    const missing = missingRequiredAssertions(materialized.spec)
+    if (missing.length > 0) {
+      issues.push({
+        code: 'assertion_missing',
+        message: `第 ${index + 1} 份实验缺必带断言：${missing.join('、')}`,
+        assertion: missing[0],
+      })
+      continue
+    }
+    if (materialized.spec.type !== 'interactive-artifact') continue
+    candidates.push({ index, spec: materialized.spec })
+  }
+
+  if (candidates.length === 0) return { issues, notes, persisted: 0 }
+
+  const [deps, existingKeys] = await Promise.all([
+    loadWidgetDeps(input.courseId, input.sectionId),
+    listArtifactKeys(input.courseId, input.sectionId),
+  ])
+  const refs = checkArtifactRefs({
+    deps,
+    existingKeys,
+    items: candidates.map(({ index, spec }) => ({
+      label: `第 ${index + 1} 份实验`,
+      key: spec.key,
+      citations: spec.citations,
+      stockCodes: spec.stockCodes,
+    })),
+  })
+  issues.push(...refs.issues)
+
+  const proven: { spec: WidgetSpec; proofs: AssertionProof[] }[] = []
+  for (const [position, { index, spec }] of candidates.entries()) {
+    if (refs.failed.includes(position)) continue
+    const result = proveAssertions(spec, deps)
+    issues.push(
+      ...result.issues.map((issue) => ({
+        ...issue,
+        message: `第 ${index + 1} 份实验：${issue.message}`,
+      })),
+    )
+    if (result.issues.length === 0) proven.push({ spec, proofs: result.proofs })
+  }
+
+  if (proven.length === 0) return { issues, notes, persisted: 0 }
+
+  for (const { spec, proofs } of proven) {
+    if (spec.type !== 'interactive-artifact') continue
+    await repo.upsertWidgetByCode({
+      courseId: input.courseId,
+      sectionId: input.sectionId,
+      type: spec.type,
+      code: spec.key,
+      specVersion: spec.specVersion,
+      spec: spec as unknown as Record<string, unknown>,
+      proofs: proofs.map((proof) => ({
+        assertion: proof.name,
+        params: (spec.assertions[proof.name] ?? {}) as Record<string, unknown>,
+        detail: proof.detail,
+      })),
+    })
+  }
+  return { issues, notes, persisted: proven.length }
 }
 
 /**

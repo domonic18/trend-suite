@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { generateBars, widgetSpec, type KlineBar, type WidgetSpec } from '@trend-suite/contracts'
+import { ARTIFACT_MAX_BYTES, generateBars, widgetSpec, type KlineBar, type WidgetSpec } from '@trend-suite/contracts'
 import { proveAssertions, type WidgetAssertionDeps } from './assertions'
 
 /**
@@ -615,4 +615,50 @@ test('annotationTermsGrounded：标注与揭晓文案非空即成立，未直出
     decisions: [{ ...REPLAY_PASS.decisions[0]!, revealText: '   ' }],
   })
   assert.match(verdictOf(empty, 'annotationTermsGrounded'), /揭晓文案为空/)
+})
+
+// ---------------------------------------------------------------- 互动实验断言（arch/06 §11.1）
+
+const ARTIFACT_HTML = '<style>.a{color:var(--p-ink)}</style><div class="a">x</div><script>var a=1</script>'
+
+const ARTIFACT_PASS = specOf({
+  type: 'interactive-artifact',
+  ...BASE,
+  assertions: { artifactWithinSize: true, artifactNoExternalRefs: true, artifactScriptSyntax: true },
+  key: 'position-lab',
+  title: '仓位实验',
+  html: ARTIFACT_HTML,
+})
+
+test('artifactWithinSize：UTF-8 字节 ≤ 上限即成立，超限不成立', () => {
+  allPass(ARTIFACT_PASS)
+  const big = rawSpec({
+    ...ARTIFACT_PASS,
+    html: `${ARTIFACT_HTML}<p>${'汉'.repeat(Math.ceil(ARTIFACT_MAX_BYTES / 3) + 10)}</p>`,
+  })
+  assert.match(verdictOf(big, 'artifactWithinSize'), /超过上限/)
+})
+
+test('artifactNoExternalRefs：静态安检零命中即成立，fetch( / eval( / 外链属性任一命中即不成立', () => {
+  allPass(ARTIFACT_PASS)
+  assert.match(
+    verdictOf(rawSpec({ ...ARTIFACT_PASS, html: `${ARTIFACT_HTML}<script>fetch("/x")</script>` }), 'artifactNoExternalRefs'),
+    /fetch\(\)/,
+  )
+  assert.match(
+    verdictOf(rawSpec({ ...ARTIFACT_PASS, html: `${ARTIFACT_HTML}<script>eval("1")</script>` }), 'artifactNoExternalRefs'),
+    /eval\(/,
+  )
+  assert.match(
+    verdictOf(rawSpec({ ...ARTIFACT_PASS, html: '<img src="https://example.invalid/a.png">' }), 'artifactNoExternalRefs'),
+    /第 \d+ 行/,
+  )
+})
+
+test('artifactScriptSyntax：脚本可编译即成立，语法错按原文行号不成立', () => {
+  allPass(ARTIFACT_PASS)
+  assert.match(
+    verdictOf(rawSpec({ ...ARTIFACT_PASS, html: '<div>x</div>\n<script>var a = ;</script>' }), 'artifactScriptSyntax'),
+    /第 2 行：脚本语法错误/,
+  )
 })

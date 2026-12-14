@@ -1,11 +1,13 @@
 import 'server-only'
 import {
+  ARTIFACT_MAX_BYTES,
   ASSERTION_TYPES,
   atr,
   calcFormula,
   calcParamsInBounds,
   classifyShape,
   generateBars,
+  screenArtifactHtml,
   type AssertionName,
   type Generator,
   type KlineBar,
@@ -13,6 +15,7 @@ import {
   type WidgetIssue,
   type WidgetSpec,
 } from '@trend-suite/contracts'
+import { checkArtifactScriptSyntax } from './artifact-syntax'
 
 /**
  * 断言证明器（arch/06 §8）：逐条**程序证明**教学断言，产 WidgetIssue[]。
@@ -588,6 +591,31 @@ function checkAnnotationTermsGrounded(spec: WidgetSpec, deps: WidgetAssertionDep
   return pass('标注与揭晓文案的术语均有据')
 }
 
+// ---------------------------------------------------------------- 互动实验（轨道 B）
+
+/** 体积 ≤ 64KB（UTF-8 字节；与契约包 ARTIFACT_MAX_BYTES 同口径）。 */
+function checkArtifactWithinSize(spec: WidgetSpec): Verdict {
+  if (spec.type !== 'interactive-artifact') return fail('断言不适用该组件类型')
+  const bytes = new TextEncoder().encode(spec.html).length
+  return bytes <= ARTIFACT_MAX_BYTES
+    ? pass(`${bytes} 字节 ≤ 上限 ${ARTIFACT_MAX_BYTES}`)
+    : fail(`${bytes} 字节超过上限 ${ARTIFACT_MAX_BYTES}——请精简样式与脚本`)
+}
+
+/** 静态安检零命中（与工具层预检双跑是有意冗余：这里才是入库门槛）。 */
+function checkArtifactNoExternalRefs(spec: WidgetSpec): Verdict {
+  if (spec.type !== 'interactive-artifact') return fail('断言不适用该组件类型')
+  const hits = screenArtifactHtml(spec.html)
+  return hits.length === 0 ? pass('外联/动态执行/存储/宿主触碰/自导航零命中') : fail(hits.slice(0, 3).join('；'))
+}
+
+/** 全部 <script> 正文可编译（node:vm 只编译不执行）。 */
+function checkArtifactScriptSyntaxAssertion(spec: WidgetSpec): Verdict {
+  if (spec.type !== 'interactive-artifact') return fail('断言不适用该组件类型')
+  const hits = checkArtifactScriptSyntax(spec.html)
+  return hits.length === 0 ? pass('全部 <script> 正文可编译') : fail(hits.join('；'))
+}
+
 // ---------------------------------------------------------------- 调度
 
 type Checker = (spec: WidgetSpec, params: unknown, deps: WidgetAssertionDeps) => Verdict
@@ -618,6 +646,9 @@ const CHECKERS: Record<AssertionName, Checker> = {
   decisionPointsGrounded: (spec, _params, deps) => checkDecisionPointsGrounded(spec, deps),
   revealMonotonic: (spec) => checkRevealMonotonic(spec),
   annotationTermsGrounded: (spec, _params, deps) => checkAnnotationTermsGrounded(spec, deps),
+  artifactWithinSize: (spec) => checkArtifactWithinSize(spec),
+  artifactNoExternalRefs: (spec) => checkArtifactNoExternalRefs(spec),
+  artifactScriptSyntax: (spec) => checkArtifactScriptSyntaxAssertion(spec),
 }
 
 /** 断言是否适用于该组件类型（arch/06 §8 的适用组件列）。 */

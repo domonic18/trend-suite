@@ -391,6 +391,17 @@ export function materializeWidget(draft: unknown): MaterializeResult {
         })),
       }
       break
+    // 互动实验的草稿由 artifact-service 在服务端组装（创意槽位产出过安检后），不来自模型工具入参。
+    case 'interactive-artifact':
+      candidate = {
+        ...base,
+        type: value.type,
+        key: value.key,
+        title: value.title,
+        html: value.html,
+        ...(value.stockCodes ? { stockCodes: [...value.stockCodes] } : {}),
+      }
+      break
   }
 
   const spec = widgetSpec.safeParse(candidate)
