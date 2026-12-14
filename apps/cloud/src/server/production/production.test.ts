@@ -239,7 +239,7 @@ test('输出预算统一按节下发：出站 max_tokens 是节级预算，不�
 test('验收② 工具拒绝自纠：坏产物 REJECTED 回对话，同对话修正后落库，不烧节级重试', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('自纠一课')
   const sectionId = sectionIds[0] ?? ''
-  // 概念表里没有「均线」：第一版正文被复检拒绝（term_not_in_concepts），第二版换好产物。
+  // 601318 不在本节案例股清单内：第一版正文被复检拒绝（stock_not_in_list），第二版换好产物。
   mock.rejectFor = {
     sectionId,
     tool: 'write_section_draft',
@@ -250,11 +250,11 @@ test('验收② 工具拒绝自纠：坏产物 REJECTED 回对话，同对话修
         '',
         '趋势是价格运行的方向：高点与低点依次抬升为多头，依次下移为空头。这是本节最核心的概念，讲师在原片 [[unit:__MOCK_UNIT__|原片演示]] 中逐笔画出了这条主线，判断依据是高低点序列而不是主观感受。',
         '',
-        ':::sidenote title=均线',
-        '均价的连线，常被初学者当作趋势本身——这正是本节要纠正的误用。',
+        ':::sidenote title=趋势',
+        '价格运行的方向，由高低点序列刻画。',
         ':::',
         '',
-        '实例：[[stock:600519|贵州茅台]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本，讲解见 [[unit:__MOCK_UNIT__|原片对照]]。',
+        '实例：[[stock:601318|中国平安]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本，讲解见 [[unit:__MOCK_UNIT__|原片对照]]。',
         '',
         '检查清单：周期是否一致；高低点是否依次抬升；量能是否配合；级别之间是否互相印证，四个问题逐一过。',
         '',
@@ -273,7 +273,7 @@ test('验收② 工具拒绝自纠：坏产物 REJECTED 回对话，同对话修
       `SELECT body FROM sections WHERE course_id = $1 AND section_id = $2`,
       [courseId, sectionId],
     )
-    assert.ok(!String(body[0]?.body ?? '').includes('均线'), '落库的是修正后的正文，不是被拒稿')
+    assert.ok(!String(body[0]?.body ?? '').includes('601318'), '落库的是修正后的正文，不是被拒稿')
     // 对话流不出现节级失败事实（拒绝发生在工具结果里，不是 outer retry）。
     const failedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionFailed)
     const suspendedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)
@@ -373,15 +373,14 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
 })
 
 test('形状不过同样走复检口径：同产物三连拒即挂起，工具行落 err 带字段级诊断', { skip }, async () => {
-  // 生产实案（2026-12-13 两轮撞满 45min 墙钟）：MiniMax 把数组写成 {"item":[...]}——
-  // 修复前 schema 校验失败零回调、熔断计数不到、入参整段回显，模型空转数百次。
+  // 不可归一化的非数组对象仍走字段级诊断与三连拒熔断，绝不空转到墙钟。
   const { courseId, sectionIds } = await seedApprovedCourse('形状课')
   const sectionId = sectionIds[0] ?? ''
   mock.rejectFor = {
     sectionId,
     tool: 'write_figure_spec',
     times: MAX_TOOL_REJECTS,
-    product: { figures: { item: [{ kind: 'generated', caption: '扉页装饰', prompt: 'p' }] } },
+    product: { figures: { wrong: [{ kind: 'generated', caption: '扉页装饰', prompt: 'p' }] } },
   }
   try {
     assert.equal(await runWorkerOnce(workerId()), true)
@@ -422,6 +421,37 @@ test('形状不过同样走复检口径：同产物三连拒即挂起，工具�
     await runWorkerOnce(workerId())
   }
   await assertCourseDone(courseId)
+})
+
+test('MiniMax {"item":[...]} 协议变形自动无损归一化：一次通过不触发拒绝与挂起', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('协议归一课')
+  const sectionId = sectionIds[0] ?? ''
+  mock.rejectFor = {
+    sectionId,
+    tool: 'write_figure_spec',
+    times: 1,
+    product: {
+      figures: {
+        item: [
+          {
+            kind: 'diagram',
+            caption: '筹码对照',
+            template: 'chip-contrast',
+            params: { title: '密集 vs 发散', leftLabel: '密集', rightLabel: '发散', leftCount: '12', rightCount: '8' },
+          },
+        ],
+      },
+    },
+  }
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1)
+    assert.equal(section?.run_last_error, null)
+  } finally {
+    mock.rejectFor = null
+  }
 })
 
 test('ai_run 对账只认本轮：历史轮留下的孤儿行不被新轮冒领', { skip }, async () => {

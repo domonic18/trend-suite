@@ -154,27 +154,49 @@ function renderTimeline(p: TimelineParams): string[] {
   return parts
 }
 
-/** 大数字卡内嵌迷你图：1~4 个关键数字并排。 */
+/** 大数字卡内嵌迷你图：1~4 项单行并排，5~6 项自动两行（上 3 下 2/3 居中）。 */
 function renderStatInline(p: StatInlineParams): string[] {
   const width = 720
-  const height = 180
+  const twoRows = p.items.length > 4
+  const height = twoRows ? 300 : 180
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" font-family="system-ui, sans-serif" role="img">`,
   ]
 
-  const cardWidth = (width - 40 * (p.items.length + 1)) / p.items.length
-  p.items.forEach((item, index) => {
-    const x = 40 + (cardWidth + 40) * index
-    const valueY = 92
-    parts.push(
-      `<rect x="${x}" y="36" width="${cardWidth}" height="108" rx="10" fill="#f8fafc" stroke="${LINE}"/>`,
-      `<text x="${x + cardWidth / 2}" y="58" text-anchor="middle" font-size="13" fill="${MUTED}">${esc(item.label)}</text>`,
-      `<text x="${x + cardWidth / 2}" y="${valueY}" text-anchor="middle" font-size="30" font-weight="700" fill="${INK}">${esc(item.value)}</text>`,
-    )
-    if (item.note) {
-      parts.push(`<text x="${x + cardWidth / 2}" y="124" text-anchor="middle" font-size="12" fill="${MUTED}">${esc(item.note)}</text>`)
-    }
-  })
+  if (!twoRows) {
+    const cardWidth = (width - 40 * (p.items.length + 1)) / p.items.length
+    p.items.forEach((item, index) => {
+      const x = 40 + (cardWidth + 40) * index
+      parts.push(
+        `<rect x="${x}" y="36" width="${cardWidth}" height="108" rx="10" fill="#f8fafc" stroke="${LINE}"/>`,
+        `<text x="${x + cardWidth / 2}" y="58" text-anchor="middle" font-size="13" fill="${MUTED}">${esc(item.label)}</text>`,
+        `<text x="${x + cardWidth / 2}" y="92" text-anchor="middle" font-size="30" font-weight="700" fill="${INK}">${esc(item.value)}</text>`,
+      )
+      if (item.note) {
+        parts.push(`<text x="${x + cardWidth / 2}" y="124" text-anchor="middle" font-size="12" fill="${MUTED}">${esc(item.note)}</text>`)
+      }
+    })
+  } else {
+    const cardWidth = 204
+    const gap = 24
+    const rows = [p.items.slice(0, 3), p.items.slice(3)]
+    rows.forEach((row, rowIndex) => {
+      const rowWidth = row.length * cardWidth + (row.length - 1) * gap
+      const startX = (width - rowWidth) / 2
+      const y = rowIndex === 0 ? 28 : 160
+      row.forEach((item, colIndex) => {
+        const x = startX + colIndex * (cardWidth + gap)
+        parts.push(
+          `<rect x="${x}" y="${y}" width="${cardWidth}" height="108" rx="10" fill="#f8fafc" stroke="${LINE}"/>`,
+          `<text x="${x + cardWidth / 2}" y="${y + 22}" text-anchor="middle" font-size="13" fill="${MUTED}">${esc(item.label)}</text>`,
+          `<text x="${x + cardWidth / 2}" y="${y + 56}" text-anchor="middle" font-size="30" font-weight="700" fill="${INK}">${esc(item.value)}</text>`,
+        )
+        if (item.note) {
+          parts.push(`<text x="${x + cardWidth / 2}" y="${y + 88}" text-anchor="middle" font-size="12" fill="${MUTED}">${esc(item.note)}</text>`)
+        }
+      })
+    })
+  }
 
   parts.push('</svg>')
   return parts

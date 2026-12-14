@@ -39,11 +39,56 @@ export function directiveAllowedInVersion(directive: string, version: number): b
   return min !== undefined && version >= min
 }
 
+export type ClipWindow = {
+  fromMs: number
+  toMs: number
+  /** 为 true 时表示 from/to 原值按毫秒容错换算而来（供观测提示）。 */
+  normalizedFromMs: boolean
+}
+
+function parseNonNegInt(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === '') return null
+  const num = Number(raw)
+  return Number.isInteger(num) && num >= 0 ? num : null
+}
+
+/**
+ * 解析 :::clip 的时间窗（arch/06 §2.1）：服务端校验器与浏览器渲染器共用，
+ * 优先认 fromMs/toMs（毫秒），兼容 from/to（秒），并在 from/to 写进毫秒值
+ * （秒×1000 落出单元窗且原值 to>=1000 完整落入单元毫秒窗）时自动归位。
+ */
+export function resolveClipWindow(
+  attrs: Record<string, string>,
+  unit?: { startMs: number; endMs: number } | null,
+): ClipWindow | null {
+  if (attrs.fromMs !== undefined || attrs.toMs !== undefined) {
+    const fromMs = parseNonNegInt(attrs.fromMs)
+    const toMs = parseNonNegInt(attrs.toMs)
+    if (fromMs === null || toMs === null || fromMs >= toMs) return null
+    return { fromMs, toMs, normalizedFromMs: false }
+  }
+  const from = parseNonNegInt(attrs.from)
+  const to = parseNonNegInt(attrs.to)
+  if (from === null || to === null || from >= to) return null
+  const asSecFromMs = from * 1000
+  const asSecToMs = to * 1000
+  if (
+    unit &&
+    (asSecFromMs < unit.startMs || asSecToMs > unit.endMs) &&
+    to >= 1000 &&
+    from >= unit.startMs &&
+    to <= unit.endMs
+  ) {
+    return { fromMs: from, toMs: to, normalizedFromMs: true }
+  }
+  return { fromMs: asSecFromMs, toMs: asSecToMs, normalizedFromMs: false }
+}
+
 /** DSL 层每节配额（arch/06 §2.1），超出 `409 *_quota_exceeded`。 */
-export const dslQuotas = { think: 3, sidenote: 8, cards: 2, figure: 8, clip: 3 } as const
+export const dslQuotas = { think: 3, sidenote: 16, cards: 4, figure: 8, clip: 3 } as const
 
 /** 图示层配额（arch/05 §8）。 */
-export const figureQuotas = { keyframe: 6, diagram: 2 } as const
+export const figureQuotas = { keyframe: 6, diagram: 4 } as const
 export const generatedChapterMax = 3
 export const generatedCourseMax = 24
 
@@ -80,7 +125,7 @@ export const dslCardsBody = z.object({
   items: z
     .array(z.object({ num: z.string().optional(), title: z.string(), desc: z.string().optional() }))
     .min(1)
-    .max(4),
+    .max(6),
 })
 export type DslCardsBody = z.infer<typeof dslCardsBody>
 

@@ -185,22 +185,37 @@ const STEP_PASS = specOf({
   assertions: { markersInRange: true, conclusionsNonEmpty: true },
 })
 
-test('markersInRange：窗口单调不重叠且标记价落位才成立', () => {
+test('markersInRange：窗口单调不重叠且标记 idx 落位即成立（不卡 price 猜价）', () => {
   allPass(STEP_PASS)
-  const offPrice = specOf({
+  const noPrice = specOf({
     ...STEP_PASS,
     steps: [
       {
         title: '第一段',
         fromIdx: 0,
         toIdx: 19,
-        markers: [{ idx: 5, price: 9999 }],
+        markers: [{ idx: 5, label: '突破' }],
         conclusion: '重心逐级抬升',
       },
       { title: '第二段', fromIdx: 20, toIdx: 39, conclusion: '趋势延续' },
     ],
   })
-  assert.match(verdictOf(offPrice, 'markersInRange'), /标记价/)
+  allPass(noPrice)
+
+  const outOfRange = specOf({
+    ...STEP_PASS,
+    steps: [
+      {
+        title: '第一段',
+        fromIdx: 0,
+        toIdx: 19,
+        markers: [{ idx: 25, label: '越界' }],
+        conclusion: '重心逐级抬升',
+      },
+      { title: '第二段', fromIdx: 20, toIdx: 39, conclusion: '趋势延续' },
+    ],
+  })
+  assert.match(verdictOf(outOfRange, 'markersInRange'), /不在本步窗口/)
 
   const overlapped = specOf({
     ...STEP_PASS,
@@ -375,13 +390,21 @@ test('pairSidesValid：figureId 须在本节图示集内', () => {
   assert.match(verdictOf(unknown, 'pairSidesValid'), /不在本节图示集内/)
 })
 
-test('captionsGrounded：两侧 caption 都须含概念词', () => {
+test('captionsGrounded：两侧 caption 非空即成立，未直出概念词降级为软提醒', () => {
   allPass(JUXTA_PASS)
-  const ungrounded = specOf({
+  const soft = specOf({
     ...JUXTA_PASS,
-    captions: { left: '随便写写', right: '也随便写写' },
+    captions: { left: '价格横盘整理阶段', right: '放量突破后加速上行' },
   })
-  assert.match(verdictOf(ungrounded, 'captionsGrounded'), /未包含任何概念词/)
+  const result = proveAssertions(soft, DEPS)
+  assert.deepEqual(result.issues, [])
+  assert.match(result.proofs.find((p) => p.name === 'captionsGrounded')?.detail ?? '', /软提醒/)
+
+  const empty = rawSpec({
+    ...JUXTA_PASS,
+    captions: { left: '', right: '趋势结构' },
+  })
+  assert.match(verdictOf(empty, 'captionsGrounded'), /为空/)
 })
 
 // ---------------------------------------------------------------- 分支情景断言
@@ -577,11 +600,19 @@ test('revealMonotonic：判断点日期须严格递增且之后有可揭晓标�
   assert.match(verdictOf(backInTime, 'revealMonotonic'), /严格递增/)
 })
 
-test('annotationTermsGrounded：揭晓文案须含概念词', () => {
+test('annotationTermsGrounded：标注与揭晓文案非空即成立，未直出概念词降级为软提醒', () => {
   allPass(REPLAY_PASS)
-  const ungrounded = specOf({
+  const soft = specOf({
     ...REPLAY_PASS,
-    decisions: [{ ...REPLAY_PASS.decisions[0]!, revealText: '后市就这样。' }],
+    decisions: [{ ...REPLAY_PASS.decisions[0]!, revealText: '后市重心持续上移，多头占优。' }],
   })
-  assert.match(verdictOf(ungrounded, 'annotationTermsGrounded'), /未包含任何概念词/)
+  const result = proveAssertions(soft, DEPS)
+  assert.deepEqual(result.issues, [])
+  assert.match(result.proofs.find((p) => p.name === 'annotationTermsGrounded')?.detail ?? '', /软提醒/)
+
+  const empty = rawSpec({
+    ...REPLAY_PASS,
+    decisions: [{ ...REPLAY_PASS.decisions[0]!, revealText: '   ' }],
+  })
+  assert.match(verdictOf(empty, 'annotationTermsGrounded'), /揭晓文案为空/)
 })

@@ -121,15 +121,26 @@ test('验收③ 配额越界被明确拒绝：7 张 keyframe 一张都不落库'
   assert.ok(result.issues[0]?.message.includes('6'), '拒绝原因带配额数值')
   assert.equal((await repo.listFigures(courseId, '1-1')).length, 0, '阻塞性配额不落任何行')
 
-  // 2 张 diagram 同样拒（配额 2）
-  const diagrams: FigureSpec[] = [1, 2, 3].map((i) => ({
+  // 4 张 diagram 放行、5 张拒（配额 4）
+  const diagrams4: FigureSpec[] = [1, 2, 3, 4].map((i) => ({
     kind: 'diagram',
     caption: `示意图${i}`,
     template: 'chip-contrast',
     params: { title: 't', leftLabel: 'l', rightLabel: 'r', leftCount: 10, rightCount: 8 },
   }))
-  const result2 = await persistFigures({ courseId, sectionId: '2-1', specs: diagrams })
+  const ok4 = await persistFigures({ courseId, sectionId: '2-1', specs: diagrams4 })
+  assert.deepEqual(ok4.issues, [])
+  assert.equal(ok4.persisted, 4)
+
+  const diagrams5: FigureSpec[] = [1, 2, 3, 4, 5].map((i) => ({
+    kind: 'diagram',
+    caption: `超额示意图${i}`,
+    template: 'chip-contrast',
+    params: { title: 't', leftLabel: 'l', rightLabel: 'r', leftCount: 10, rightCount: 8 },
+  }))
+  const result2 = await persistFigures({ courseId, sectionId: '2-2', specs: diagrams5 })
   assert.ok(codeOf(result2.issues).includes('diagram_quota_exceeded'))
+  assert.equal(result2.persisted, 0)
 })
 
 test('diagram 白名单：模板外 / 参数违例都是阻塞性 issue', { skip }, async () => {
@@ -201,4 +212,65 @@ test('覆盖更新：同节同 kind 同 caption 复用原 figureId（正文引�
   assert.equal(rows.length, 1, '覆盖不新增行')
   assert.equal(rows[0]?.id, first.id, 'figureId 不变')
   assert.equal(rows[0]?.sec, 28, '字段按新产物更新')
+})
+
+test('keyframe 毫秒口径 atMs、secHint 误填毫秒容错、5-6 项 stat-inline 双行排版与部分落库增量补交', { skip }, async () => {
+  const { courseId, unitId: UNIT_ID } = await seedCourse('毫秒与增量课')
+
+  // atMs 落窗内落库、落窗外拒
+  const atMsOk = await persistFigures({
+    courseId,
+    sectionId: '1-1',
+    specs: [{ kind: 'keyframe', caption: '毫秒取帧', unitId: UNIT_ID, atMs: 30000 }],
+  })
+  assert.deepEqual(atMsOk.issues, [])
+  assert.equal(atMsOk.persisted, 1)
+
+  const atMsOut = await persistFigures({
+    courseId,
+    sectionId: '1-1',
+    specs: [{ kind: 'keyframe', caption: '毫秒越界', unitId: UNIT_ID, atMs: 5000 }],
+  })
+  assert.deepEqual(codeOf(atMsOut.issues), ['sec_not_grounded'])
+
+  // secHint 误填毫秒（30000 落 [20000, 50000]）自动归位并记 note
+  const msHint = await persistFigures({
+    courseId,
+    sectionId: '1-2',
+    specs: [{ kind: 'keyframe', caption: '误填毫秒', unitId: UNIT_ID, secHint: 30000 }],
+  })
+  assert.deepEqual(msHint.issues, [])
+  assert.equal(msHint.persisted, 1)
+  assert.ok(msHint.notes.some((n) => n.includes('按毫秒自动归位')))
+  const savedMs = await repo.listFigures(courseId, '1-2')
+  assert.equal(savedMs[0]?.sec, 30)
+
+  // 混批部分落库：1 张合法 6 项 stat-inline（双行 300 高 SVG）+ 1 张坏 keyframe
+  const mixed = await persistFigures({
+    courseId,
+    sectionId: '1-3',
+    specs: [
+      {
+        kind: 'diagram',
+        caption: '六项指标',
+        template: 'stat-inline',
+        params: { items: Array.from({ length: 6 }, (_, i) => ({ label: `指标${i + 1}`, value: `${i + 1}x` })) },
+      },
+      { kind: 'keyframe', caption: '坏帧', unitId: UNIT_ID, secHint: 100 },
+    ],
+  })
+  assert.equal(mixed.persisted, 1, '合法图示保留落库')
+  assert.deepEqual(codeOf(mixed.issues), ['sec_not_grounded'])
+  const partialRows = await repo.listFigures(courseId, '1-3')
+  assert.equal(partialRows.length, 1)
+  assert.ok(partialRows[0]?.svg?.includes('viewBox="0 0 720 300"'), '5-6 项 stat-inline 渲双行 300 高 SVG')
+
+  // 增量补交失败的那一张后合计 2 张
+  const supplemented = await persistFigures({
+    courseId,
+    sectionId: '1-3',
+    specs: [{ kind: 'keyframe', caption: '补交帧', unitId: UNIT_ID, atMs: 30000 }],
+  })
+  assert.deepEqual(supplemented.issues, [])
+  assert.equal((await repo.listFigures(courseId, '1-3')).length, 2)
 })

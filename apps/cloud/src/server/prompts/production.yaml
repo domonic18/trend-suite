@@ -19,7 +19,7 @@ section.rules: |-
   - 动笔前先用只读证据工具查证（search_source_units / list_concepts / list_case_stocks / list_figures / list_trading_days）：id、code、日期一律来自工具返回，绝不编造。
   - 每个写入工具的参数结构以工具 schema 为准：照 schema 填字段与取值域，不自造字段、不把数组写成对象、数字不写成字符串。
   - 每个动作前先用一两句话说明你要做什么、为什么（教师在对话流里看得见你的说明）。
-  - 收到 REJECTED：读拒绝原因，修正后重新调用同一工具写入完整产物；同一产物连续 3 次被拒会收到 FATAL。
+  - 收到 REJECTED：读拒绝原因，修正后重新调用同一工具（支持局部落库的工具可仅补交修正项）；同一产物连续 3 次被拒会收到 FATAL。
   - 收到 FATAL：停止尝试，不要再调用任何工具，直接结束本轮工作。
   - 收到 CANCELED：已收到停止请求——不要再调用任何工具，直接结束。
   - 收到 SKIPPED：按说明降级处理（不算失败），继续做其余产物。
@@ -45,7 +45,7 @@ kickoff: |-
 # 工具级复检控制语（production/tools.ts）：返回给模型的处置指令。
 tool.rejected: |-
   REJECTED: {{reason}}
-  请修正后重新调用 {{tool}} 写入完整产物。
+  请按上述提示修正后重新调用 {{tool}}。
 tool.fatalReason: |-
   {{tool}} 连续 {{count}} 次复检拒绝：{{reason}}
 tool.fatal: |-

@@ -6,6 +6,7 @@ import { useState } from 'react'
 import {
   DSL_VERSION,
   dslAnnotationBody,
+  resolveClipWindow,
   type CaseStockView,
   type DslBlock,
   type FigureView,
@@ -386,11 +387,12 @@ function BlockView({
     }
     case 'clip': {
       const unit = unitsById.get(block.attrs.unitId ?? '')
+      const window = resolveClipWindow(block.attrs, unit)
       return (
         <ClipCard
           assetId={block.attrs.assetId ?? ''}
-          from={Number(block.attrs.from)}
-          to={Number(block.attrs.to)}
+          from={window ? window.fromMs / 1000 : Number(block.attrs.from)}
+          to={window ? window.toMs / 1000 : Number(block.attrs.to)}
           caption={block.attrs.caption ?? '片段'}
           unit={unit}
         />

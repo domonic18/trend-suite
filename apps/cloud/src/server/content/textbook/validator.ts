@@ -6,6 +6,7 @@ import {
   dslQuotas,
   dslTimelineBody,
   directiveAllowedInVersion,
+  resolveClipWindow,
   V2_DIRECTIVES,
   type DslAst,
   type DslIssue,
@@ -44,7 +45,7 @@ const WARN_VARIANTS = new Set(['def', 'rule', 'misuse', 'risk'])
 const ANNOTATION_KINDS = new Set(['structure', 'invalidation', 'rhythm'])
 const CLIP_MAX_WINDOW_MS = 60_000
 
-export function validateDsl(ast: DslAst, deps: ValidatorDeps): DslIssue[] {
+export function validateDsl(ast: DslAst, deps: ValidatorDeps, notes?: string[]): DslIssue[] {
   const issues: DslIssue[] = []
   const quotaCount = new Map<string, number>()
 
@@ -77,7 +78,7 @@ export function validateDsl(ast: DslAst, deps: ValidatorDeps): DslIssue[] {
       }
     }
 
-    validateBlockBody(block, deps, issues)
+    validateBlockBody(block, deps, issues, notes)
   }
 
   for (const anchor of ast.anchors) {
@@ -122,7 +123,12 @@ function requireUnit(
   return unit
 }
 
-function validateBlockBody(block: DslBlock, deps: ValidatorDeps, issues: DslIssue[]): void {
+function validateBlockBody(
+  block: DslBlock,
+  deps: ValidatorDeps,
+  issues: DslIssue[],
+  notes?: string[],
+): void {
   switch (block.directive) {
     case 'cards':
     case 'bignum':
@@ -146,14 +152,11 @@ function validateBlockBody(block: DslBlock, deps: ValidatorDeps, issues: DslIssu
         return
       }
       const match = findTerm(deps.terms, title)
-      if (!match) {
-        issues.push({
-          code: 'term_not_in_concepts',
-          line: block.line,
-          term: title,
-          suggestion: nearestTerm(deps.terms, title),
-          message: `术语边注「${title}」不在课程概念表（name 与别名全词匹配）`,
-        })
+      if (!match && notes) {
+        const suggestion = nearestTerm(deps.terms, title)
+        notes.push(
+          `第 ${block.line} 行术语边注「${title}」不在课程概念表${suggestion ? `（相近术语：${suggestion}）` : ''}，已按衍生词放行`,
+        )
       }
       if (block.attrs.unitId) {
         requireUnit(block, deps, issues)
@@ -197,18 +200,26 @@ function validateBlockBody(block: DslBlock, deps: ValidatorDeps, issues: DslIssu
     case 'clip': {
       const unit = requireUnit(block, deps, issues)
       const assetId = block.attrs.assetId ?? ''
-      const from = Number(block.attrs.from)
-      const to = Number(block.attrs.to)
       const caption = block.attrs.caption ?? ''
       if (caption.length < 1 || caption.length > 200) {
         issues.push({ code: 'body_schema_failed', line: block.line, message: ':::clip caption 必填且 1~200 字' })
       }
-      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || from >= to) {
-        issues.push({ code: 'clip_not_grounded', line: block.line, message: `:::clip from/to 必须是整数且 0 ≤ from < to（得到 from=${block.attrs.from} to=${block.attrs.to}）` })
+      const window = resolveClipWindow(block.attrs, unit)
+      if (!window) {
+        const rawRange =
+          block.attrs.fromMs !== undefined || block.attrs.toMs !== undefined
+            ? `fromMs=${block.attrs.fromMs} toMs=${block.attrs.toMs}`
+            : `from=${block.attrs.from} to=${block.attrs.to}`
+        issues.push({
+          code: 'clip_not_grounded',
+          line: block.line,
+          message: `:::clip fromMs/toMs（或 from/to）必须是非负整数且起 < 止（得到 ${rawRange}）`,
+        })
         return
       }
-      if (to - from > CLIP_MAX_WINDOW_MS / 1000) {
-        issues.push({ code: 'clip_not_grounded', line: block.line, message: `:::clip 窗长 ${(to - from)}s 超过 60s 上限` })
+      if (window.toMs - window.fromMs > CLIP_MAX_WINDOW_MS) {
+        const lenSec = ((window.toMs - window.fromMs) / 1000).toFixed(1).replace(/\.0$/, '')
+        issues.push({ code: 'clip_not_grounded', line: block.line, message: `:::clip 窗长 ${lenSec}s 超过 60s 上限` })
         return
       }
       if (!unit) return
@@ -216,14 +227,18 @@ function validateBlockBody(block: DslBlock, deps: ValidatorDeps, issues: DslIssu
         issues.push({ code: 'clip_not_grounded', line: block.line, message: `:::clip assetId=${assetId} 与所引素材单元的素材（${unit.assetId}）不一致` })
         return
       }
-      const fromMs = from * 1000
-      const toMs = to * 1000
-      if (fromMs < unit.startMs || toMs > unit.endMs) {
+      if (window.fromMs < unit.startMs || window.toMs > unit.endMs) {
         issues.push({
           code: 'clip_not_grounded',
           line: block.line,
-          message: `:::clip 时间窗 ${from}~${to}s 未完整落在素材单元窗内（${(unit.startMs / 1000).toFixed(1)}s ~ ${(unit.endMs / 1000).toFixed(1)}s）`,
+          message: `:::clip 时间窗 ${window.fromMs}~${window.toMs}ms 未完整落在素材单元窗内（${unit.startMs}~${unit.endMs}ms，约 ${(unit.startMs / 1000).toFixed(1)}s ~ ${(unit.endMs / 1000).toFixed(1)}s）`,
         })
+        return
+      }
+      if (window.normalizedFromMs && notes) {
+        notes.push(
+          `第 ${block.line} 行 :::clip 的 from/to 按毫秒自动归位为 ${window.fromMs}~${window.toMs}ms（建议改用 fromMs/toMs）`,
+        )
       }
       return
     }

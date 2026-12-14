@@ -31,13 +31,14 @@ import * as repo from './repo'
  */
 
 export type FigureSpec =
-  | { kind: 'keyframe'; caption: string; unitId: string; secHint?: number }
+  | { kind: 'keyframe'; caption: string; unitId: string; atMs?: number; secHint?: number }
   | { kind: 'diagram'; caption: string; unitId?: string; template: string; params: Record<string, unknown> }
   | { kind: 'generated'; caption: string; prompt: string }
 
 export type PersistFiguresResult = {
   issues: DslIssue[]
   notes: string[]
+  persisted: number
 }
 
 const KEYFRAME_TOLERANCE_MS = 2_000
@@ -82,7 +83,9 @@ export async function persistFigures(input: {
   }
 
   // 阻塞性配额已破：不落任何行，直接回灌（引擎喂回重写）。
-  if (issues.length > 0) return { issues, notes }
+  if (issues.length > 0) return { issues, notes, persisted: 0 }
+
+  let persisted = 0
 
   const unitRows = await procRepo.listSourceUnitsByCourse(input.courseId)
   const unitById = new Map(unitRows.map((row) => [row.id, row]))
@@ -126,6 +129,7 @@ export async function persistFigures(input: {
         issues.push(outcome.issue)
         continue
       }
+      if (outcome.note) notes.push(outcome.note)
       await repo.upsertFigure({
         id: figureId,
         courseId: input.courseId,
@@ -143,6 +147,7 @@ export async function persistFigures(input: {
         frameId: outcome.frameId,
         svg: null,
       })
+      persisted += 1
       continue
     }
 
@@ -185,6 +190,7 @@ export async function persistFigures(input: {
         frameId: null,
         svg,
       })
+      persisted += 1
       continue
     }
 
@@ -218,6 +224,7 @@ export async function persistFigures(input: {
         frameId: null,
         svg: null,
       })
+      persisted += 1
       chapterCount.set(chapterOf(input.sectionId), (chapterCount.get(chapterOf(input.sectionId)) ?? 0) + 1)
       courseGenerated += 1
     } catch (err) {
@@ -229,7 +236,7 @@ export async function persistFigures(input: {
     }
   }
 
-  return { issues, notes }
+  return { issues, notes, persisted }
 }
 
 async function resolveKeyframe(input: {
@@ -238,7 +245,7 @@ async function resolveKeyframe(input: {
   unitById: Map<string, procRepo.SourceUnitRow>
 }): Promise<
   | { issue: DslIssue }
-  | { issue: null; assetId: string; sec: number; frameId: string | null }
+  | { issue: null; assetId: string; sec: number; frameId: string | null; note?: string }
 > {
   const unit = input.unitById.get(input.spec.unitId)
   if (!unit) {
@@ -251,20 +258,46 @@ async function resolveKeyframe(input: {
     }
   }
 
-  // sec 必须落 unit 窗内（缺省取单元中点）；帧按 ±2s 容差选最近帧。
-  const sec = input.spec.secHint ?? Math.round((unit.start_ms + unit.end_ms) / 2000)
-  if (sec * 1000 < unit.start_ms || sec * 1000 > unit.end_ms) {
-    return {
-      issue: {
-        code: 'sec_not_grounded',
-        line: null,
-        message: `keyframe「${input.spec.caption}」的 sec=${sec}s 落在素材单元窗外（${(unit.start_ms / 1000).toFixed(1)}s ~ ${(unit.end_ms / 1000).toFixed(1)}s）`,
-      },
+  // 优先取 atMs（毫秒）；兼容 secHint（秒）及把毫秒误填进 secHint（>=1000 且落单元毫秒窗）；缺省取单元中点。
+  let atMs: number
+  let sec: number
+  let note: string | undefined
+  if (input.spec.atMs !== undefined) {
+    atMs = input.spec.atMs
+    if (atMs < unit.start_ms || atMs > unit.end_ms) {
+      return {
+        issue: {
+          code: 'sec_not_grounded',
+          line: null,
+          message: `keyframe「${input.spec.caption}」的 atMs=${atMs}ms 落在素材单元窗外（${unit.start_ms}~${unit.end_ms}ms，约 ${(unit.start_ms / 1000).toFixed(1)}s ~ ${(unit.end_ms / 1000).toFixed(1)}s）`,
+        },
+      }
     }
+    sec = Math.round(atMs / 1000)
+  } else if (input.spec.secHint !== undefined) {
+    const rawSec = input.spec.secHint
+    if (rawSec * 1000 >= unit.start_ms && rawSec * 1000 <= unit.end_ms) {
+      atMs = rawSec * 1000
+      sec = rawSec
+    } else if (rawSec >= 1000 && rawSec >= unit.start_ms && rawSec <= unit.end_ms) {
+      atMs = rawSec
+      sec = Math.round(rawSec / 1000)
+      note = `keyframe「${input.spec.caption}」的 secHint=${rawSec} 按毫秒自动归位为 ${atMs}ms（建议改用 atMs）`
+    } else {
+      return {
+        issue: {
+          code: 'sec_not_grounded',
+          line: null,
+          message: `keyframe「${input.spec.caption}」的 sec=${rawSec}s 落在素材单元窗外（${unit.start_ms}~${unit.end_ms}ms，即 ${(unit.start_ms / 1000).toFixed(1)}s ~ ${(unit.end_ms / 1000).toFixed(1)}s）`,
+        },
+      }
+    }
+  } else {
+    atMs = Math.round((unit.start_ms + unit.end_ms) / 2)
+    sec = Math.round(atMs / 1000)
   }
 
   const frames = await procRepo.listFrames(unit.asset_id)
-  const atMs = sec * 1000
   let nearest: procRepo.MediaFrameRow | null = null
   for (const frame of frames) {
     if (Math.abs(frame.at_ms - atMs) > KEYFRAME_TOLERANCE_MS) continue
@@ -307,5 +340,5 @@ async function resolveKeyframe(input: {
     }
   }
 
-  return { issue: null, assetId: unit.asset_id, sec, frameId }
+  return { issue: null, assetId: unit.asset_id, sec, frameId, ...(note ? { note } : {}) }
 }

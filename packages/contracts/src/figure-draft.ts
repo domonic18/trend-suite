@@ -25,7 +25,9 @@ const keyframeDraft = z.strictObject({
   caption,
   /** 证据锚：素材单元 id（不可编造，服务端复检会查存在性）。 */
   unitId,
-  /** 取帧秒（落单元窗内）；缺省取单元中点。 */
+  /** 取帧毫秒（主推，与 search_source_units 的 startMs/endMs 同单位）；缺省取单元中点。 */
+  atMs: z.number().int().min(0).optional(),
+  /** 兼容旧字段：取帧秒（落单元窗内）；与 atMs 同传时以 atMs 为准。 */
   secHint: z.number().int().min(0).optional(),
 })
 
@@ -70,6 +72,6 @@ export type FigureDraft = z.infer<typeof figureDraft>
 
 /** 步骤 4 产物：图示规格数组。 */
 export const figureDraftProduct = z.object({
-  figures: z.array(figureDraft).min(1).max(10),
+  figures: z.array(figureDraft).min(1).max(12),
 })
 export type FigureDraftProduct = z.infer<typeof figureDraftProduct>

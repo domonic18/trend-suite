@@ -66,6 +66,39 @@ export function listValidations(widgetIds: string[]): Promise<WidgetValidationRo
   )
 }
 
+export type WidgetInsertItem = {
+  type: WidgetType
+  code: string | null
+  specVersion: number
+  spec: Record<string, unknown>
+  proofs: { assertion: string; params: Record<string, unknown>; detail: string }[]
+}
+
+async function insertBatchWidgets(
+  tx: PoolClient,
+  courseId: string,
+  sectionId: string,
+  widgets: WidgetInsertItem[],
+): Promise<void> {
+  for (const widget of widgets) {
+    const id = newId('widget')
+    await tx.query(
+      `INSERT INTO widget_specs (id, course_id, section_id, type, code, spec_version, spec)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+      [
+        id,
+        courseId,
+        sectionId,
+        widget.type,
+        widget.code,
+        widget.specVersion,
+        JSON.stringify(widget.spec),
+      ],
+    )
+    await insertValidations(tx, id, widget.proofs)
+  }
+}
+
 /**
  * 整批替换「其余课件」（步骤 7）：先删本节非回放课件，再落新批。
  * 幂等口径（arch/06 §12 的落地选择）：回灌/重跑不会让课件无限增殖，
@@ -74,13 +107,7 @@ export function listValidations(widgetIds: string[]): Promise<WidgetValidationRo
 export async function replaceSectionWidgets(input: {
   courseId: string
   sectionId: string
-  widgets: {
-    type: WidgetType
-    code: string | null
-    specVersion: number
-    spec: Record<string, unknown>
-    proofs: { assertion: string; params: Record<string, unknown>; detail: string }[]
-  }[]
+  widgets: WidgetInsertItem[]
 }): Promise<void> {
   await withTransaction(async (tx: PoolClient) => {
     await tx.query(
@@ -88,23 +115,19 @@ export async function replaceSectionWidgets(input: {
        WHERE course_id = $1 AND section_id = $2 AND type <> 'bar-replay-decision'`,
       [input.courseId, input.sectionId],
     )
-    for (const widget of input.widgets) {
-      const id = newId('widget')
-      await tx.query(
-        `INSERT INTO widget_specs (id, course_id, section_id, type, code, spec_version, spec)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
-        [
-          id,
-          input.courseId,
-          input.sectionId,
-          widget.type,
-          widget.code,
-          widget.specVersion,
-          JSON.stringify(widget.spec),
-        ],
-      )
-      await insertValidations(tx, id, widget.proofs)
-    }
+    await insertBatchWidgets(tx, input.courseId, input.sectionId, input.widgets)
+  })
+}
+
+/** 增量追加「其余课件」（merge="append"，局部失败后仅补交修正项）。 */
+export async function appendSectionWidgets(input: {
+  courseId: string
+  sectionId: string
+  widgets: WidgetInsertItem[]
+}): Promise<void> {
+  if (input.widgets.length === 0) return
+  await withTransaction(async (tx: PoolClient) => {
+    await insertBatchWidgets(tx, input.courseId, input.sectionId, input.widgets)
   })
 }
 

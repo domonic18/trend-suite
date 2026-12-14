@@ -3,16 +3,255 @@ import { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
 
 /**
- * 节级工具参数校验与中文诊断（arch/05 §7）：
- * 1) createDeferredTool 保留完整 zod/v4 schema 给模型与 /ops/tools 目录，但把校验
+ * 节级工具参数归一化、校验与中文诊断（arch/05 §7）：
+ * 1) coerceToSchema 在 safeParse 之前按目标 JSON Schema 做无损传输归一化：
+ *    - 目标为 array 且实收 {"item":[...]} → 解包为 [...]
+ *    - 目标为 number/integer（且非 string）且实收纯数字串 → Number(val)
+ *    - 目标为 boolean（且非 string）且实收 "true"/"false" → 布尔值
+ *    - 目标允许 null 且实收 "null"/"" → null
+ *    仅做无歧义转换，绝不改动字符串字段（如 6 位股票代码）。
+ * 2) createDeferredTool 保留完整 zod/v4 schema 给模型与 /ops/tools 目录，但把校验
  *    延迟到 func 内，让格式失败照常发 on_tool_start/end 回调、计入三连拒熔断，
  *    且绝不把多 KB 的完整入参 JSON 回显进上下文。
- * 2) formatSchemaError 拆开 zod/v4 的 invalid_union 分支，按 kind/template/type
+ * 3) formatSchemaError 拆开 zod/v4 的 invalid_union 分支，按 kind/template/type
  *    定位到模型实际填写的那一条分支，产出紧凑中文字段级错误。
  */
 
 const MAX_FORMATTED_ISSUES = 6
 const DISCRIMINATORS = ['type', 'kind', 'template'] as const
+const NUMERIC_STRING = /^-?\d+(\.\d+)?$/
+
+type JsonSchemaNode = {
+  type?: string | string[]
+  const?: unknown
+  enum?: unknown[]
+  properties?: Record<string, JsonSchemaNode>
+  additionalProperties?: boolean | JsonSchemaNode
+  items?: JsonSchemaNode | JsonSchemaNode[]
+  anyOf?: JsonSchemaNode[]
+  oneOf?: JsonSchemaNode[]
+  $defs?: Record<string, JsonSchemaNode>
+  $ref?: string
+}
+
+const jsonSchemaCache = new WeakMap<z.ZodType, JsonSchemaNode>()
+
+function toJsonSchemaCached(schema: z.ZodType): JsonSchemaNode {
+  const cached = jsonSchemaCache.get(schema)
+  if (cached) return cached
+  const converted = z.toJSONSchema(schema, { unrepresentable: 'any' }) as JsonSchemaNode
+  jsonSchemaCache.set(schema, converted)
+  return converted
+}
+
+function resolveRef(node: JsonSchemaNode, root: JsonSchemaNode): JsonSchemaNode {
+  if (!node.$ref?.startsWith('#/$defs/')) return node
+  const key = node.$ref.slice('#/$defs/'.length)
+  return root.$defs?.[key] ?? node
+}
+
+function typesOf(node: JsonSchemaNode): string[] {
+  if (Array.isArray(node.type)) return node.type
+  if (typeof node.type === 'string') return [node.type]
+  return []
+}
+
+function branchAllowsType(node: JsonSchemaNode, root: JsonSchemaNode, target: string): boolean {
+  const resolved = resolveRef(node, root)
+  if (typesOf(resolved).includes(target)) return true
+  const branches = resolved.anyOf ?? resolved.oneOf
+  if (branches) return branches.some((branch) => branchAllowsType(branch, root, target))
+  return false
+}
+
+function pickBestObjectBranch(
+  value: Record<string, unknown>,
+  branches: JsonSchemaNode[],
+  root: JsonSchemaNode,
+): JsonSchemaNode | null {
+  const objectBranches = branches
+    .map((branch) => resolveRef(branch, root))
+    .filter((branch) => typesOf(branch).includes('object') && branch.properties)
+  if (objectBranches.length === 0) return null
+  if (objectBranches.length === 1) return objectBranches[0]!
+
+  const constMatched = objectBranches.filter((branch) => {
+    const props = branch.properties ?? {}
+    let hasConst = false
+    for (const [key, propSchema] of Object.entries(props)) {
+      const resolved = resolveRef(propSchema, root)
+      if (resolved.const !== undefined) {
+        hasConst = true
+        if (value[key] !== resolved.const) return false
+      }
+    }
+    return hasConst
+  })
+  if (constMatched.length === 1) return constMatched[0]!
+
+  const pool = constMatched.length > 0 ? constMatched : objectBranches
+  const valueKeys = Object.keys(value)
+  let best: JsonSchemaNode | null = null
+  let bestScore = Number.NEGATIVE_INFINITY
+  for (const branch of pool) {
+    const props = branch.properties ?? {}
+    let matched = 0
+    let extra = 0
+    for (const key of valueKeys) {
+      if (key in props) matched += 1
+      else extra += 1
+    }
+    const score = matched * 10 - extra
+    if (score > bestScore) {
+      bestScore = score
+      best = branch
+    }
+  }
+  return best
+}
+
+function coerceNode(
+  value: unknown,
+  rawNode: JsonSchemaNode | undefined,
+  root: JsonSchemaNode,
+  state: { coerced: boolean },
+): unknown {
+  if (!rawNode || value === undefined) return value
+  const node = resolveRef(rawNode, root)
+
+  const branches = node.anyOf ?? node.oneOf
+  if (branches && branches.length > 0) {
+    const allowsNull = branches.some((branch) => branchAllowsType(branch, root, 'null'))
+    if (allowsNull && typeof value === 'string' && (value === 'null' || value === '')) {
+      state.coerced = true
+      return null
+    }
+    const nonNull = branches.filter((branch) => {
+      const resolved = resolveRef(branch, root)
+      const ts = typesOf(resolved)
+      return !(ts.length === 1 && ts[0] === 'null')
+    })
+    if (nonNull.length === 1) {
+      return coerceNode(value, nonNull[0], root, state)
+    }
+    if (isPlainObject(value)) {
+      const picked = pickBestObjectBranch(value, nonNull, root)
+      if (picked) return coerceNode(value, picked, root, state)
+      if (
+        nonNull.some((branch) => branchAllowsType(branch, root, 'array')) &&
+        !nonNull.some((branch) => branchAllowsType(branch, root, 'object'))
+      ) {
+        const arrBranch = nonNull.find((branch) => branchAllowsType(branch, root, 'array'))
+        if (arrBranch) return coerceNode(value, arrBranch, root, state)
+      }
+      return value
+    }
+    if (Array.isArray(value)) {
+      const arrBranch = nonNull.find((branch) => branchAllowsType(branch, root, 'array'))
+      return arrBranch ? coerceNode(value, arrBranch, root, state) : value
+    }
+    if (typeof value === 'string' && !nonNull.some((branch) => branchAllowsType(branch, root, 'string'))) {
+      const numBranch = nonNull.find(
+        (branch) => branchAllowsType(branch, root, 'number') || branchAllowsType(branch, root, 'integer'),
+      )
+      if (numBranch && NUMERIC_STRING.test(value.trim())) {
+        return coerceNode(value, numBranch, root, state)
+      }
+      const boolBranch = nonNull.find((branch) => branchAllowsType(branch, root, 'boolean'))
+      if (boolBranch && (value.trim() === 'true' || value.trim() === 'false')) {
+        return coerceNode(value, boolBranch, root, state)
+      }
+    }
+    return value
+  }
+
+  const types = typesOf(node)
+
+  if (types.includes('null') && typeof value === 'string' && (value === 'null' || value === '')) {
+    state.coerced = true
+    return null
+  }
+
+  if (types.includes('array') && !types.includes('object')) {
+    let arr: unknown[] | null = null
+    if (Array.isArray(value)) {
+      arr = value
+    } else if (isPlainObject(value)) {
+      const keys = Object.keys(value)
+      if (keys.length === 1 && keys[0] === 'item' && Array.isArray(value.item)) {
+        arr = value.item
+        state.coerced = true
+      }
+    }
+    if (!arr) return value
+    const itemSchema = node.items && !Array.isArray(node.items) ? node.items : undefined
+    if (!itemSchema) return arr
+    let changed = arr !== value
+    const out = arr.map((el) => {
+      const next = coerceNode(el, itemSchema, root, state)
+      if (next !== el) changed = true
+      return next
+    })
+    return changed ? out : value
+  }
+
+  if (types.includes('object')) {
+    if (!isPlainObject(value)) return value
+    const props = node.properties ?? {}
+    const extraSchema =
+      typeof node.additionalProperties === 'object' && node.additionalProperties !== null
+        ? node.additionalProperties
+        : undefined
+    let changed = false
+    const out: Record<string, unknown> = {}
+    for (const [key, propVal] of Object.entries(value)) {
+      const childSchema = props[key] ?? extraSchema
+      const next = childSchema ? coerceNode(propVal, childSchema, root, state) : propVal
+      if (next !== propVal) changed = true
+      out[key] = next
+    }
+    return changed ? out : value
+  }
+
+  if ((types.includes('number') || types.includes('integer')) && !types.includes('string')) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      if (NUMERIC_STRING.test(trimmed)) {
+        const num = Number(trimmed)
+        if (Number.isFinite(num)) {
+          state.coerced = true
+          return num
+        }
+      }
+    }
+    return value
+  }
+
+  if (types.includes('boolean') && !types.includes('string')) {
+    if (typeof value === 'string') {
+      const trimmed = value.trim()
+      if (trimmed === 'true') {
+        state.coerced = true
+        return true
+      }
+      if (trimmed === 'false') {
+        state.coerced = true
+        return false
+      }
+    }
+    return value
+  }
+
+  return value
+}
+
+/** 按目标 zod/v4 schema 做无损传输归一化（仅处理协议桥接导致的字符串化与数组包装）。 */
+export function coerceToSchema(raw: unknown, schema: z.ZodType): { value: unknown; coerced: boolean } {
+  const root = toJsonSchemaCached(schema)
+  const state = { coerced: false }
+  const value = coerceNode(raw, root, root, state)
+  return { value, coerced: state.coerced }
+}
 
 type ZodIssueLike = {
   code?: string
