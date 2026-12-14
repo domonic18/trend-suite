@@ -55,6 +55,7 @@ const TEACHING_POINT_CLIP = 40
 const FIGURE_KINDS: ReadonlyArray<{ kind: FigureView['kind']; label: string }> = [
   { kind: 'keyframe', label: '关键帧' },
   { kind: 'diagram', label: '示意图' },
+  { kind: 'svg', label: '矢量图' },
   { kind: 'generated', label: '装饰图' },
 ]
 

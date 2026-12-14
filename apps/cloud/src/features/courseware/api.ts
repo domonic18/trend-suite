@@ -27,7 +27,7 @@ export async function getSectionQuotes(courseId: string, sectionId: string): Pro
   return sectionQuotesResponse.parse(data).quotes
 }
 
-/** 节教材内容预览（正文 DSL 原文 + 三路图示 + 内联 source units）。 */
+/** 节教材内容预览（正文 DSL 原文 + 四路图示 + 内联 source units）。 */
 export async function getSectionContent(courseId: string, sectionId: string): Promise<SectionContentView> {
   const data = await apiRequest<unknown>(
     `/v1/admin/content/courses/${courseId}/production/sections/${sectionId}/content`,
