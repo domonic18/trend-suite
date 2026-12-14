@@ -7,7 +7,7 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * GET 节教材内容视图：正文 DSL 原文 + 图示三路 + 引用单元 + 案例股，
+ * GET 节教材内容视图：正文 DSL 原文 + 图示四路 + 引用单元 + 案例股，
  * 管理台预览单次取全（权限同生产看板）。
  */
 export async function GET(

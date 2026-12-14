@@ -21,7 +21,7 @@ import { signFigureUrl } from './figure-url'
 import * as repo from './repo'
 
 /**
- * 节教材内容视图（迭代 6）：正文 DSL 原文 + 三路图示（带签名 URL）+
+ * 节教材内容视图（迭代 6）：正文 DSL 原文 + 四路图示（带签名 URL）+
  * 被正文引用的 source units 内联展开 + 案例股清单——管理台预览单次取全，
  * 锚点回溯不出二次请求（arch/06 §1 渲染同源：学员端后续复用同一组件）。
  */

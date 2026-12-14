@@ -6,6 +6,7 @@ import { useState } from 'react'
 import {
   DSL_VERSION,
   dslAnnotationBody,
+  parseJsonLenient,
   resolveClipWindow,
   type CaseStockView,
   type DslBlock,
@@ -19,7 +20,8 @@ import { bignumView, cardsView, cmpView, timelineView } from './blockView'
 import { AnnotationCard } from './AnnotationCard'
 import { ClipCard } from './ClipCard'
 import { FigureCard } from './FigureCard'
-import { ANCHOR_SPLIT, stripAnchors } from './inlineText'
+import { stripAnchors } from './inlineText'
+import { parseInline, parseProse } from './proseBlocks'
 import { StockAnchor } from './StockAnchor'
 import { UnitAnchorCard } from './UnitAnchorCard'
 import { WidgetHost } from './widgets/WidgetHost'
@@ -27,14 +29,14 @@ import { WidgetHost } from './widgets/WidgetHost'
 /**
  * 正文 DSL 渲染器（arch/06 §10：渲染在客户端现场完成，绝不存渲染后 HTML）。
  * 解析与云端复检同源（同一个 parseDsl）；散文段展开 Markdown 子集
- * （标题/列表/粗体）与 [[unit:]]/[[stock:]] 内联锚；容器块按白名单分发。
+ * （标题/段落/无序与有序列表/任务列表/引用/表格/粗斜体与行内代码，
+ * 节点解析在 proseBlocks.ts 纯函数里）与 [[unit:]]/[[stock:]] 内联锚；
+ * 容器块按白名单分发。
  * 版本门禁按正文的 dslVersion 走（v1 正文不渲染 v2 溯源块）。
  * 可见面零内部码：容器块正文与散文段同权解析内联锚（生产实案 2026-12：
  * sidenote/warn 正文裸渲染，教师直接看到 [[unit:su_…|…]] 原文）；
  * 标题与数据字段不走交互，锚折叠为标签文本。
  */
-
-const BOLD_SPLIT = /\*\*(.+?)\*\*/g
 
 export function DslRenderer({ content }: { content: SectionContentView }) {
   if (!content.body) {
@@ -101,61 +103,73 @@ function ProseBlock({
   unitsById: Map<string, SourceUnitView>
   stocksByCode: Map<string, CaseStockView>
 }) {
-  const lines = text.split('\n')
-  const out: React.ReactNode[] = []
-  let paragraph: string[] = []
-  let list: string[] = []
-
-  const flushParagraph = (key: string) => {
-    if (paragraph.length === 0) return
-    out.push(
-      <p className="doc-para" key={key}>
-        <AnchorText text={paragraph.join('\n')} courseId={courseId} sectionId={sectionId} unitsById={unitsById} stocksByCode={stocksByCode} />
-      </p>,
-    )
-    paragraph = []
-  }
-  const flushList = (key: string) => {
-    if (list.length === 0) return
-    out.push(
-      <ul key={key} className="doc-list">
-        {list.map((item, i) => (
-          <li key={i}>
-            <AnchorText text={item} courseId={courseId} sectionId={sectionId} unitsById={unitsById} stocksByCode={stocksByCode} />
-          </li>
-        ))}
-      </ul>,
-    )
-    list = []
-  }
-
-  lines.forEach((line, i) => {
-    const trimmed = line.trim()
-    const heading = /^(#{1,4})\s+(.*)$/.exec(trimmed)
-    if (heading) {
-      flushParagraph(`p-${i}`)
-      flushList(`l-${i}`)
-      const level = heading[1]!.length
-      const Tag = (['h2', 'h3', 'h4', 'h5'][level - 1] ?? 'h5') as 'h2'
-      out.push(<Tag key={`h-${i}`}>{stripAnchors(heading[2] ?? '')}</Tag>)
-      return
-    }
-    if (/^[-*]\s+/.test(trimmed)) {
-      flushParagraph(`p-${i}`)
-      list.push(trimmed.replace(/^[-*]\s+/, ''))
-      return
-    }
-    if (trimmed === '') {
-      flushParagraph(`p-${i}`)
-      flushList(`l-${i}`)
-      return
-    }
-    flushList(`l-${i}`)
-    paragraph.push(trimmed)
-  })
-  flushParagraph('p-end')
-  flushList('l-end')
-  return <>{out}</>
+  const anchors = { courseId, sectionId, unitsById, stocksByCode }
+  return (
+    <>
+      {parseProse(text).map((node, index) => {
+        switch (node.type) {
+          case 'heading': {
+            const Tag = (['h2', 'h3', 'h4', 'h5'][node.level - 1] ?? 'h5') as 'h2'
+            return <Tag key={index}>{stripAnchors(node.text)}</Tag>
+          }
+          case 'paragraph':
+            return (
+              <p className="doc-para" key={index}>
+                <AnchorText text={node.text} {...anchors} />
+              </p>
+            )
+          case 'quote':
+            return (
+              <blockquote className="doc-quote" key={index}>
+                <AnchorText text={node.text} {...anchors} />
+              </blockquote>
+            )
+          case 'list': {
+            const Tag = node.ordered ? 'ol' : 'ul'
+            return (
+              <Tag key={index} className={node.ordered ? 'doc-list ordered' : 'doc-list'}>
+                {node.items.map((item, i) => (
+                  <li key={i} className={item.checked === null ? undefined : 'doc-task'}>
+                    {item.checked === null ? null : (
+                      <input type="checkbox" checked={item.checked} readOnly tabIndex={-1} aria-label={item.checked ? '已完成' : '未完成'} />
+                    )}
+                    <AnchorText text={item.text} {...anchors} />
+                  </li>
+                ))}
+              </Tag>
+            )
+          }
+          case 'table':
+            return (
+              <div className="doc-table-wrap" key={index}>
+                <table className="doc-table">
+                  <thead>
+                    <tr>
+                      {node.header.map((cell, i) => (
+                        <th key={i} style={node.align[i] ? { textAlign: node.align[i]! } : undefined}>
+                          {stripAnchors(cell)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {node.rows.map((row, r) => (
+                      <tr key={r}>
+                        {row.map((cell, c) => (
+                          <td key={c} style={node.align[c] ? { textAlign: node.align[c]! } : undefined}>
+                            <AnchorText text={cell} {...anchors} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+        }
+      })}
+    </>
+  )
 }
 
 /** 带证据锚的行内文本：[[unit:…]] 可点开证据卡——散文段与容器块正文同一份渲染。 */
@@ -209,51 +223,51 @@ function InlineText({
   onUnit?: (unitId: string) => void
   activeUnitId?: string | null
 }) {
-  const parts: React.ReactNode[] = []
-  let last = 0
-  let key = 0
-  for (const match of text.matchAll(ANCHOR_SPLIT)) {
-    const index = match.index ?? 0
-    if (index > last) parts.push(<Bold key={key++} text={text.slice(last, index)} />)
-    const kind = match[1] as 'unit' | 'stock'
-    const ref = match[2]!
-    const label = match[3]!.trim()
-    if (kind === 'unit') {
-      const active = activeUnitId === ref
-      parts.push(
-        <button
-          key={key++}
-          type="button"
-          className={`unit-anchor${active ? ' on' : ''}`}
-          onClick={() => onUnit?.(ref)}
-          title="查看原始素材证据"
-        >
-          {label}
-        </button>,
-      )
-    } else {
-      parts.push(
-        <StockAnchor key={key++} code={ref} label={label} courseId={courseId} sectionId={sectionId} stock={stocksByCode.get(ref)} />,
-      )
-    }
-    last = index + match[0].length
-  }
-  if (last < text.length) parts.push(<Bold key={key++} text={text.slice(last)} />)
-  return <>{parts}</>
-}
-
-function Bold({ text }: { text: string }) {
-  const parts: React.ReactNode[] = []
-  let last = 0
-  let key = 0
-  for (const match of text.matchAll(BOLD_SPLIT)) {
-    const index = match.index ?? 0
-    if (index > last) parts.push(text.slice(last, index))
-    parts.push(<b key={key++}>{match[1]}</b>)
-    last = index + match[0].length
-  }
-  if (last < text.length) parts.push(text.slice(last))
-  return <>{parts}</>
+  return (
+    <>
+      {parseInline(text).map((token, key) => {
+        switch (token.type) {
+          case 'text':
+            return token.text
+          case 'bold':
+            return <b key={key}>{token.text}</b>
+          case 'italic':
+            return <i key={key}>{token.text}</i>
+          case 'code':
+            return (
+              <code className="doc-code" key={key}>
+                {token.text}
+              </code>
+            )
+          case 'anchor':
+            if (token.kind === 'unit') {
+              const active = activeUnitId === token.ref
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`unit-anchor${active ? ' on' : ''}`}
+                  onClick={() => onUnit?.(token.ref)}
+                  title="查看原始素材证据"
+                >
+                  {token.label}
+                </button>
+              )
+            }
+            return (
+              <StockAnchor
+                key={key}
+                code={token.ref}
+                label={token.label}
+                courseId={courseId}
+                sectionId={sectionId}
+                stock={stocksByCode.get(token.ref)}
+              />
+            )
+        }
+      })}
+    </>
+  )
 }
 
 // ---------------------------------------------------------------- 容器块
@@ -432,7 +446,8 @@ function BlockView({
 
 function parseJson(body: string): unknown {
   try {
-    return JSON.parse(body)
+    // 与服务端校验器同一个宽松解析（contracts）：尾逗号等无害笔误两边都认。
+    return parseJsonLenient(body)
   } catch {
     return null
   }

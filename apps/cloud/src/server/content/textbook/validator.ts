@@ -6,6 +6,7 @@ import {
   dslQuotas,
   dslTimelineBody,
   directiveAllowedInVersion,
+  parseJsonLenient,
   resolveClipWindow,
   V2_DIRECTIVES,
   type DslAst,
@@ -399,7 +400,7 @@ function parseAnnotationBody(
 ): { d: string; label: string; quote: string; glossary: string[] } | null {
   let parsed: unknown
   try {
-    parsed = JSON.parse(block.body)
+    parsed = parseJsonLenient(block.body)
   } catch {
     issues.push({ code: 'body_schema_failed', line: block.line, message: ':::annotation body 不是合法 JSON' })
     return null
@@ -420,7 +421,7 @@ function parseAnnotationBody(
 function validateJsonBlock(block: DslBlock, issues: DslIssue[]): void {
   let parsed: unknown
   try {
-    parsed = JSON.parse(block.body)
+    parsed = parseJsonLenient(block.body)
   } catch {
     issues.push({ code: 'body_schema_failed', line: block.line, message: `:::${block.directive} body 不是合法 JSON` })
     return

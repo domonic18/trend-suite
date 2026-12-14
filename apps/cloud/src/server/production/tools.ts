@@ -114,7 +114,7 @@ const caseStockProduct = (): z.ZodType =>
       .max(4),
   })
 
-// 图示三路（arch/05 §8）：diagram 的 params 就是模板参数形状（契约包 figure-draft.ts）。
+// 图示四路（arch/05 §8）：diagram 的 params 就是模板参数形状（契约包 figure-draft.ts）。
 const figureSpecProduct = (): z.ZodType => figureDraftProduct
 
 // 正文：DSL 成篇。
@@ -134,7 +134,7 @@ const reviewProduct = z.object({
 function figureSummary(specs: FigureSpec[]): string {
   const byKind = new Map<string, number>()
   for (const spec of specs) byKind.set(spec.kind, (byKind.get(spec.kind) ?? 0) + 1)
-  const zh: Record<string, string> = { keyframe: '关键帧', diagram: '示意图', generated: '装饰图' }
+  const zh: Record<string, string> = { keyframe: '关键帧', diagram: '示意图', svg: '矢量图', generated: '装饰图' }
   const parts = [...byKind].map(([kind, count]) => `${zh[kind]} ${count}`)
   return `图示 ${specs.length} 张${parts.length > 0 ? `：${parts.join(' · ')}` : ''}`
 }
@@ -290,9 +290,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const writeFigureSpec = write(
     'write_figure_spec',
     [
-      '写入本节教学图示规格，动笔前先 search_source_units 检索与本节主题相关的证据单元。三路（每节 keyframe ≤6、diagram ≤4、generated ≤2，宁缺毋滥）：',
+      '写入本节教学图示规格，动笔前先 search_source_units 检索与本节主题相关的证据单元。四路（每节 keyframe ≤6、diagram ≤4、svg ≤4、generated ≤2，宁缺毋滥）：',
       '- keyframe 讲师原始画面帧：必带 unitId（search_source_units 返回的 id，不可编造）与 caption；优先传 atMs（该单元时间窗内的毫秒整数，与 search_source_units 的 startMs/endMs 同单位；缺省取单元中点），也兼容 secHint（秒）。',
       '- diagram 参数化 SVG 示意图：template 只能是 chip-contrast / chip-horizontal / timeline / stat-inline（stat-inline 支持 1~6 项）；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。',
+      '- svg 自由教学矢量图：模板画不出的结构/逻辑/周期图自己画（结构图优先用 diagram，diagram 画不出才用 svg）。必带 caption 与 svg 原文，规矩：根元素 <svg> 必带 viewBox="minX minY 宽 高"（宽高比 0.4~4，缺 viewBox 直接拒）；元素只用 svg/g/path/rect/circle/ellipse/line/polyline/polygon/text/tspan/defs/marker/linearGradient/stop/clipPath/title/desc；颜色一律写主题变量（var(--p-ink) 墨色、var(--p-mut) 次要、var(--p-pri) 强调、var(--p-line) 线、var(--k-up) 涨、var(--k-down) 跌，或 none/currentColor/本图 url(#id)）——硬编码颜色（#fff、red、rgb()）一律拒，因为深色主题下必然不可读；文字只写在 <text>/<tspan> 里且字号 ≥10；整体 ≤48KB、≤400 个元素、嵌套 ≤12 层、图内文字 ≤4000 字（只标关键节点，不搬正文）。临摹讲师原片画面时可带 unitId 作证据锚（不可编造）。',
       '- generated 纯装饰图（章节扉页/氛围图）：只给 caption 与 prompt（画面描述），禁止承载任何教学信息或具体数字。',
       '- 局部落库：同批内合法图示会直接落库并保留，若有失败项仅修正失败项后补交（或带原项幂等重交）即可。',
       FORMAT_RULES,
@@ -373,11 +374,12 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const writeSectionDraft = write(
     'write_section_draft',
     [
-      '写入本节教材正文：一篇读得下去的教学长文，1200~3000 字，DSL v2 成篇。结构五段固定：① 概念（先立定义）→ ② 判断依据（怎么判、看什么信号）→ ③ 实例（[[stock:代码|名称]] 锚案例股讲透）→ ④ 检查清单 → ⑤ 常见误用。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。DSL 规矩：',
+      '写入本节教材正文：一篇读得下去的教学长文，1200~3000 字，DSL v2 成篇。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。结构按课型自定（参考骨架：概念 → 判断依据 → 实例（[[stock:代码|名称]] 锚案例股讲透）→ 检查清单 → 常见误用），不必五段全写、也不必按此顺序——讲清一件事比凑齐段落重要；定义与判断依据必须有、实例与误用视课型取舍。DSL 规矩：',
       '- 事实段必带证据锚 [[unit:素材单元id|标签]]（id 来自 search_source_units，不可编造）。',
+      '- 散文段支持 Markdown 子集：标题（##~####）、段落、无序/有序列表、任务列表（- [ ] / - [x]）、引用（>）、GFM 表格（表头下必须有 | --- | 对齐行）、**粗体**、*斜体*、`行内代码`；表格适合对照（如「位置 / 信号 / 力度」），引用适合老师原话。',
       '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤16、cards≤4、figure≤8、clip≤3。',
       '- :::think / :::warn 必带 title（1~50 字），:::warn 另带 variant（def/rule/misuse/risk 之一），正文 1~500 字；:::sidenote 必带 title（优先用 list_concepts 中的术语，也允许解释本节衍生词）；:::board 必带 unitId。',
-      '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）的 body 是一行 JSON：cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~6 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。',
+      '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）的 body 是 JSON（可折成多行，尾逗号无妨）：cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~6 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。',
       '- :::figure figureId 只能引用 list_figures 返回的 id，caption 必填（1~200 字）；:::clip 只能裁所引素材单元窗内 60s 以内片段（assetId/unitId/caption 必填；时间窗优先用 fromMs/toMs 毫秒整数，与 startMs/endMs 同单位，也兼容 from/to 秒）。',
       '- v2 溯源块：:::annotation 老师标注卡——unitId/assetId/code/kind（structure/invalidation/rhythm）/atMs（毫秒，落在该素材单元时间窗内）必填，body 是 JSON {"d":"YYYY-MM-DD","label":"…","quote":"老师原话","glossary":["术语"]}，d 必须是该股案例窗内的真实交易日、glossary 术语出自 list_concepts；:::replay 正文内嵌逐根回放入口——code 与 caption 必填，code 只能取你用 write_replay_widget 已落库课件的 code（没有回放课件就别写 :::replay）。',
       '- 全过校验才整体落库，任一容器块/锚点不合法都会被整体拒绝并指名问题。',

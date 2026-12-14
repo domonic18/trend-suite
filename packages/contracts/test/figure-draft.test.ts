@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   DIAGRAM_TEMPLATE_NAMES,
+  SVG_MAX_BYTES,
   diagramParamsByTemplate,
   figureDraftProduct,
 } from '../src/index'
@@ -115,6 +116,20 @@ test('草稿拒掉未知模板与多余字段', () => {
     ],
   })
   assert.equal(extraKey.success, false, 'params 里多一个键 → 拒')
+})
+
+test('svg 自由矢量图草稿：体积上限内放行、超限与空串拒掉', () => {
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 320"><text x="10" y="20" fill="var(--p-ink)">通道</text></svg>'
+  assert.equal(figureDraftProduct.safeParse({ figures: [{ kind: 'svg', caption: '上升通道结构', svg }] }).success, true)
+  assert.equal(
+    figureDraftProduct.safeParse({ figures: [{ kind: 'svg', caption: '带证据锚', unitId: 'su_0123456789abcdef', svg }] }).success,
+    true,
+  )
+  assert.equal(figureDraftProduct.safeParse({ figures: [{ kind: 'svg', caption: '空图', svg: '' }] }).success, false)
+  assert.equal(
+    figureDraftProduct.safeParse({ figures: [{ kind: 'svg', caption: '超大图', svg: 'x'.repeat(SVG_MAX_BYTES + 1) }] }).success,
+    false,
+  )
 })
 
 test('keyframe 草稿支持 atMs（毫秒）与兼容 secHint（秒），图示数组上限放宽至 12、stat-inline 上限 6', () => {

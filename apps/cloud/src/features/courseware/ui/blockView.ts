@@ -3,6 +3,7 @@ import {
   dslCardsBody,
   dslCmpBody,
   dslTimelineBody,
+  parseJsonLenient,
   type DslBignumBody,
   type DslCardsBody,
   type DslTimelineBody,
@@ -55,7 +56,8 @@ export function timelineView(body: string): TimelineView | null {
 
 function parseJson(body: string): unknown {
   try {
-    return JSON.parse(body)
+    // 与服务端校验器同一个宽松解析（contracts）：尾逗号等无害笔误两边都认。
+    return parseJsonLenient(body)
   } catch {
     return null
   }

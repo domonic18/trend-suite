@@ -48,7 +48,7 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
  * 节系统提示词：节上下文 + 工序参考 + 全局规矩。
  * 提示词文本在 server/prompts/production.yaml（section.rules / errorNote / closing），
  * 这里只做节上下文插值与 lastError 条件拼装。
- * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示三路）在 write_* 工具的
+ * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示四路）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
 export function sectionPrompt(section: SectionRow, lastError?: string, mcpToolList?: string): string {

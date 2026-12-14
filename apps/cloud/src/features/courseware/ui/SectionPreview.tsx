@@ -16,7 +16,7 @@ import { ThemePicker } from './ThemePicker'
 import { WidgetHost } from './widgets/WidgetHost'
 
 /**
- * 节教材预览（迭代 6）：取 SectionContentView 单次全量（正文 + 三路图示 +
+ * 节教材预览（迭代 6）：取 SectionContentView 单次全量（正文 + 四路图示 +
  * 内联证据单元 + 课件），渲染全部在客户端完成；正文未产出/被拒给明确占位。
  * 迭代 7 追加：课件清单（11 类全部渲染，含断言证明徽章）。
  */
