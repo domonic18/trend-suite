@@ -304,9 +304,10 @@ function viewOf(spec: WidgetSpec, assertions: WidgetAssertionView[] = []): Widge
   }
 }
 
-test('WIDGET_TITLES：11 类全有中文名，与契约 widgetType 一一对应', () => {
+test('WIDGET_TITLES：12 类全有中文名，与契约 widgetType 一一对应', () => {
   assert.deepEqual(Object.keys(WIDGET_TITLES).sort(), [...widgetType.options].sort())
   assert.equal(WIDGET_TITLES['bar-replay-decision'], '逐根回放')
+  assert.equal(WIDGET_TITLES['interactive-artifact'], '互动实验')
   assert.equal(WIDGET_TITLES.checklist, '检查清单')
 })
 
@@ -404,4 +405,20 @@ test('widgetBlurb：长文截断且内联锚折叠为标签（[[unit:…]] 原�
   assert.ok(blurb.startsWith('证据'))
   assert.ok(blurb.length <= 41)
   assert.ok(blurb.endsWith('…'))
+})
+
+test('widgetBlurb：互动实验用实验标题，HTML / key 内部码不进简介', () => {
+  const blurb = widgetBlurb(
+    viewOf({
+      type: 'interactive-artifact',
+      specVersion: 1,
+      citations: CITATIONS,
+      assertions: { artifactWithinSize: true, artifactNoExternalRefs: true, artifactScriptSyntax: true },
+      key: 'position-lab',
+      title: '仓位与回撤实验',
+      html: '<style>.a{}</style><script>fetch("x")</script>',
+    }),
+  )
+  assert.equal(blurb, '仓位与回撤实验')
+  assert.doesNotMatch(blurb, /position-lab|<style|script/)
 })
