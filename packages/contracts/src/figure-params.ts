@@ -69,7 +69,7 @@ export const statInlineParams = z.strictObject({
       }),
     )
     .min(1)
-    .max(4),
+    .max(6),
 })
 
 /** 模板 → 参数形状（服务端复检、渲染器、agent 草稿共用）。 */

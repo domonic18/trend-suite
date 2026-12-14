@@ -140,7 +140,7 @@ const stepRevealSpec = z
             markers: z
               .array(
                 z
-                  .object({ idx: z.number().int().min(0), price: z.number(), label: label.optional() })
+                  .object({ idx: z.number().int().min(0), price: z.number().optional(), label: label.optional() })
                   .strict(),
               )
               .optional(),

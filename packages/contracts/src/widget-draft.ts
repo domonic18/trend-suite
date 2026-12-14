@@ -43,11 +43,11 @@ const generatorData = z.strictObject({
 })
 
 /**
- * 断言表：按组件类型给形状——模型看得见这一类课件能声明哪些断言、各要什么形状。
- * （形状定义在 widget-assertions.ts，唯一真相源。）
+ * 断言表：草稿层可选（省略时由服务端物化层自动补齐全部必带断言及缺省参数）；
+ * 显式传入仍按组件适用断言与参数形状校验（形状定义在 widget-assertions.ts）。
  */
 function assertionsOf(type: WidgetType): z.ZodType {
-  return assertionsForType(type)
+  return assertionsForType(type).optional()
 }
 
 /** 包络：11 类共用（arch/06 §9）。 */
@@ -183,7 +183,7 @@ export const widgetDraft = z.discriminatedUnion('type', [
             .array(
               z.strictObject({
                 idx: z.number().int().min(0),
-                price: z.number(),
+                price: z.number().optional(),
                 label: label.optional(),
               }),
             )
@@ -297,9 +297,13 @@ const batchOptions = widgetDraft.options.filter((option) => option !== replayOpt
 export const replayWidgetDraftList = z.object({
   widgets: z.array(replayOption).min(1).max(6),
 })
-/** 步骤 7（其余课件）：收除回放外的 10 类。 */
+/** 步骤 7（其余课件）：收除回放外的 10 类；merge=append 用于局部失败后仅补交修正项。 */
 export const batchWidgetDraftList = z.object({
-  widgets: z.array(
-    z.discriminatedUnion('type', batchOptions as [WidgetDraftOption, ...WidgetDraftOption[]]),
-  ).min(1).max(6),
+  widgets: z
+    .array(
+      z.discriminatedUnion('type', batchOptions as [WidgetDraftOption, ...WidgetDraftOption[]]),
+    )
+    .min(1)
+    .max(8),
+  merge: z.enum(['replace', 'append']).optional(),
 })

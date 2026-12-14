@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { widgetDraft } from '../src/index'
+import { batchWidgetDraftList, resolveClipWindow, widgetDraft } from '../src/index'
 
 /**
  * 草稿契约的引用完整性门卫（arch/06 §9）：
@@ -74,4 +74,52 @@ test('entryId 悬空被拦下，path 指到 entryId', () => {
 test('optimalPath 引用悬空节点被拦下，path 带下标', () => {
   const messages = rejectsOf(branching({ optimalPath: ['n1', 'ghost'] }))
   assert.ok(messages.some((m) => m.startsWith('optimalPath.1:')), messages.join(' | '))
+})
+
+test('assertions 可省略，step-reveal markers[].price 可省略，批量上限 8 份并支持 merge=append', () => {
+  const noAssertions = branching() as Record<string, unknown>
+  delete noAssertions.assertions
+  assert.equal(widgetDraft.safeParse(noAssertions).success, true, '省略 assertions 过草稿契约')
+
+  const stepRevealNoPrice = {
+    type: 'step-reveal',
+    ...BASE,
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+    steps: [
+      { title: '第一段', fromIdx: 0, toIdx: 19, markers: [{ idx: 8, label: '突破点' }], conclusion: '重心上移' },
+      { title: '第二段', fromIdx: 20, toIdx: 39, conclusion: '趋势延续' },
+    ],
+    finalConclusion: '趋势完整成立',
+  }
+  assert.equal(widgetDraft.safeParse(stepRevealNoPrice).success, true, 'step-reveal 省略 price 过草稿契约')
+
+  const eight = Array.from({ length: 8 }, () => stepRevealNoPrice)
+  assert.equal(batchWidgetDraftList.safeParse({ widgets: eight, merge: 'append' }).success, true)
+  assert.equal(batchWidgetDraftList.safeParse({ widgets: [...eight, stepRevealNoPrice] }).success, false)
+})
+
+test('resolveClipWindow：优先 fromMs/toMs，兼容 from/to 秒及毫秒误填容错', () => {
+  const unit = { startMs: 20_000, endMs: 50_000 }
+  assert.deepEqual(resolveClipWindow({ fromMs: '22000', toMs: '45000' }, unit), {
+    fromMs: 22_000,
+    toMs: 45_000,
+    normalizedFromMs: false,
+  })
+  assert.deepEqual(resolveClipWindow({ from: '22', to: '45' }, unit), {
+    fromMs: 22_000,
+    toMs: 45_000,
+    normalizedFromMs: false,
+  })
+  assert.deepEqual(resolveClipWindow({ from: '22000', to: '45000' }, unit), {
+    fromMs: 22_000,
+    toMs: 45_000,
+    normalizedFromMs: true,
+  })
+  // 小数值落在窗外（如 100s）不误按毫秒归位
+  assert.deepEqual(resolveClipWindow({ from: '70', to: '100' }, unit), {
+    fromMs: 70_000,
+    toMs: 100_000,
+    normalizedFromMs: false,
+  })
+  assert.equal(resolveClipWindow({ fromMs: '45000', toMs: '22000' }, unit), null)
 })

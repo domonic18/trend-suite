@@ -116,3 +116,34 @@ test('草稿拒掉未知模板与多余字段', () => {
   })
   assert.equal(extraKey.success, false, 'params 里多一个键 → 拒')
 })
+
+test('keyframe 草稿支持 atMs（毫秒）与兼容 secHint（秒），图示数组上限放宽至 12、stat-inline 上限 6', () => {
+  assert.equal(
+    figureDraftProduct.safeParse({
+      figures: [{ kind: 'keyframe', caption: '起涨点', unitId: 'su_0123456789abcdef', atMs: 32500 }],
+    }).success,
+    true,
+  )
+  assert.equal(
+    figureDraftProduct.safeParse({
+      figures: [{ kind: 'keyframe', caption: '负毫秒', unitId: 'su_0123456789abcdef', atMs: -1 }],
+    }).success,
+    false,
+  )
+  const sixStats = Array.from({ length: 6 }, (_, i) => ({ label: `指标${i}`, value: `${i + 1}%` }))
+  assert.equal(diagramParamsByTemplate['stat-inline'].safeParse({ items: sixStats }).success, true)
+  assert.equal(
+    diagramParamsByTemplate['stat-inline'].safeParse({ items: [...sixStats, { label: '多一条', value: '7%' }] }).success,
+    false,
+  )
+  const twelve = Array.from({ length: 12 }, (_, i) => ({
+    kind: 'generated' as const,
+    caption: `装饰${i}`,
+    prompt: '几何装饰',
+  }))
+  assert.equal(figureDraftProduct.safeParse({ figures: twelve }).success, true)
+  assert.equal(
+    figureDraftProduct.safeParse({ figures: [...twelve, { kind: 'generated', caption: '第13张', prompt: 'p' }] }).success,
+    false,
+  )
+})
