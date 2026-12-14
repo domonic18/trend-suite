@@ -163,6 +163,7 @@ async function loadWidgets(
     if (!parsed.success) continue
     const spec: WidgetSpec = parsed.data
     const bars = spec.type === 'bar-replay-decision' ? await replayBars(spec, stocks) : undefined
+    const stockBars = spec.type === 'interactive-artifact' ? await artifactStockBars(spec, stocks) : undefined
     views.push({
       id: row.id,
       sectionId: row.section_id,
@@ -178,6 +179,7 @@ async function loadWidgets(
       })),
       citations: spec.citations,
       ...(bars ? { bars } : {}),
+      ...(stockBars && stockBars.length > 0 ? { stockBars } : {}),
     })
   }
   return views
@@ -195,6 +197,28 @@ async function replayBars(
   if (from > to) return []
   const rows = await quotesRepo.barsFor(spec.code, period, from, to)
   return rows.map((row) => ({ d: row.d, o: row.o, h: row.h, l: row.l, c: row.c, v: row.v }))
+}
+
+/**
+ * 互动实验引用的真实行情（arch/06 §11.1 事实接地）：按 spec.stockCodes 从本节案例股
+ * 窗口取，经 __COURSEWARE__ 只读桥注入沙箱——spec 里没有任何数值。
+ */
+async function artifactStockBars(
+  spec: Extract<WidgetSpec, { type: 'interactive-artifact' }>,
+  stocks: quotesRepo.CaseStockRow[],
+): Promise<NonNullable<WidgetView['stockBars']>> {
+  const out: NonNullable<WidgetView['stockBars']> = []
+  for (const code of spec.stockCodes ?? []) {
+    const stock = stocks.find((row) => row.code === code)
+    if (!stock) continue
+    const rows = await quotesRepo.barsFor(code, stock.period, stock.window_start, stock.window_end)
+    out.push({
+      code,
+      ...(stock.name ? { name: stock.name } : {}),
+      bars: rows.map((row) => ({ d: row.d, o: row.o, h: row.h, l: row.l, c: row.c, v: row.v })),
+    })
+  }
+  return out
 }
 
 /** 概念词表（name + aliases 原样），正文校验器注入用。 */

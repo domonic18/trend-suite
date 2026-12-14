@@ -67,12 +67,16 @@ export type LlmChannel = {
   apiKey: string
 }
 
-/** 任务键 → 主模型条目；无绑定时回落该用途的默认条目（迭代 4 再做主备切换）。 */
+/** 任务键 → 主模型条目；无绑定时回落该用途的默认条目（迭代 4 再做主备切换）。
+ *  bindingTask：本任务无绑定时先回落到该任务的绑定（如互动实验创意回落节制作 Agent），再回落默认条目。 */
 export async function resolveTaskChannel(
   task: string,
   purpose: LlmPurpose,
+  bindingTask?: string,
 ): Promise<LlmChannel> {
-  const binding = await findBinding(task)
+  const binding =
+    (await findBinding(task)) ??
+    (bindingTask && bindingTask !== task ? await findBinding(bindingTask) : null)
   const row: ModelRow | null = binding
     ? await findModelById(binding.primary_model_id)
     : await findDefaultModel(purpose)
@@ -104,6 +108,16 @@ export type FetchLike = (url: string, init: RequestInit) => Promise<Response>
 /** 多模态消息携带的图片（base64，adapter 按协议封装）。 */
 export type LlmImage = { mediaType: 'image/jpeg' | 'image/png'; base64: string }
 
+/** 一次模型调用的报文输入：jsonMode 缺省 true（JSON 任务）；纯文本产出（互动实验 HTML）显式传 false。 */
+type LlmCallInput = {
+  system: string
+  user: string
+  maxTokens: number
+  images?: LlmImage[] | undefined
+  jsonMode?: boolean | undefined
+  temperature?: number | undefined
+}
+
 type RawCompletion = {
   text: string
   tokensIn: number | null
@@ -118,7 +132,7 @@ function upstreamSnippet(text: string): string {
 
 async function callOpenai(
   channel: LlmChannel,
-  input: { system: string; user: string; maxTokens: number; images?: LlmImage[] },
+  input: LlmCallInput,
   fetchImpl: FetchLike,
 ): Promise<RawCompletion> {
   const userContent =
@@ -131,6 +145,16 @@ async function callOpenai(
           })),
         ]
       : input.user
+  const body: Record<string, unknown> = {
+    model: channel.model,
+    max_tokens: input.maxTokens,
+    temperature: input.temperature ?? 0.2,
+    messages: [
+      { role: 'system', content: input.system },
+      { role: 'user', content: userContent },
+    ],
+  }
+  if (input.jsonMode !== false) body.response_format = { type: 'json_object' }
   let res: Response
   try {
     res = await fetchImpl(`${channel.baseUrl}/chat/completions`, {
@@ -139,16 +163,7 @@ async function callOpenai(
         authorization: `Bearer ${channel.apiKey}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({
-        model: channel.model,
-        max_tokens: input.maxTokens,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: input.system },
-          { role: 'user', content: userContent },
-        ],
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
     })
   } catch (err) {
@@ -182,7 +197,7 @@ async function callOpenai(
   const tokensCached = openaiCached(payload.usage)
   const tokensReasoning = openaiReasoning(payload.usage)
   if (payload.choices?.[0]?.finish_reason === 'length') {
-    throw new LlmError('模型输出因 max_tokens 截断，JSON 不完整', {
+    throw new LlmError(`模型输出因 max_tokens 截断${input.jsonMode === false ? '' : '，JSON 不完整'}`, {
       retryable: true,
       code: 'llm_truncated',
       tokensIn,
@@ -206,7 +221,7 @@ async function callOpenai(
 
 async function callAnthropic(
   channel: LlmChannel,
-  input: { system: string; user: string; maxTokens: number; images?: LlmImage[] },
+  input: LlmCallInput,
   fetchImpl: FetchLike,
 ): Promise<RawCompletion> {
   const userContent = [
@@ -228,7 +243,7 @@ async function callAnthropic(
       body: JSON.stringify({
         model: channel.model,
         max_tokens: input.maxTokens,
-        temperature: 0.2,
+        temperature: input.temperature ?? 0.2,
         system: input.system,
         messages: [{ role: 'user', content: userContent }],
       }),
@@ -268,7 +283,7 @@ async function callAnthropic(
   }
   if (payload.stop_reason === 'max_tokens') {
     // 推理型模型的思考与正文共用 max_tokens 预算：截断是可再试的（换次思考长度往往就过）。
-    throw new LlmError('模型输出因 max_tokens 截断，JSON 不完整', {
+    throw new LlmError(`模型输出因 max_tokens 截断${input.jsonMode === false ? '' : '，JSON 不完整'}`, {
       retryable: true,
       code: 'llm_truncated',
       tokensIn: payload.usage?.input_tokens ?? null,
@@ -415,6 +430,63 @@ export async function failRun(input: {
 }
 
 /**
+ * 记账骨架：起 run → 调上游 → 转换 → 成功记 tokens/时延/摘要，失败记错误码与已花用量。
+ * 调用前先解析通道（配置缺失不建 run 行，与「未绑定模型」同口径）。
+ */
+async function runAccounted<T>(input: {
+  task: string
+  refType: string
+  refId: string
+  channel: LlmChannel
+  call: (fetchImpl: FetchLike) => Promise<RawCompletion>
+  transform: (raw: RawCompletion) => T
+  summarize: (data: T) => string
+  /** 阶段标记（outline / draft / artifact…）：写进 ai_runs.summary 前缀，供工作台按阶段归类调用。 */
+  phase?: string | undefined
+  fetchImpl?: FetchLike | undefined
+}): Promise<{ data: T; runId: string }> {
+  const runId = newId('aiRun')
+  await startRun({ task: input.task, refType: input.refType, refId: input.refId, channel: input.channel, runId })
+
+  const started = Date.now()
+  const prefix = input.phase ? `${input.phase}: ` : ''
+  try {
+    const fetchImpl = input.fetchImpl ?? ((url: string, init: RequestInit) => fetch(url, init))
+    const raw = await input.call(fetchImpl)
+    const data = input.transform(raw)
+
+    const latencyMs = Date.now() - started
+    await finishRun({
+      runId,
+      tokensIn: raw.tokensIn,
+      tokensOut: raw.tokensOut,
+      tokensCached: raw.tokensCached,
+      tokensReasoning: raw.tokensReasoning,
+      latencyMs,
+      summary: prefix + input.summarize(data),
+    })
+    return { data, runId }
+  } catch (err) {
+    const isLlm = err instanceof LlmError
+    await failRun({
+      runId,
+      code: prefix + (isLlm ? err.code : 'llm_internal'),
+      message: (err as Error).message,
+      tokensIn: isLlm ? err.tokensIn : null,
+      tokensOut: isLlm ? err.tokensOut : null,
+      tokensCached: isLlm ? err.tokensCached : null,
+      tokensReasoning: isLlm ? err.tokensReasoning : null,
+      latencyMs: Date.now() - started,
+    }).catch(() => undefined)
+    if (isLlm) throw err
+    throw new LlmError(`模型调用失败：${(err as Error).message}`, {
+      retryable: true,
+      code: 'llm_internal',
+    })
+  }
+}
+
+/**
  * 任务级 JSON 调用：解析绑定 → 双协议取文本 → JSON.parse → schema 校验，
  * 全程记账 ai_runs（succeeded 记 tokens/时延/摘要；failed 记错误码）。
  * 本迭代 source 固定 producer（生产侧调用，arch/07 §10 口径）。
@@ -435,59 +507,77 @@ export async function runLlmJson<T>(input: {
   fetchImpl?: FetchLike
 }): Promise<{ data: T; runId: string }> {
   const channel = await resolveTaskChannel(input.task, input.purpose)
-  const runId = newId('aiRun')
-  await startRun({ task: input.task, refType: input.refType, refId: input.refId, channel, runId })
-
-  const started = Date.now()
-  const prefix = input.phase ? `${input.phase}: ` : ''
-  try {
-    const fetchImpl = input.fetchImpl ?? ((url: string, init: RequestInit) => fetch(url, init))
-    const raw =
+  return runAccounted({
+    task: input.task,
+    refType: input.refType,
+    refId: input.refId,
+    channel,
+    phase: input.phase,
+    fetchImpl: input.fetchImpl,
+    call: (fetchImpl) =>
       channel.protocol === 'anthropic'
-        ? await callAnthropic(channel, input, fetchImpl)
-        : await callOpenai(channel, input, fetchImpl)
+        ? callAnthropic(channel, input, fetchImpl)
+        : callOpenai(channel, input, fetchImpl),
+    transform: (raw) => {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(raw.text)
+      } catch {
+        throw new LlmError('模型输出不是合法 JSON', { retryable: true, code: 'llm_bad_json' })
+      }
+      const result = input.schema.safeParse(parsed)
+      if (!result.success) {
+        throw new LlmError(`模型输出不符合约定结构：${result.error.message.slice(0, 200)}`, {
+          retryable: true,
+          code: 'llm_schema',
+        })
+      }
+      return result.data
+    },
+    summarize: (data) => (input.summarize ? input.summarize(data) : 'ok'),
+  })
+}
 
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw.text)
-    } catch {
-      throw new LlmError('模型输出不是合法 JSON', { retryable: true, code: 'llm_bad_json' })
-    }
-    const result = input.schema.safeParse(parsed)
-    if (!result.success) {
-      throw new LlmError(`模型输出不符合约定结构：${result.error.message.slice(0, 200)}`, {
-        retryable: true,
-        code: 'llm_schema',
-      })
-    }
-
-    const latencyMs = Date.now() - started
-    await finishRun({
-      runId,
-      tokensIn: raw.tokensIn,
-      tokensOut: raw.tokensOut,
-      tokensCached: raw.tokensCached,
-      tokensReasoning: raw.tokensReasoning,
-      latencyMs,
-      summary: prefix + (input.summarize ? input.summarize(result.data) : 'ok'),
-    })
-    return { data: result.data, runId }
-  } catch (err) {
-    const isLlm = err instanceof LlmError
-    await failRun({
-      runId,
-      code: prefix + (isLlm ? err.code : 'llm_internal'),
-      message: (err as Error).message,
-      tokensIn: isLlm ? err.tokensIn : null,
-      tokensOut: isLlm ? err.tokensOut : null,
-      tokensCached: isLlm ? err.tokensCached : null,
-      tokensReasoning: isLlm ? err.tokensReasoning : null,
-      latencyMs: Date.now() - started,
-    }).catch(() => undefined)
-    if (isLlm) throw err
-    throw new LlmError(`模型调用失败：${(err as Error).message}`, {
-      retryable: true,
-      code: 'llm_internal',
-    })
+/**
+ * 任务级纯文本调用（互动实验 HTML 的创意槽位）：不发 response_format、不解析 JSON，
+ * 产出原样返回；截断仍是 llm_truncated（可重试）。bindingTask：本任务无绑定时先回落
+ * 到该任务的绑定（创意槽位默认回落节制作 Agent），再回落默认条目。
+ */
+export async function runLlmText(input: {
+  task: string
+  purpose: LlmPurpose
+  bindingTask?: string
+  refType: string
+  refId: string
+  system: string
+  user: string
+  maxTokens: number
+  temperature?: number
+  /** 阶段标记：写进 ai_runs.summary 前缀，供工作台按阶段归类调用。 */
+  phase?: string
+  fetchImpl?: FetchLike
+}): Promise<{ text: string; runId: string }> {
+  const channel = await resolveTaskChannel(input.task, input.purpose, input.bindingTask)
+  const callInput: LlmCallInput = {
+    system: input.system,
+    user: input.user,
+    maxTokens: input.maxTokens,
+    jsonMode: false,
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
   }
+  const { data, runId } = await runAccounted({
+    task: input.task,
+    refType: input.refType,
+    refId: input.refId,
+    channel,
+    phase: input.phase,
+    fetchImpl: input.fetchImpl,
+    call: (fetchImpl) =>
+      channel.protocol === 'anthropic'
+        ? callAnthropic(channel, callInput, fetchImpl)
+        : callOpenai(channel, callInput, fetchImpl),
+    transform: (raw) => raw.text,
+    summarize: (text) => `${text.length} 字符`,
+  })
+  return { text: data, runId }
 }

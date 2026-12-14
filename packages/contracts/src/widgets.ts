@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ARTIFACT_MAX_BYTES } from './artifact'
 import { idShape } from './ids'
 import { klineBar } from './market'
 import { CALC_FORMULAS, GENERATORS, GENERATOR_BARS_MAX, GENERATOR_BARS_MIN, GENERATOR_SEED_MAX } from './widget-data'
@@ -6,13 +7,15 @@ import { REQUIRED_ASSERTIONS } from './widget-assertions'
 import { WIDGET_TYPES, type WidgetType } from './widget-types'
 
 /**
- * 交互课件契约（arch/06 §7–§9）：11 类组件白名单 + 25 条断言词表 +
- * spec 包络。冻结契约——扩组件类型或改破坏性字段必须升 specVersion
- * 并同步渲染器。
+ * 交互课件契约（arch/06 §7–§9）：12 类组件白名单 + 断言词表 +
+ * spec 包络。冻结契约——改破坏性字段必须升 specVersion 并同步渲染器；
+ * **纯增量**的新类型（如 interactive-artifact）不升：旧端遇未知 type 走既有兜底。
  *
  * 铁律三条在此落成结构：课件是 spec（数据）不是代码；图表数值不由模型生成
  * （bars 由服务端按 generator+seed 合成，见 widget-data.ts）；断言必带且必被
  * 程序证明（证明器在 apps/cloud/src/server/content/widgets/assertions.ts）。
+ * interactive-artifact（轨道 B）是唯一的受控例外：spec 里存的是模型写的
+ * 单文件 HTML，但只在零信任沙箱里运行、落库前过静态安检与语法校验（artifact.ts）。
  *
  * 断言**词表与参数形状**在 `widget-assertions.ts`（v4）——那是模型看得见的
  * 形状，也是服务端复检用的形状；本文件只把断言表当自由键值对存。
@@ -48,7 +51,7 @@ const generatorData = z
   })
   .strict()
 
-/** spec 包络（arch/06 §9）：版本 + 引用 + 断言，11 类共用。 */
+/** spec 包络（arch/06 §9）：版本 + 引用 + 断言，12 类共用。 */
 const specEnvelope = {
   specVersion: z.number().int().min(1),
   /** 证据引用：必须指向存在的 source unit（arch/06 §8「citations ≥1」）。 */
@@ -56,7 +59,7 @@ const specEnvelope = {
   assertions: z.object({}).passthrough(),
 }
 
-// ---------------------------------------------------------------- 11 类 spec
+// ---------------------------------------------------------------- 12 类 spec
 
 const klineAnnotatorSpec = z
   .object({
@@ -289,7 +292,26 @@ const barReplayDecisionSpec = z
   })
   .strict()
 
-/** 11 类 spec 的判别联合（按 type 判别）。 */
+/**
+ * 生成式互动实验（轨道 B，arch/06 §7.1 / §11.1）：单文件 HTML/CSS/SVG/JS，
+ * 只在 `sandbox="allow-scripts"` + 严格 CSP 的 iframe 里运行。html 不是模型
+ * 工具入参——由创意槽位按实验脚本（brief）生成，服务端安检 + 语法校验后
+ * 才进这里。字符数上限只是粗界，字节数由断言 artifactWithinSize 精确把关。
+ */
+const interactiveArtifactSpec = z
+  .object({
+    type: z.literal('interactive-artifact'),
+    ...specEnvelope,
+    /** 覆盖键：同节同 key 覆盖写（落 widget_specs.code 列，arch/06 §12）。 */
+    key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    title: z.string().min(1).max(40),
+    html: z.string().min(1).max(ARTIFACT_MAX_BYTES),
+    /** 实验引用的真实案例股（行情经 __COURSEWARE__ 只读桥注入沙箱；模型绝不手编股价）。 */
+    stockCodes: z.array(z.string().regex(/^\d{6}$/)).max(3).optional(),
+  })
+  .strict()
+
+/** 12 类 spec 的判别联合（按 type 判别）。 */
 export const widgetSpec = z.discriminatedUnion('type', [
   klineAnnotatorSpec,
   patternQuizSpec,
@@ -302,6 +324,7 @@ export const widgetSpec = z.discriminatedUnion('type', [
   imageJuxtapositionSpec,
   branchingScenarioSpec,
   barReplayDecisionSpec,
+  interactiveArtifactSpec,
 ])
 export type WidgetSpec = z.infer<typeof widgetSpec>
 
@@ -319,6 +342,8 @@ export const widgetErrorCode = z.enum([
   'assertion_unproven',
   'citation_unknown',
   'generator_invalid',
+  'artifact_stock_unknown',
+  'artifact_quota_exceeded',
 ])
 export type WidgetErrorCode = z.infer<typeof widgetErrorCode>
 
@@ -345,7 +370,7 @@ export const widgetView = z.object({
   /** 课程内大纲展示号（如 '1-1'）。 */
   sectionId: z.string().min(1),
   type: widgetType,
-  /** 仅 bar-replay-decision 非空（正文 :::replay 按 code 定位）。 */
+  /** bar-replay-decision 存 6 位股票代码（正文 :::replay 按此定位）；interactive-artifact 存覆盖键 key；其余为 null。 */
   code: z.string().nullable(),
   specVersion: z.number().int().min(1),
   /** 内容版本：覆盖写时递增（widgetId 不变，arch/06 §12）。 */
@@ -359,6 +384,13 @@ export const widgetView = z.object({
    * 随行情回填漂移的是行情，不是课件）。仅 bar-replay-decision 有。
    */
   bars: z.array(klineBar).optional(),
+  /**
+   * 互动实验引用的真实案例股行情（按 spec.stockCodes 取，经 __COURSEWARE__
+   * 只读桥注入沙箱）。仅 interactive-artifact 有。
+   */
+  stockBars: z
+    .array(z.object({ code: z.string().regex(/^\d{6}$/), name: z.string().min(1).optional(), bars: z.array(klineBar) }).strict())
+    .optional(),
 })
 export type WidgetView = z.infer<typeof widgetView>
 

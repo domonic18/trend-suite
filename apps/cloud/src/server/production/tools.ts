@@ -1,7 +1,14 @@
 import 'server-only'
 import type { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
-import { batchWidgetDraftList, figureDraftProduct, replayWidgetDraftList } from '@trend-suite/contracts'
+import {
+  ARTIFACTS_PER_SECTION_MAX,
+  artifactBriefList,
+  batchWidgetDraftList,
+  figureDraftProduct,
+  replayWidgetDraftList,
+  type InteractiveArtifactBrief,
+} from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
 import { LlmError } from '@/server/content/agents/llm'
 import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
@@ -15,6 +22,7 @@ import { persistWidgets, replayMarketAvailable } from '@/server/content/widgets/
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
 import { isCancelRequested } from '@/server/pipeline/jobs/repo'
 import { promptText } from '@/server/prompts/catalog'
+import { generateAndPersistArtifacts } from './artifact-service'
 import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
@@ -24,7 +32,7 @@ import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
- * 一节一次 agent 运行，模型经六个 write_* 工具分产物落库——完整 schema 照常发给
+ * 一节一次 agent 运行，模型经七个 write_* 工具分产物落库——完整 schema 照常发给
  * 模型（模型看得见字段与取值域），但形状校验延迟到 func 内（createDeferredTool）：
  * 形状不过与云端复检拒绝同样走 ctx.reject——照常发 on_tool_start/end 回调、计入
  * 三连拒熔断，模型只拿到字段级中文诊断，不回显入参 JSON。拒绝时返回
@@ -39,6 +47,8 @@ import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 export class SectionRunContext {
   readonly courseId: string
   readonly sectionId: string
+  /** 节行 id：创意槽位调用的 refId 与节 Agent 一致（ai_runs 按 production_section 对账）。 */
+  readonly sectionRowId: string
   readonly jobId: string
   private rejects = new Map<string, number>()
   private coerced = new Map<string, number>()
@@ -50,6 +60,7 @@ export class SectionRunContext {
   constructor(fields: { section: SectionRow; jobId: string }) {
     this.courseId = fields.section.course_id
     this.sectionId = fields.section.section_id
+    this.sectionRowId = fields.section.id
     this.jobId = fields.jobId
   }
 
@@ -230,7 +241,7 @@ const FORMAT_RULES =
 
 /** write_widgets 的描述（导出供范文漂移测试断言「范文确实进了描述」）。 */
 export const WRITE_WIDGETS_DESCRIPTION = [
-  '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，每批 1~8 份）。动笔前 list_concepts 查术语表（mcq-quiz/flashcards/checklist 的术语引用必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
+  '写入互动课件（12 类白名单中除 bar-replay-decision 与 interactive-artifact 外的 10 类，每批 1~8 份）。动笔前 list_concepts 查术语表（mcq-quiz/flashcards/checklist 的术语引用必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
   FORMAT_RULES,
   '- citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐全部必带断言及默认参数，无需手填）。',
   '- 涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算；step-reveal 的 markers 只需 idx 与 label（不必填 price）。',
@@ -239,7 +250,7 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   '- 服务端逐份程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等）：通过的份先落库保留，未通过的份会返回精确原因；你只需修正失败份并传 merge="append" 补交（也可传完整列表默认 replace 覆盖）。',
 ].join('\n')
 
-/** 六个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
+/** 七个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
 export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool[] {
   const write = (
     name: string,
@@ -371,6 +382,45 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     },
   )
 
+  const writeInteractiveArtifact = write(
+    'write_interactive_artifact',
+    [
+      `生成本节互动实验（可选产物，每节 ≤${ARTIFACTS_PER_SECTION_MAX} 个）：你只写实验脚本（brief），HTML 由创意模型按脚本生成、在沙箱 iframe 里运行——不要自己写 HTML/CSS/JS。只为「控件操作才讲得清」的内容写实验（仓位回撤模拟、周期对照、参数实验等），声明式课件能表达的就走 write_widgets。动笔前 search_source_units 查 citations、list_case_stocks 查案例股。规矩：`,
+      '- key：小写字母/数字/连字符（如 position-lab）；同 key 重交即覆盖更新（list_widgets 可查已有 key，覆盖不占配额）；title ≤40 字。',
+      '- goal 是学员实验目标（≤300 字）；design 是交互设计脚本（≤2000 字）：写清有哪些控件（滑块/按钮/阶段）、学员操作后看到什么、每步反馈文案（讲「为什么」）、结论何时出现、引用哪些真实数据。',
+      '- stockCodes 可选（≤3 只，只能取自 list_case_stocks）：只有实验需要真实行情时才给，行情由沙箱只读桥注入、创意模型不会手编股价。',
+      '- 服务端静态安检 + 脚本语法校验：首版不过会自动带反馈重试一次，仍不过才 REJECTED（附逐条原因，修正脚本后重交）；创意模型不可用时返回 SKIPPED（不算失败，继续其余产物）。',
+      FORMAT_RULES,
+    ].join('\n'),
+    artifactBriefList,
+    async (product) => {
+      const briefs = ((product as { artifacts?: unknown } | null)?.artifacts ?? []) as InteractiveArtifactBrief[]
+      const result = await generateAndPersistArtifacts({
+        courseId: ctx.courseId,
+        sectionId: ctx.sectionId,
+        sectionRowId: ctx.sectionRowId,
+        briefs,
+      })
+      const failures = result.outcomes.flatMap((outcome) =>
+        outcome.ok ? [] : [`${outcome.label}两次尝试仍不过：${outcome.reason}`],
+      )
+      if (result.issues.length > 0 || failures.length > 0) {
+        const head =
+          result.persisted > 0
+            ? `互动实验复检拒绝（本批已成功落库 ${result.persisted} 份合法实验并保留，仅补交修正项即可）`
+            : '互动实验复检拒绝'
+        const issueText = result.issues.length > 0 ? formatWidgetIssues(head, result.issues) : head
+        throw new Error(failures.length > 0 ? `${issueText}；${failures.join('；')}` : issueText)
+      }
+      if (result.unavailable) {
+        // 降级（对齐 arch/06 §5.4 回放口径）：创意模型不可用 → 不产实验、不计拒绝、不算失败。
+        console.log(`[production] 节 ${ctx.courseId}/${ctx.sectionId} 互动实验降级：${result.unavailable.code}`)
+        return `SKIPPED: 创意模型暂不可用，本节互动实验未生成（已落库 ${result.persisted} 份）——不算失败，继续其余产物，正文不要提未生成的实验。`
+      }
+      return `互动实验 ${result.persisted} 份已落库（沙箱内运行，课件页签可预览）`
+    },
+  )
+
   const writeSectionDraft = write(
     'write_section_draft',
     [
@@ -424,6 +474,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     writeFigureSpec,
     writeReplayWidget,
     writeWidgets,
+    writeInteractiveArtifact,
     writeSectionDraft,
     submitReview,
     ...evidence,

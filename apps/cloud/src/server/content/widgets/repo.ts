@@ -100,9 +100,10 @@ async function insertBatchWidgets(
 }
 
 /**
- * 整批替换「其余课件」（步骤 7）：先删本节非回放课件，再落新批。
+ * 整批替换「其余课件」（步骤 7）：先删本节非回放、非互动实验课件，再落新批。
  * 幂等口径（arch/06 §12 的落地选择）：回灌/重跑不会让课件无限增殖，
- * 而同批内同类型的多份课件仍可并存（无覆盖键）。
+ * 而同批内同类型的多份课件仍可并存（无覆盖键）。互动实验由
+ * write_interactive_artifact 按 key 覆盖写，整批替换不触及它（arch/06 §12）。
  */
 export async function replaceSectionWidgets(input: {
   courseId: string
@@ -112,7 +113,8 @@ export async function replaceSectionWidgets(input: {
   await withTransaction(async (tx: PoolClient) => {
     await tx.query(
       `DELETE FROM widget_specs
-       WHERE course_id = $1 AND section_id = $2 AND type <> 'bar-replay-decision'`,
+       WHERE course_id = $1 AND section_id = $2
+         AND type NOT IN ('bar-replay-decision', 'interactive-artifact')`,
       [input.courseId, input.sectionId],
     )
     await insertBatchWidgets(tx, input.courseId, input.sectionId, input.widgets)
@@ -132,10 +134,11 @@ export async function appendSectionWidgets(input: {
 }
 
 /**
- * 回放课件按 (节, code) 覆盖写（arch/06 §12）：widgetId 不变、version+1，
- * 证明记录整体替换。
+ * 按覆盖键 (节, code) 覆盖写（arch/06 §12）：widgetId 不变、version+1，
+ * 证明记录整体替换。回放课件的 code 是 6 位股票代码；互动实验的 code 是
+ * 归一后的 key（迁移 033 放宽 code_check 后共用同一锚点）。
  */
-export async function upsertReplayWidget(input: {
+export async function upsertWidgetByCode(input: {
   courseId: string
   sectionId: string
   type: WidgetType
@@ -165,7 +168,7 @@ export async function upsertReplayWidget(input: {
       ],
     )
     const id = row.rows[0]?.id
-    if (!id) throw new Error('回放课件落库未返回 id')
+    if (!id) throw new Error('课件覆盖写落库未返回 id')
     await tx.query(`DELETE FROM widget_validations WHERE widget_id = $1`, [id])
     await insertValidations(tx, id, input.proofs)
   })

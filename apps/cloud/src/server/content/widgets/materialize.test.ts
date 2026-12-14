@@ -274,3 +274,41 @@ test('v4 草稿 ↔ v3 spec 交叉：同一份 fixture 两边都过（字段名�
     assert.deepEqual(specKeys, draftKeys, '草稿与 spec 的字段名必须逐字一致')
   }
 })
+
+test('互动实验：物化自动补三条必带断言，HTML 一字节不动，stockCodes 可选', () => {
+  const spec = ok({ type: 'interactive-artifact', citations: [UNIT_ID], key: 'position-lab', title: '仓位实验', html: '<p>x</p>' })
+  assert.deepEqual(spec.assertions, { artifactWithinSize: true, artifactNoExternalRefs: true, artifactScriptSyntax: true })
+  if (spec.type !== 'interactive-artifact') throw new Error('应为 interactive-artifact')
+  assert.equal(spec.html, '<p>x</p>', 'HTML 原样（物化只补机械件）')
+  assert.equal(spec.key, 'position-lab')
+  assert.equal(spec.specVersion, 1)
+
+  const withStocks = ok({
+    type: 'interactive-artifact',
+    citations: [UNIT_ID],
+    key: 'lab',
+    title: 't',
+    html: '<p>x</p>',
+    stockCodes: ['600519'],
+  })
+  if (withStocks.type !== 'interactive-artifact') throw new Error('应为 interactive-artifact')
+  assert.deepEqual(withStocks.stockCodes, ['600519'])
+})
+
+test('互动实验：key 不合约定、不适用断言、草稿里塞 bars 都直接拒', () => {
+  const badKey = materializeWidget({ type: 'interactive-artifact', citations: [UNIT_ID], key: 'Bad Key!', title: 't', html: '<p>x</p>' })
+  assert.ok(badKey.issues.length > 0, 'key 非法字符应拒')
+
+  const wrongAssertion = materializeWidget({
+    type: 'interactive-artifact',
+    citations: [UNIT_ID],
+    key: 'lab',
+    title: 't',
+    html: '<p>x</p>',
+    assertions: { answerUnique: true },
+  })
+  assert.ok(wrongAssertion.issues.length > 0, '不适用断言应拒')
+
+  const smuggled = materializeWidget({ type: 'interactive-artifact', citations: [UNIT_ID], key: 'lab', title: 't', html: '<p>x</p>', bars: [] })
+  assert.ok(smuggled.issues.length > 0, '未知字段应拒（strict）')
+})

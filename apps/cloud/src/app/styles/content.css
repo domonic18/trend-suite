@@ -789,6 +789,33 @@
   line-height: 1.7;
 }
 
+/* 互动实验沙箱帧（arch/06 §11.1）：零信任 iframe，高度由桥上报、限幅 180~960 */
+.artifact-host {
+  margin: 0 -2px;
+}
+
+.artifact-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: var(--r-ctrl);
+  background: var(--c-bg, #fff);
+  transition: height 0.18s ease;
+}
+
+.artifact-placeholder {
+  border-radius: var(--r-ctrl);
+  background: var(--c-bg-soft, #fbfcfe);
+}
+
+.artifact-blocked {
+  padding: 12px;
+  border: 1px dashed var(--p-line);
+  border-radius: var(--r-ctrl);
+  color: var(--p-mut);
+  font-size: 12.5px;
+}
+
 .widget-q {
   margin: 0 0 10px;
   color: var(--p-ink);

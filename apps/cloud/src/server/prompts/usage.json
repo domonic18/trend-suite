@@ -189,10 +189,88 @@
       "line": 171
     }
   ],
+  "production.artifact.condenseHint": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 189
+    }
+  ],
+  "production.artifact.modelError": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 183
+    }
+  ],
+  "production.artifact.noHtml": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 196
+    }
+  ],
+  "production.artifact.retryUser": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 150
+    }
+  ],
+  "production.artifact.sizeCompact": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 64
+    }
+  ],
+  "production.artifact.sizeMedium": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 65
+    }
+  ],
+  "production.artifact.sizeTall": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 66
+    }
+  ],
+  "production.artifact.stockHeader": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 97
+    }
+  ],
+  "production.artifact.stockLine": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 89
+    }
+  ],
+  "production.artifact.stockNone": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 86
+    }
+  ],
+  "production.artifact.system": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 69
+    }
+  ],
+  "production.artifact.truncatedFeedback": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 182
+    }
+  ],
+  "production.artifact.user": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 143
+    }
+  ],
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 231
+      "line": 237
     }
   ],
   "production.section.closing": [
@@ -226,25 +304,25 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 94
+      "line": 105
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 83
+      "line": 94
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 82
+      "line": 93
     }
   ],
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 85
+      "line": 96
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { ARTIFACT_MAX_BYTES } from './artifact'
 import {
   CALC_FORMULAS,
   GENERATORS,
@@ -50,7 +51,7 @@ function assertionsOf(type: WidgetType): z.ZodType {
   return assertionsForType(type).optional()
 }
 
-/** 包络：11 类共用（arch/06 §9）。 */
+/** 包络：12 类共用（arch/06 §9）。 */
 const draftEnvelope = {
   specVersion: z.number().int().min(1).optional(),
   citations: z.array(z.string().regex(/^su_[0-9a-f]{16}$/)).min(1),
@@ -278,6 +279,20 @@ export const widgetDraft = z.discriminatedUnion('type', [
       )
       .min(1),
   }),
+  /**
+   * 互动实验草稿**不是模型工具入参**：节 Agent 只交实验脚本（artifact.ts 的 brief），
+   * HTML 由创意槽位生成、服务端安检后由 artifact-service 组装成这份草稿走物化——
+   * 与其余 11 类共用「草稿 = spec 去掉 bars」的物化口径，不另开落库旁路。
+   */
+  z.strictObject({
+    type: z.literal('interactive-artifact'),
+    ...draftEnvelope,
+    assertions: assertionsOf('interactive-artifact'),
+    key: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    title: z.string().min(1).max(40),
+    html: z.string().min(1).max(ARTIFACT_MAX_BYTES),
+    stockCodes: z.array(z.string().regex(/^\d{6}$/)).max(3).optional(),
+  }),
 ])
 export type WidgetDraft = z.infer<typeof widgetDraft>
 
@@ -291,13 +306,20 @@ type WidgetDraftOption = (typeof widgetDraft.options)[number]
 const replayOption = widgetDraft.options.find(
   (option) => option.shape.type.value === 'bar-replay-decision',
 )!
-const batchOptions = widgetDraft.options.filter((option) => option !== replayOption)
+const artifactOption = widgetDraft.options.find(
+  (option) => option.shape.type.value === 'interactive-artifact',
+)!
+const batchOptions = widgetDraft.options.filter((option) => option !== replayOption && option !== artifactOption)
 
 /** 步骤 5（回放）：只收 bar-replay-decision。 */
 export const replayWidgetDraftList = z.object({
   widgets: z.array(replayOption).min(1).max(6),
 })
-/** 步骤 7（其余课件）：收除回放外的 10 类；merge=append 用于局部失败后仅补交修正项。 */
+/**
+ * 步骤 7（其余课件）：收除回放与互动实验外的 10 类——互动实验的 HTML 由创意
+ * 槽位生成，绝不作为模型工具入参（write_interactive_artifact 只收实验脚本）；
+ * merge=append 用于局部失败后仅补交修正项。
+ */
 export const batchWidgetDraftList = z.object({
   widgets: z
     .array(

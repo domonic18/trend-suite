@@ -1,0 +1,335 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomBytes } from 'node:crypto'
+import type { InteractiveArtifactBrief } from '@trend-suite/contracts'
+import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { query } from '@/server/lib/db'
+import { newId } from '@/server/lib/ids'
+import { createAccount } from '@/server/accounts/service'
+import { createCourse } from '@/server/content/service'
+import { createModelEntry, updateTaskBinding } from '@/server/models/service'
+import * as widgetsRepo from '@/server/content/widgets/repo'
+import { generateAndPersistArtifacts } from './artifact-service'
+
+/**
+ * 互动实验工艺（arch/05 §6「互动实验」/ arch/06 §11.1）：预检不过不动创意模型；
+ * 坏产出带反馈重试一次；两次仍不过判失败；创意模型不可用降级（不落库、剩余
+ * brief 不再烧）；创意槽位未绑定时回落节制作 Agent 的绑定。
+ */
+
+const url = testDatabaseUrl()
+if (url) process.env.DATABASE_URL = url
+const skip = url ? false : '未配置 TEST_DATABASE_URL'
+
+process.env.CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString('base64url')
+process.env.MEDIA_STORAGE = 'local'
+
+const SECTION_ID = '1-1'
+const CODE = '600519'
+const ROW_ID = 'sec_test_row'
+
+const GOOD_HTML =
+  '<style>.lab{color:var(--p-ink)}</style>' +
+  '<div class="lab"><input id="pos" type="range" min="10" max="100"><output id="out"></output></div>' +
+  '<script>(function(){var pos=document.getElementById("pos");var out=document.getElementById("out");' +
+  'function render(){out.textContent=pos.value+"%"}pos.addEventListener("input",render);render()})();</script>'
+const BAD_HTML = `${GOOD_HTML}<script>fetch("https://example.invalid")</script>`
+
+let seeded: { courseId: string; unitId: string } | null = null
+
+function brief(overrides: Partial<InteractiveArtifactBrief> = {}): InteractiveArtifactBrief {
+  assert.ok(seeded, '先 seedAll()')
+  return {
+    key: 'position-lab',
+    title: '仓位与回撤实验',
+    citations: [seeded.unitId],
+    goal: '体会仓位轻重对账户回撤的影响，建立轻仓意识。',
+    design: '一个仓位滑块（10%~100%），拖动后即时显示回撤 10% 时账户缩水比例，并给一句结论。',
+    stockCodes: [CODE],
+    sizeHint: 'compact',
+    ...overrides,
+  }
+}
+
+/** 每个用例独立建课：课程 id 随机，素材单元 id 由课程 id 派生（与 mock-llm 同口径）。 */
+async function seedAll(): Promise<{ courseId: string; unitId: string }> {
+  await resetTestDatabase()
+  const teacher = await createAccount({ username: `tushhi-${randomBytes(4).toString('hex')}`, password: 'correct-horse', role: 'producer' })
+  const course = await createCourse(teacher.id, '互动实验工艺课')
+  const courseId = course.id
+  const unitId = `su_${createHash('sha256').update(courseId).digest('hex').slice(0, 16)}`
+  const assetId = newId('mediaAsset')
+  await query(
+    `INSERT INTO media_assets (id, course_id, original_name, source_path, status, duration_s)
+     VALUES ($1, $2, 'seed.mp4', 'sources/nowhere/source', 'ready', 60)`,
+    [assetId, courseId],
+  )
+  await query(
+    `INSERT INTO source_units (id, course_id, asset_id, start_ms, end_ms, text, visual_desc, extra, chunk_index)
+     VALUES ($1, $2, $3, 20000, 50000, '讲师手绘趋势线。', '讲师手绘趋势线', '{}', 0)`,
+    [unitId, courseId, assetId],
+  )
+  await query(
+    `INSERT INTO section_case_stocks
+       (id, course_id, section_id, code, name, exchange, period, window_start, window_end)
+     VALUES ($1, $2, $3, $4, '贵州茅台', 'SH', '1w', '2023-01-01', '2023-12-31')`,
+    [newId('caseStock'), courseId, SECTION_ID, CODE],
+  )
+  for (const [index, day] of ['2023-01-06', '2023-05-05', '2023-06-02'].entries()) {
+    await query(
+      `INSERT INTO quote_bars (code, period, trade_date, open, high, low, close, volume)
+       VALUES ($1, '1w', $2::date, $3, $4, $5, $6, $7)`,
+      [CODE, day, 100 + index, 105 + index, 99 + index, 103 + index, 1000],
+    )
+  }
+  seeded = { courseId, unitId }
+  return seeded
+}
+
+/** 只绑节制作 Agent（创意槽位未绑 → 回落）；返回模型 baseUrl 供 fetch 断言。 */
+async function seedSectionModelOnly(): Promise<string> {
+  const entry = await createModelEntry({
+    name: '节制作占位模型',
+    purposes: ['llm'],
+    provider: 'Test',
+    protocol: 'openai',
+    model: 'test-model',
+    baseUrl: 'https://section.example.com',
+    apiKey: 'sk-test-key',
+  })
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: entry.id, backupModelId: null })
+  return 'https://section.example.com'
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+type Step = string | number | { content: string; finish: 'length' }
+
+/** 按序弹出的模型应答脚本；记下每次请求的 url 与 body。 */
+function scriptedFetch(steps: Step[]) {
+  const calls: { url: string; body: string }[] = []
+  const fetchImpl = async (reqUrl: string, init: RequestInit) => {
+    calls.push({ url: reqUrl, body: String(init.body) })
+    const step = steps.shift()
+    if (step === undefined) throw new Error('脚本耗尽：出现未预期的模型调用')
+    if (typeof step === 'number') return jsonResponse({ error: 'boom' }, step)
+    if (typeof step === 'string') {
+      return jsonResponse({ choices: [{ message: { content: step }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
+    }
+    return jsonResponse({
+      choices: [{ message: { content: step.content }, finish_reason: step.finish }],
+      usage: { prompt_tokens: 10, completion_tokens: 5 },
+    })
+  }
+  return { calls, fetchImpl }
+}
+
+test('一次过：预检 → 创意调用回落节制作 Agent 绑定 → 剥围栏 → 落库 + 记账', { skip }, async () => {
+  const { courseId } = await seedAll()
+  const baseUrl = await seedSectionModelOnly()
+  const fetch = scriptedFetch(['```html\n' + GOOD_HTML + '\n```'])
+  const briefs = [brief()]
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs,
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.outcomes.length, 1)
+  assert.ok(result.outcomes[0]?.ok)
+  assert.equal(result.persisted, 1)
+  assert.deepEqual(result.issues, [])
+  assert.equal(result.unavailable, null)
+
+  assert.equal(fetch.calls.length, 1)
+  assert.equal(fetch.calls[0]?.url, `${baseUrl}/chat/completions`)
+  const body = fetch.calls[0]?.body ?? ''
+  assert.ok(!body.includes('response_format'), '纯文本任务不带 JSON 模式')
+  assert.ok(body.includes('仓位与回撤实验'), '提示词带实验标题')
+  assert.ok(body.includes('600519'), '提示词带真实行情清单（代码 / 窗口 / 根数）')
+  assert.ok(body.includes('2023-01-01 ~ 2023-12-31'))
+  assert.ok(!body.includes('104'), '行情数值不进提示词')
+
+  const rows = await widgetsRepo.listWidgets(courseId, SECTION_ID)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0]?.type, 'interactive-artifact')
+  assert.equal(rows[0]?.code, 'position-lab')
+
+  const runs = await query<{ task_key: string; summary: string; ref_type: string; ref_id: string; status: string }>(
+    `SELECT task_key, summary, ref_type, ref_id, status FROM ai_runs WHERE ref_type = 'production_section' AND ref_id = $1`,
+    [ROW_ID],
+  )
+  assert.equal(runs.length, 1)
+  assert.equal(runs[0]?.task_key, 'content.courseware_creative', '创意调用记自己的 task_key（不被节迭代冒领）')
+  assert.match(runs[0]?.summary ?? '', /^artifact: /)
+  assert.equal(runs[0]?.status, 'succeeded')
+})
+
+test('创意槽位有绑定优先于回落节制作 Agent', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const creative = await createModelEntry({
+    name: '创意占位模型',
+    purposes: ['llm'],
+    provider: 'Test',
+    protocol: 'openai',
+    model: 'creative-model',
+    baseUrl: 'https://creative.example.com',
+    apiKey: 'sk-test-key',
+  })
+  await updateTaskBinding({ task: 'content.courseware_creative', primaryModelId: creative.id, backupModelId: null })
+  const fetch = scriptedFetch([GOOD_HTML])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.persisted, 1)
+  assert.equal(fetch.calls[0]?.url, 'https://creative.example.com/chat/completions')
+  assert.ok((fetch.calls[0]?.body ?? '').includes('"model":"creative-model"'))
+})
+
+test('坏→好：首版被安检拒 → 逐条反馈重试一次 → 通过落库', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const fetch = scriptedFetch([BAD_HTML, GOOD_HTML])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.persisted, 1)
+  assert.ok(result.outcomes[0]?.ok)
+  assert.equal(fetch.calls.length, 2)
+  const retry = fetch.calls[1]?.body ?? ''
+  assert.ok(retry.includes('fetch()'), '重试提示词带逐条问题')
+  assert.match(retry, /第 \d+ 行/)
+})
+
+test('连坏两拒：两次尝试仍不过 → 该份失败、不落库、不再有第三次调用', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const fetch = scriptedFetch([BAD_HTML, BAD_HTML])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(fetch.calls.length, 2)
+  assert.deepEqual(
+    result.outcomes.map((o) => (o.ok ? 'ok' : 'fail')),
+    ['fail'],
+  )
+  assert.match((result.outcomes[0] as { reason: string }).reason, /fetch\(\)/)
+  assert.equal(result.persisted, 0)
+  assert.deepEqual(await widgetsRepo.listWidgets(courseId, SECTION_ID), [])
+})
+
+test('截断 → 带精简提示重试一次', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const fetch = scriptedFetch([{ content: GOOD_HTML.slice(0, 120), finish: 'length' }, GOOD_HTML])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.persisted, 1)
+  assert.equal(fetch.calls.length, 2)
+  assert.ok((fetch.calls[1]?.body ?? '').includes('精简'), '截断重试带精简提示')
+})
+
+test('创意模型不可用（上游 500）→ 降级 unavailable、不落库、剩余 brief 不再烧', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const fetch = scriptedFetch([500])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief(), brief({ key: 'second-lab', title: '第二个实验' })],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(fetch.calls.length, 1, '剩余 brief 不再烧创意模型')
+  assert.deepEqual(result.outcomes, [])
+  assert.equal(result.unavailable?.code, 'llm_upstream')
+  assert.equal(result.persisted, 0)
+})
+
+test('未配置任何模型 → model_not_configured 同样走降级', { skip }, async () => {
+  const { courseId } = await seedAll()
+  const fetch = scriptedFetch([])
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.unavailable?.code, 'model_not_configured')
+  assert.equal(fetch.calls.length, 0)
+})
+
+test('预检不过不动创意模型：未知股票 / 配额超限 / 引用不真实', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const fetch = scriptedFetch([GOOD_HTML, GOOD_HTML])
+
+  const badStock = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief({ stockCodes: ['000001'] })],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(badStock.issues[0]?.code, 'artifact_stock_unknown')
+  assert.equal(fetch.calls.length, 0, '预检不过不烧创意调用')
+
+  const badCitation = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief({ citations: ['su_ffffffffffffffff'] })],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(badCitation.issues[0]?.code, 'citation_unknown')
+
+  // 先落满 2 份，第 3 个新 key 在预检即拒。
+  const two = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief(), brief({ key: 'lab-b', title: '第二个实验' })],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(two.persisted, 2)
+  assert.equal(fetch.calls.length, 2)
+
+  const quota = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief({ key: 'lab-c', title: '第三个实验' })],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(quota.issues[0]?.code, 'artifact_quota_exceeded')
+  assert.equal(fetch.calls.length, 2, '配额预检不烧创意调用')
+  assert.equal((await widgetsRepo.listWidgets(courseId, SECTION_ID)).length, 2)
+})

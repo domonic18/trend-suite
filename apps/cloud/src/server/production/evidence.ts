@@ -131,12 +131,19 @@ export function evidenceTools(
 
   const listWidgetsTool = read(
     'list_widgets',
-    '列出本节已落库的课件（type/code）。回放课件（bar-replay-decision）按 code 定位，正文 :::replay 只能引用这里出现的 code。',
+    '列出本节已落库的课件（type/code/version，互动实验另带 title）。回放课件（bar-replay-decision）按 code 定位，正文 :::replay 只能引用这里出现的 code；互动实验（interactive-artifact）的覆盖 key 也在 code 字段——write_interactive_artifact 同 key 重交即覆盖、不占配额。',
     z.object({}),
     async () => {
       const rows = await widgetsRepo.listWidgets(courseId, sectionId)
       return JSON.stringify(
-        rows.map((row) => ({ type: row.type, code: row.code, version: row.version })),
+        rows.map((row) => ({
+          type: row.type,
+          code: row.code,
+          version: row.version,
+          ...(row.type === 'interactive-artifact' && typeof row.spec.title === 'string'
+            ? { title: row.spec.title }
+            : {}),
+        })),
       )
     },
   )

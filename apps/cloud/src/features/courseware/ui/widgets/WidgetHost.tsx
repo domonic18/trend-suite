@@ -4,6 +4,7 @@ import type { FigureView, WidgetView } from '@trend-suite/contracts'
 import { Badge } from '@/components/ui/badge'
 import { Calculator, Image, Layers, ListChecks, type LucideIcon } from 'lucide-react'
 import { assertionSummary, QUIZ_TITLES, WIDGET_TITLES } from '../widgetView'
+import { ArtifactWidget } from './ArtifactWidget'
 import { BarReplayWidget } from './BarReplayWidget'
 import { ImageJuxtaposition, KlineAnnotator, StepReveal } from './ChartWidgets'
 import { BranchingScenario, Flashcards, TimelineExplorer } from './InfoWidgets'
@@ -18,7 +19,7 @@ const QUIZ_ICONS: Partial<Record<WidgetView['type'], LucideIcon>> = {
 }
 
 /**
- * 课件宿主（arch/06 §7/§9）：11 类白名单**全部有渲染**——不留「有 spec 无渲染」
+ * 课件宿主（arch/06 §7/§9）：12 类白名单**全部有渲染**——不留「有 spec 无渲染」
  * 的洞（预览页与学员端同一份注册表）。
  * 头部徽章是断言证明的人话汇总（arch/06 §11：只记证明，不记学员作答）——
  * 断言名是内部码，不进可见面。
@@ -39,15 +40,14 @@ export function WidgetHost({
   const figureMap = figures ?? new Map<string, FigureView>()
   const summary = assertionSummary(widget.assertions)
   const QuizIcon = quizNo !== undefined ? QUIZ_ICONS[widget.type] : undefined
+  const meta = widget.type === 'bar-replay-decision' && widget.code ? `案例股 ${widget.code}` : `v${widget.version}`
   return (
     <section className="widget-box">
       <header className="widget-head">
         {quizNo !== undefined ? <span className="widget-qno">{quizNo}</span> : null}
         {QuizIcon ? <QuizIcon className="widget-qicon" size={14} strokeWidth={2} aria-hidden="true" /> : null}
         <b>{quizNo !== undefined ? (QUIZ_TITLES[widget.type] ?? WIDGET_TITLES[widget.type]) : WIDGET_TITLES[widget.type]}</b>
-        {quizNo === undefined ? (
-          <span className="meta">{widget.code ? `案例股 ${widget.code}` : `v${widget.version}`}</span>
-        ) : null}
+        {quizNo === undefined ? <span className="meta">{meta}</span> : null}
         <span className="grow" />
         <span className="widget-assertions">
           {summary ? (
@@ -89,5 +89,7 @@ function WidgetBody({ widget, figures }: { widget: WidgetView; figures: Readonly
       return <ImageJuxtaposition widget={widget} figures={figures} />
     case 'bar-replay-decision':
       return <BarReplayWidget widget={widget} />
+    case 'interactive-artifact':
+      return <ArtifactWidget widget={widget} />
   }
 }

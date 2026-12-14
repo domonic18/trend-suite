@@ -257,7 +257,7 @@ export function pathMatchesOptimal(spec: WidgetSpec, path: readonly string[]): b
 
 // ---------------------------------------------------------------- 教师可见面文案（零内部码）
 
-/** 11 类课件的中文称号——type 内部码不进教师/学员可见面。 */
+/** 12 类课件的中文称号——type 内部码不进教师/学员可见面。 */
 export const WIDGET_TITLES: Record<WidgetView['type'], string> = {
   'kline-annotator': 'K 线标注练习',
   'pattern-quiz': '形态识别',
@@ -270,6 +270,7 @@ export const WIDGET_TITLES: Record<WidgetView['type'], string> = {
   'image-juxtaposition': '两图对比',
   'branching-scenario': '决策情景',
   'bar-replay-decision': '逐根回放',
+  'interactive-artifact': '互动实验',
 }
 
 /**
@@ -341,5 +342,7 @@ export function widgetBlurb(widget: WidgetView): string {
       return blurbText(spec.scenario)
     case 'bar-replay-decision':
       return `案例股 ${spec.code} · ${spec.decisions.length} 个判断点`
+    case 'interactive-artifact':
+      return blurbText(spec.title)
   }
 }

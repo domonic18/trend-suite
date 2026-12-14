@@ -25,7 +25,7 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
  * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 langchain createAgent 运行，
- * 六个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序
+ * 七个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序
  * 参考；各产物自己的 DSL/断言细则下沉到对应工具 description；课程级总执行计划由
  * 引擎维护）。
  * 不经 deepagents 的 createDeepAgent：它会恒定注入空文件系统 8 工具、通用子 Agent
@@ -101,6 +101,10 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
       const n = arrayLengthOf(product.widgets)
       return n !== null ? `${n} 份` : ''
     }
+    case 'write_interactive_artifact': {
+      const n = arrayLengthOf(product.artifacts)
+      return n !== null ? `${n} 个` : ''
+    }
     case 'write_section_draft': {
       const markdown = product.markdown
       return typeof markdown === 'string' ? `${markdown.length} 字` : ''
@@ -146,6 +150,8 @@ function toolOutcomeOf(output: unknown): { ok: boolean; summary: string | null }
  * 取本轮起点之后最早未消费的 ai_run 即当前迭代——不按墙钟对账（JS 毫秒与 PG
  * 微秒有偏斜）；created_at 下界只挡历史轮次留下的孤儿行（崩溃轮的隐形调用不挂
  * 在任何事件上，不挡就会被新一轮冒领），留足回看余量。
+ * 只认节 Agent 自己的调用（task_key = content.section_agent）：互动实验创意槽位
+ * （content.courseware_creative）挂在同一 ref 上，但不是模型迭代，不参与对账。
  */
 async function takeSectionAiRunId(
   sectionId: string,
@@ -154,8 +160,8 @@ async function takeSectionAiRunId(
 ): Promise<string | null> {
   const row = await queryOne<{ id: string }>(
     `SELECT id FROM ai_runs
-     WHERE ref_type = 'production_section' AND ref_id = $1 AND NOT (id = ANY($2::text[]))
-       AND created_at >= $3
+     WHERE ref_type = 'production_section' AND ref_id = $1 AND task_key = 'content.section_agent'
+       AND NOT (id = ANY($2::text[])) AND created_at >= $3
      ORDER BY created_at ASC
      LIMIT 1`,
     [sectionId, [...used], since],

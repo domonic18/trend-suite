@@ -115,10 +115,13 @@ test('课件落库：回放课件与其余课件都入库，断言证明记录�
   assert.equal(await runWorkerOnce(workerId()), true)
 
   const widgets = await widgetsRepo.listWidgets(courseId, sectionId)
-  assert.equal(widgets.length, 4, '1 份回放 + 3 份其余课件')
+  assert.equal(widgets.length, 5, '1 份回放 + 3 份其余课件 + 1 份互动实验')
   const replay = widgets.find((widget) => widget.type === 'bar-replay-decision')
   assert.ok(replay, '回放课件在库')
   assert.equal(replay?.code, '600519')
+  const artifact = widgets.find((widget) => widget.type === 'interactive-artifact')
+  assert.ok(artifact, '互动实验经创意槽位生成并落库')
+  assert.equal(artifact?.code, 'position-lab', '互动实验按归一化 key 落 code 列')
 
   const proofs = await widgetsRepo.listValidations(widgets.map((widget) => widget.id))
   assert.ok(proofs.length >= widgets.length, '每份课件都有程序证明记录')
