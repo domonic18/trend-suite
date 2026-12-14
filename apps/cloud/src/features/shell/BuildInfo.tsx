@@ -9,9 +9,11 @@ export function BuildInfo() {
   const shown = buildTime ? beijingTime(buildTime) : null
   return (
     <p className="build-info">
-      v{version} · {buildRef}
-      {shown ? ` · 构建于 ${shown}（UTC+8）` : ''}
-      {buildTime && !shown ? ` · 构建于 ${buildTime}` : ''}
+      <span>
+        v{version} · {buildRef}
+      </span>
+      {shown ? <span>构建于 {shown} (UTC+8)</span> : null}
+      {buildTime && !shown ? <span>构建于 {buildTime}</span> : null}
     </p>
   )
 }
