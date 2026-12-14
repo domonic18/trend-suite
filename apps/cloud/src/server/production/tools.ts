@@ -257,7 +257,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
         const coerced = coerceToSchema(raw, schema)
         if (coerced.coerced) ctx.recordCoercion(name)
         const parsed = schema.safeParse(coerced.value)
-        if (!parsed.success) return ctx.reject(name, formatSchemaError(parsed.error, coerced.value))
+        if (!parsed.success) return ctx.reject(name, formatSchemaError(parsed.error, coerced.value, schema))
         try {
           const result = await run(parsed.data.product)
           ctx.accept(name)
