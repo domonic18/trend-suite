@@ -89,8 +89,26 @@ test('XSS：DOCTYPE / 外部实体声明直接拒（不解析 XXE）', () => {
 
 test('XSS：畸形标签（未闭合 / 闭合不匹配 / 多根元素）直接拒', () => {
   rejected('<svg viewBox="0 0 720 320"><g><text x="1" y="2">甲</text></svg>', /未闭合|不匹配/)
+  rejected('<svg viewBox="0 0 720 320"><g><text x="1" y="2">甲</text>', /容器未闭合：<g>/)
   rejected('<svg viewBox="0 0 720 320"><text x="1" y="2">甲</g></svg>', /不匹配/)
   rejected('<svg viewBox="0 0 720 320"><text x="1" y="2">甲</text></svg><svg viewBox="0 0 1 1"/>', /一个根元素/)
+  rejected('<svg viewBox="0 0 720 320"><rect x="0" y="0" width="10" height="10" fill="var(--p-pri)"/>截断尾字', /容器未闭合：<svg>/)
+  rejected('<svg viewBox="0 0 720 320">', /容器未闭合：<svg>/)
+  rejected('<div viewBox="0 0 720 320"><p>甲</p>', /容器未闭合：<div>/)
+})
+
+test('上游网关吞尾兜底：仅根 </svg> 缺失且全部子节点闭合时自动补齐并记 note，安全红线不放松', () => {
+  const missingClose =
+    '<svg viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg"><defs><marker id="arr" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" fill="var(--p-line)"/></marker></defs><g><rect x="20" y="24" width="720" height="60" fill="none" stroke="var(--p-line)"/><text x="380" y="62" font-size="20" fill="var(--p-ink)">盈亏归因</text></g>'
+  const result = ok(missingClose)
+  assert.equal(result.svg.endsWith('</svg>'), true)
+  assert.ok(result.notes.some((note) => note.includes('</svg>')))
+
+  // 自动闭合仍走完整清洗：硬编码颜色拒收、script 剥离。
+  rejected('<svg viewBox="0 0 720 320"><rect x="0" y="0" width="10" height="10" fill="#ff0000"/>', /硬编码/)
+  const xss = ok('<svg viewBox="0 0 720 320"><script>alert(1)</script><rect x="0" y="0" width="10" height="10" fill="var(--p-pri)"/>')
+  assert.equal(xss.svg.includes('script'), false)
+  assert.equal(xss.svg.endsWith('</svg>'), true)
 })
 
 // ---------------------------------------------------------------- 结构红线

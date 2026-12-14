@@ -48,7 +48,7 @@ export function evidenceTools(
         const coerced = coerceToSchema(raw, schema)
         if (coerced.coerced) guard.recordCoercion?.(name)
         const parsed = schema.safeParse(coerced.value)
-        if (!parsed.success) return guard.reject(name, formatSchemaError(parsed.error, coerced.value))
+        if (!parsed.success) return guard.reject(name, formatSchemaError(parsed.error, coerced.value, schema))
         return impl(parsed.data)
       },
     })

@@ -293,3 +293,54 @@ test('formatSchemaError 对纯 zod 错误也能用：多条去重、上限 6 条
   assert.match(text, /（共 8 处格式错误）$/)
   assert.equal(text.split('；').length, 6)
 })
+
+test('coerceToSchema：还原上游 XML 网关把 <svg ...> 拆成键名的畸形 svg 图示项', () => {
+  const figureSchema = toolOf(dbFreeContext(), 'write_figure_spec').schema as z.ZodType
+  const raw = {
+    product: {
+      figures: [
+        {
+          kind: 'svg',
+          caption: '盈亏归因三问',
+          'svg viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg"':
+            '<rect x="20" y="24" width="720" height="60" fill="none" stroke="var(--p-line)"/></svg>',
+        },
+      ],
+    },
+  }
+  const coerced = coerceToSchema(raw, figureSchema)
+  assert.equal(coerced.coerced, true)
+  const parsed = figureSchema.safeParse(coerced.value)
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? null : parsed.error.issues))
+  const svg = (coerced.value as { product: { figures: { svg?: string }[] } }).product.figures[0]?.svg
+  assert.equal(
+    svg,
+    '<svg viewBox="0 0 760 380" xmlns="http://www.w3.org/2000/svg"><rect x="20" y="24" width="720" height="60" fill="none" stroke="var(--p-line)"/></svg>',
+  )
+})
+
+test('formatSchemaError：nullable 字段缺省时提示「应为字符串或 null」（如 branching-scenario 的 next）', async () => {
+  const result = String(
+    await toolOf(dbFreeContext(), 'write_widgets').invoke({
+      product: {
+        widgets: [
+          {
+            type: 'branching-scenario',
+            citations: ['su_0123456789abcdef'],
+            scenario: '破位处置',
+            entryId: 'n1',
+            optimalPath: ['n1'],
+            nodes: [
+              {
+                id: 'n1',
+                prompt: '跌破 M60 怎么办？',
+                options: [{ label: '减仓观察', feedback: '正确' }],
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  )
+  assert.match(result, /widgets\[0\]\.nodes\[0\]\.options\[0\]\.next：缺少必填字段（应为字符串或 null）/)
+})

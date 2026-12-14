@@ -204,7 +204,20 @@ function coerceNode(
         : undefined
     let changed = false
     const out: Record<string, unknown> = {}
+    // 上游网关按 XML 拆工具参数时，会把 `<svg viewBox=...>` 误拆成键名（实测 MiniMax M4）。
+    const needsSvg =
+      !('svg' in value) &&
+      props.svg !== undefined &&
+      branchAllowsType(props.svg, root, 'string')
+    let recoveredSvg = false
     for (const [key, propVal] of Object.entries(value)) {
+      if (needsSvg && !recoveredSvg && typeof propVal === 'string' && /^svg\s+\S/.test(key)) {
+        out.svg = `<${key}>${propVal}`
+        recoveredSvg = true
+        changed = true
+        state.coerced = true
+        continue
+      }
       const childSchema = props[key] ?? extraSchema
       const next = childSchema ? coerceNode(propVal, childSchema, root, state) : propVal
       if (next !== propVal) changed = true
@@ -423,7 +436,59 @@ function pickUnionIssues(
   return shortest.map((sub) => ({ path: [...prefix, ...(sub.path ?? [])], issue: sub }))
 }
 
-function describeLeaf(issue: ZodIssueLike, fullPath: readonly PropertyKey[], rawInput: unknown): string {
+function schemaAllowsNullAt(
+  root: JsonSchemaNode | undefined,
+  path: readonly PropertyKey[],
+  rawInput: unknown,
+): boolean {
+  if (!root) return false
+  let cur: JsonSchemaNode | undefined = resolveRef(root, root)
+  let curVal: unknown = rawInput
+  for (const seg of path) {
+    if (!cur) return false
+    cur = resolveRef(cur, root)
+    const branches = cur.anyOf ?? cur.oneOf
+    if (branches && branches.length > 0) {
+      const nonNull = branches.filter((branch) => {
+        const resolved = resolveRef(branch, root)
+        const ts = typesOf(resolved)
+        return !(ts.length === 1 && ts[0] === 'null')
+      })
+      if (nonNull.length === 1) {
+        cur = resolveRef(nonNull[0]!, root)
+      } else if (typeof seg === 'string' && isPlainObject(curVal)) {
+        cur = pickBestObjectBranch(curVal, nonNull, root) ?? undefined
+      } else if (typeof seg === 'number') {
+        cur = nonNull.find((branch) => branchAllowsType(branch, root, 'array'))
+      } else {
+        return false
+      }
+      if (!cur) return false
+      cur = resolveRef(cur, root)
+    }
+    if (typeof seg === 'number') {
+      cur = cur.items && !Array.isArray(cur.items) ? cur.items : undefined
+      curVal = Array.isArray(curVal) ? curVal[seg] : undefined
+    } else if (typeof seg === 'string') {
+      const extra =
+        typeof cur.additionalProperties === 'object' && cur.additionalProperties !== null
+          ? cur.additionalProperties
+          : undefined
+      cur = cur.properties?.[seg] ?? extra
+      curVal = isPlainObject(curVal) ? curVal[seg] : undefined
+    } else {
+      return false
+    }
+  }
+  return cur ? branchAllowsType(cur, root, 'null') : false
+}
+
+function describeLeaf(
+  issue: ZodIssueLike,
+  fullPath: readonly PropertyKey[],
+  rawInput: unknown,
+  rootSchema?: JsonSchemaNode,
+): string {
   const actual = valueAt(rawInput, fullPath)
   const lastKey = fullPath[fullPath.length - 1]
   const secHintNote = lastKey === 'secHint' ? '（secHint 单位为秒，非毫秒，且须为非负整数）' : ''
@@ -433,8 +498,10 @@ function describeLeaf(issue: ZodIssueLike, fullPath: readonly PropertyKey[], raw
   }
 
   if (issue.code === 'invalid_type') {
+    const allowsNull = issue.expected !== 'null' && schemaAllowsNullAt(rootSchema, fullPath, rawInput)
+    const expectedText = allowsNull ? `${typeLabel(issue.expected)}或 null` : typeLabel(issue.expected)
     if (actual === undefined) {
-      return `缺少必填字段（应为${typeLabel(issue.expected)}）${secHintNote}`
+      return `缺少必填字段（应为${expectedText}）${secHintNote}`
     }
     if (issue.expected === 'array' && isPlainObject(actual) && Array.isArray(actual.item)) {
       return '应为 JSON 数组 [...]，收到 {"item":[...]}——请直接写数组 [...]，不要包一层 {"item":...}'
@@ -445,7 +512,7 @@ function describeLeaf(issue: ZodIssueLike, fullPath: readonly PropertyKey[], raw
     if ((issue.expected === 'number' || issue.expected === 'int') && typeof actual === 'string') {
       return `应为数字，收到字符串 ${briefValue(actual)}——请去掉引号${secHintNote}`
     }
-    return `应为${typeLabel(issue.expected)}，实际收到 ${briefValue(actual)}${secHintNote}`
+    return `应为${expectedText}，实际收到 ${briefValue(actual)}${secHintNote}`
   }
 
   if (issue.code === 'invalid_value') {
@@ -503,6 +570,7 @@ function collectFormatted(
   prefix: readonly PropertyKey[],
   rawInput: unknown,
   out: string[],
+  rootSchema?: JsonSchemaNode,
   depth = 0,
 ): void {
   if (depth > 4) return
@@ -514,19 +582,27 @@ function collectFormatted(
         out.push(`${formatPath(picked.path)}：${picked.customMessage}`)
       } else {
         for (const sub of picked) {
-          collectFormatted([sub.issue], sub.path.slice(0, sub.path.length - (sub.issue.path?.length ?? 0)), rawInput, out, depth + 1)
+          collectFormatted(
+            [sub.issue],
+            sub.path.slice(0, sub.path.length - (sub.issue.path?.length ?? 0)),
+            rawInput,
+            out,
+            rootSchema,
+            depth + 1,
+          )
         }
       }
       continue
     }
-    out.push(`${formatPath(fullPath)}：${describeLeaf(issue, fullPath, rawInput)}`)
+    out.push(`${formatPath(fullPath)}：${describeLeaf(issue, fullPath, rawInput, rootSchema)}`)
   }
 }
 
 /** 将 zod/v4 校验错误整理为模型可直接照改的紧凑中文说明（绝不回显完整入参 JSON）。 */
-export function formatSchemaError(error: z.ZodError, rawInput: unknown): string {
+export function formatSchemaError(error: z.ZodError, rawInput: unknown, schema?: z.ZodType): string {
   const lines: string[] = []
-  collectFormatted(error.issues as ZodIssueLike[], [], rawInput, lines)
+  const rootSchema = schema ? toJsonSchemaCached(schema) : undefined
+  collectFormatted(error.issues as ZodIssueLike[], [], rawInput, lines, rootSchema)
   const unique = [...new Set(lines)]
   const head = unique.slice(0, MAX_FORMATTED_ISSUES)
   const suffix = unique.length > MAX_FORMATTED_ISSUES ? `（共 ${unique.length} 处格式错误）` : ''

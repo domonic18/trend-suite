@@ -156,6 +156,7 @@ type WalkContext = {
   strippedAttrs: string[]
   droppedTexts: number
   textChars: number
+  autoClosedRoot: boolean
 }
 
 export function sanitizeSvg(raw: string): SvgSanitizeResult {
@@ -165,8 +166,9 @@ export function sanitizeSvg(raw: string): SvgSanitizeResult {
   }
 
   let root: XmlNode
+  let autoClosedRoot: boolean
   try {
-    root = parseXml(raw)
+    ;({ root, autoClosedRoot } = parseXml(raw))
   } catch (err) {
     return { ok: false, reason: err instanceof SvgError ? err.message : `SVG 解析失败：${(err as Error).message}` }
   }
@@ -194,6 +196,7 @@ export function sanitizeSvg(raw: string): SvgSanitizeResult {
     strippedAttrs: [],
     droppedTexts: 0,
     textChars: 0,
+    autoClosedRoot,
   }
 
   let svg: string
@@ -214,7 +217,7 @@ export function sanitizeSvg(raw: string): SvgSanitizeResult {
 
 // ---------------------------------------------------------------- 解析
 
-function parseXml(raw: string): XmlNode {
+function parseXml(raw: string): { root: XmlNode; autoClosedRoot: boolean } {
   const stack: XmlNode[] = []
   let root: XmlNode | null = null
   let i = 0
@@ -319,11 +322,21 @@ function parseXml(raw: string): XmlNode {
     i = end + 1
   }
 
-  if (stack.length > 0) {
+  let autoClosedRoot = false
+  // 上游 XML 参数解析器把内容里的 `</svg>` 当成同名参数闭标签吞掉时，文末仅剩根 `<svg>` 未闭合且全部子节点完整。
+  if (
+    stack.length === 1 &&
+    stack[0] === root &&
+    root.name === 'svg' &&
+    root.children.some((child) => typeof child !== 'string') &&
+    raw.trimEnd().endsWith('>')
+  ) {
+    autoClosedRoot = true
+  } else if (stack.length > 0) {
     throw new SvgError(`容器未闭合：<${stack[stack.length - 1]!.name}>`)
   }
   if (!root) throw new SvgError('SVG 内容为空')
-  return root
+  return { root, autoClosedRoot }
 }
 
 /** 找标签的 `>`：引号内的 `>` 不算（属性值里可以写 >）。 */
@@ -583,6 +596,9 @@ function buildNotes(ctx: WalkContext): string[] {
   }
   if (ctx.droppedTexts > 0) {
     notes.push(`已丢弃 ${ctx.droppedTexts} 段游离文本（文字只能写在 <text>/<tspan> 里）`)
+  }
+  if (ctx.autoClosedRoot) {
+    notes.push('已自动补齐根元素闭合标签 </svg>')
   }
   return notes.slice(0, 3)
 }
