@@ -1,4 +1,5 @@
 import { z } from 'zod/v4'
+import { SVG_MAX_BYTES } from './figures'
 import {
   chipContrastParams,
   chipHorizontalParams,
@@ -44,9 +45,23 @@ const diagramBase = {
   unitId: unitId.optional(),
 }
 
+/**
+ * 自由教学矢量图（arch/06 §3.1）：模型自绘结构/逻辑/周期示意图，服务端清洗器
+ * 按元素与属性白名单 + 主题变量颜色把关后才落库（形状关只管体积上限）。
+ */
+const svgDraft = z.strictObject({
+  kind: z.literal('svg'),
+  caption,
+  /** 可选证据锚：本图若临摹讲师原片画面则指向该素材单元。 */
+  unitId: unitId.optional(),
+  /** SVG 原文（≤48KB）：只用白名单元素/属性，颜色一律 var(--p-*) / var(--k-*)。 */
+  svg: z.string().min(1).max(SVG_MAX_BYTES),
+})
+
 export const figureDraft = z.union([
   keyframeDraft,
   generatedDraft,
+  svgDraft,
   z.strictObject({
     ...diagramBase,
     template: z.literal('chip-contrast'),

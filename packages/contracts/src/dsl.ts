@@ -88,9 +88,52 @@ export function resolveClipWindow(
 export const dslQuotas = { think: 3, sidenote: 16, cards: 4, figure: 8, clip: 3 } as const
 
 /** 图示层配额（arch/05 §8）。 */
-export const figureQuotas = { keyframe: 6, diagram: 4 } as const
+export const figureQuotas = { keyframe: 6, diagram: 4, svg: 4 } as const
 export const generatedChapterMax = 3
 export const generatedCourseMax = 24
+
+/**
+ * JSON 容器块 body 的宽松解析（arch/06 §2.1）：标准 JSON.parse 优先，失败时
+ * 只剔除「字符串之外的尾逗号」再试一次——多行 JSON 本就支持，尾逗号是模型手写
+ * JSON 最常见的无害笔误。校验器与渲染器共用本函数，两边判过/渲得出的口径一致。
+ */
+export function parseJsonLenient(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch (err) {
+    const relaxed = stripTrailingCommas(text)
+    if (relaxed === text) throw err
+    return JSON.parse(relaxed)
+  }
+}
+
+function stripTrailingCommas(text: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!
+    if (inString) {
+      out += ch
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') {
+      inString = true
+      out += ch
+      continue
+    }
+    if (ch === ',') {
+      let next = i + 1
+      while (next < text.length && /\s/.test(text[next]!)) next += 1
+      if (text[next] === '}' || text[next] === ']') continue
+    }
+    out += ch
+  }
+  return out
+}
 
 /** 内联锚：`[[unit:su_xxx|原片 02:14]]` / `[[stock:600519|贵州茅台]]`。 */
 export const dslInlineAnchor = z.object({
@@ -206,6 +249,8 @@ export const dslErrorCode = z.enum([
   'figure_quota_exceeded',
   'keyframe_quota_exceeded',
   'diagram_quota_exceeded',
+  'svg_quota_exceeded',
+  'svg_not_safe',
   'generated_quota_exceeded',
   'think_quota_exceeded',
   'sidenote_quota_exceeded',
