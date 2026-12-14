@@ -14,12 +14,12 @@ import * as repo from './repo'
 
 /**
  * 课件落库编排（arch/06 §9/§11/§12）：草稿 → 物化 → 契约严校验 →
- * 逐条断言证明 → **全过才落库**（绝不部分落库）。
+ * 逐份断言证明 → 合法份按份落库、失败份返回精确诊断（全败不触库）。
  *
  * 三条铁律在这里收口：
  * - 课件是 spec（数据）不是代码（物化只补机械件，不生成内容）；
  * - 图表数值不由模型生成（spec 只存生成参数，数值按生成器复算）；
- * - 断言必带且必被程序证明（任一断言不成立 → 一行不落，回灌重写）。
+ * - 断言必带且必被程序证明（未证过的单份绝不入库）。
  */
 
 export type PersistWidgetsResult = {
@@ -29,6 +29,7 @@ export type PersistWidgetsResult = {
 }
 
 export type WidgetMode = 'replay' | 'batch'
+export type WidgetMergeMode = 'replace' | 'append'
 
 /** 落库前的依赖装配（概念词表 / 素材单元 / 本节图示集 / 案例股真实行情）。 */
 async function loadDeps(courseId: string, sectionId: string): Promise<WidgetAssertionDeps> {
@@ -59,17 +60,19 @@ async function loadDeps(courseId: string, sectionId: string): Promise<WidgetAsse
 }
 
 /**
- * 落库一批课件草稿。返回问题清单——非空即**一行未落**，由引擎回灌重写。
+ * 落库一批课件草稿：按份独立检验与证明，通过的份先落库保留（batch 模式支持
+ * merge='replace'|'append'），失败的份随 issues 返回给模型增量补交；全批皆败不触库。
  */
 export async function persistWidgets(input: {
   courseId: string
   sectionId: string
   drafts: unknown[]
   mode: WidgetMode
+  merge?: WidgetMergeMode
 }): Promise<PersistWidgetsResult> {
   const issues: WidgetIssue[] = []
   const notes: string[] = []
-  const specs: WidgetSpec[] = []
+  const candidates: { index: number; spec: WidgetSpec }[] = []
 
   for (const [index, draft] of input.drafts.entries()) {
     const materialized = materializeWidget(draft)
@@ -83,7 +86,7 @@ export async function persistWidgets(input: {
       continue
     }
     const spec = materialized.spec
-    // 步与类型的绑定（arch/06 §2.2）：第 5 步只产回放课件，第 7 步只产其余课件。
+    // 步与类型的绑定（arch/06 §2.2）：回放只收 bar-replay-decision，其余批只收其他 10 类。
     const wantsReplay = input.mode === 'replay'
     if (wantsReplay !== (spec.type === 'bar-replay-decision')) {
       issues.push({
@@ -104,16 +107,16 @@ export async function persistWidgets(input: {
       })
       continue
     }
-    specs.push(spec)
+    candidates.push({ index, spec })
   }
 
-  if (issues.length > 0) return { issues, notes, persisted: 0 }
+  if (candidates.length === 0) return { issues, notes, persisted: 0 }
 
   const deps = await loadDeps(input.courseId, input.sectionId)
   const unitIds = new Set(deps.units.keys())
   const proven: { spec: WidgetSpec; proofs: AssertionProof[] }[] = []
 
-  for (const [index, spec] of specs.entries()) {
+  for (const { index, spec } of candidates) {
     // 证据引用必须指向本课程真实存在的素材单元（arch/06 §8「citations ≥1」）。
     const unknownCitation = spec.citations.find((citation) => !unitIds.has(citation))
     if (unknownCitation) {
@@ -142,7 +145,7 @@ export async function persistWidgets(input: {
     if (result.issues.length === 0) proven.push({ spec, proofs: result.proofs })
   }
 
-  if (issues.length > 0) return { issues, notes, persisted: 0 }
+  if (proven.length === 0) return { issues, notes, persisted: 0 }
 
   const payloads = proven.map(({ spec, proofs }) => ({
     type: spec.type,
@@ -156,6 +159,7 @@ export async function persistWidgets(input: {
     })),
   }))
 
+  let persisted = 0
   if (input.mode === 'replay') {
     for (const payload of payloads) {
       if (payload.code === null) {
@@ -174,16 +178,25 @@ export async function persistWidgets(input: {
         spec: payload.spec,
         proofs: payload.proofs,
       })
+      persisted += 1
     }
+  } else if (input.merge === 'append') {
+    await repo.appendSectionWidgets({
+      courseId: input.courseId,
+      sectionId: input.sectionId,
+      widgets: payloads,
+    })
+    persisted = payloads.length
   } else {
     await repo.replaceSectionWidgets({
       courseId: input.courseId,
       sectionId: input.sectionId,
       widgets: payloads,
     })
+    persisted = payloads.length
   }
 
-  return { issues, notes, persisted: payloads.length }
+  return { issues, notes, persisted }
 }
 
 /**

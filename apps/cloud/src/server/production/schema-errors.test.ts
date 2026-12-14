@@ -4,7 +4,7 @@ import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
 import { z } from 'zod/v4'
 import { evidenceTools } from './evidence'
 import { MAX_TOOL_REJECTS } from './limits'
-import { formatSchemaError } from './schema-errors'
+import { coerceToSchema, formatSchemaError } from './schema-errors'
 import { buildSectionTools, SectionRunContext } from './tools'
 
 /**
@@ -35,7 +35,7 @@ test('schema 不过：照常发 on_tool_start/end，回 REJECTED 字段级诊断
   const tool = toolOf(ctx, 'write_figure_spec')
   const events: string[] = []
   const result = await tool.invoke(
-    { product: { figures: { item: [{ kind: 'generated', caption: 'x', prompt: 'p' }] } } },
+    { product: { figures: { wrong: [{ kind: 'generated', caption: 'x', prompt: 'p' }] } } },
     {
       callbacks: [
         {
@@ -46,10 +46,7 @@ test('schema 不过：照常发 on_tool_start/end，回 REJECTED 字段级诊断
     },
   )
   assert.deepEqual(events, ['start', 'end'])
-  assert.match(
-    String(result),
-    /^REJECTED: 参数格式错误：figures：应为 JSON 数组 \[\.\.\.\]，收到 \{"item":\[\.\.\.\]\}——请直接写数组 \[\.\.\.\]，不要包一层 \{"item":\.\.\.\}/,
-  )
+  assert.match(String(result), /^REJECTED: 参数格式错误：figures：应为 JSON 数组 \[\.\.\.\]/)
 })
 
 test('形状失败计入三连拒熔断：同工具累计 MAX_TOOL_REJECTS 次返回 FATAL 并置 fatalReason', async () => {
@@ -85,7 +82,7 @@ test('诊断只回字段级定位，绝不回显入参正文', async () => {
   assert.ok(!result.includes('正文内容'))
 })
 
-test('常见格式病的诊断直接给修法：布尔去引号 / 未知判别值 / 秒数单位 / 日期与代码位数', async () => {
+test('常见格式病的诊断直接给修法：非法布尔串 / 未知判别值 / 非数字秒数 / 日期与代码位数', async () => {
   const widgets = toolOf(dbFreeContext(), 'write_widgets')
   const booleanAsString = String(
     await widgets.invoke({
@@ -94,7 +91,7 @@ test('常见格式病的诊断直接给修法：布尔去引号 / 未知判别�
           {
             type: 'mcq-quiz',
             citations: ['su_0123456789abcdef'],
-            assertions: { answerUnique: 'true' },
+            assertions: { answerUnique: 'yes' },
             question: 'q',
             conceptRefs: ['趋势'],
             options: [
@@ -107,7 +104,7 @@ test('常见格式病的诊断直接给修法：布尔去引号 / 未知判别�
       },
     }),
   )
-  assert.match(booleanAsString, /widgets\[0\]\.assertions\.answerUnique：应为 JSON 布尔值 true，收到字符串 "true"——请去掉引号/)
+  assert.match(booleanAsString, /widgets\[0\]\.assertions\.answerUnique：应为 JSON 布尔值 true，收到字符串 "yes"——请去掉引号/)
 
   const unknownType = String(
     await toolOf(dbFreeContext(), 'write_widgets').invoke({
@@ -118,10 +115,10 @@ test('常见格式病的诊断直接给修法：布尔去引号 / 未知判别�
 
   const secHint = String(
     await toolOf(dbFreeContext(), 'write_figure_spec').invoke({
-      product: { figures: [{ kind: 'keyframe', unitId: 'su_0123456789abcdef', caption: 'x', secHint: '12000' }] },
+      product: { figures: [{ kind: 'keyframe', unitId: 'su_0123456789abcdef', caption: 'x', secHint: '12s' }] },
     }),
   )
-  assert.match(secHint, /secHint：应为数字，收到字符串 "12000"——请去掉引号（secHint 单位为秒，非毫秒，且须为非负整数）/)
+  assert.match(secHint, /secHint：应为数字，收到字符串 "12s"——请去掉引号（secHint 单位为秒，非毫秒，且须为非负整数）/)
 
   const stocks = String(
     await toolOf(dbFreeContext(), 'write_case_stocks').invoke({
@@ -135,6 +132,126 @@ test('常见格式病的诊断直接给修法：布尔去引号 / 未知判别�
   )
   assert.match(stocks, /stocks\[0\]\.windowEnd：日期格式应为 YYYY-MM-DD，实际收到 "2024\/01\/02"/)
   assert.match(stocks, /stocks\[1\]\.code：股票代码应为 6 位数字，实际收到 "60051"/)
+})
+
+test('coerceToSchema：无损归一化 MiniMax 协议变形且绝不碰字符串字段（如 6 位股票代码）', () => {
+  const figureSchema = toolOf(dbFreeContext(), 'write_figure_spec').schema as z.ZodType
+  const rawFigures = {
+    product: {
+      figures: {
+        item: [
+          {
+            kind: 'diagram',
+            caption: '筹码对比',
+            template: 'chip-contrast',
+            params: {
+              title: '密集 vs 发散',
+              leftLabel: '密集',
+              rightLabel: '发散',
+              leftCount: '12',
+              rightCount: '8',
+            },
+          },
+          {
+            kind: 'diagram',
+            caption: '三项指标',
+            template: 'stat-inline',
+            params: {
+              items: { item: [{ label: '胜率', value: '60' }] },
+            },
+          },
+        ],
+      },
+    },
+  }
+  const coercedFigures = coerceToSchema(rawFigures, figureSchema)
+  assert.equal(coercedFigures.coerced, true)
+  const parsedFigures = figureSchema.safeParse(coercedFigures.value)
+  assert.equal(parsedFigures.success, true, JSON.stringify(parsedFigures.success ? null : parsedFigures.error.issues))
+  const statValue = (
+    coercedFigures.value as { product: { figures: { params: { items?: { value: unknown }[] } }[] } }
+  ).product.figures[1]?.params.items?.[0]?.value
+  assert.equal(statValue, '60', 'string 字段值 "60" 不得被强转成数字')
+
+  const widgetSchema = toolOf(dbFreeContext(), 'write_widgets').schema as z.ZodType
+  const rawWidgets = {
+    product: {
+      widgets: {
+        item: [
+          {
+            type: 'branching-scenario',
+            citations: { item: ['su_0123456789abcdef'] },
+            assertions: { graphAcyclic: 'true', allPathsTerminate: 'true' },
+            scenario: '场景',
+            entryId: 'n1',
+            optimalPath: { item: ['n1', 'n2'] },
+            nodes: {
+              item: [
+                {
+                  id: 'n1',
+                  prompt: '问题一',
+                  options: { item: [{ label: '去二', next: 'n2', feedback: '好' }] },
+                },
+                {
+                  id: 'n2',
+                  prompt: '问题二',
+                  options: {
+                    item: [
+                      { label: '结束A', next: 'null', feedback: '完' },
+                      { label: '结束B', next: '', feedback: '完' },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  }
+  const coercedWidgets = coerceToSchema(rawWidgets, widgetSchema)
+  assert.equal(coercedWidgets.coerced, true)
+  const parsedWidgets = widgetSchema.safeParse(coercedWidgets.value)
+  assert.equal(parsedWidgets.success, true, JSON.stringify(parsedWidgets.success ? null : parsedWidgets.error.issues))
+
+  const stockSchema = toolOf(dbFreeContext(), 'write_case_stocks').schema as z.ZodType
+  const rawStocks = {
+    product: {
+      stocks: {
+        item: [
+          { code: '000001', name: '平安银行', exchange: 'SZ', period: '1d', windowStart: '2024-03-01', windowEnd: '2024-06-01', events: { item: [] } },
+          { code: '600519', name: '贵州茅台', exchange: 'SH', period: '1d', windowStart: '2024-03-01', windowEnd: '2024-06-01', events: { item: [] } },
+        ],
+      },
+    },
+  }
+  const coercedStocks = coerceToSchema(rawStocks, stockSchema)
+  assert.equal(coercedStocks.coerced, true)
+  const parsedStocks = stockSchema.safeParse(coercedStocks.value)
+  assert.equal(parsedStocks.success, true)
+  const firstCode = (coercedStocks.value as { product: { stocks: { code: unknown }[] } }).product.stocks[0]?.code
+  assert.strictEqual(firstCode, '000001', '前导零股票代码必须保持字符串')
+})
+
+test('工具调用路径自动归一化并记录 ctx.coercedCount，不消耗拒绝预算', async () => {
+  const ctx = dbFreeContext()
+  const tool = toolOf(ctx, 'write_case_stocks')
+  // 数组包 {"item":[...]} 会先被无损解包，然后只因为 windowEnd 日期非法被拒（不是报数组包装错）。
+  const res = String(
+    await tool.invoke({
+      product: {
+        stocks: {
+          item: [
+            { code: '600519', name: '茅台', exchange: 'SH', period: '1d', windowStart: '2024-03-01', windowEnd: '2024/06/01', events: [] },
+            { code: '000001', name: '平安', exchange: 'SZ', period: '1d', windowStart: '2024-03-01', windowEnd: '2024-06-01', events: [] },
+          ],
+        },
+      },
+    }),
+  )
+  assert.equal(ctx.coercedCount, 1)
+  assert.match(res, /stocks\[0\]\.windowEnd：日期格式应为 YYYY-MM-DD/)
+  assert.doesNotMatch(res, /\{"item":\[\.\.\.\]\}/)
 })
 
 test('图示判别联合按模型实际填的分支定位：template 错就列举合法 template', async () => {

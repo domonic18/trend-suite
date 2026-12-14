@@ -282,7 +282,7 @@ export function materializeWidget(draft: unknown): MaterializeResult {
             ? {
                 markers: step.markers.map((marker) => ({
                   idx: marker.idx,
-                  price: marker.price,
+                  ...(marker.price !== undefined ? { price: marker.price } : {}),
                   ...(marker.label ? { label: marker.label } : {}),
                 })),
               }

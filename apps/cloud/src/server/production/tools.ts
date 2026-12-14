@@ -19,7 +19,7 @@ import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
 import { completeSectionRun, findSection, sectionProductCounts, type SectionRow } from './repo'
-import { createDeferredTool, formatSchemaError } from './schema-errors'
+import { coerceToSchema, createDeferredTool, formatSchemaError } from './schema-errors'
 import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 
 /**
@@ -41,6 +41,7 @@ export class SectionRunContext {
   readonly sectionId: string
   readonly jobId: string
   private rejects = new Map<string, number>()
+  private coerced = new Map<string, number>()
   /** FATAL 后由 runSectionAgent 读取：节挂起原因。 */
   fatalReason: string | null = null
   /** 本轮确实读到过停止请求（锁存）：revokeCancel 会清请求，但轮次按 stopped 认。 */
@@ -50,6 +51,20 @@ export class SectionRunContext {
     this.courseId = fields.section.course_id
     this.sectionId = fields.section.section_id
     this.jobId = fields.jobId
+  }
+
+  get coercedCount(): number {
+    let total = 0
+    for (const count of this.coerced.values()) total += count
+    return total
+  }
+
+  recordCoercion(tool: string): void {
+    this.coerced.set(tool, (this.coerced.get(tool) ?? 0) + 1)
+  }
+
+  coercedSummary(): string {
+    return [...this.coerced].map(([tool, count]) => `${tool}×${count}`).join('、')
   }
 
   /** 取消请求是否已下达（每个工具入口检查一次）；读到即锁存。 */
@@ -126,18 +141,18 @@ function figureSummary(specs: FigureSpec[]): string {
 
 /**
  * 正文三层校验的后两层：解析 → 语义全表 → **全过才整体落列**（绝不部分落库）。
- * 返回 null = 通过（已落库）；字符串 = 拒绝原因。
+ * 返回 rejected=null 表示通过（已落库）；notes 收集非阻塞软提醒。
  */
 async function recheckSectionDraft(
   courseId: string,
   sectionId: string,
   markdown: string,
-): Promise<string | null> {
+): Promise<{ rejected: string | null; notes: string[] }> {
   let ast: ReturnType<typeof parseDsl>
   try {
     ast = parseDsl(markdown)
   } catch (err) {
-    return `正文语法错误：${(err as Error).message}`
+    return { rejected: `正文语法错误：${(err as Error).message}`, notes: [] }
   }
   const [figureRows, unitRows, stocks, terms] = await Promise.all([
     textbookRepo.listFigures(courseId, sectionId),
@@ -158,22 +173,27 @@ async function recheckSectionDraft(
     if (row.type !== 'bar-replay-decision' || !row.code) continue
     replayCodes.set(row.code, (replayCodes.get(row.code) ?? 0) + 1)
   }
-  const issues = validateDsl(ast, {
-    figureIds: new Set(figureRows.map((row) => row.id)),
-    units: new Map(
-      unitRows.map((row) => [
-        row.id,
-        { assetId: row.asset_id, startMs: row.start_ms, endMs: row.end_ms },
-      ]),
-    ),
-    stockCodes: new Set(stocks.map((stock) => stock.code)),
-    terms,
-    caseWindows,
-    tradingDays,
-    replayCodes,
-  })
+  const notes: string[] = []
+  const issues = validateDsl(
+    ast,
+    {
+      figureIds: new Set(figureRows.map((row) => row.id)),
+      units: new Map(
+        unitRows.map((row) => [
+          row.id,
+          { assetId: row.asset_id, startMs: row.start_ms, endMs: row.end_ms },
+        ]),
+      ),
+      stockCodes: new Set(stocks.map((stock) => stock.code)),
+      terms,
+      caseWindows,
+      tradingDays,
+      replayCodes,
+    },
+    notes,
+  )
   if (issues.length > 0) {
-    return formatIssues('正文复检拒绝', issues)
+    return { rejected: formatIssues('正文复检拒绝', issues), notes }
   }
   await textbookRepo.saveSectionBody({
     courseId,
@@ -181,7 +201,7 @@ async function recheckSectionDraft(
     dslVersion: ast.version,
     body: markdown,
   })
-  return null
+  return { rejected: null, notes }
 }
 
 /** 评审放行前的产物齐备硬校验（结构性兜底，防自评漏判）。 */
@@ -210,12 +230,13 @@ const FORMAT_RULES =
 
 /** write_widgets 的描述（导出供范文漂移测试断言「范文确实进了描述」）。 */
 export const WRITE_WIDGETS_DESCRIPTION = [
-  '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，1~6 份）。动笔前 list_concepts 查术语表（课件里的术语必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
+  '写入互动课件（11 类白名单中除 bar-replay-decision 外的 10 类，每批 1~8 份）。动笔前 list_concepts 查术语表（mcq-quiz/flashcards/checklist 的术语引用必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
   FORMAT_RULES,
-  '- citations 至少 1 个真实素材单元 id；涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算。',
-  '- branching-scenario 是最高频的拒绝来源：next / entryId / optimalPath 只能填本课件 nodes 里已定义的节点 id；选项走到尽头写 JSON null（不带引号）——"null"、"/" 这类字符串不是节点 id，会被当场拒绝。按这个范文的结构写（citations 换成真实单元 id）：',
+  '- citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐全部必带断言及默认参数，无需手填）。',
+  '- 涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算；step-reveal 的 markers 只需 idx 与 label（不必填 price）。',
+  '- branching-scenario 关键规则：next / entryId / optimalPath 只能填本课件 nodes 里已定义的节点 id；选项走到尽头写 JSON null（不带引号）——"/" 等占位字符串不是节点 id，会被当场拒绝。按这个范文的结构写（citations 换成真实单元 id）：',
   BRANCHING_SCENARIO_EXAMPLE_JSON,
-  '- 服务端逐条程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等），任一条不成立则整批不入库；拒绝原因会指明哪个字段、什么问题、怎么改——按它改，不要瞎试。',
+  '- 服务端逐份程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等）：通过的份先落库保留，未通过的份会返回精确原因；你只需修正失败份并传 merge="append" 补交（也可传完整列表默认 replace 覆盖）。',
 ].join('\n')
 
 /** 六个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
@@ -233,8 +254,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       schema,
       func: async (raw) => {
         if (await ctx.cancelled()) return CANCELED
-        const parsed = schema.safeParse(raw)
-        if (!parsed.success) return ctx.reject(name, formatSchemaError(parsed.error, raw))
+        const coerced = coerceToSchema(raw, schema)
+        if (coerced.coerced) ctx.recordCoercion(name)
+        const parsed = schema.safeParse(coerced.value)
+        if (!parsed.success) return ctx.reject(name, formatSchemaError(parsed.error, coerced.value))
         try {
           const result = await run(parsed.data.product)
           ctx.accept(name)
@@ -267,10 +290,11 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const writeFigureSpec = write(
     'write_figure_spec',
     [
-      '写入本节教学图示规格，动笔前先 search_source_units 检索与本节主题相关的证据单元。三路（每节 keyframe ≤6、diagram ≤2、generated ≤2，宁缺毋滥）：',
-      '- keyframe 讲师原始画面帧：必带 unitId（search_source_units 返回的 id，不可编造）与 caption；secHint 可选（该单元窗内的秒数——单位是秒、非负整数，不是毫秒；缺省取单元中点）。',
-      '- diagram 参数化 SVG 示意图：template 只能是 chip-contrast / chip-horizontal / timeline / stat-inline；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。',
+      '写入本节教学图示规格，动笔前先 search_source_units 检索与本节主题相关的证据单元。三路（每节 keyframe ≤6、diagram ≤4、generated ≤2，宁缺毋滥）：',
+      '- keyframe 讲师原始画面帧：必带 unitId（search_source_units 返回的 id，不可编造）与 caption；优先传 atMs（该单元时间窗内的毫秒整数，与 search_source_units 的 startMs/endMs 同单位；缺省取单元中点），也兼容 secHint（秒）。',
+      '- diagram 参数化 SVG 示意图：template 只能是 chip-contrast / chip-horizontal / timeline / stat-inline（stat-inline 支持 1~6 项）；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。',
       '- generated 纯装饰图（章节扉页/氛围图）：只给 caption 与 prompt（画面描述），禁止承载任何教学信息或具体数字。',
+      '- 局部落库：同批内合法图示会直接落库并保留，若有失败项仅修正失败项后补交（或带原项幂等重交）即可。',
       FORMAT_RULES,
     ].join('\n'),
     figureSpecProduct(),
@@ -278,9 +302,14 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       const specs = ((product as { figures?: unknown } | null)?.figures ?? []) as FigureSpec[]
       const result = await persistFigures({ courseId: ctx.courseId, sectionId: ctx.sectionId, specs })
       if (result.issues.length > 0) {
-        throw new Error(formatIssues('图示复检拒绝', result.issues))
+        const label =
+          result.persisted > 0
+            ? `图示复检拒绝（本批已成功落库 ${result.persisted} 张合法图示并保留，仅补交修正项或带原项幂等重交即可）`
+            : '图示复检拒绝'
+        throw new Error(formatIssues(label, result.issues))
       }
-      return `${figureSummary(specs)}已落库`
+      const noteText = result.notes.length > 0 ? `（备注：${result.notes.slice(0, 3).join('；')}）` : ''
+      return `${figureSummary(specs)}已落库${noteText}`
     },
   )
 
@@ -288,7 +317,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     'write_replay_widget',
     [
       '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语。规矩：',
-      '- code/window/period 只能取自 list_case_stocks；citations 至少 1 个真实素材单元 id。',
+      '- code/window/period 只能取自 list_case_stocks；citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐）。',
       '- decisions ≥1 个判断点：atDate 必须是该股真实交易日；correct 必须与某选项的 label 完全一致；判断点日期严格递增；每个判断点之后都要有可揭晓的标注（标注日期不早于判断点日期）。',
       '- annotations ≥1 条：unitId 真实存在、atMs 落在该单元时间窗内、d 落在案例窗内且是真实交易日、label ≤30 字。',
       '- 其余 10 类课件请用 write_widgets，不要混进来。',
@@ -307,7 +336,11 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
         mode: 'replay',
       })
       if (result.issues.length > 0) {
-        throw new Error(formatWidgetIssues('回放课件复检拒绝', result.issues))
+        const label =
+          result.persisted > 0
+            ? `回放课件复检拒绝（本批已成功落库 ${result.persisted} 份合法回放课件并保留，仅补交修正项即可）`
+            : '回放课件复检拒绝'
+        throw new Error(formatWidgetIssues(label, result.issues))
       }
       return `回放课件 ${result.persisted} 份已落库`
     },
@@ -318,14 +351,20 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     WRITE_WIDGETS_DESCRIPTION,
     batchWidgetDraftList,
     async (product) => {
+      const payload = (product as { widgets?: unknown[]; merge?: 'replace' | 'append' } | null) ?? {}
       const result = await persistWidgets({
         courseId: ctx.courseId,
         sectionId: ctx.sectionId,
-        drafts: (product as { widgets?: unknown[] } | null)?.widgets ?? [],
+        drafts: payload.widgets ?? [],
         mode: 'batch',
+        ...(payload.merge ? { merge: payload.merge } : {}),
       })
       if (result.issues.length > 0) {
-        throw new Error(formatWidgetIssues('课件复检拒绝', result.issues))
+        const label =
+          result.persisted > 0
+            ? `课件复检拒绝（本批已成功落库 ${result.persisted} 份合法课件并保留，仅修正失败项后传 merge="append" 补交即可，也可传完整列表替换）`
+            : '课件复检拒绝'
+        throw new Error(formatWidgetIssues(label, result.issues))
       }
       return `课件 ${result.persisted} 份已落库`
     },
@@ -336,10 +375,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     [
       '写入本节教材正文：一篇读得下去的教学长文，1200~3000 字，DSL v2 成篇。结构五段固定：① 概念（先立定义）→ ② 判断依据（怎么判、看什么信号）→ ③ 实例（[[stock:代码|名称]] 锚案例股讲透）→ ④ 检查清单 → ⑤ 常见误用。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。DSL 规矩：',
       '- 事实段必带证据锚 [[unit:素材单元id|标签]]（id 来自 search_source_units，不可编造）。',
-      '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤8、cards≤2、figure≤8、clip≤3。',
-      '- :::think / :::warn 必带 title（1~50 字），:::warn 另带 variant（def/rule/misuse/risk 之一），正文 1~500 字；:::sidenote 是术语边注，title 只能用 list_concepts 里的术语（原词）；:::board 必带 unitId。',
-      '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）的 body 是一行 JSON：cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~4 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。',
-      '- :::figure figureId 只能引用 list_figures 返回的 id，caption 必填（1~200 字）；:::clip 只能裁所引素材单元窗内 60s 以内片段（assetId/from/to 秒/unitId/caption 必填）。',
+      '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤16、cards≤4、figure≤8、clip≤3。',
+      '- :::think / :::warn 必带 title（1~50 字），:::warn 另带 variant（def/rule/misuse/risk 之一），正文 1~500 字；:::sidenote 必带 title（优先用 list_concepts 中的术语，也允许解释本节衍生词）；:::board 必带 unitId。',
+      '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）的 body 是一行 JSON：cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~6 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。',
+      '- :::figure figureId 只能引用 list_figures 返回的 id，caption 必填（1~200 字）；:::clip 只能裁所引素材单元窗内 60s 以内片段（assetId/unitId/caption 必填；时间窗优先用 fromMs/toMs 毫秒整数，与 startMs/endMs 同单位，也兼容 from/to 秒）。',
       '- v2 溯源块：:::annotation 老师标注卡——unitId/assetId/code/kind（structure/invalidation/rhythm）/atMs（毫秒，落在该素材单元时间窗内）必填，body 是 JSON {"d":"YYYY-MM-DD","label":"…","quote":"老师原话","glossary":["术语"]}，d 必须是该股案例窗内的真实交易日、glossary 术语出自 list_concepts；:::replay 正文内嵌逐根回放入口——code 与 caption 必填，code 只能取你用 write_replay_widget 已落库课件的 code（没有回放课件就别写 :::replay）。',
       '- 全过校验才整体落库，任一容器块/锚点不合法都会被整体拒绝并指名问题。',
     ].join('\n'),
@@ -349,9 +388,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       if (typeof markdown !== 'string' || markdown.trim() === '') {
         throw new Error('正文复检拒绝：产物缺少 markdown 字段')
       }
-      const rejected = await recheckSectionDraft(ctx.courseId, ctx.sectionId, markdown)
+      const { rejected, notes } = await recheckSectionDraft(ctx.courseId, ctx.sectionId, markdown)
       if (rejected) throw new Error(rejected)
-      return `正文 ${markdown.length} 字已落库`
+      const noteText = notes.length > 0 ? `（软提醒：${notes.slice(0, 3).join('；')}）` : ''
+      return `正文 ${markdown.length} 字已落库${noteText}`
     },
   )
 

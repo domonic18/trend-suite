@@ -8,7 +8,6 @@
 export const BRANCHING_SCENARIO_EXAMPLE_JSON = JSON.stringify({
   type: 'branching-scenario',
   citations: ['su_0123456789abcdef'],
-  assertions: { graphAcyclic: true, allPathsTerminate: true, optimalPathReachable: true, feedbackNonEmpty: true },
   scenario: '股价放量突破平台后，你会怎么操作？',
   entryId: 'n1',
   optimalPath: ['n1', 'n2'],

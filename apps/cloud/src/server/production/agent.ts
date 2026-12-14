@@ -76,17 +76,31 @@ function productOf(args: Record<string, unknown>): Record<string, unknown> {
     : {}
 }
 
+function arrayLengthOf(value: unknown): number | null {
+  if (Array.isArray(value)) return value.length
+  if (value && typeof value === 'object' && Array.isArray((value as { item?: unknown }).item)) {
+    return (value as { item: unknown[] }).item.length
+  }
+  return null
+}
+
 /** 工具行的紧凑参数摘要（教师视角：数量/字数/结论，不甩原始 JSON）。 */
 function argsSummaryOf(name: string, args: Record<string, unknown> | undefined): string {
   const product = productOf(args ?? {})
   switch (name) {
-    case 'write_case_stocks':
-      return Array.isArray(product.stocks) ? `${product.stocks.length} 只` : ''
-    case 'write_figure_spec':
-      return Array.isArray(product.figures) ? `${product.figures.length} 张` : ''
+    case 'write_case_stocks': {
+      const n = arrayLengthOf(product.stocks)
+      return n !== null ? `${n} 只` : ''
+    }
+    case 'write_figure_spec': {
+      const n = arrayLengthOf(product.figures)
+      return n !== null ? `${n} 张` : ''
+    }
     case 'write_replay_widget':
-    case 'write_widgets':
-      return Array.isArray(product.widgets) ? `${product.widgets.length} 份` : ''
+    case 'write_widgets': {
+      const n = arrayLengthOf(product.widgets)
+      return n !== null ? `${n} 份` : ''
+    }
     case 'write_section_draft': {
       const markdown = product.markdown
       return typeof markdown === 'string' ? `${markdown.length} 字` : ''
@@ -223,5 +237,10 @@ export async function runSectionAgent(fields: {
     labelOf,
     opOf,
   })
+  if (ctx.coercedCount > 0) {
+    console.log(
+      `[production] 节 ${section.course_id}/${section.section_id} 传输归一化 ${ctx.coercedCount} 次（${ctx.coercedSummary()}）`,
+    )
+  }
   return { ...(ctx.fatalReason ? { fatal: ctx.fatalReason } : {}) }
 }

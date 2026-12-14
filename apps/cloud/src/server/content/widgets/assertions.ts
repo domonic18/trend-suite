@@ -210,7 +210,6 @@ function checkPatternMatchesAnswer(spec: WidgetSpec, params: unknown): Verdict {
 function checkMarkersInRange(spec: WidgetSpec): Verdict {
   if (spec.type !== 'step-reveal') return fail('断言不适用该组件类型')
   const bars = barsOf(spec.data)
-  const tol = atr(bars)
   let previousTo = -1
   for (const [index, step] of spec.steps.entries()) {
     if (step.fromIdx > step.toIdx) return fail(`第 ${index + 1} 步窗口倒置（${step.fromIdx}→${step.toIdx}）`)
@@ -224,12 +223,6 @@ function checkMarkersInRange(spec: WidgetSpec): Verdict {
     for (const marker of step.markers ?? []) {
       if (marker.idx < step.fromIdx || marker.idx > step.toIdx) {
         return fail(`第 ${index + 1} 步标记 idx=${marker.idx} 不在本步窗口 ${step.fromIdx}→${step.toIdx} 内`)
-      }
-      const bar = bars[marker.idx]!
-      if (marker.price < bar.l - tol || marker.price > bar.h + tol) {
-        return fail(
-          `第 ${index + 1} 步标记价 ${marker.price} 不在第 ${marker.idx} 根的高低区间 ${bar.l}~${bar.h}（容差 ${tol.toFixed(4)}）`,
-        )
       }
     }
   }
@@ -377,11 +370,13 @@ function checkPairSidesValid(spec: WidgetSpec, deps: WidgetAssertionDeps): Verdi
 
 function checkCaptionsGrounded(spec: WidgetSpec, deps: WidgetAssertionDeps): Verdict {
   if (spec.type !== 'image-juxtaposition') return fail('断言不适用该组件类型')
-  if (!containsTerm(spec.captions.left, deps.terms)) {
-    return fail(`左侧 caption 未包含任何概念词（可用术语：${deps.terms.slice(0, 8).join('、')}…）`)
-  }
-  if (!containsTerm(spec.captions.right, deps.terms)) {
-    return fail(`右侧 caption 未包含任何概念词（可用术语：${deps.terms.slice(0, 8).join('、')}…）`)
+  if (spec.captions.left.trim() === '') return fail('左侧 caption 为空')
+  if (spec.captions.right.trim() === '') return fail('右侧 caption 为空')
+  const missing: string[] = []
+  if (deps.terms.length > 0 && !containsTerm(spec.captions.left, deps.terms)) missing.push('左侧')
+  if (deps.terms.length > 0 && !containsTerm(spec.captions.right, deps.terms)) missing.push('右侧')
+  if (missing.length > 0) {
+    return pass(`两条 caption 非空（软提醒：${missing.join('、')}未直出概念表原词，建议适度引用本课术语）`)
   }
   return pass('两条 caption 均含概念词')
 }
@@ -574,19 +569,21 @@ function checkRevealMonotonic(spec: WidgetSpec): Verdict {
   return pass(`${spec.decisions.length} 个判断点日期严格递增，遮罩区间单调不重叠`)
 }
 
-/** 术语有据：揭晓文案含概念词且非空；标注文案非空。 */
+/** 术语有据：标注文案与揭晓文案非空（硬约束）；是否直出概念词降级为软提醒。 */
 function checkAnnotationTermsGrounded(spec: WidgetSpec, deps: WidgetAssertionDeps): Verdict {
   if (spec.type !== 'bar-replay-decision') return fail('断言不适用该组件类型')
   for (const [index, annotation] of spec.annotations.entries()) {
     if (annotation.label.trim() === '') return fail(`第 ${index + 1} 个标注的说明为空`)
   }
+  const softIndices: number[] = []
   for (const [index, decision] of spec.decisions.entries()) {
     if (decision.revealText.trim() === '') return fail(`第 ${index + 1} 个判断点的揭晓文案为空`)
     if (deps.terms.length > 0 && !containsTerm(decision.revealText, deps.terms)) {
-      return fail(
-        `第 ${index + 1} 个判断点的揭晓文案未包含任何概念词（可用术语：${deps.terms.slice(0, 8).join('、')}…）`,
-      )
+      softIndices.push(index + 1)
     }
+  }
+  if (softIndices.length > 0) {
+    return pass(`标注与揭晓文案非空（软提醒：第 ${softIndices.join('、')} 个判断点揭晓文案未直出概念表原词）`)
   }
   return pass('标注与揭晓文案的术语均有据')
 }

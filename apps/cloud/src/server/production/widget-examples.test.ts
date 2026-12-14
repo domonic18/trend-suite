@@ -58,7 +58,7 @@ test('引用门卫经工具层到达模型：坏样本在工具调用当场被�
         entryId: 'n1',
         optimalPath: ['n1'],
         nodes: [
-          { id: 'n1', prompt: 'x', options: [{ label: 'x', next: 'null', feedback: 'x' }] },
+          { id: 'n1', prompt: 'x', options: [{ label: 'x', next: '/', feedback: 'x' }] },
           { id: 'n2', prompt: 'x', options: [{ label: 'x', next: null, feedback: 'x' }] },
         ],
       },

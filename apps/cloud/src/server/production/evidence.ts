@@ -7,7 +7,7 @@ import * as quotesRepo from '@/server/content/quotes/repo'
 import * as widgetsRepo from '@/server/content/widgets/repo'
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
 import { promptText } from '@/server/prompts/catalog'
-import { createDeferredTool, formatSchemaError } from './schema-errors'
+import { coerceToSchema, createDeferredTool, formatSchemaError } from './schema-errors'
 
 /**
  * 生产 agent 的只读证据工具（arch/05 §8 先查再动笔）：图示与正文步动笔前
@@ -23,6 +23,7 @@ import { createDeferredTool, formatSchemaError } from './schema-errors'
 export type SectionGuard = {
   cancelled(): Promise<boolean>
   reject(tool: string, reason: string): string
+  recordCoercion?(tool: string): void
 }
 
 const CANCELED = promptText('production.tool.canceled')
@@ -44,8 +45,10 @@ export function evidenceTools(
       schema,
       func: async (raw) => {
         if (await guard.cancelled()) return CANCELED
-        const parsed = schema.safeParse(raw)
-        if (!parsed.success) return guard.reject(name, formatSchemaError(parsed.error, raw))
+        const coerced = coerceToSchema(raw, schema)
+        if (coerced.coerced) guard.recordCoercion?.(name)
+        const parsed = schema.safeParse(coerced.value)
+        if (!parsed.success) return guard.reject(name, formatSchemaError(parsed.error, coerced.value))
         return impl(parsed.data)
       },
     })
@@ -79,7 +82,7 @@ export function evidenceTools(
 
   const listConcepts = read(
     'list_concepts',
-    '列出本课程概念表（术语、别名、定义）。术语边注 :::sidenote 的 title 只能用这里面的词。',
+    '列出本课程概念表（术语、别名、定义）。术语边注 :::sidenote 优先用这里面的术语；正文 :::annotation 的 glossary 与选择题/术语卡/清单的 conceptRef 须出自概念表。',
     z.object({}),
     async () => {
       const rows = await listConceptRows(courseId)

@@ -58,17 +58,17 @@ before(async () => {
 
 const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级别的概念'].join('\n')
 
-/** 概念表外术语的正文：其余全部合规，唯独 :::sidenote 用了未收录的「均线」。 */
+/** 引用未收录案例股的正文：其余全部合规，唯独 [[stock:601318|中国平安]] 不在本节案例股清单内。 */
 const BAD_DRAFT = [
   '# 1. 趋势的定义',
   '',
   '趋势是价格运行的方向：高点与低点依次抬升为多头，依次下移为空头。这是本节最核心的概念，讲师在原片 [[unit:__UNIT__|原片演示]] 中逐笔画出了这条主线，判断依据是高低点序列而不是主观感受。',
   '',
-  ':::sidenote title=均线',
-  '均价的连线，常被初学者当作趋势本身——这正是本节要纠正的误用。',
+  ':::sidenote title=趋势',
+  '价格运行方向，由高低点序列刻画。',
   ':::',
   '',
-  '实例：[[stock:600519|贵州茅台]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本，讲解见 [[unit:__UNIT__|原片对照]]。',
+  '实例：[[stock:601318|中国平安]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本，讲解见 [[unit:__UNIT__|原片对照]]。',
   '',
   '检查清单：周期是否一致；高低点是否依次抬升；量能是否配合；级别之间是否互相印证，四个问题逐一过。',
   '',
@@ -127,12 +127,12 @@ async function seedApprovedCourse(name: string): Promise<{ teacherId: string; us
   return { teacherId: teacher.id, username, courseId: course.id, sectionIds: sections.map((s) => s.section_id) }
 }
 
-test('概念表外术语被拦：拒绝原因回对话、同对话自纠追平、一次运行完成', { skip }, async () => {
+test('非法个股锚被拦：拒绝原因回对话、同对话自纠追平、一次运行完成', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('正文复检课')
   const sectionId = sectionIds[0] ?? ''
   const unitId = mockUnitIdFor(courseId)
 
-  // 第一版正文用了概念表外术语「均线」：复检拒绝（term_not_in_concepts + 最近似术语建议），
+  // 第一版正文用了不在案例股清单内的 601318：复检拒绝（stock_not_in_list），
   // 第二版（mock 默认合规草稿）落库——同一对话内完成，不烧节级外层重试。
   mock.rejectFor = {
     sectionId,
@@ -152,9 +152,9 @@ test('概念表外术语被拦：拒绝原因回对话、同对话自纠追平�
       [courseId, sectionId],
     )
     assert.equal(row[0]?.dsl_version, DSL_VERSION)
-    assert.ok(!String(row[0]?.body ?? '').includes('均线'), '落库的是修正稿，不是被拒稿')
+    assert.ok(!String(row[0]?.body ?? '').includes('601318'), '落库的是修正稿，不是被拒稿')
     assert.ok(
-      mock.calls.some((call) => JSON.stringify(call.body).includes('均线')),
+      mock.calls.some((call) => JSON.stringify(call.body).includes('601318')),
       '坏稿确实发到过服务端（拒绝链路真实发生）',
     )
   } finally {

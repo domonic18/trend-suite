@@ -11,8 +11,8 @@ import * as repo from './repo'
 
 /**
  * 课件落库语义（arch/06 §9/§11/§12）：
- * - **全过才落库**：任一断言不成立 → 一行不落（引擎回灌重写）；
- * - **重跑不增殖**：步骤 7 整批替换，同节同类多份并存；
+ * - **按份独立证明与落库**：合法份先落库保留，失败份返回精确定位；全败不触库；
+ * - **重跑不增殖 + 增量补交**：默认整批替换，merge='append' 保留既有并追加；
  * - **回放按覆盖键**：(节, code) 覆盖写，widgetId 不变、version+1；
  * - **步与类型绑定**：回放步只收 bar-replay-decision，其余步只收别的类型；
  * - **只存程序证明**：widget_validations 无任何学员作答列。
@@ -295,4 +295,46 @@ test('回放课件的判断点日期不是真实交易日 → 拒绝', { skip },
   assert.equal(result.persisted, 0)
   assert.equal(result.issues[0]?.assertion, 'decisionPointsGrounded')
   assert.deepEqual(await repo.listWidgets(courseId, SECTION_ID), [])
+})
+
+test('省略 assertions + 混批部分落库 + merge=append 增量补交 + 全败不清空既有', { skip }, async () => {
+  await resetTestDatabase()
+  const { courseId, unitId } = await seedCourse('增量课件课')
+
+  const noAssertions = mcqDraft(unitId)
+  delete noAssertions.assertions
+
+  // 1 份合法 + 1 份失败 → 合法份先落库，失败份回传第 2 份诊断
+  const mixed = await persistWidgets({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [noAssertions, mcqDraft(unitId, { conceptRefs: ['均线'] })],
+    mode: 'batch',
+  })
+  assert.equal(mixed.persisted, 1)
+  assert.equal(mixed.issues.length, 1)
+  assert.match(mixed.issues[0]?.message ?? '', /第 2 份课件/)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 1)
+
+  // 全败提交不得清空已落库课件
+  const allFail = await persistWidgets({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [mcqDraft(unitId, { conceptRefs: ['均线'] })],
+    mode: 'batch',
+  })
+  assert.equal(allFail.persisted, 0)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 1, '全败不清空既有')
+
+  // merge='append' 增量补交第 2 份 → 合计 2 份
+  const appended = await persistWidgets({
+    courseId,
+    sectionId: SECTION_ID,
+    drafts: [mcqDraft(unitId, { question: '补交的第二道题' })],
+    mode: 'batch',
+    merge: 'append',
+  })
+  assert.deepEqual(appended.issues, [])
+  assert.equal(appended.persisted, 1)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 2)
 })

@@ -75,21 +75,35 @@ test('stock_not_in_list：个股锚不在本节案例股清单', () => {
   assert.ok(codeOf(issues).includes('stock_not_in_list'))
 })
 
-test('term_not_in_concepts：术语边注不在概念表——带词、行号与最近似建议', () => {
-  const issues = issuesOf([':::sidenote title=均线', '均价连线。', ':::'].join('\n'))
-  const issue = issues.find((i) => i.code === 'term_not_in_concepts')
-  assert.ok(issue)
-  assert.equal(issue?.term, '均线')
-  assert.equal(issue?.line, 1)
-  assert.ok(issue?.suggestion, '应给出最近似的已收录术语建议')
+test('sidenote 衍生术语软提醒不阻断：表外词放行并记 note（含最近似建议），缺 title 仍硬拦', () => {
+  const notes: string[] = []
+  const issues = validateDsl(parseDsl([':::sidenote title=趋势线', '画线工具。', ':::'].join('\n'), 2), OK_DEPS, notes)
+  assert.deepEqual(issues, [])
+  assert.equal(notes.length, 1)
+  assert.match(notes[0] ?? '', /趋势线/)
+  assert.match(notes[0] ?? '', /趋势/, '相近术语应出现在软提醒中')
+
+  const hitNotes: string[] = []
+  assert.deepEqual(
+    validateDsl(parseDsl([':::sidenote title=筹码分布', '成本分布。', ':::'].join('\n'), 2), OK_DEPS, hitNotes),
+    [],
+  )
+  assert.deepEqual(hitNotes, [], '命中概念表时不发软提醒')
 })
 
-test('术语全词匹配：别名原词可过、子串不可过', () => {
-  // 全词命中（词表原词）
-  assert.deepEqual(issuesOf([':::sidenote title=筹码分布', '成本分布。', ':::'].join('\n')), [])
-  // 子串不是命中：「趋势」是词表词，但「趋势线」不在词表——不可放行
-  const issues = issuesOf([':::sidenote title=趋势线', '画线工具。', ':::'].join('\n'))
-  assert.ok(codeOf(issues).includes('term_not_in_concepts'))
+test('clip 毫秒口径与兼容：优先 fromMs/toMs，from/to 误填毫秒自动归位并记 note', () => {
+  const msOk = issuesOf([':::clip assetId=med_a1 fromMs=20000 toMs=50000 unitId=su_ok1 caption="毫秒窗"', ':::'].join('\n'))
+  assert.deepEqual(msOk, [])
+
+  const notes: string[] = []
+  const coerced = validateDsl(
+    parseDsl([':::clip assetId=med_a1 from=20000 to=50000 unitId=su_ok1 caption="误填毫秒"', ':::'].join('\n'), 2),
+    OK_DEPS,
+    notes,
+  )
+  assert.deepEqual(coerced, [])
+  assert.equal(notes.length, 1)
+  assert.match(notes[0] ?? '', /按毫秒自动归位/)
 })
 
 test('clip_not_grounded：非整数窗 / 超 60s / 素材不一致 / 落窗外', () => {
@@ -121,10 +135,16 @@ test('body_schema_failed：JSON 块形状与字段约束', () => {
   // timeline events 日期形状
   const badDate = issuesOf([':::timeline', JSON.stringify({ events: [{ date: '2024/3/5', title: 'x' }, { date: '2024-03-06', title: 'y' }, { date: '2024-03-07', title: 'z' }] }), ':::'].join('\n'))
   assert.ok(codeOf(badDate).includes('body_schema_failed'))
-  // cards 超 4 张
+  // cards 6 张可过、超 6 张拒
+  const sixCards = issuesOf([
+    ':::cards',
+    JSON.stringify({ items: Array.from({ length: 6 }, (_, i) => ({ title: `卡${i}`, desc: 'x' })) }),
+    ':::',
+  ].join('\n'))
+  assert.deepEqual(sixCards, [])
   const tooMany = issuesOf([
     ':::cards',
-    JSON.stringify({ items: [{ t: 'a', d: 'x' }, { t: 'b', d: 'x' }, { t: 'c', d: 'x' }, { t: 'd', d: 'x' }, { t: 'e', d: 'x' }] }),
+    JSON.stringify({ items: Array.from({ length: 7 }, (_, i) => ({ title: `卡${i}`, desc: 'x' })) }),
     ':::',
   ].join('\n'))
   assert.ok(codeOf(tooMany).includes('body_schema_failed'))
@@ -139,16 +159,16 @@ test('body_schema_failed：JSON 块形状与字段约束', () => {
   assert.ok(codeOf(badVariant).includes('body_schema_failed'))
 })
 
-test('配额：think≤3 / sidenote≤8 / cards≤2 / clip≤3 / figure≤8（首个越界块报错带行号）', () => {
+test('配额：think≤3 / sidenote≤16 / cards≤4 / clip≤3 / figure≤8（首个越界块报错带行号）', () => {
   const think = Array.from({ length: 4 }, (_, i) => [`:::think title=问题${i}`, '内容', ':::', ''].flat()).flat()
   const thinkIssues = issuesOf(think.join('\n'))
   assert.ok(codeOf(thinkIssues).includes('think_quota_exceeded'))
   assert.equal(thinkIssues.find((i) => i.code === 'think_quota_exceeded')?.line, 13)
 
-  const sidenotes = Array.from({ length: 9 }, (_, i) => [`:::sidenote title=${i % 2 === 0 ? '趋势' : '级别'}`, '注', ':::', ''].flat()).flat()
+  const sidenotes = Array.from({ length: 17 }, (_, i) => [`:::sidenote title=${i % 2 === 0 ? '趋势' : '级别'}`, '注', ':::', ''].flat()).flat()
   assert.ok(codeOf(issuesOf(sidenotes.join('\n'))).includes('sidenote_quota_exceeded'))
 
-  const cards = Array.from({ length: 3 }, () => [':::cards', JSON.stringify({ items: [{ t: 'a', d: 'x' }] }), ':::', ''].flat()).flat()
+  const cards = Array.from({ length: 5 }, () => [':::cards', JSON.stringify({ items: [{ t: 'a', d: 'x' }] }), ':::', ''].flat()).flat()
   assert.ok(codeOf(issuesOf(cards.join('\n'))).includes('cards_quota_exceeded'))
 
   const clips = Array.from({ length: 4 }, (_, i) => [`:::clip assetId=med_a1 from=${i * 10} to=${i * 10 + 5} unitId=su_ok1 caption="片段${i}"`, ':::', ''].flat()).flat()

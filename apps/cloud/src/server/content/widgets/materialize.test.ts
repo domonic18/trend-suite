@@ -32,6 +32,27 @@ function ok(draft: unknown): NonNullable<ReturnType<typeof materializeWidget>['s
   return result.spec
 }
 
+test('省略 assertions 与 step-reveal 省略 marker.price：物化自动补全必带断言且不硬补 price', () => {
+  const noAssertions = { ...MCQ_DRAFT } as Record<string, unknown>
+  delete noAssertions.assertions
+  const mcq = ok(noAssertions)
+  assert.deepEqual(mcq.assertions, { answerUnique: true, termsInConcepts: true })
+
+  const step = ok({
+    type: 'step-reveal',
+    citations: [UNIT_ID],
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+    steps: [
+      { title: '第一段', fromIdx: 0, toIdx: 19, markers: [{ idx: 8, label: '启动点' }], conclusion: '重心抬升' },
+      { title: '第二段', fromIdx: 20, toIdx: 39, conclusion: '趋势延续' },
+    ],
+    finalConclusion: '趋势完整成立',
+  })
+  assert.deepEqual(step.assertions, { markersInRange: true, conclusionsNonEmpty: true })
+  if (step.type !== 'step-reveal') throw new Error('应为 step-reveal')
+  assert.equal('price' in (step.steps[0]?.markers?.[0] ?? {}), false)
+})
+
 test('物化补齐必带断言的缺省参数（声明了的原样保留）', () => {
   const spec = ok(MCQ_DRAFT)
   assert.deepEqual(spec.assertions, { answerUnique: true, termsInConcepts: true })

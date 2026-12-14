@@ -192,7 +192,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 217
+      "line": 231
     }
   ],
   "production.section.closing": [
@@ -222,29 +222,29 @@
   "production.tool.canceled": [
     {
       "file": "src/server/production/evidence.ts",
-      "line": 28
+      "line": 29
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 79
+      "line": 94
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 68
+      "line": 83
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 67
+      "line": 82
     }
   ],
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 70
+      "line": 85
     }
   ]
 }
