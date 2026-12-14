@@ -45,6 +45,9 @@ export const ASSERTION_TYPES = {
   decisionPointsGrounded: ['bar-replay-decision'],
   revealMonotonic: ['bar-replay-decision'],
   annotationTermsGrounded: ['bar-replay-decision'],
+  artifactWithinSize: ['interactive-artifact'],
+  artifactNoExternalRefs: ['interactive-artifact'],
+  artifactScriptSyntax: ['interactive-artifact'],
 } as const satisfies Record<string, readonly WidgetType[]>
 
 export const ASSERTION_NAMES = Object.keys(ASSERTION_TYPES) as readonly (keyof typeof ASSERTION_TYPES)[]
@@ -63,6 +66,7 @@ export const REQUIRED_ASSERTIONS = {
   'image-juxtaposition': ['pairSidesValid', 'captionsGrounded'],
   'branching-scenario': ['graphAcyclic', 'allPathsTerminate', 'optimalPathReachable', 'feedbackNonEmpty'],
   'bar-replay-decision': ['answerUnique', 'decisionPointsGrounded', 'revealMonotonic', 'annotationTermsGrounded'],
+  'interactive-artifact': ['artifactWithinSize', 'artifactNoExternalRefs', 'artifactScriptSyntax'],
 } as const satisfies Record<WidgetType, readonly AssertionName[]>
 
 /**
@@ -94,6 +98,9 @@ export const assertionParams = z.strictObject({
   decisionPointsGrounded: z.literal(true).optional(),
   revealMonotonic: z.literal(true).optional(),
   annotationTermsGrounded: z.literal(true).optional(),
+  artifactWithinSize: z.literal(true).optional(),
+  artifactNoExternalRefs: z.literal(true).optional(),
+  artifactScriptSyntax: z.literal(true).optional(),
 })
 export type AssertionParams = z.infer<typeof assertionParams>
 

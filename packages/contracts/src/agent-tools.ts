@@ -81,7 +81,7 @@ export const AGENT_TOOLS = {
     promptHint: '任务清单卡',
     uiHint: null,
   },
-  // ---- 节级车道（六产物 + 证据工具）
+  // ---- 节级车道（七产物 + 证据工具）
   write_case_stocks: {
     lane: 'section',
     label: '选定案例股',
@@ -122,6 +122,14 @@ export const AGENT_TOOLS = {
     promptHint: null,
     uiHint: '正在生成交互课件，完成后出现在右栏课件页签',
   },
+  write_interactive_artifact: {
+    lane: 'section',
+    label: '生成互动实验',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在生成本节互动实验（沙箱内运行），完成后出现在右栏课件页签',
+  },
   submit_review: {
     lane: 'section',
     label: '收尾自检',
@@ -148,7 +156,7 @@ export const AGENT_TOOL_LABELS: Record<string, string> = Object.fromEntries(
   entries.filter(([, meta]) => meta.lane !== 'section').map(([name, meta]) => [name, meta.label]),
 )
 
-/** 节级车道工序名表（同源口径）：六产物 + 证据工具。 */
+/** 节级车道工序名表（同源口径）：七产物 + 证据工具。 */
 export const SECTION_TOOL_LABELS: Record<string, string> = Object.fromEntries(
   entries.filter(([, meta]) => meta.lane !== 'chat').map(([name, meta]) => [name, meta.sectionLabel ?? meta.label]),
 )

@@ -30,5 +30,6 @@ export * from './widget-draft'
 export * from './widgets'
 export * from './widget-types'
 export * from './widget-assertions'
+export * from './artifact'
 
 export const healthResponse = z.object({ ok: z.literal(true) })
