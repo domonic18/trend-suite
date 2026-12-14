@@ -333,8 +333,9 @@
 
 .ogen-wrap {
   width: min(880px, 100%);
+  flex: 1;
   margin: 10px auto 0;
-  padding: 0 20px 128px;
+  padding: 0 20px 40px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -612,12 +613,14 @@
 .ogen-bottom {
   position: sticky;
   bottom: 0;
+  z-index: 10;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 16px;
-  min-height: 78px;
-  padding: 12px 24px;
+  height: var(--shell-footer-h);
+  padding: 0 24px;
   border-top: 1px solid var(--p-line);
   background: color-mix(in srgb, var(--p-bg) 80%, transparent);
   backdrop-filter: blur(10px);

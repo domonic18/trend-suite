@@ -675,19 +675,21 @@ dialog::backdrop {
 }
 
 .build-info {
-  margin-top: auto; /* 侧栏 flex 列的底部（版本行常驻侧栏底，不随内容流浮动） */
-  padding: 14px 16px 12px;
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  font-size: 10.5px;
+  margin: 0;
+  padding: 0 2px 0 10px;
+  font-family: var(--p-font-mono);
+  font-size: 10px;
+  line-height: 1.4;
   color: var(--p-faint);
-  border-top: 1px solid var(--p-line);
+  display: flex;
+  flex-direction: column;
 }
 
 .ops-top {
   position: sticky;
   top: 0;
   z-index: 30;
-  height: 52px;
+  height: var(--shell-header-h);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -769,8 +771,11 @@ dialog::backdrop {
   padding: 0;
   /* react-resizable-panels 的 Group 带 inline height:100%（压过一切 CSS 类），
      父级必须有确定高度，100% 才能解析——否则回退 auto，面板塌成内容高，
-     对话区下方大片空白（这就是空白的根因）。 */
+     对话区下方大片空白（这就是空白的根因）。
+     单列大纲页（.ogen）与窄屏堆叠（.plan-split--narrow）高于视口时在此容器内滚动，
+     防止内容溢出固定高的 .ops-main 带动整页滚动、把左侧栏截断在半屏。 */
   height: calc(100vh - var(--shell-header-h));
+  overflow-y: auto;
 }
 
 .ops-ph {
@@ -793,21 +798,28 @@ dialog::backdrop {
   max-width: 72ch;
 }
 
-/* 侧栏 footer（运营台入口）：细分隔线 + 单行入口，压在版本行之上。 */
+/* 侧栏 footer（运营台入口 + 版本行合入同块，单条顶边线与右侧底栏 .ogen-bottom 齐平）。 */
 .ops-sb-foot {
   margin-top: auto;
-  padding: 8px 10px;
+  flex: none;
+  height: var(--shell-footer-h);
+  padding: 6px 12px;
   border-top: 1px solid var(--p-line);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
 }
 
 .ops-entry {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 8px;
   color: var(--p-mut);
   font-size: 13.5px;
+  line-height: 1.35;
 }
 
 .ops-entry svg {
