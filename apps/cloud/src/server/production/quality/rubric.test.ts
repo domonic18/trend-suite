@@ -1,0 +1,44 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { QualityDimension } from '@trend-suite/contracts'
+import { meanOf, passedOf, RUBRIC_VERSION } from './rubric'
+
+/** 量表阈值（arch/05 §7.1）：各维 ≥ 3 且均分 ≥ 3.5。分数口径只在同 RUBRIC_VERSION 内可比。 */
+
+function scoresOf(prose: number, teaching: number, figures: number, interactives: number, grounding: number) {
+  return { prose, teaching, figures, interactives, grounding } as Record<QualityDimension, number>
+}
+
+test('量表版本：基线与对照必须在同一版本内比', () => {
+  assert.equal(RUBRIC_VERSION, 1)
+})
+
+test('均分：五维平均保留一位小数', () => {
+  assert.equal(meanOf(scoresOf(4, 4, 4, 4, 4)), 4)
+  assert.equal(meanOf(scoresOf(4, 3, 4, 3, 4)), 3.6)
+  assert.equal(meanOf(scoresOf(5, 4, 4, 3, 3)), 3.8)
+  assert.equal(meanOf(scoresOf(3, 3, 3, 4, 4)), 3.4)
+})
+
+test('放行线：各维 ≥ 3 且均分 ≥ 3.5', () => {
+  assert.equal(passedOf(scoresOf(4, 4, 4, 4, 4)), true)
+  assert.equal(passedOf(scoresOf(4, 4, 3, 4, 3)), true, '均分 3.6、单维 3：达标')
+  assert.equal(passedOf(scoresOf(4, 4, 3, 3, 4)), true, '均分 3.6：达标')
+  assert.equal(passedOf(scoresOf(5, 5, 5, 3, 3)), true, '均分 4.2、单维 3：达标')
+})
+
+test('放行线：均分够但单维 < 3 不放行（短板一票否决）', () => {
+  assert.equal(passedOf(scoresOf(5, 5, 5, 5, 2)), false, '均分 4.4 但 grounding 2')
+  assert.equal(passedOf(scoresOf(4, 4, 2, 4, 4)), false, '均分 3.6 但 figures 2')
+})
+
+test('放行线：单维都 ≥ 3 但均分 < 3.5 不放行', () => {
+  assert.equal(passedOf(scoresOf(3, 3, 3, 3, 3)), false, '全 3：均分 3.0')
+  assert.equal(passedOf(scoresOf(4, 3, 3, 3, 3)), false, '均分 3.2')
+  assert.equal(passedOf(scoresOf(4, 4, 3, 3, 3)), false, '均分 3.4（四舍五入后仍 < 3.5）')
+})
+
+test('放行线：整数分下 3.5 线等价于总分 ≥ 18', () => {
+  assert.equal(passedOf(scoresOf(3, 3, 4, 3, 4)), false, '总分 17 → 均分 3.4')
+  assert.equal(passedOf(scoresOf(3, 3, 4, 4, 4)), true, '总分 18 → 均分 3.6')
+})

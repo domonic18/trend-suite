@@ -23,6 +23,8 @@ function section(id: string, title: string, sortOrder: number): SectionRow {
     run_heartbeat_at: null,
     placeholder: {},
     body_status: 'none',
+    design: null,
+    quality: null,
     created_at: new Date(0),
     updated_at: new Date(0),
   }

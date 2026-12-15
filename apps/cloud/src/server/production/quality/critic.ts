@@ -1,0 +1,231 @@
+import 'server-only'
+import { z } from 'zod'
+import { QUALITY_DIMENSIONS, type SectionQuality } from '@trend-suite/contracts'
+import { type FetchLike, resolveTaskChannel, runLlmText } from '@/server/content/agents/llm'
+import { promptText } from '@/server/prompts/catalog'
+import { RUBRIC_VERSION, meanOf, passedOf, type QualityScores } from './rubric'
+
+/**
+ * 质量复核员（arch/05 §7.1）：拿一份节的纯数据快照，按五维量表打分并给出问题清单。
+ * 槽位 rubric_review（运营台可绑独立评委），未绑定回落节制作 Agent 的绑定——与创意
+ * 槽位同一口径。纯文本调用 + 本地 zod 解析：坏输出带反馈重试一次，仍坏抛错由调用方
+ * 按「复核员出错」处理（软门禁绝不因此挂节）。
+ * 离线评测（基线 / 对照课）与在线门禁共用这一份实现，分数口径一致。
+ */
+
+export const QUALITY_TASK = 'rubric_review'
+const QUALITY_BINDING_FALLBACK = 'content.section_agent'
+const QUALITY_MAX_TOKENS = 2_000
+const QUALITY_TEMPERATURE = 0
+const QUALITY_ATTEMPTS = 2
+
+/** 节的纯数据快照：service 从库里装配，critic 只看这些（没有图片像素）。 */
+export type QualitySnapshot = {
+  courseTitle: string
+  goal: string
+  sectionTitle: string
+  /** 教学设计已渲染成文本；没有则「无」。 */
+  design: string
+  units: { id: string; startMs: number; endMs: number; teachingPoints: string[]; excerpt: string }[]
+  body: string | null
+  figures: {
+    id: string
+    kind: string
+    caption: string
+    template: string | null
+    prompt: string | null
+    params: Record<string, unknown> | null
+    unitId: string | null
+    sec: number | null
+  }[]
+  widgets: { type: string; code: string | null; title: string | null; summary: string }[]
+  stocks: { code: string; name: string | null; period: string; windowStart: string; windowEnd: string }[]
+}
+
+const criticOutput = z.object({
+  scores: z.object({
+    prose: z.coerce.number().int().min(1).max(5),
+    teaching: z.coerce.number().int().min(1).max(5),
+    figures: z.coerce.number().int().min(1).max(5),
+    interactives: z.coerce.number().int().min(1).max(5),
+    grounding: z.coerce.number().int().min(1).max(5),
+  }),
+  issues: z
+    .array(
+      z.object({
+        dimension: z.enum(QUALITY_DIMENSIONS),
+        location: z.string().max(120).optional(),
+        problem: z.string().min(1).max(400),
+        suggestion: z.string().max(400).optional(),
+      }),
+    )
+    .max(20)
+    .default([]),
+})
+type CriticOutput = z.infer<typeof criticOutput>
+
+// ---------------------------------------------------------------- 快照 → 提示词文本块
+
+const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}…` : text)
+const mmss = (ms: number): string => {
+  const total = Math.floor(ms / 1000)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+export function renderPoints(units: QualitySnapshot['units']): string {
+  if (units.length === 0) return '（无绑定素材要点）'
+  return units
+    .map((unit) => {
+      const points = unit.teachingPoints.length > 0 ? unit.teachingPoints.map((p) => `  - ${p}`).join('\n') : `  - （转写摘录）${clip(unit.excerpt, 300)}`
+      return `- [${unit.id}] ${mmss(unit.startMs)}~${mmss(unit.endMs)}\n${points}`
+    })
+    .join('\n')
+}
+
+export function renderBody(body: string | null): string {
+  if (body === null) return '（无正文）'
+  return clip(
+    body
+      .split('\n')
+      .map((line, index) => `L${index + 1}: ${line}`)
+      .join('\n'),
+    30_000,
+  )
+}
+
+export function renderFigures(figures: QualitySnapshot['figures']): string {
+  if (figures.length === 0) return '（无图示）'
+  return figures
+    .map((figure) => {
+      const parts = [`kind=${figure.kind}`, `caption=「${figure.caption}」`]
+      if (figure.unitId) parts.push(`unit=${figure.unitId}${figure.sec !== null ? `@${figure.sec}s` : ''}`)
+      if (figure.template) parts.push(`template=${figure.template}`)
+      if (figure.params) parts.push(`params=${clip(JSON.stringify(figure.params), 200)}`)
+      if (figure.prompt) parts.push(`prompt=${clip(figure.prompt, 200)}`)
+      return `- [${figure.id}] ${parts.join(' ')}`
+    })
+    .join('\n')
+}
+
+export function renderWidgets(widgets: QualitySnapshot['widgets']): string {
+  if (widgets.length === 0) return '（无课件）'
+  return widgets.map((widget) => `- [${widget.code ?? '-'}] type=${widget.type}${widget.title ? ` title=「${widget.title}」` : ''}\n  ${widget.summary}`).join('\n')
+}
+
+export function renderStocks(stocks: QualitySnapshot['stocks']): string {
+  if (stocks.length === 0) return '（无案例股）'
+  return stocks.map((stock) => `${stock.code}${stock.name ? ` ${stock.name}` : ''}（${stock.period}，${stock.windowStart} ~ ${stock.windowEnd}）`).join('；')
+}
+
+/** 课件一行摘要：互动实验给标题 + 正文文本摘录（HTML 不进提示词），其余给 spec 摘录。 */
+export function widgetSummaryOf(type: string, spec: Record<string, unknown>): { title: string | null; summary: string } {
+  if (type === 'interactive-artifact') {
+    const title = typeof spec.title === 'string' ? spec.title : null
+    const html = typeof spec.html === 'string' ? spec.html : ''
+    const text = html
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    return { title, summary: clip(text, 500) || '（无可读正文文本）' }
+  }
+  const { citations: _citations, ...rest } = spec
+  return { title: null, summary: clip(JSON.stringify(rest), 700) }
+}
+
+// ---------------------------------------------------------------- 解析
+
+/** 模型输出的容错 JSON 提取：剥围栏、取首个 { 到最后一个 }。 */
+function extractJson(text: string): unknown {
+  let raw = text.trim()
+  const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fence) raw = fence[1]!.trim()
+  const start = raw.indexOf('{')
+  const end = raw.lastIndexOf('}')
+  if (start < 0 || end <= start) throw new Error('输出里没有 JSON 对象')
+  return JSON.parse(raw.slice(start, end + 1))
+}
+
+export function parseCriticOutput(text: string): { ok: true; value: CriticOutput } | { ok: false; reason: string } {
+  try {
+    const value = criticOutput.parse(extractJson(text))
+    return { ok: true, value }
+  } catch (err) {
+    return { ok: false, reason: err instanceof Error ? clip(err.message, 300) : String(err) }
+  }
+}
+
+export function qualityOf(output: CriticOutput, model: string): SectionQuality {
+  const scores = Object.fromEntries(QUALITY_DIMENSIONS.map((dim) => [dim, output.scores[dim]])) as QualityScores
+  return {
+    rubricVersion: RUBRIC_VERSION,
+    model,
+    scores,
+    mean: meanOf(scores),
+    passed: passedOf(scores),
+    flagged: false,
+    reviseRounds: 0,
+    issues: output.issues.slice(0, 8).map((issue) => ({
+      dimension: issue.dimension,
+      location: issue.location?.trim() || '（未指明位置）',
+      problem: issue.problem.trim(),
+      suggestion: issue.suggestion?.trim() || '（未给建议）',
+    })),
+    judgedAt: new Date().toISOString(),
+  }
+}
+
+// ---------------------------------------------------------------- 调用
+
+export class QualityCriticError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'QualityCriticError'
+  }
+}
+
+/**
+ * 复核一节：返回全新一次判定（flagged / reviseRounds 由门禁侧按轮次改写）。
+ * 模型调用自身的错误（超时 / 未配置）原样抛出，调用方按「复核员出错」记录。
+ */
+export async function runQualityCritic(input: { snapshot: QualitySnapshot; refId: string; fetchImpl?: FetchLike }): Promise<SectionQuality> {
+  const channel = await resolveTaskChannel(QUALITY_TASK, 'llm', QUALITY_BINDING_FALLBACK)
+  const model = `${channel.provider}/${channel.model}`
+  const system = promptText('production.quality.system')
+  const { snapshot } = input
+  const user = promptText('production.quality.user', {
+    courseTitle: snapshot.courseTitle,
+    goal: snapshot.goal.trim() || '（未填写）',
+    sectionTitle: snapshot.sectionTitle,
+    design: snapshot.design,
+    points: renderPoints(snapshot.units),
+    body: renderBody(snapshot.body),
+    figures: renderFigures(snapshot.figures),
+    widgets: renderWidgets(snapshot.widgets),
+    stocks: renderStocks(snapshot.stocks),
+  })
+  let attemptUser = user
+  for (let attempt = 1; attempt <= QUALITY_ATTEMPTS; attempt += 1) {
+    const { text } = await runLlmText({
+      task: QUALITY_TASK,
+      purpose: 'llm',
+      bindingTask: QUALITY_BINDING_FALLBACK,
+      refType: 'production_section',
+      refId: input.refId,
+      system,
+      user: attemptUser,
+      maxTokens: QUALITY_MAX_TOKENS,
+      temperature: QUALITY_TEMPERATURE,
+      phase: 'quality',
+      ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+    })
+    const parsed = parseCriticOutput(text)
+    if (parsed.ok) return qualityOf(parsed.value, model)
+    if (attempt === QUALITY_ATTEMPTS) throw new QualityCriticError(`复核输出两次都无法解析：${parsed.reason}`)
+    attemptUser = `${user}\n\n${promptText('production.quality.retryUser', { reason: parsed.reason })}`
+  }
+  throw new QualityCriticError('复核未执行')
+}

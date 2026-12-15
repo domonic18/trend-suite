@@ -273,6 +273,24 @@
       "line": 237
     }
   ],
+  "production.quality.retryUser": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 228
+    }
+  ],
+  "production.quality.system": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 197
+    }
+  ],
+  "production.quality.user": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 199
+    }
+  ],
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",

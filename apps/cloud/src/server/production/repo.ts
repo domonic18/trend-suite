@@ -2,7 +2,8 @@ import 'server-only'
 import type { PoolClient } from 'pg'
 import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
-import type { ProductionSectionCounts } from '@trend-suite/contracts'
+import type { ProductionSectionCounts, SectionQuality, SectionQualityRecord } from '@trend-suite/contracts'
+import { sectionQuality, sectionQualityRecord } from '@trend-suite/contracts'
 
 /**
  * 节级生产的数据访问（arch/03 §2.2 sections）。
@@ -24,12 +25,16 @@ export type SectionRow = {
   run_heartbeat_at: Date | null
   placeholder: Record<string, unknown>
   body_status: 'none' | 'draft' | 'rejected'
+  /** 节级 Agent 的教学设计（T12 / arch/05 §7.1）；null = 还没写。 */
+  design: Record<string, unknown> | null
+  /** 质量复核记录 { result, error }（contracts sectionQualityRecord 的 jsonb 形态）。 */
+  quality: Record<string, unknown> | null
   created_at: Date
   updated_at: Date
 }
 
 const SECTION_COLUMNS =
-  'id, course_id, section_id, title, sort_order, status, run_status, run_attempts, run_last_error, run_heartbeat_at, placeholder, body_status, created_at, updated_at'
+  'id, course_id, section_id, title, sort_order, status, run_status, run_attempts, run_last_error, run_heartbeat_at, placeholder, body_status, design, quality, created_at, updated_at'
 
 /**
  * 批准方案时播种：只保证 sections 行（运行态默认 pending）。
@@ -203,6 +208,22 @@ export async function sectionProductCounts(courseId: string, sectionId: string):
 export function reviewVerdictOf(section: SectionRow): 'pass' | 'needs_work' | null {
   const review = section.placeholder?.review as { verdict?: unknown } | undefined
   return review?.verdict === 'pass' || review?.verdict === 'needs_work' ? review.verdict : null
+}
+
+/** 质量复核结果（右栏节行）：有分数才给；复核员出错 / 未复核 → null。 */
+export function qualityResultOf(section: SectionRow): SectionQuality | null {
+  const result = section.quality?.result
+  if (!result || typeof result !== 'object') return null
+  const parsed = sectionQuality.safeParse(result)
+  return parsed.success ? parsed.data : null
+}
+
+/** 落质量复核记录（最新一次覆盖）：有分数 → result；复核员出错 → result 为 null、error 带原因。 */
+export async function saveSectionQuality(sectionRowId: string, record: SectionQualityRecord): Promise<void> {
+  await query(`UPDATE sections SET quality = $2::jsonb, updated_at = now() WHERE id = $1`, [
+    sectionRowId,
+    JSON.stringify(sectionQualityRecord.parse(record)),
+  ])
 }
 
 /** 溯源计数：本节累计的模型调用条数（旧逐步行与新节级 refType 都算）。 */
