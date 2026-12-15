@@ -1,6 +1,9 @@
 import { z } from 'zod'
+import { sectionContentView } from './content'
 import { dslErrorCode } from './dsl'
+import { figureView } from './figures'
 import { idShape } from './ids'
+import { marketPeriod, sectionQuotesView } from './market'
 
 /**
  * 教材轻量编辑与发布就绪度契约（教师端需求 T15/T17；arch/05 §12）。
@@ -27,6 +30,7 @@ export const sectionBodyEditRequest = z.object({
   baseHash: z.string().regex(sha256Hex),
   note: z.string().max(200).optional(),
 })
+export type SectionBodyEditRequest = z.infer<typeof sectionBodyEditRequest>
 
 /** 修订留痕行（section_edit_revisions）：before/after 快照只在服务端，教师面看摘要。 */
 export const revisionView = z.object({
@@ -42,6 +46,74 @@ export type RevisionView = z.infer<typeof revisionView>
 
 export const revisionListResponse = z.object({ revisions: z.array(revisionView) })
 export type RevisionListResponse = z.infer<typeof revisionListResponse>
+
+/** 一次成功落库的编辑：新内容视图（含新 bodyHash）+ 这笔修订。 */
+export const bodyEditResponse = z.object({ content: sectionContentView, revision: revisionView })
+export type BodyEditResponse = z.infer<typeof bodyEditResponse>
+
+/** 回退（POST …/body/revisions/[revisionId]/revert）：按 before 快照走同一条保存管线。 */
+export const revertRequest = z.object({ note: z.string().max(200).optional() })
+export type RevertRequest = z.infer<typeof revertRequest>
+export const revertResponse = bodyEditResponse
+export type RevertResponse = BodyEditResponse
+
+// ---------------------------------------------------------------- 图片专用操作
+
+/**
+ * `:::figure` 块的专用改动（PATCH …/body/figure-block）：教师不能手改容器块，
+ * 换图 / 删图走这里——服务端只动该行的 figureId 属性或整块删除，结构守卫不适用，
+ * 完整性检查照跑（新 figureId 必须可解析）。
+ */
+export const figureBlockPatchRequest = z.object({
+  /** 块首行在正文中的 1-based 行号（parseDsl 的 block.line）。 */
+  line: z.number().int().min(1),
+  baseHash: z.string().regex(sha256Hex),
+  action: z.union([
+    z.object({ type: z.literal('replace'), figureId: z.string().regex(idShape.figure) }),
+    z.object({ type: z.literal('remove') }),
+  ]),
+})
+export type FigureBlockPatchRequest = z.infer<typeof figureBlockPatchRequest>
+
+/** 图片上传（PUT …/figures/upload?name=…，raw body）：落一张 uploaded 图示，不自动替换正文。 */
+export const figureUploadResponse = z.object({ figure: figureView })
+export type FigureUploadResponse = z.infer<typeof figureUploadResponse>
+
+/** 课程图示库（素材库面板）：全课程各节图示，换图时按 id 选用。 */
+export const courseFiguresResponse = z.object({ figures: z.array(figureView) })
+export type CourseFiguresResponse = z.infer<typeof courseFiguresResponse>
+
+// ---------------------------------------------------------------- K 线编辑
+
+const stockCode = z.string().regex(/^\d{6}$/)
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/**
+ * 案例股属性编辑（PATCH …/case-stocks）：改代码会同步改写正文引用与回放课件
+ * （结构性修订，留痕可回退）；fetch=false 只用缓存行情（不拉源）。
+ */
+export const klineEditRequest = z.object({
+  baseHash: z.string().regex(sha256Hex),
+  stockId: z.string().regex(idShape.caseStock),
+  patch: z
+    .object({
+      code: stockCode.optional(),
+      period: marketPeriod.optional(),
+      windowStart: isoDate.optional(),
+    })
+    .refine((patch) => Object.keys(patch).length > 0, '至少改一项'),
+  fetch: z.boolean().default(true),
+})
+export type KlineEditRequest = z.infer<typeof klineEditRequest>
+
+export const klineEditResponse = z.object({
+  content: sectionContentView,
+  quotes: sectionQuotesView,
+  revision: revisionView,
+  /** 自动修正说明（日线深度不足改周线 / 事件落窗外被剔除 / 行情源不可用等）。 */
+  warnings: z.array(z.string()),
+})
+export type KlineEditResponse = z.infer<typeof klineEditResponse>
 
 // ---------------------------------------------------------------- 发布就绪度
 
