@@ -270,7 +270,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 259
+      "line": 265
     }
   ],
   "production.quality.retryUser": [
@@ -300,25 +300,43 @@
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 73
+      "line": 79
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 70
+      "line": 76
+    }
+  ],
+  "production.section.figures": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 73
+    }
+  ],
+  "production.section.interactives": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 75
     }
   ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 71
+      "line": 77
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
       "line": 63
+    }
+  ],
+  "production.section.style": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 71
     }
   ],
   "production.tool.canceled": [
