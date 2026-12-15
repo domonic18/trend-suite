@@ -25,6 +25,7 @@ import {
 import { ensureCourseThread, insertEvent, recordSystemEvent } from '@/server/agent-runtime/repo'
 import { clearSectionConversation } from '@/server/agent-runtime/checkpoint'
 import * as repo from './repo'
+import { MAX_SECTION_ATTEMPTS } from './limits'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 
 /**
@@ -114,8 +115,9 @@ export async function retryProductionSectionInternal(
   if (!reset) {
     throw new HttpError(409, 'production_not_retryable', '该节不在挂起态，无需重试')
   }
-  // 人工重试 = 新对话：旧对话停在 FATAL，续跑模型会拒绝再动笔。
-  await clearSectionConversation(courseId, sectionId).catch(() => undefined)
+  // 人工重试 = 新对话：旧对话停在 FATAL，续跑模型会拒绝再动笔。LLM 侧失败按尝试
+  // 分出的对话一并清——attempts 已清零，残留的旧尝试对话不能被下一轮接上。
+  await clearSectionConversation(courseId, sectionId, MAX_SECTION_ATTEMPTS + 1).catch(() => undefined)
   await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   await recordSystemEvent(courseId, 'production', AGENT_NOTE_KIND.sectionRetried, `「${section.title}」已重新排队制作（从本节重跑，已落库产物会被覆盖更新）。`, 'info', {
     sectionId,

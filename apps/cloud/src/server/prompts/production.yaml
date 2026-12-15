@@ -103,6 +103,13 @@ section.mcpGuidance: |-
 kickoff: |-
   开始本节的制作。
 
+# 重试的首条用户消息（production/resync.ts）：系统提示词已带上一轮失败原因块，
+# 这里给从库里查出的已落库进度——新对话没有记忆，续跑的长对话也靠它对账。
+kickoff.resync: |-
+  上一轮运行未完成，本轮接着做。已落库的进度如下（从库里查的权威状态——不要重做已落库的产物，需要返工时用同样的工具覆盖写）：
+  {{progress}}
+  先对照失败原因与上面的进度，再从未完成的产物继续；全部落库后 submit_review。
+
 # 工具级复检控制语（production/tools.ts）：返回给模型的处置指令。
 tool.rejected: |-
   REJECTED: {{reason}}
