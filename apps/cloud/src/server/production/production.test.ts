@@ -231,10 +231,12 @@ test('输出预算统一按节下发：出站 max_tokens 是节级预算，不�
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(courseId)
 
+  // 只看节 Agent 的出站调用（带工具）：submit_review 里的质量复核员是独立的 runLlmText
+  // 槽位，自带 2000 的评审预算，不在「节级预算统一」的口径里。
   const bodies = mock.calls
     .slice(before)
-    .map((call) => call.body as { max_tokens?: unknown })
-    .filter((body) => typeof body.max_tokens === 'number')
+    .map((call) => call.body as { max_tokens?: unknown; tools?: unknown })
+    .filter((body) => typeof body.max_tokens === 'number' && Array.isArray(body.tools))
   assert.ok(bodies.length > 0, '节级 Agent 有出站调用')
   assert.ok(
     bodies.every((body) => body.max_tokens === SECTION_LLM_MAX_TOKENS),
