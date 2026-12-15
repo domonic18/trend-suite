@@ -53,7 +53,7 @@ export type RecheckedStock = {
 const isIsoDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
 
 /** 交易所由代码前缀定（60x/68x/9x→SH，00x/30x/20x→SZ），不信任模型自报。 */
-function exchangeOf(code: string): 'SH' | 'SZ' | null {
+export function exchangeOf(code: string): 'SH' | 'SZ' | null {
   if (/^(60|68|9)/.test(code)) return 'SH'
   if (/^(00|30|20)/.test(code)) return 'SZ'
   return null
