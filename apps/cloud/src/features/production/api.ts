@@ -1,8 +1,10 @@
 'use client'
 
 import {
+  courseReadinessResponse,
   productionWorkspaceResponse,
   syncQuotesResponse,
+  type CourseReadiness,
   type ProductionWorkspaceView,
   type SyncQuotesResponse,
 } from '@trend-suite/contracts'
@@ -14,6 +16,12 @@ export async function getProductionWorkspace(
 ): Promise<ProductionWorkspaceView> {
   const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/production`)
   return productionWorkspaceResponse.parse(data).workspace
+}
+
+/** 发布就绪度（T15）：五道门禁按节聚合 + 待办数 + 内容指纹；只看已生产节。 */
+export async function getCourseReadiness(courseId: string): Promise<CourseReadiness> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/readiness`)
+  return courseReadinessResponse.parse(data).readiness
 }
 
 /**

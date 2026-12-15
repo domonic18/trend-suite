@@ -125,6 +125,28 @@ test('全部完成：下一步交给运营', () => {
   assert.equal(courseStatusTagOf(state).text, '生产完成')
 })
 
+test('就绪度徽标到位：可交付 / N 项待办修复，未取到前保持「生产完成」', () => {
+  const done = input({
+    assetCount: 1,
+    readyAssetCount: 1,
+    planStatus: 'approved',
+    planVersion: 1,
+    sectionCount: 4,
+    doneSectionCount: 4,
+  })
+  assert.equal(courseStatusTagOf({ ...done, readiness: { ready: true, todoCount: 0 } }).text, '可交付')
+  assert.equal(courseStatusTagOf({ ...done, readiness: { ready: true, todoCount: 0 } }).tone, 'ok')
+  const todo = { ...done, readiness: { ready: false, todoCount: 3 } }
+  assert.equal(courseStatusTagOf(todo).text, '3 项待办修复')
+  assert.equal(courseStatusTagOf(todo).tone, 'warn')
+  assert.equal(nextActionOf(todo).label, '3 项待办修复')
+  assert.equal(nextActionOf(todo).phase, 'readiness')
+  assert.equal(
+    nextActionOf({ ...done, readiness: { ready: true, todoCount: 0 } }).label,
+    '可交付',
+  )
+})
+
 test('深链反推阶段：课程根路径不标阶段（立即重定向），其余落对应阶段', () => {
   assert.equal(phaseOfPath('/workbench/courses/crs_1'), null)
 })

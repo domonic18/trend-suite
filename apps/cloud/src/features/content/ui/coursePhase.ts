@@ -21,6 +21,8 @@ export type CoursePhaseInput = {
   lessonCount: number
   sectionCount: number
   doneSectionCount: number
+  /** 发布就绪度徽标（T15）：只有全课生产完成的课才会取到，其余课为空。 */
+  readiness?: { ready: boolean; todoCount: number }
 }
 
 export type CoursePhase = {
@@ -178,10 +180,15 @@ export function nextActionOf(input: CoursePhaseInput): NextAction {
       hint: production.hint,
     }
   }
+  const readiness = input.readiness
   return {
     phase: 'readiness',
-    label: '准备交付运营',
-    hint: '全课已生产完成；发布就绪度判定在后续迭代开放。',
+    label: readiness ? (readiness.ready ? '可交付' : `${readiness.todoCount} 项待办修复`) : '准备交付运营',
+    hint: readiness
+      ? readiness.ready
+        ? '全部已生产节通过五道门禁检查；签批闭环在后续迭代开放。'
+        : '有内容断链待修复：进课程点就绪度芯片看明细，点节直达。'
+      : '全课已生产完成；发布就绪度判定在后续迭代开放。',
   }
 }
 
@@ -212,6 +219,11 @@ export function courseStatusTagOf(input: CoursePhaseInput): StatusTag {
       : { text: '大纲待确认', tone: 'warn' }
   if (input.sectionCount === 0) return { text: '待生产', tone: 'run' }
   if (input.doneSectionCount < input.sectionCount) return { text: '生产中', tone: 'run' }
+  if (input.readiness) {
+    return input.readiness.ready
+      ? { text: '可交付', tone: 'ok' }
+      : { text: `${input.readiness.todoCount} 项待办修复`, tone: 'warn' }
+  }
   return { text: '生产完成', tone: 'ok' }
 }
 
