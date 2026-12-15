@@ -70,6 +70,7 @@ export async function getProductionWorkspaceInternal(courseId: string): Promise<
       bodyStatus: section.body_status,
       counts: await repo.sectionProductCounts(courseId, section.section_id),
       reviewVerdict: repo.reviewVerdictOf(section),
+      design: repo.designOf(section),
       quality: repo.qualityResultOf(section),
     })),
   )

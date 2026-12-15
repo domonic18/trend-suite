@@ -3,6 +3,7 @@ import { DSL_VERSION, type SectionQualityRecord, type SessionUser } from '@trend
 import { collectUnitRefs, parseDsl } from '@trend-suite/dsl'
 import { findCourseById } from '@/server/content/repo'
 import { findCoursePlanInput } from '@/server/content/plans/repo'
+import { unitFactsOf } from '@/server/content/plans/planning'
 import * as textbookRepo from '@/server/content/textbook/repo'
 import * as widgetsRepo from '@/server/content/widgets/repo'
 import * as quotesRepo from '@/server/content/quotes/repo'
@@ -11,6 +12,7 @@ import { conflict, notFound } from '@/server/lib/http'
 import { requireOwnedCourse } from '@/server/content/service'
 import { LlmError, type FetchLike } from '@/server/content/agents/llm'
 import * as repo from '@/server/production/repo'
+import { renderDesign } from '../brief'
 import { runQualityCritic, widgetSummaryOf, type QualitySnapshot } from './critic'
 
 /**
@@ -23,9 +25,10 @@ import { runQualityCritic, widgetSummaryOf, type QualitySnapshot } from './criti
 const UNIT_EXCERPT_CHARS = 400
 
 export async function loadQualitySnapshot(courseId: string, sectionId: string): Promise<QualitySnapshot | null> {
-  const [course, planInput, content, figureRows, widgetRows, stocks] = await Promise.all([
+  const [course, planInput, sectionRow, content, figureRows, widgetRows, stocks] = await Promise.all([
     findCourseById(courseId),
     findCoursePlanInput(courseId),
+    repo.findSection(courseId, sectionId),
     textbookRepo.findSectionContent(courseId, sectionId),
     textbookRepo.listFigures(courseId, sectionId),
     widgetsRepo.listWidgets(courseId, sectionId),
@@ -38,12 +41,12 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
     courseTitle: course.title,
     goal: planInput?.goal ?? '',
     sectionTitle: content.title,
-    design: '无',
+    design: renderDesign(sectionRow ? repo.designOf(sectionRow) : null),
     units: unitRows.map((row) => ({
       id: row.id,
       startMs: row.start_ms,
       endMs: row.end_ms,
-      teachingPoints: teachingPointsOf(row.extra),
+      teachingPoints: unitFactsOf(row.extra).teachingPoints,
       excerpt: row.text.slice(0, UNIT_EXCERPT_CHARS),
     })),
     body: content.body,
@@ -66,11 +69,6 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
       windowEnd: row.window_end,
     })),
   }
-}
-
-function teachingPointsOf(extra: unknown): string[] {
-  const points = (extra as { teachingPoints?: unknown } | null)?.teachingPoints
-  return Array.isArray(points) ? points.filter((p): p is string => typeof p === 'string') : []
 }
 
 /** 语法错的正文不炸掉快照——单元引用取空（复核员照常能判正文本身）。 */

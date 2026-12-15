@@ -3,9 +3,14 @@ import type { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
 import * as figuresRepo from '@/server/content/textbook/repo'
 import { listConceptRows } from '@/server/content/plans/repo'
+import { unitFactsOf } from '@/server/content/plans/planning'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import * as widgetsRepo from '@/server/content/widgets/repo'
-import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
+import {
+  findSourceUnitVisibleToCourse,
+  listSourceUnitsByCourse,
+  type SourceUnitRow,
+} from '@/server/pipeline/processing/repo'
 import { promptText } from '@/server/prompts/catalog'
 import { coerceToSchema, createDeferredTool, formatSchemaError } from './schema-errors'
 
@@ -27,6 +32,25 @@ export type SectionGuard = {
 }
 
 const CANCELED = promptText('production.tool.canceled')
+
+/** 检索结果里的摘录长度（要全文用 read_source_unit）。 */
+const SEARCH_EXCERPT_CHARS = 800
+/** read_source_unit 单次返回的转写全文窗口（字符）。 */
+const READ_UNIT_DEFAULT_CHARS = 2000
+const READ_UNIT_MAX_CHARS = 4000
+const READ_UNIT_MIN_CHARS = 200
+const SEARCH_FRAME_MAX = 3
+
+/** 单元的教学事实（检索 / 通读共用形状）。 */
+function unitFacts(row: SourceUnitRow) {
+  const facts = unitFactsOf(row.extra)
+  return {
+    teachingPoints: facts.teachingPoints,
+    visualDesc: row.visual_desc,
+    chartType: facts.chartType,
+    frameIds: facts.frameIds.slice(0, SEARCH_FRAME_MAX),
+  }
+}
 
 export function evidenceTools(
   courseId: string,
@@ -55,28 +79,60 @@ export function evidenceTools(
 
   const searchSourceUnits = read(
     'search_source_units',
-    '按关键词检索本课程的素材证据单元（讲师转写原话与画面描述）。返回 id、素材 id、时间窗（毫秒）、转写文字、画面描述。写图示/正文前先用它找到可引用的 unitId。',
+    '按关键词检索本课程的素材证据单元（讲师转写原话、教学要点与画面描述）。返回 id、素材 id、时间窗（毫秒）、教学要点、画面（图表类型与描述）、关键帧 id、转写摘录——摘录不够读时用 read_source_unit 通读全文。写图示/正文前用它找到可引用的 unitId。',
     z.object({
-      query: z.string().min(1).describe('关键词（转写原话或画面内容）'),
+      query: z.string().min(1).describe('关键词（转写原话、教学要点或画面内容）'),
       limit: z.number().int().min(1).max(20).default(8),
     }),
     async (input) => {
       const rows = await listSourceUnitsByCourse(courseId)
       const query = input.query.trim()
       const hits = rows
-        .filter(
-          (row) => row.text.includes(query) || (row.visual_desc ?? '').includes(query),
-        )
+        .filter((row) => row.text.includes(query) || (row.visual_desc ?? '').includes(query))
         .slice(0, input.limit ?? 8)
         .map((row) => ({
           id: row.id,
           assetId: row.asset_id,
           startMs: row.start_ms,
           endMs: row.end_ms,
-          text: row.text.slice(0, 400),
-          visualDesc: row.visual_desc,
+          ...unitFacts(row),
+          excerpt: row.text.slice(0, SEARCH_EXCERPT_CHARS),
         }))
       return JSON.stringify(hits)
+    },
+  )
+
+  const readSourceUnit = read(
+    'read_source_unit',
+    '通读一个素材证据单元的转写全文（按字符窗口分页：offset 起步、limit 取长，nextOffset 为 null 表示读完）。附带该单元的教学要点、画面描述与关键帧 id。简报里绑定的单元要写进正文前，用它读全原话，别只靠摘录猜。',
+    z.object({
+      unitId: z.string().min(1).describe('证据单元 id（简报或 search_source_units 给出的 id）'),
+      offset: z.number().int().min(0).default(0),
+      limit: z.number().int().min(READ_UNIT_MIN_CHARS).max(READ_UNIT_MAX_CHARS).default(READ_UNIT_DEFAULT_CHARS),
+    }),
+    async (input) => {
+      const row = await findSourceUnitVisibleToCourse(courseId, input.unitId)
+      if (!row) {
+        return JSON.stringify({
+          unitId: input.unitId,
+          found: false,
+          note: '单元不存在或不属于本课程可见素材——用简报或 search_source_units 里的 id',
+        })
+      }
+      const offset = Math.min(input.offset, row.text.length)
+      const text = row.text.slice(offset, offset + input.limit)
+      const nextOffset = offset + text.length < row.text.length ? offset + text.length : null
+      return JSON.stringify({
+        id: row.id,
+        assetId: row.asset_id,
+        startMs: row.start_ms,
+        endMs: row.end_ms,
+        ...unitFacts(row),
+        total: row.text.length,
+        offset,
+        nextOffset,
+        text,
+      })
     },
   )
 
@@ -162,5 +218,5 @@ export function evidenceTools(
     },
   )
 
-  return [searchSourceUnits, listConcepts, listCaseStocks, listFiguresTool, listWidgetsTool, listTradingDays]
+  return [searchSourceUnits, readSourceUnit, listConcepts, listCaseStocks, listFiguresTool, listWidgetsTool, listTradingDays]
 }

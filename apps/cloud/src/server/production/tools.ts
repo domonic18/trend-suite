@@ -5,9 +5,11 @@ import {
   ARTIFACTS_PER_SECTION_MAX,
   artifactBriefList,
   batchWidgetDraftList,
+  designDraftProduct,
   figureDraftProduct,
   replayWidgetDraftList,
   type InteractiveArtifactBrief,
+  type SectionDesign,
 } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
 import { LlmError } from '@/server/content/agents/llm'
@@ -23,13 +25,19 @@ import { generateAndPersistArtifacts } from './artifact-service'
 import { evidenceTools } from './evidence'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
-import { completeSectionRun, findSection, sectionProductCounts, type SectionRow } from './repo'
+import {
+  completeSectionRun,
+  findSection,
+  saveSectionDesign,
+  sectionProductCounts,
+  type SectionRow,
+} from './repo'
 import { coerceToSchema, createDeferredTool, formatSchemaError } from './schema-errors'
 import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
- * 一节一次 agent 运行，模型经七个 write_* 工具分产物落库——完整 schema 照常发给
+ * 一节一次 agent 运行，模型经八个 write_* 工具分产物落库——完整 schema 照常发给
  * 模型（模型看得见字段与取值域），但形状校验延迟到 func 内（createDeferredTool）：
  * 形状不过与云端复检拒绝同样走 ctx.reject——照常发 on_tool_start/end 回调、计入
  * 三连拒熔断，模型只拿到字段级中文诊断，不回显入参 JSON。拒绝时返回
@@ -177,19 +185,27 @@ async function recheckSectionDraft(
   return { rejected: null, notes }
 }
 
-/** 评审放行前的产物齐备硬校验（结构性兜底，防自评漏判）。 */
-async function missingProducts(courseId: string, sectionId: string): Promise<string | null> {
+/**
+ * 评审放行前的产物齐备硬校验（结构性兜底，防自评漏判）。
+ * soft=true 表示只缺教学设计——缺设计走软评审（REVIEW: 串，不计熔断）；
+ * 案例股/图示/正文任一缺失仍是硬拒绝（计入三连拒）。
+ */
+async function missingProducts(courseId: string, sectionId: string): Promise<{ text: string | null; soft: boolean }> {
   const [counts, section] = await Promise.all([
     sectionProductCounts(courseId, sectionId),
     findSection(courseId, sectionId),
   ])
   const missing: string[] = []
+  if (!section?.design) missing.push('教学设计未写')
   if (counts.caseStocks < 2) missing.push('案例股不足 2 只')
   if (counts.figures < 1) missing.push('图示 0 张')
   if (section?.body_status !== 'draft') missing.push('正文未落库')
-  if (missing.length === 0) return null
-  return `产物不齐：${missing.join('、')}——先把缺的产物补齐再提交评审`
+  if (missing.length === 0) return { text: null, soft: false }
+  return { text: `产物不齐：${missing.join('、')}——先把缺的产物补齐再提交评审`, soft: missing.length === 1 }
 }
+
+/** 软评审串（不计熔断、不挂起）：模型照常读到的评审意见，前缀 REVIEW: 由 toolOutcomeOf 识别为 ok。 */
+const SOFT_REVIEW_NOTE = '（软评审不计熔断、不挂起）'
 
 // ---------------------------------------------------------------- 工具集
 
@@ -212,7 +228,7 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   '- 服务端逐份程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等）：通过的份先落库保留，未通过的份会返回精确原因；你只需修正失败份并传 merge="append" 补交（也可传完整列表默认 replace 覆盖）。',
 ].join('\n')
 
-/** 七个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
+/** 八个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
 export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool[] {
   const write = (
     name: string,
@@ -242,6 +258,20 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       },
     })
   }
+
+  const writeSectionDesign = write(
+    'write_section_design',
+    [
+      '撰写本节教学设计（设计先于制作，动笔写任何产物前先写它）：教学目标 2~4 条（每条 ≤60 字，写学员学完能做什么）、学员带走的判断 1~3 条（这节课让学员敢下哪些判断）、讲授顺序 3~7 步（讲—示—练的节奏）、图示计划（每张图先回答「这张图替我讲了哪句话」：intent 意图 + kind 选型 keyframe/generated/diagram/svg + subject 主体；素材里有对应画面优先 keyframe）、互动课件计划（每个课件对应一个学员易错判断：练什么 skill + 变什么 controls + 看到什么 insight）。设计可重写——返工时按评审意见改设计再改产物。',
+      FORMAT_RULES,
+    ].join('\n'),
+    designDraftProduct,
+    async (product) => {
+      const design = product as SectionDesign
+      await saveSectionDesign(ctx.sectionRowId, design)
+      return `教学设计已落库（目标 ${design.objectives.length} 条 · 图示计划 ${design.figures.length} 张 · 课件计划 ${design.interactives.length} 个）——后续产物按设计逐项制作`
+    },
+  )
 
   const writeCaseStocks = write(
     'write_case_stocks',
@@ -411,18 +441,20 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
 
   const submitReview = write(
     'submit_review',
-    '提交本节评审结论（最后一个动作）：verdict=pass 表示全部产物自审通过；needs_work 表示发现问题，需先修复对应产物再重新提交。pass 时服务端会硬校验产物齐备（案例股≥2、图示≥1、正文已落库），不齐会被拒绝。',
+    '提交本节评审结论（最后一个动作）：verdict=pass 表示全部产物自审通过；needs_work 表示发现问题（服务端把意见作为软评审返回：按意见修正后重新 submit_review，不计熔断、不挂起）。pass 时服务端会硬校验产物齐备（案例股≥2、图示≥1、正文已落库；教学设计缺失走软评审），不齐会被拒绝。',
     reviewProduct,
     async (product) => {
       const { verdict, notes } = (product ?? {}) as { verdict?: string; notes?: string }
       if (verdict !== 'pass') {
-        // 走拒绝计数：评审连着 needs_work 也受三连拒上限约束（拒绝≤3 红线不分工具）。
-        throw new Error(
-          `评审结论 needs_work${notes ? `：${notes}` : ''}——请修复问题产物后重新 submit_review`,
-        )
+        // 软评审：模型自评 needs_work 不是校验失败，不走拒绝计数（旧口径「连着 needs_work
+        // 也烧熔断」会把主动返工的节推向挂起）。
+        return `REVIEW: 评审结论 needs_work${notes ? `：${notes}` : ''}——修正问题产物后重新提交评审${SOFT_REVIEW_NOTE}`
       }
       const missing = await missingProducts(ctx.courseId, ctx.sectionId)
-      if (missing) throw new Error(`评审放行拒绝：${missing}`)
+      if (missing.text) {
+        if (missing.soft) return `REVIEW: 评审未放行：${missing.text}${SOFT_REVIEW_NOTE}`
+        throw new Error(`评审放行拒绝：${missing.text}`)
+      }
       await completeSectionRun(ctx.courseId, ctx.sectionId, 'pass')
       return 'ok'
     },
@@ -432,6 +464,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const evidence = evidenceTools(ctx.courseId, ctx.sectionId, ctx)
 
   return [
+    writeSectionDesign,
     writeCaseStocks,
     writeFigureSpec,
     writeReplayWidget,

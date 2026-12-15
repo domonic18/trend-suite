@@ -510,6 +510,17 @@ export function findSourceUnitsByIds(ids: string[]): Promise<SourceUnitRow[]> {
   )
 }
 
+/** 课程可见的单个证据单元（可见性口径同 listSourceUnitsByCourse）；null = 不存在或不可见。 */
+export function findSourceUnitVisibleToCourse(courseId: string, unitId: string): Promise<SourceUnitRow | null> {
+  return queryOne<SourceUnitRow>(
+    `SELECT ${SOURCE_UNIT_COLUMNS} FROM source_units
+      WHERE id = $2
+        AND (course_id = $1
+             OR asset_id = ANY(COALESCE((SELECT plan_asset_ids FROM courses WHERE id = $1), ARRAY[]::text[])))`,
+    [courseId, unitId],
+  )
+}
+
 /** 课程内每个证据单元的要点条数：算素材覆盖率用（不取正文，省流量）。 */
 export function listSourceUnitPointsByCourse(
   courseId: string,
