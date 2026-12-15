@@ -16,6 +16,7 @@ import { runSectionAgent } from './agent'
 import { markCoursePlanItem } from './plan-board'
 import {
   findSection,
+  qualityResultOf,
   requeueSectionRun,
   startSectionRun,
   stopSectionRun,
@@ -118,7 +119,25 @@ export async function executeSection(
     // 评审放行以 sections.status 为准：submit_review pass 且产物齐备才翻 complete。
     const final = await findSection(courseId, sectionId)
     if (final?.status === 'complete') {
-      await closeRun(threadId, runId, sectionId, 'completed', null)
+      // 质量待改（arch/05 §7.1）：返工后复核仍不达标、已放行——留痕 + 收口摘要让人看见。
+      const flagged = qualityResultOf(final)?.flagged === true
+      if (flagged) {
+        await recordSystemEvent(
+          courseId,
+          'production',
+          AGENT_NOTE_KIND.sectionQualityFlagged,
+          '质量待改：返工后复核仍未达标，已放行——右栏「质量」芯片可看五维分数与问题位置',
+          'info',
+          { sectionId, sectionTitle: section.title, retryable: false },
+        )
+      }
+      await closeRun(
+        threadId,
+        runId,
+        sectionId,
+        'completed',
+        flagged ? '质量待改：复核未达标已放行，可在右栏「质量」芯片查看问题' : null,
+      )
       return 'completed'
     }
     // 模型口径（喂重试提示词，带工具名）与教师口径（run_ended/留痕，人话）分开；

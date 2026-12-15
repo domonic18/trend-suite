@@ -23,6 +23,7 @@ import { isCancelRequested } from '@/server/pipeline/jobs/repo'
 import { promptText } from '@/server/prompts/catalog'
 import { generateAndPersistArtifacts } from './artifact-service'
 import { evidenceTools } from './evidence'
+import { runQualityGate } from './quality/gate'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
 import {
@@ -441,7 +442,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
 
   const submitReview = write(
     'submit_review',
-    '提交本节评审结论（最后一个动作）：verdict=pass 表示全部产物自审通过；needs_work 表示发现问题（服务端把意见作为软评审返回：按意见修正后重新 submit_review，不计熔断、不挂起）。pass 时服务端会硬校验产物齐备（案例股≥2、图示≥1、正文已落库；教学设计缺失走软评审），不齐会被拒绝。',
+    '提交本节评审结论（最后一个动作）：verdict=pass 表示全部产物自审通过；needs_work 表示发现问题（服务端把意见作为软评审返回：按意见修正后重新 submit_review，不计熔断、不挂起）。pass 时服务端会硬校验产物齐备（案例股≥2、图示≥1、正文已落库；教学设计缺失走软评审），不齐会被拒绝；齐备后再过质量复核——首评不达标会以 REVIEW 返回问题清单让你返工一轮，返工后仍不达标则放行并标记「质量待改」。',
     reviewProduct,
     async (product) => {
       const { verdict, notes } = (product ?? {}) as { verdict?: string; notes?: string }
@@ -455,8 +456,15 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
         if (missing.soft) return `REVIEW: 评审未放行：${missing.text}${SOFT_REVIEW_NOTE}`
         throw new Error(`评审放行拒绝：${missing.text}`)
       }
+      // 质量门禁（arch/05 §7.1）：硬校验全过后、翻 complete 前复核——不达标返工一轮
+      // （REVIEW 软评审串），再不达标放行标记；门禁自身的意外异常也跳过，绝不因复核挂节。
+      const gate = await runQualityGate(ctx.courseId, ctx.sectionId).catch((err: unknown) => {
+        console.log(`[production] 节 ${ctx.courseId}/${ctx.sectionId} 质量门禁跳过：${err instanceof Error ? err.message : String(err)}`)
+        return null
+      })
+      if (gate?.kind === 'revise') return gate.review
       await completeSectionRun(ctx.courseId, ctx.sectionId, 'pass')
-      return 'ok'
+      return gate?.kind === 'flagged' ? promptText('production.tool.qualityFlagged') : 'ok'
     },
   )
 
