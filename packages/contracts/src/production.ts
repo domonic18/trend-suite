@@ -4,6 +4,7 @@ import { productionSectionStatus } from './enums'
 import { sectionContentBodyStatus } from './content'
 import { outlineNodeView } from './plans'
 import { SECTION_TOOL_LABELS } from './agent-tools'
+import { sectionQuality } from './quality'
 
 /**
  * 节级 Agent 生产——工作区视图（arch/05 §6 / arch/08 v9，教师端需求 T10/T11）：
@@ -45,6 +46,8 @@ export const productionSectionRow = z.object({
   counts: productionSectionCounts,
   /** 评审结论（submit_review 工具落）；null = 未评审。 */
   reviewVerdict: z.enum(['pass', 'needs_work']).nullable(),
+  /** 质量复核结果（T12 软门禁）；null = 未复核或复核员出错。 */
+  quality: sectionQuality.nullable(),
 })
 
 /**

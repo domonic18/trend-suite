@@ -1,0 +1,244 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { query } from '@/server/lib/db'
+import { createModelEntry, updateTaskBinding } from '@/server/models/service'
+import { LlmError } from '@/server/content/agents/llm'
+import {
+  QualityCriticError,
+  parseCriticOutput,
+  qualityOf,
+  renderBody,
+  runQualityCritic,
+  widgetSummaryOf,
+  type QualitySnapshot,
+} from './critic'
+import { RUBRIC_VERSION } from './rubric'
+
+/**
+ * 质量复核员（arch/05 §7.1）：纯文本调用 + 本地 zod 解析；坏输出带反馈重试一次，
+ * 仍坏抛 QualityCriticError（调用方按「复核员出错」记录，绝不挂节）。槽位
+ * rubric_review 未绑定时回落节制作 Agent 的绑定——与创意槽位同一口径。
+ */
+
+const url = testDatabaseUrl()
+if (url) process.env.DATABASE_URL = url
+const skip = url ? false : '未配置 TEST_DATABASE_URL'
+
+process.env.CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString('base64url')
+
+before(async () => {
+  if (url) await resetTestDatabase()
+})
+
+after(async () => {
+  if (url) await resetTestDatabase()
+})
+
+const SECTION_BASE = 'https://section.example.com'
+const CRITIC_BASE = 'https://critic.example.com'
+
+const GOOD_OUTPUT = JSON.stringify({
+  scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5 },
+  issues: [{ dimension: 'prose', location: 'L12', problem: '口语碎片', suggestion: '改成完整陈述句' }],
+})
+
+const snapshot: QualitySnapshot = {
+  courseTitle: '趋势理论入门',
+  goal: '建立趋势的基本判断框架',
+  sectionTitle: '1. 趋势的定义',
+  design: '无',
+  units: [
+    {
+      id: 'su_abc',
+      startMs: 20_000,
+      endMs: 65_000,
+      teachingPoints: ['高点低点依次抬升为多头'],
+      excerpt: '讲师在周线图上逐笔画出趋势线。',
+    },
+  ],
+  body: '# 1. 趋势的定义\n\n趋势是价格运行的方向。',
+  figures: [{ id: 'fig_1', kind: 'keyframe', caption: '高低点依次抬升', template: null, prompt: null, params: null, unitId: 'su_abc', sec: 30 }],
+  widgets: [{ type: 'interactive-artifact', code: 'lab-1', title: '仓位实验', summary: '拖动滑块看回撤' }],
+  stocks: [{ code: '600036', name: '招商银行', period: '1w', windowStart: '2023-01-01', windowEnd: '2023-12-31' }],
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+function scriptedFetch(steps: string[]) {
+  const calls: { url: string; body: string }[] = []
+  const fetchImpl = async (reqUrl: string, init: RequestInit) => {
+    calls.push({ url: reqUrl, body: String(init.body) })
+    const step = steps.shift()
+    if (step === undefined) throw new Error('脚本耗尽：出现未预期的模型调用')
+    return jsonResponse({ choices: [{ message: { content: step }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
+  }
+  return { calls, fetchImpl }
+}
+
+async function seedModel(name: string, baseUrl: string): Promise<string> {
+  const entry = await createModelEntry({
+    name,
+    purposes: ['llm'],
+    provider: 'Test',
+    protocol: 'openai',
+    model: 'test-model',
+    baseUrl,
+    apiKey: 'sk-test-key',
+  })
+  return entry.id
+}
+
+// ---------------------------------------------------------------- 纯单元：解析与渲染
+
+test('解析：围栏包裹 / 前后带解释文字 / 分数为字符串 都能容错', () => {
+  const fenced = parseCriticOutput(`好的，复核结果如下：\n\`\`\`json\n${GOOD_OUTPUT}\n\`\`\`\n以上。`)
+  assert.equal(fenced.ok, true)
+  if (!fenced.ok) return
+  assert.deepEqual(fenced.value.scores, { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5 })
+  assert.equal(fenced.value.issues.length, 1)
+})
+
+test('解析：分数越界 / 缺维 / 不是 JSON → ok:false 带 reason', () => {
+  assert.equal(parseCriticOutput(JSON.stringify({ scores: { prose: 6, teaching: 3, figures: 3, interactives: 3, grounding: 3 }, issues: [] })).ok, false)
+  assert.equal(parseCriticOutput(JSON.stringify({ scores: { prose: 4, teaching: 3, figures: 3, interactives: 3 }, issues: [] })).ok, false)
+  assert.equal(parseCriticOutput('这不是 JSON').ok, false)
+  const bad = parseCriticOutput('{"scores":')
+  assert.equal(bad.ok, false)
+  if (!bad.ok) assert.ok(bad.reason.length > 0)
+})
+
+test('qualityOf：按量表判达标，缺省字段补齐，issues 截到 8 条', () => {
+  const parsed = parseCriticOutput(
+    JSON.stringify({
+      scores: { prose: 4, teaching: 4, figures: 4, interactives: 4, grounding: 4 },
+      issues: Array.from({ length: 10 }, () => ({ dimension: 'teaching', problem: '停在罗列' })),
+    }),
+  )
+  assert.equal(parsed.ok, true)
+  if (!parsed.ok) return
+  const quality = qualityOf(parsed.value, 'Test/test-model')
+  assert.equal(quality.rubricVersion, RUBRIC_VERSION)
+  assert.equal(quality.model, 'Test/test-model')
+  assert.equal(quality.mean, 4)
+  assert.equal(quality.passed, true)
+  assert.equal(quality.flagged, false)
+  assert.equal(quality.reviseRounds, 0)
+  assert.equal(quality.issues.length, 8)
+  assert.equal(quality.issues[0]?.location, '（未指明位置）')
+  assert.equal(quality.issues[0]?.suggestion, '（未给建议）')
+  assert.ok(quality.judgedAt.endsWith('Z'))
+})
+
+test('渲染：正文每行带 L 行号；互动实验摘要剥标签', () => {
+  const body = renderBody('# 标题\n\n正文')
+  assert.equal(body, 'L1: # 标题\nL2: \nL3: 正文')
+  const summary = widgetSummaryOf('interactive-artifact', {
+    title: '仓位实验',
+    html: '<style>.a{}</style><div>拖动<b>滑块</b>看回撤</div><script>run()</script>',
+  })
+  assert.equal(summary.title, '仓位实验')
+  assert.equal(summary.summary, '拖动 滑块 看回撤')
+  const plain = widgetSummaryOf('choice-quiz', { question: 'Q', citations: ['su_1'] })
+  assert.equal(plain.title, null)
+  assert.ok(!plain.summary.includes('citations'))
+})
+
+// ---------------------------------------------------------------- 集成：模型调用
+
+test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_runs（rubric_review + quality 阶段）', { skip }, async () => {
+  const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
+  const { calls, fetchImpl } = scriptedFetch([GOOD_OUTPUT])
+
+  const quality = await runQualityCritic({ snapshot, refId: 'sec_quality_ok', fetchImpl })
+
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0]?.url.startsWith(SECTION_BASE), 'rubric_review 未绑定 → 回落节模型')
+  const body = JSON.parse(calls[0]!.body) as { messages: { role: string; content: string }[] }
+  const system = body.messages.find((m) => m.role === 'system')?.content ?? ''
+  const user = body.messages.find((m) => m.role === 'user')?.content ?? ''
+  assert.ok(system.includes('五维量表'))
+  assert.ok(system.includes('interactives'))
+  assert.ok(user.includes('趋势理论入门'))
+  assert.ok(user.includes('L1: # 1. 趋势的定义'))
+  assert.ok(user.includes('高点低点依次抬升为多头'))
+  assert.ok(user.includes('0:20~1:05'), '单元时间段按分秒渲染')
+  assert.ok(user.includes('招商银行'))
+  assert.ok(!user.includes('<style>'), '互动实验 HTML 不进提示词')
+
+  assert.equal(quality.rubricVersion, RUBRIC_VERSION)
+  assert.equal(quality.model, 'Test/test-model')
+  assert.deepEqual(quality.scores, { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5 })
+  assert.equal(quality.mean, 3.8)
+  assert.equal(quality.passed, true)
+  assert.equal(quality.flagged, false)
+  assert.equal(quality.reviseRounds, 0)
+  assert.equal(quality.issues[0]?.location, 'L12')
+
+  const runs = await query<{ task_key: string; ref_type: string; ref_id: string; summary: string }>(
+    `SELECT task_key, ref_type, ref_id, summary FROM ai_runs WHERE ref_id = 'sec_quality_ok'`,
+  )
+  assert.equal(runs.length, 1)
+  assert.equal(runs[0]?.task_key, 'rubric_review')
+  assert.equal(runs[0]?.ref_type, 'production_section')
+  assert.ok(runs[0]?.summary.startsWith('quality: '))
+})
+
+test('复核：槽位 rubric_review 绑定独立评委时优先用它', { skip }, async () => {
+  const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
+  const criticModelId = await seedModel('独立评委模型', CRITIC_BASE)
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
+  await updateTaskBinding({ task: 'rubric_review', primaryModelId: criticModelId, backupModelId: null })
+  const { calls, fetchImpl } = scriptedFetch([GOOD_OUTPUT])
+
+  const quality = await runQualityCritic({ snapshot, refId: 'sec_quality_slot', fetchImpl })
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0]?.url.startsWith(CRITIC_BASE))
+  assert.equal(quality.model, 'Test/test-model')
+  await query(`DELETE FROM ai_task_bindings WHERE task = 'rubric_review'`)
+})
+
+test('复核：坏 JSON 带反馈重试一次，第二次可解析则通过', { skip }, async () => {
+  const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
+  const { calls, fetchImpl } = scriptedFetch(['我觉得这一节还不错。', GOOD_OUTPUT])
+
+  const quality = await runQualityCritic({ snapshot, refId: 'sec_quality_retry', fetchImpl })
+  assert.equal(calls.length, 2)
+  const retryBody = JSON.parse(calls[1]!.body) as { messages: { role: string; content: string }[] }
+  const retryUser = retryBody.messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''
+  assert.ok(retryUser.includes('上一次输出无法解析'))
+  assert.ok(retryUser.includes('L1: # 1. 趋势的定义'), '重试保留原始快照')
+  assert.equal(quality.passed, true)
+
+  const runs = await query<{ n: string }>(`SELECT COUNT(*)::int AS n FROM ai_runs WHERE ref_id = 'sec_quality_retry'`)
+  assert.equal(Number(runs[0]?.n), 2, '两次调用都入账本')
+})
+
+test('复核：两次都无法解析 → 抛 QualityCriticError，不再有第三次调用', { skip }, async () => {
+  const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
+  const { calls, fetchImpl } = scriptedFetch(['不是 JSON', '{"scores":'])
+
+  await assert.rejects(
+    () => runQualityCritic({ snapshot, refId: 'sec_quality_bad', fetchImpl }),
+    (err: unknown) => err instanceof QualityCriticError && err.message.includes('两次都无法解析'),
+  )
+  assert.equal(calls.length, 2)
+})
+
+test('复核：模型未配置（LlmError）原样抛出，调用方按复核员出错处理', { skip }, async () => {
+  await query(`DELETE FROM ai_task_bindings`)
+  await query(`UPDATE ai_models SET status = 'disabled'`)
+  const { calls, fetchImpl } = scriptedFetch([GOOD_OUTPUT])
+
+  await assert.rejects(
+    () => runQualityCritic({ snapshot, refId: 'sec_quality_unbound', fetchImpl }),
+    (err: unknown) => err instanceof LlmError && err.code === 'model_not_configured',
+  )
+  assert.equal(calls.length, 0, '未配置模型不该发出请求')
+})

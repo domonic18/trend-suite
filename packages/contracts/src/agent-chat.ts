@@ -132,6 +132,8 @@ export const AGENT_NOTE_KIND = {
   figureRemoved: 'figure_removed',
   figureUploaded: 'figure_uploaded',
   caseStocksEdited: 'case_stocks_edited',
+  /** 质量复核（T12 软门禁）：返工一轮仍不达标、已放行但标记「质量待改」。 */
+  sectionQualityFlagged: 'section_quality_flagged',
 } as const
 
 export type AgentNoteKind = (typeof AGENT_NOTE_KIND)[keyof typeof AGENT_NOTE_KIND]
