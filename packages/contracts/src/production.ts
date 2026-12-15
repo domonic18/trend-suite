@@ -114,15 +114,18 @@ export type ProductionWorkspaceResponse = z.infer<typeof productionWorkspaceResp
 /**
  * 节失败文案的教师口径（前后端同源）：内部码与工具名不进教师可见面——
  * 消息流留痕、工作区挂起原因、重试消息都先过这里。工具名换工序名、剥结构化
- * 码前缀（issue_code@L12 与断言名）；给模型的精确原因原样留在 run_last_error
- * （重试提示词用它自纠），教师只看人话。工序名查 agent-tools.ts 的 registry。
+ * 码前缀（FATAL/REJECTED/REVIEW、失败分类码 `code: message` 的 review_pending /
+ * llm_* 与断言名）；给模型的精确原因原样留在 run_last_error（重试提示词用它自纠、
+ * 引擎按码分类），教师只看人话。工序名查 agent-tools.ts 的 registry。
  */
 export function humanizeSectionFailure(raw: string): string {
   let text = raw
   for (const [name, label] of Object.entries(SECTION_TOOL_LABELS)) {
     text = text.replaceAll(name, label)
   }
-  text = text.replace(/^(FATAL|REJECTED): /, '')
+  text = text.replace(/^(FATAL|REJECTED|REVIEW|[a-z][a-z0-9_]*): /, '')
+  // 上游报错带整段 JSON 响应体：教师只看状态码与人话。
+  text = text.replace(/^(上游返回 \d+)：[^\n]*/, '模型调用失败（$1）——稍后重试，连续失败请联系运营')
   // 复检拒绝行的结构化前缀：`issue_code@L12（中文说明）` → `中文说明`。
   text = text.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+(@L\d+)?（/g, '（')
   return text.replaceAll('复检拒绝', '未通过检查').replaceAll('needs_work', '需返工')

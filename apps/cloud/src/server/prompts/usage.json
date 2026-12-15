@@ -270,7 +270,17 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 265
+      "line": 251
+    },
+    {
+      "file": "src/server/production/resync.ts",
+      "line": 90
+    }
+  ],
+  "production.kickoff.resync": [
+    {
+      "file": "src/server/production/resync.ts",
+      "line": 90
     }
   ],
   "production.quality.retryUser": [
@@ -300,43 +310,43 @@
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 79
+      "line": 81
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 76
+      "line": 78
     }
   ],
   "production.section.figures": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 73
+      "line": 75
     }
   ],
   "production.section.interactives": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 75
+      "line": 77
     }
   ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 77
+      "line": 79
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 63
+      "line": 65
     }
   ],
   "production.section.style": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 71
+      "line": 73
     }
   ],
   "production.tool.canceled": [

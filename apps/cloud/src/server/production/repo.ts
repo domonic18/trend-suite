@@ -72,15 +72,17 @@ export function findSection(courseId: string, sectionId: string): Promise<Sectio
   )
 }
 
-/** 节运行开始：pending/suspended → running，attempts+1，心跳起跳。 */
-export async function startSectionRun(courseId: string, sectionId: string): Promise<void> {
-  await query(
+/** 节运行开始：pending/suspended → running，attempts+1，心跳起跳。返回累计尝试序号（换新对话的重试按它分键）。 */
+export async function startSectionRun(courseId: string, sectionId: string): Promise<number> {
+  const rows = await query<{ run_attempts: number }>(
     `UPDATE sections
      SET run_status = 'running', run_attempts = run_attempts + 1,
          run_heartbeat_at = now(), updated_at = now()
-     WHERE course_id = $1 AND section_id = $2 AND run_status <> 'complete'`,
+     WHERE course_id = $1 AND section_id = $2 AND run_status <> 'complete'
+     RETURNING run_attempts`,
     [courseId, sectionId],
   )
+  return Number(rows[0]?.run_attempts ?? 0)
 }
 
 /**

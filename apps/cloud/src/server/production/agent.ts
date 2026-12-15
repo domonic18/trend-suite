@@ -4,7 +4,7 @@ import { createAgent } from 'langchain'
 import { humanizeSectionFailure } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
 import { queryOne } from '@/server/lib/db'
-import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-runtime/checkpoint'
+import { getCheckpointer, sectionAttemptKey, sectionCheckpointerKey } from '@/server/agent-runtime/checkpoint'
 import { TrendChatModel } from '@/server/models/channel'
 import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { opOf, sectionLabelOf as labelOf } from '@/server/agent-runtime/tool-meta'
@@ -21,6 +21,7 @@ import {
 } from './limits'
 import { buildSectionTools, SectionRunContext } from './tools'
 import { renderBrief, sectionBriefOf } from './brief'
+import { resyncKickoffOf, retryKindOf } from './resync'
 import type { SectionRow } from './repo'
 import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
@@ -34,8 +35,9 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
  * 一轮 429 次废调用）——对节级生产全是负资产。只保留 deepagents 的悬空 tool_call
  * 修补中间件：崩溃/停止后续跑旧 checkpoint 时，上一轮没等到结果的 tool_call 会被
  * 补上占位结果，不卡死模型轮。
- * thread_id = courseId/sectionId/section：崩溃与节级重试由 PG checkpointer 续跑
- * 同一段对话（模型记得写过什么、被拒过什么）；权威状态仍在 sections.run_*。
+ * thread_id = courseId/sectionId/section：崩溃与模型行为类重试由 PG checkpointer 续跑
+ * 同一段对话（模型记得写过什么、被拒过什么）；LLM 侧失败的重试换新对话
+ * （`:a<attempt>` 键 + 对账清单 kickoff，见 resync.ts）。权威状态仍在 sections.run_*。
  *
  * 过程可见（arch/08 §4.2）：模型流式跑（streamEvents v2），思考分片 / 工具起止 /
  * 正文分片实时喂课程级 live hub（生产写独立行键，与方案期对话合并同屏）；每个
@@ -204,6 +206,8 @@ export async function runSectionAgent(fields: {
   section: SectionRow
   jobId: string
   ctx: SectionRunContext
+  /** 本次尝试序号（startSectionRun 的累计计数）：LLM 侧失败的重试按它另起对话。 */
+  attempt: number
   /** 课程线程 id（事件与 live 行的锚；无线程则过程可见缺席，生产不受影响）。 */
   threadId?: string | null
   /** 本节的轮次 id（executeSection 开轮时生成；事件按它折叠成节工作块）。 */
@@ -235,6 +239,16 @@ export async function runSectionAgent(fields: {
     console.log(`[production] 节 ${section.course_id}/${section.section_id} 简报装配失败：${err instanceof Error ? err.message : String(err)}`)
     return null
   }))
+  // 重试的对话处置（resync.retryKindOf）：模型行为类失败续跑旧对话；LLM 侧失败按
+  // 尝试序号另起一段。重试的首条用户消息换成对账清单（已落库产物不重做）——续跑也带，
+  // 对话很长时它是最可靠的进度锚。
+  const threadKey =
+    retryKindOf(fields.lastError) === 'fresh'
+      ? sectionAttemptKey(section.course_id, section.section_id, fields.attempt)
+      : sectionCheckpointerKey(section.course_id, section.section_id)
+  const kickoff = fields.lastError
+    ? await resyncKickoffOf(section.course_id, section.section_id)
+    : promptText('production.kickoff')
   const agent = createAgent({
     model,
     tools: [...buildSectionTools(ctx), ...mcp.tools],
@@ -244,7 +258,7 @@ export async function runSectionAgent(fields: {
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)
   const config = {
-    configurable: { thread_id: sectionCheckpointerKey(section.course_id, section.section_id) },
+    configurable: { thread_id: threadKey },
     signal: clock,
     recursionLimit: SECTION_RECURSION_LIMIT,
   }
@@ -262,7 +276,7 @@ export async function runSectionAgent(fields: {
   })
   await consumeAgentStream({
     agent,
-    input: { messages: [{ role: 'user', content: promptText('production.kickoff') }] },
+    input: { messages: [{ role: 'user', content: kickoff }] },
     config,
     flush: flushIteration,
     live: sink ? { ...sink, tick: () => fields.hub?.tick() ?? Promise.resolve() } : null,

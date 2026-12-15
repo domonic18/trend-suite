@@ -22,6 +22,7 @@ import {
   suspendSectionRun,
   type SectionRow,
 } from './repo'
+import { REVIEW_PENDING_CODE } from './resync'
 import { SectionRunContext } from './tools'
 import type { SectionLiveHub } from './live-hub'
 
@@ -30,9 +31,10 @@ import type { SectionLiveHub } from './live-hub'
  * 里是一个显式轮次——run_started{production, sectionId} 开、run_ended 收口；
  * 课程级总执行计划由引擎在节起止时确定性翻态（plan_item, run_id=null）。失败分级
  * （arch/05 §7 节级化）：工具三连拒的 FATAL 与预算触线 → 挂起；其余（模型超时/网络/
- * 评审未放行）→ 回 pending 由同 job 立即重试（attempts 上限 MAX_SECTION_ATTEMPTS，
- * 重试续跑同一 checkpointer 对话）；停止请求以工具边界生效——模型收到 CANCELED 结束后，
- * 这里再核一次取消即返回 stopped。节完成不问审阅——做完直接认领下一节（arch/08 §1）。
+ * 评审未放行）→ 回 pending 由同 job 立即重试（attempts 上限 MAX_SECTION_ATTEMPTS；
+ * 评审未放行续跑同一 checkpointer 对话，LLM 侧失败换新对话——分类见 resync.ts）；
+ * 停止请求以工具边界生效——模型收到 CANCELED 结束后，这里再核一次取消即返回 stopped。
+ * 节完成不问审阅——做完直接认领下一节（arch/08 §1）。
  */
 
 export type SectionOutcome = 'completed' | 'suspended' | 'stopped' | 'retryable'
@@ -50,7 +52,7 @@ export async function executeSection(
 ): Promise<SectionOutcome> {
   const courseId = section.course_id
   const sectionId = section.section_id
-  await startSectionRun(courseId, sectionId)
+  const attempt = await startSectionRun(courseId, sectionId)
   const threadId = stream?.threadId ?? null
   const runId = threadId ? newId('agentRun') : null
   if (threadId && runId) {
@@ -73,6 +75,7 @@ export async function executeSection(
       section,
       jobId,
       ctx,
+      attempt,
       ...(stream ? { threadId: stream.threadId, hub: stream.hub } : {}),
       ...(runId ? { runId } : {}),
       ...(section.run_last_error ? { lastError: section.run_last_error } : {}),
@@ -118,12 +121,13 @@ export async function executeSection(
       await closeRun(threadId, runId, sectionId, 'completed', null)
       return 'completed'
     }
-    // 模型口径（喂重试提示词，带工具名）与教师口径（run_ended/留痕，人话）分开。
-    failure = 'agent 运行结束但评审未放行——请检查产物齐备后重新调用 submit_review'
+    // 模型口径（喂重试提示词，带工具名）与教师口径（run_ended/留痕，人话）分开；
+    // review_pending 前缀是重试分类码（模型行为类 → 续跑对话，resync.retryKindOf）。
+    failure = `${REVIEW_PENDING_CODE}: agent 运行结束但评审未放行——请检查产物齐备后重新调用 submit_review`
     failureHuman = '模型提前结束了本节，产物未全部就绪'
   }
-  // 可重试失败（模型超时/网络/评审未放行）：回 pending 同 job 立即重跑，
-  // checkpointer 续跑同一段对话；超上限挂起。
+  // 可重试失败（模型超时/网络/评审未放行）：回 pending 同 job 立即重跑——评审未放行
+  // 续跑同一段对话，LLM 侧失败换新对话带对账清单；超上限挂起。
   const current = await findSection(courseId, sectionId)
   if ((current?.run_attempts ?? 0) < MAX_SECTION_ATTEMPTS) {
     await requeueSectionRun(courseId, sectionId, failure)

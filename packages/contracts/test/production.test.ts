@@ -27,3 +27,15 @@ test('生产实案：submit_review 三连拒 needs_work 全部归一', () => {
   )
   assert.ok(!/[a-z]{2,}_[a-z]{2,}/.test(out), '不留 snake_case 内部码')
 })
+
+test('失败分类码前缀（run_last_error 的 code: message）与上游响应体不进教师可见面', () => {
+  assert.equal(
+    humanizeSectionFailure('review_pending: agent 运行结束但评审未放行——请检查产物齐备后重新调用 submit_review'),
+    'agent 运行结束但评审未放行——请检查产物齐备后重新调用 收尾自检',
+  )
+  assert.equal(
+    humanizeSectionFailure('llm_upstream: 上游返回 500：{"error":{"message":"injected failure"}}'),
+    '模型调用失败（上游返回 500）——稍后重试，连续失败请联系运营',
+  )
+  assert.equal(humanizeSectionFailure('llm_timeout: 模型调用超时'), '模型调用超时')
+})
