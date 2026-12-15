@@ -18,6 +18,8 @@ import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
  * - rejectFor：该节该工具前 times 次调用给「过 schema、过不了复检」的坏产物
  *   （可自定义产物）→ 服务端 REJECTED → 模型同对话自纠；times 拉满即三连拒 FATAL。
  * - delayMs：每次调用人为延迟（拉开停止/崩溃窗口）。
+ * - qualityReplies：质量复核员（submit_review 质量门禁触发的 runLlmText）的产出队列，
+ *   按调用次序弹出；耗尽回落到默认达标 JSON（不注入时门禁一次放行）。
  * - 重试的对账清单（kickoff.resync 的「- 产物：已写」行）视作已成功：换新对话的
  *   重试没有旧对话可数，真模型按清单跳过已落库产物，mock 同样。
  *
@@ -87,8 +89,16 @@ export type MockLlm = {
   delayMs: number
   /** 创意槽位（write_interactive_artifact 触发的 runLlmText）的产出队列：按调用次序弹出，耗尽回落到默认好 HTML。 */
   artifactReplies: string[]
+  /** 质量复核员（submit_review 质量门禁触发的 runLlmText）的产出队列：按调用次序弹出，耗尽回落到默认达标 JSON。 */
+  qualityReplies: string[]
   close(): Promise<void>
 }
+
+/** mock 复核员默认产出：五维全 4 分、无问题——门禁一次放行。 */
+const MOCK_QUALITY_PASS = JSON.stringify({
+  scores: { prose: 4, teaching: 4, figures: 4, interactives: 4, grounding: 4 },
+  issues: [],
+})
 
 /** mock 产物里的素材证据单元占位：响应前按 course_id 替换为确定性 id。 */
 const MOCK_UNIT_TOKEN = '__MOCK_UNIT__'
@@ -368,6 +378,7 @@ export async function startMockLlm(): Promise<MockLlm> {
     overrides: { courseId: string; tool: string; product: unknown }[]
     delayMs: number
     artifactReplies: string[]
+    qualityReplies: string[]
   } = {
     failSection: null,
     failSectionAt: null,
@@ -377,6 +388,7 @@ export async function startMockLlm(): Promise<MockLlm> {
     overrides: [],
     delayMs: 0,
     artifactReplies: [],
+    qualityReplies: [],
   }
   const calls: { path: string; body: Record<string, unknown> }[] = []
   /** failSection 命中节的累计调用次数（换新对话的重试没有旧对话可数，只能记账）。 */
@@ -501,6 +513,17 @@ export async function startMockLlm(): Promise<MockLlm> {
       reply({
         choices: [{ message: { content: html } }],
         usage: { prompt_tokens: 300, completion_tokens: 200 },
+      })
+      return
+    }
+
+    // 质量复核员调用（非流式 runLlmText，系统提示词是课程主编——submit_review 的质量门禁
+    // 触发）：回复队列按调用次序弹出（不达标→达标的返工注入），耗尽回落到默认达标 JSON。
+    if (!streaming && transcript.includes('你是课程主编')) {
+      const json = state.qualityReplies.length > 0 ? state.qualityReplies.shift() : MOCK_QUALITY_PASS
+      reply({
+        choices: [{ message: { content: json } }],
+        usage: { prompt_tokens: 300, completion_tokens: 120 },
       })
       return
     }
@@ -655,6 +678,12 @@ export async function startMockLlm(): Promise<MockLlm> {
     },
     set artifactReplies(value: string[]) {
       state.artifactReplies = value
+    },
+    get qualityReplies() {
+      return state.qualityReplies
+    },
+    set qualityReplies(value: string[]) {
+      state.qualityReplies = value
     },
     close: () =>
       new Promise<void>((resolve, reject) => {

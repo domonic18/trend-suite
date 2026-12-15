@@ -8,15 +8,18 @@ import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
-import type { SessionUser } from '@trend-suite/contracts'
+import type { SectionQuality, SessionUser } from '@trend-suite/contracts'
 import { seedProduction } from '../repo'
 import { getProductionWorkspaceInternal } from '../service'
+import { renderGateIssues, reviseRoundOf, runQualityGate } from './gate'
 import { evaluateSectionQuality, evaluateSectionQualityInternal, loadQualitySnapshot } from './service'
 
 /**
- * 质量复核执行点（教师端需求 T12 / arch/05 §7.1）：快照从库装配（正文、图示、课件、
+ * 质量复核执行点与门禁（教师端需求 T12 / arch/05 §7.1）：快照从库装配（正文、图示、课件、
  * 案例股、绑定素材要点），复核结果落 sections.quality；复核员出错记 error 不抛；
  * 没有通过校验的正文直接 409；写动作权限同其他课程写动作。
+ * 门禁四条路：首评达标放行 / 首评不达标返工一轮（REVIEW 软评审）/ 返工后仍不达标放行标记 /
+ * 复核员出错跳过——任何一条路都不抛、不挂节。
  */
 
 const url = testDatabaseUrl()
@@ -32,6 +35,8 @@ const GOOD_OUTPUT = JSON.stringify({
   scores: { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
   issues: [{ dimension: 'prose', location: 'L3', problem: '口语碎片', suggestion: '改成完整陈述句' }],
 })
+/** 达标输出：五维全 5 分（首评即放行 / 返工后放行）。 */
+const PASS_OUTPUT = JSON.stringify({ scores: { prose: 5, teaching: 5, figures: 5, interactives: 5, grounding: 5 }, issues: [] })
 
 const bodyOf = (unitId: string): string => ['# 1. 趋势的定义', '', `趋势是价格运行的方向 [[unit:${unitId}|原片演示]]。`].join('\n')
 
@@ -214,4 +219,121 @@ test('复核权限：别的 producer 403、operator 403、admin 兼具 producer 
     fetchImpl: scriptedFetch([GOOD_OUTPUT]).fetchImpl,
   })
   assert.ok(record.result)
+})
+
+// ---------------------------------------------------------------- 门禁（submit_review 硬校验之后、翻 complete 之前）
+
+const SCORES = { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 }
+const qualityFixture = (patch: Partial<SectionQuality> = {}): SectionQuality => ({
+  rubricVersion: 1,
+  model: 'Test/test-model',
+  scores: SCORES,
+  mean: 3.2,
+  passed: false,
+  flagged: false,
+  reviseRounds: 1,
+  issues: [],
+  judgedAt: new Date().toISOString(),
+  ...patch,
+})
+const failGate = (courseId: string) => runQualityGate(courseId, SECTION_ID, { fetchImpl: scriptedFetch([GOOD_OUTPUT]).fetchImpl })
+const passGate = (courseId: string) => runQualityGate(courseId, SECTION_ID, { fetchImpl: scriptedFetch([PASS_OUTPUT]).fetchImpl })
+const savedResult = async (courseId: string): Promise<SectionQuality> => {
+  const quality = (await qualityRow(courseId))?.quality
+  assert.ok(quality, '有复核记录')
+  return quality.result as SectionQuality
+}
+
+test('门禁轮次：只有判了返工的记录算在途；放行 / 标记过的重新起算', () => {
+  assert.equal(reviseRoundOf(null), 0)
+  assert.equal(reviseRoundOf(qualityFixture()), 1)
+  assert.equal(reviseRoundOf(qualityFixture({ passed: true })), 0)
+  assert.equal(reviseRoundOf(qualityFixture({ flagged: true })), 0)
+})
+
+test('门禁问题清单：按维度分数从低到高、最多 5 条；空清单给自查指引', () => {
+  const issues = Array.from({ length: 6 }, (_, index) => ({
+    dimension: index === 0 ? ('prose' as const) : ('teaching' as const),
+    location: `L${index + 1}`,
+    problem: `问题 ${index}`,
+    suggestion: `建议 ${index}`,
+  }))
+  const text = renderGateIssues(qualityFixture({ issues }))
+  assert.ok(text.indexOf('[正文教材感] L1') < text.indexOf('[教学完整性与深度] L2'), '分数最低的维度排前')
+  assert.match(text, /另有 1 条/)
+  assert.match(renderGateIssues(qualityFixture({ issues: [] })), /复核员没给出具体问题/)
+})
+
+test('门禁：首评达标 → 放行，reviseRounds=0 落库', { skip }, async () => {
+  const seeded = await seedCourse('门禁首评达标课', { body: true })
+  const verdict = await passGate(seeded.courseId)
+  assert.equal(verdict.kind, 'pass')
+  const result = await savedResult(seeded.courseId)
+  assert.equal(result.passed, true)
+  assert.equal(result.flagged, false)
+  assert.equal(result.reviseRounds, 0)
+})
+
+test('门禁：首评不达标 → 返工一轮：REVIEW 软评审串带问题清单，落 reviseRounds=1', { skip }, async () => {
+  const seeded = await seedCourse('门禁返工课', { body: true })
+  const verdict = await failGate(seeded.courseId)
+  assert.equal(verdict.kind, 'revise')
+  if (verdict.kind !== 'revise') return
+  assert.match(verdict.review, /^REVIEW: 质量复核未达标（均分 3\.2 \/ 5/)
+  assert.match(verdict.review, /\[正文教材感\] L3：口语碎片 → 改成完整陈述句/)
+  assert.match(verdict.review, /不计熔断、不挂起/)
+  assert.equal(verdict.quality.passed, false)
+  assert.equal(verdict.quality.flagged, false)
+  assert.equal(verdict.quality.reviseRounds, 1)
+  const saved = await savedResult(seeded.courseId)
+  assert.equal(saved.flagged, false)
+  assert.equal(saved.reviseRounds, 1)
+  assert.deepEqual(saved.issues, verdict.quality.issues)
+})
+
+test('门禁：返工后仍不达标 → 放行并标记 flagged（reviseRounds 仍记 1）', { skip }, async () => {
+  const seeded = await seedCourse('门禁标记课', { body: true })
+  await failGate(seeded.courseId)
+  const verdict = await failGate(seeded.courseId)
+  assert.equal(verdict.kind, 'flagged')
+  if (verdict.kind === 'flagged') assert.equal(verdict.quality.flagged, true)
+  const saved = await savedResult(seeded.courseId)
+  assert.equal(saved.flagged, true)
+  assert.equal(saved.passed, false)
+  assert.equal(saved.reviseRounds, 1)
+
+  const workspace = await getProductionWorkspaceInternal(seeded.courseId)
+  assert.equal(workspace.sections.find((s) => s.sectionId === SECTION_ID)?.quality?.flagged, true, '右栏同一数据源')
+})
+
+test('门禁：返工后达标 → 放行，reviseRounds=1 记已返工一轮', { skip }, async () => {
+  const seeded = await seedCourse('门禁返工达标课', { body: true })
+  await failGate(seeded.courseId)
+  const verdict = await passGate(seeded.courseId)
+  assert.equal(verdict.kind, 'pass')
+  const saved = await savedResult(seeded.courseId)
+  assert.equal(saved.passed, true)
+  assert.equal(saved.flagged, false)
+  assert.equal(saved.reviseRounds, 1)
+})
+
+test('门禁：已标记的节重产后重新起算——再不达标先返工，不直接标记', { skip }, async () => {
+  const seeded = await seedCourse('门禁重产课', { body: true })
+  await failGate(seeded.courseId)
+  await failGate(seeded.courseId)
+  assert.equal((await savedResult(seeded.courseId)).flagged, true)
+  const again = await failGate(seeded.courseId)
+  assert.equal(again.kind, 'revise')
+  if (again.kind === 'revise') assert.equal(again.quality.flagged, false)
+})
+
+test('门禁：复核员出错 → 跳过不抛，记录 error、result 置空', { skip }, async () => {
+  const seeded = await seedCourse('门禁复核员出错课', { body: true })
+  const verdict = await runQualityGate(seeded.courseId, SECTION_ID, {
+    fetchImpl: scriptedFetch(['不是 JSON', '{"scores":']).fetchImpl,
+  })
+  assert.equal(verdict.kind, 'skipped')
+  const record = (await qualityRow(seeded.courseId))?.quality as { result: unknown; error: string | null }
+  assert.equal(record.result, null)
+  assert.match(String(record.error), /两次都无法解析/)
 })
