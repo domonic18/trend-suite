@@ -30,11 +30,36 @@ export type QuoteBarRow = KlineBar & { synced_at: Date }
 const STOCK_COLUMNS =
   'id, course_id, section_id, code, name, exchange, period, window_start::text, window_end::text, events, notes, updated_at'
 
-/** 复检通过后整节替换清单（事务内 delete + insert，落库即成套）。 */
+/** 复检通过后整节替换清单（事务内 delete + insert，落库即成套）；带 id 即原样还原（回滚用）。 */
 export async function replaceCaseStocks(
   courseId: string,
   sectionId: string,
   stocks: {
+    id?: string
+    code: string
+    name: string
+    exchange: 'SH' | 'SZ'
+    period: MarketPeriod
+    windowStart: string
+    windowEnd: string
+    events: CaseStockEvent[]
+    notes: string[]
+  }[],
+  tx?: PoolClient,
+): Promise<void> {
+  if (tx) {
+    await replaceCaseStocksInTx(tx, courseId, sectionId, stocks)
+    return
+  }
+  await withTransaction((own) => replaceCaseStocksInTx(own, courseId, sectionId, stocks))
+}
+
+async function replaceCaseStocksInTx(
+  tx: PoolClient,
+  courseId: string,
+  sectionId: string,
+  stocks: {
+    id?: string
     code: string
     name: string
     exchange: 'SH' | 'SZ'
@@ -45,32 +70,30 @@ export async function replaceCaseStocks(
     notes: string[]
   }[],
 ): Promise<void> {
-  await withTransaction(async (tx: PoolClient) => {
-    await tx.query(`DELETE FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`, [
-      courseId,
-      sectionId,
-    ])
-    for (const stock of stocks) {
-      await tx.query(
-        `INSERT INTO section_case_stocks
-           (id, course_id, section_id, code, name, exchange, period, window_start, window_end, events, notes)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb)`,
-        [
-          newId('caseStock'),
-          courseId,
-          sectionId,
-          stock.code,
-          stock.name,
-          stock.exchange,
-          stock.period,
-          stock.windowStart,
-          stock.windowEnd,
-          JSON.stringify(stock.events),
-          JSON.stringify(stock.notes),
-        ],
-      )
-    }
-  })
+  await tx.query(`DELETE FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`, [
+    courseId,
+    sectionId,
+  ])
+  for (const stock of stocks) {
+    await tx.query(
+      `INSERT INTO section_case_stocks
+         (id, course_id, section_id, code, name, exchange, period, window_start, window_end, events, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb)`,
+      [
+        stock.id ?? newId('caseStock'),
+        courseId,
+        sectionId,
+        stock.code,
+        stock.name,
+        stock.exchange,
+        stock.period,
+        stock.windowStart,
+        stock.windowEnd,
+        JSON.stringify(stock.events),
+        JSON.stringify(stock.notes),
+      ],
+    )
+  }
 }
 
 export function listCaseStocks(courseId: string, sectionId: string): Promise<CaseStockRow[]> {

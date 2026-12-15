@@ -37,9 +37,57 @@ import { WidgetHost } from './widgets/WidgetHost'
  * 可见面零内部码：容器块正文与散文段同权解析内联锚（生产实案 2026-12：
  * sidenote/warn 正文裸渲染，教师直接看到 [[unit:su_…|…]] 原文）；
  * 标题与数据字段不走交互，锚折叠为标签文本。
+ * 编辑模式（T17，可选 `edit`）：散文段可点选、选中段由外部替换渲染（原位源码编辑框）；
+ * 图示 / 回放块带角标供检查器定位——只包一层壳，不改任何只读渲染。
  */
 
-export function DslRenderer({ content }: { content: SectionContentView }) {
+/** 编辑器挂进渲染器的插口：选段 / 选中段替换渲染；类型留在 courseware，实现由 production 注入。 */
+export type DslEditChrome = {
+  selectedKey: string | null
+  onSelect: (target: { kind: 'prose' | 'figure' | 'replay'; line: number }) => void
+  renderSegment?: (segment: { line: number; text: string }) => ReactNode
+}
+
+const EDITABLE_TARGETS = 'button, a, input, textarea, select, [role="button"]'
+
+function EditableSeg({
+  line,
+  kind,
+  label,
+  edit,
+  children,
+}: {
+  line: number
+  kind: 'prose' | 'figure' | 'replay'
+  label?: string
+  edit: DslEditChrome
+  children: ReactNode
+}) {
+  const key = `${kind}-${line}`
+  const selected = edit.selectedKey === key
+  return (
+    <div
+      className={`doc-seg editable${selected ? ' selected' : ''}`}
+      data-line={line}
+      data-kind={kind}
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest(EDITABLE_TARGETS)) return
+        edit.onSelect({ kind, line })
+      }}
+    >
+      {label ? <span className="ed-badge">{label}</span> : null}
+      {children}
+    </div>
+  )
+}
+
+export function DslRenderer({
+  content,
+  edit,
+}: {
+  content: SectionContentView
+  edit?: DslEditChrome | undefined
+}) {
   if (!content.body) {
     return <div className="empty">本节还没有正文产出（正文步完成后可预览）。</div>
   }
@@ -59,18 +107,31 @@ export function DslRenderer({ content }: { content: SectionContentView }) {
     content.widgets.filter((widget) => widget.code).map((widget) => [widget.code!, widget]),
   )
 
+  const proseOf = (segment: { line: number; text: string }, index: number) => {
+    const node = (
+      <ProseBlock
+        key={`p${segment.line}-${index}`}
+        text={segment.text}
+        courseId={content.courseId}
+        sectionId={content.sectionId}
+        unitsById={unitsById}
+        stocksByCode={stocksByCode}
+      />
+    )
+    if (!edit) return node
+    const replaced = edit.renderSegment?.(segment)
+    return (
+      <EditableSeg key={`p${segment.line}-${index}`} line={segment.line} kind="prose" edit={edit}>
+        {replaced ?? node}
+      </EditableSeg>
+    )
+  }
+
   return (
     <article className="doc-body">
       {ast.segments.map((segment, index) =>
         segment.type === 'prose' ? (
-          <ProseBlock
-            key={`p${segment.line}-${index}`}
-            text={segment.text}
-            courseId={content.courseId}
-            sectionId={content.sectionId}
-            unitsById={unitsById}
-            stocksByCode={stocksByCode}
-          />
+          proseOf(segment, index)
         ) : (
           <BlockView
             key={`b${segment.block.line}-${index}`}
@@ -82,6 +143,7 @@ export function DslRenderer({ content }: { content: SectionContentView }) {
             stocksByCode={stocksByCode}
             figuresById={figuresById}
             widgetsByCode={widgetsByCode}
+            edit={edit}
           />
         ),
       )}
@@ -91,7 +153,7 @@ export function DslRenderer({ content }: { content: SectionContentView }) {
 
 // ---------------------------------------------------------------- 散文段
 
-function ProseBlock({
+export function ProseBlock({
   text,
   courseId,
   sectionId,
@@ -180,6 +242,21 @@ function ProseBlock({
 /** 段落属性行 `{align=…}` → textAlign（arch/06 §2.0，编辑器专用扩展）。 */
 function alignStyle(align: DslAlign | undefined): CSSProperties | undefined {
   return align ? { textAlign: align } : undefined
+}
+
+/** 单段实时预览（编辑框下方）：与本节同一份 units / 案例股渲染锚，样式所见即所得。 */
+export function ProsePreview({ text, content }: { text: string; content: SectionContentView }) {
+  return (
+    <div className="doc-body ed-preview">
+      <ProseBlock
+        text={text}
+        courseId={content.courseId}
+        sectionId={content.sectionId}
+        unitsById={new Map(content.units.map((unit) => [unit.id, unit]))}
+        stocksByCode={new Map(content.caseStocks.map((stock) => [stock.code, stock]))}
+      />
+    </div>
+  )
 }
 
 function emphasisNode(token: Extract<InlineToken, { type: 'text' | 'bold' | 'italic' | 'code' }>): ReactNode {
@@ -358,6 +435,7 @@ function BlockView({
   stocksByCode,
   figuresById,
   widgetsByCode,
+  edit,
 }: {
   block: DslBlock
   version: number
@@ -367,8 +445,18 @@ function BlockView({
   stocksByCode: Map<string, CaseStockView>
   figuresById: Map<string, FigureView>
   widgetsByCode: Map<string, WidgetView>
+  edit?: DslEditChrome | undefined
 }) {
   const anchors = { courseId, sectionId, unitsById, stocksByCode }
+  /** 图示 / 回放块在编辑模式下带角标（容器块不可手改，专用操作走检查器）。 */
+  const editable = (kind: 'figure' | 'replay', label: string, node: ReactNode) =>
+    edit ? (
+      <EditableSeg line={block.line} kind={kind} label={label} edit={edit}>
+        {node}
+      </EditableSeg>
+    ) : (
+      node
+    )
   switch (block.directive) {
     case 'think':
       return (
@@ -474,7 +562,7 @@ function BlockView({
       <AlertDescription>图示 {block.attrs.figureId} 不在本节图示集内</AlertDescription>
     </Alert>
       }
-      return <FigureCard figure={figure} />
+      return editable('figure', '图', <FigureCard figure={figure} />)
     }
     case 'clip': {
       const unit = unitsById.get(block.attrs.unitId ?? '')
@@ -514,7 +602,7 @@ function BlockView({
     </Alert>
         )
       }
-      return <WidgetHost widget={widget} figures={figuresById} />
+      return editable('replay', 'K 线', <WidgetHost widget={widget} figures={figuresById} />)
     }
     default:
       return <UnknownBlock block={block} />

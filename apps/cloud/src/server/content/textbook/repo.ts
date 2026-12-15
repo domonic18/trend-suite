@@ -1,4 +1,5 @@
 import 'server-only'
+import type { PoolClient } from 'pg'
 import { query, queryOne } from '@/server/lib/db'
 
 /**
@@ -154,19 +155,25 @@ export function listSectionContents(courseId: string): Promise<SectionContentRow
   )
 }
 
-/** 正文只在三层校验（模型自查 → 云端复检 → schema）通过后整体落列（绝不部分落库）。 */
-export async function saveSectionBody(input: {
-  courseId: string
-  sectionId: string
-  dslVersion: number
-  body: string
-}): Promise<void> {
-  await query(
-    `UPDATE sections
+/** 轻量编辑与修订留痕同一事务落库时传 tx；生产复检走独立连接。 */
+export async function saveSectionBody(
+  input: {
+    courseId: string
+    sectionId: string
+    dslVersion: number
+    body: string
+  },
+  tx?: PoolClient,
+): Promise<void> {
+  const sql = `UPDATE sections
      SET dsl_version = $3, body = $4, body_status = 'draft', updated_at = now()
-     WHERE course_id = $1 AND section_id = $2`,
-    [input.courseId, input.sectionId, input.dslVersion, input.body],
-  )
+     WHERE course_id = $1 AND section_id = $2`
+  const params = [input.courseId, input.sectionId, input.dslVersion, input.body]
+  if (tx) {
+    await tx.query(sql, params)
+    return
+  }
+  await query(sql, params)
 }
 
 export async function saveSectionBodyRejected(input: {

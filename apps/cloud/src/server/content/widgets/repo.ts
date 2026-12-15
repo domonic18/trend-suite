@@ -138,7 +138,26 @@ export async function appendSectionWidgets(input: {
  * 证明记录整体替换。回放课件的 code 是 6 位股票代码；互动实验的 code 是
  * 归一后的 key（迁移 033 放宽 code_check 后共用同一锚点）。
  */
-export async function upsertWidgetByCode(input: {
+export async function upsertWidgetByCode(
+  input: {
+    courseId: string
+    sectionId: string
+    type: WidgetType
+    code: string
+    specVersion: number
+    spec: Record<string, unknown>
+    proofs: { assertion: string; params: Record<string, unknown>; detail: string }[]
+  },
+  tx?: PoolClient,
+): Promise<void> {
+  if (tx) {
+    await upsertWidgetByCodeInTx(tx, input)
+    return
+  }
+  await withTransaction((own) => upsertWidgetByCodeInTx(own, input))
+}
+
+async function upsertWidgetByCodeInTx(tx: PoolClient, input: {
   courseId: string
   sectionId: string
   type: WidgetType
@@ -147,31 +166,38 @@ export async function upsertWidgetByCode(input: {
   spec: Record<string, unknown>
   proofs: { assertion: string; params: Record<string, unknown>; detail: string }[]
 }): Promise<void> {
-  await withTransaction(async (tx: PoolClient) => {
-    const row = await tx.query<{ id: string }>(
-      `INSERT INTO widget_specs (id, course_id, section_id, type, code, spec_version, spec)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
-       ON CONFLICT (course_id, section_id, type, code) DO UPDATE SET
-         spec = EXCLUDED.spec,
-         spec_version = EXCLUDED.spec_version,
-         version = widget_specs.version + 1,
-         updated_at = now()
-       RETURNING id`,
-      [
-        newId('widget'),
-        input.courseId,
-        input.sectionId,
-        input.type,
-        input.code,
-        input.specVersion,
-        JSON.stringify(input.spec),
-      ],
-    )
-    const id = row.rows[0]?.id
-    if (!id) throw new Error('课件覆盖写落库未返回 id')
-    await tx.query(`DELETE FROM widget_validations WHERE widget_id = $1`, [id])
-    await insertValidations(tx, id, input.proofs)
-  })
+  const row = await tx.query<{ id: string }>(
+    `INSERT INTO widget_specs (id, course_id, section_id, type, code, spec_version, spec)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+     ON CONFLICT (course_id, section_id, type, code) DO UPDATE SET
+       spec = EXCLUDED.spec,
+       spec_version = EXCLUDED.spec_version,
+       version = widget_specs.version + 1,
+       updated_at = now()
+     RETURNING id`,
+    [
+      newId('widget'),
+      input.courseId,
+      input.sectionId,
+      input.type,
+      input.code,
+      input.specVersion,
+      JSON.stringify(input.spec),
+    ],
+  )
+  const id = row.rows[0]?.id
+  if (!id) throw new Error('课件覆盖写落库未返回 id')
+  await tx.query(`DELETE FROM widget_validations WHERE widget_id = $1`, [id])
+  await insertValidations(tx, id, input.proofs)
+}
+
+/** 删一份课件（证明行随外键级联）。K 线改代码时旧行的覆盖键已不存在，只能按 id 删。 */
+export async function deleteWidget(widgetId: string, tx?: PoolClient): Promise<void> {
+  if (tx) {
+    await tx.query(`DELETE FROM widget_specs WHERE id = $1`, [widgetId])
+    return
+  }
+  await query(`DELETE FROM widget_specs WHERE id = $1`, [widgetId])
 }
 
 async function insertValidations(
