@@ -304,25 +304,25 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 105
+      "line": 102
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 94
+      "line": 91
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 93
+      "line": 90
     }
   ],
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 96
+      "line": 93
     }
   ]
 }

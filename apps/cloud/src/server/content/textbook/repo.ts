@@ -11,7 +11,7 @@ export type FigureRow = {
   id: string
   course_id: string
   section_id: string
-  kind: 'keyframe' | 'diagram' | 'generated' | 'svg'
+  kind: 'keyframe' | 'diagram' | 'generated' | 'svg' | 'uploaded'
   caption: string
   unit_id: string | null
   asset_id: string | null
@@ -144,6 +144,13 @@ export function findSectionContent(courseId: string, sectionId: string): Promise
   return queryOne<SectionContentRow>(
     `SELECT ${SECTION_CONTENT_COLUMNS} FROM sections WHERE course_id = $1 AND section_id = $2`,
     [courseId, sectionId],
+  )
+}
+
+export function listSectionContents(courseId: string): Promise<SectionContentRow[]> {
+  return query<SectionContentRow>(
+    `SELECT ${SECTION_CONTENT_COLUMNS} FROM sections WHERE course_id = $1 ORDER BY sort_order ASC`,
+    [courseId],
   )
 }
 

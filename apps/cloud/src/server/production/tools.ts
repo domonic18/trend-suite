@@ -12,14 +12,11 @@ import {
 import { parseDsl } from '@trend-suite/dsl'
 import { LlmError } from '@/server/content/agents/llm'
 import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
-import * as quotesRepo from '@/server/content/quotes/repo'
-import { conceptTerms } from '@/server/content/textbook/section-content'
 import { validateDsl } from '@/server/content/textbook/validator'
+import { loadValidatorDeps } from '@/server/content/textbook/validator-deps'
 import { persistFigures, type FigureSpec } from '@/server/content/textbook/figures-service'
 import * as textbookRepo from '@/server/content/textbook/repo'
-import * as widgetsRepo from '@/server/content/widgets/repo'
 import { persistWidgets, replayMarketAvailable } from '@/server/content/widgets/service'
-import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
 import { isCancelRequested } from '@/server/pipeline/jobs/repo'
 import { promptText } from '@/server/prompts/catalog'
 import { generateAndPersistArtifacts } from './artifact-service'
@@ -165,44 +162,9 @@ async function recheckSectionDraft(
   } catch (err) {
     return { rejected: `正文语法错误：${(err as Error).message}`, notes: [] }
   }
-  const [figureRows, unitRows, stocks, terms] = await Promise.all([
-    textbookRepo.listFigures(courseId, sectionId),
-    listSourceUnitsByCourse(courseId),
-    quotesRepo.listCaseStocks(courseId, sectionId),
-    conceptTerms(courseId),
-  ])
-  // v2 溯源块依赖（arch/06 §2.4）：案例窗口、真实交易日、本节回放课件。
-  const caseWindows = new Map(stocks.map((stock) => [stock.code, { from: stock.window_start, to: stock.window_end }]))
-  const tradingDays = new Map<string, Set<string>>()
-  for (const stock of stocks) {
-    const days = await quotesRepo.tradingDays(stock.code, stock.window_start, stock.window_end)
-    tradingDays.set(stock.code, new Set(days))
-  }
-  const replayRows = await widgetsRepo.listWidgets(courseId, sectionId)
-  const replayCodes = new Map<string, number>()
-  for (const row of replayRows) {
-    if (row.type !== 'bar-replay-decision' || !row.code) continue
-    replayCodes.set(row.code, (replayCodes.get(row.code) ?? 0) + 1)
-  }
+  const deps = await loadValidatorDeps(courseId, sectionId)
   const notes: string[] = []
-  const issues = validateDsl(
-    ast,
-    {
-      figureIds: new Set(figureRows.map((row) => row.id)),
-      units: new Map(
-        unitRows.map((row) => [
-          row.id,
-          { assetId: row.asset_id, startMs: row.start_ms, endMs: row.end_ms },
-        ]),
-      ),
-      stockCodes: new Set(stocks.map((stock) => stock.code)),
-      terms,
-      caseWindows,
-      tradingDays,
-      replayCodes,
-    },
-    notes,
-  )
+  const issues = validateDsl(ast, deps, notes)
   if (issues.length > 0) {
     return { rejected: formatIssues('正文复检拒绝', issues), notes }
   }
