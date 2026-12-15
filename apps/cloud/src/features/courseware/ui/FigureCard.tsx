@@ -5,8 +5,9 @@ import { Badge } from '@/components/ui/badge'
 import type { FigureView } from '@trend-suite/contracts'
 
 /**
- * 图示卡四路（arch/05 §8）：keyframe 签名帧图、diagram 内联服务端渲好的
- * SVG、svg 经清洗器放行的自由矢量图、generated 装饰图——caption 统一走图注位。
+ * 图示卡五路（arch/05 §8）：keyframe 签名帧图、diagram 内联服务端渲好的
+ * SVG、svg 经清洗器放行的自由矢量图、generated 装饰图、uploaded 教师上传图——
+ * caption 统一走图注位。
  */
 
 const KIND_LABEL: Record<FigureView['kind'], string> = {
@@ -14,6 +15,7 @@ const KIND_LABEL: Record<FigureView['kind'], string> = {
   diagram: '示意图',
   svg: '矢量图',
   generated: '装饰图',
+  uploaded: '上传图',
 }
 
 export function FigureCard({ figure }: { figure: FigureView }) {

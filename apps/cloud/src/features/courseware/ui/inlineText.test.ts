@@ -1,11 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ANCHOR_SPLIT, stripAnchors } from './inlineText'
+import { ANCHOR_SPLIT, stripAnchors, stripInline } from './inlineText'
 
 /**
  * 可见面零内部码（arch/06 §10）：生产实案（2026-12）容器块正文裸渲染，
  * 教师看到 [[unit:su_…|…]] 原文——锚必须折叠/渲染成标签，id 不露。
  */
+
+test('stripInline：数据字段里锚与样式标记都折叠成纯文本，白名单外原样', () => {
+  assert.equal(stripInline('[重点]{c=blue} 见 [[unit:su_x|证据]]'), '重点 见 证据')
+  assert.equal(stripInline('[a]{c=pink} **粗**'), '[a]{c=pink} **粗**')
+})
 
 test('stripAnchors：unit/stock 锚折叠为标签，普通文本（含加粗）原样', () => {
   assert.equal(stripAnchors('见 [[unit:su_95c80985b6b464a0|万宗归于趋势]] 一节'), '见 万宗归于趋势 一节')
