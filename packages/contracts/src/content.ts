@@ -38,6 +38,8 @@ export const sectionContentView = z.object({
   dslVersion: z.number().int().min(1).nullable(),
   /** 正文 DSL 原文（渲染在客户端现场完成，存渲染后 HTML 反例——arch/06 §10）。 */
   body: z.string().nullable(),
+  /** 正文 sha256（无正文为 null）：轻量编辑的乐观锁基线（T17，baseHash 与此比对）。 */
+  bodyHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
   bodyStatus: sectionContentBodyStatus,
   figures: z.array(figureView),
   /** 本节正文引用到的 source units（去重，按出现顺序）。 */

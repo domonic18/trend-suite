@@ -93,6 +93,18 @@ export const generatedChapterMax = 3
 export const generatedCourseMax = 24
 
 /**
+ * 编辑器样式扩展（教师轻量编辑专用，arch/06 §2.0；不进生产 Agent 提示词、不升 dslVersion）：
+ * 行内 `[文字]{c=blue s=lg u}` 的键表与段落属性行 `{align=…}` 的取值表。
+ * 正则与解析在 packages/dsl（dsl-styles.ts），渲染映射在云端 proseBlocks.ts。
+ */
+export const DSL_SPAN_COLORS = ['ink', 'blue', 'green', 'orange'] as const
+export const DSL_SPAN_SIZES = ['sm', 'md', 'lg', 'xl'] as const
+export const DSL_ALIGNS = ['left', 'center', 'right'] as const
+export type DslSpanColor = (typeof DSL_SPAN_COLORS)[number]
+export type DslSpanSize = (typeof DSL_SPAN_SIZES)[number]
+export type DslAlign = (typeof DSL_ALIGNS)[number]
+
+/**
  * JSON 容器块 body 的宽松解析（arch/06 §2.1）：标准 JSON.parse 优先，失败时
  * 只剔除「字符串之外的尾逗号」再试一次——多行 JSON 本就支持，尾逗号是模型手写
  * JSON 最常见的无害笔误。校验器与渲染器共用本函数，两边判过/渲得出的口径一致。

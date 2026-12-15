@@ -125,6 +125,13 @@ export const AGENT_NOTE_KIND = {
   /** 节级事实：节挂起待人工 / 节失败（带人话原因）。 */
   sectionSuspended: 'section_suspended',
   sectionFailed: 'section_failed',
+  /** 轻量编辑留痕（T17）：正文保存 / 回退、换图 / 删图 / 上传、K 线属性改动。 */
+  sectionBodyEdited: 'section_body_edited',
+  sectionBodyReverted: 'section_body_reverted',
+  figureReplaced: 'figure_replaced',
+  figureRemoved: 'figure_removed',
+  figureUploaded: 'figure_uploaded',
+  caseStocksEdited: 'case_stocks_edited',
 } as const
 
 export type AgentNoteKind = (typeof AGENT_NOTE_KIND)[keyof typeof AGENT_NOTE_KIND]
