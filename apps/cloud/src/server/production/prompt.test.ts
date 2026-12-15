@@ -104,6 +104,26 @@ test('节简报块拼在工序之后：课程目标 / 位置 / 绑定单元 / �
   assert.ok(!sectionPrompt(SECTION).includes(BRIEF_HEAD), '无简报时不拼简报块（工序里只是提到「读本节简报」）')
 })
 
+test('节提示词带三块工艺标准（教材文风 / 图示选用 / 互动课件）：排在简报之后、收尾句之前', () => {
+  const STYLE_HEAD = '教材文风规范（正文按此口径写'
+  const FIGURES_HEAD = '图示选用（按教学设计的图示计划逐张做'
+  const INTERACTIVES_HEAD = '互动课件（每个课件对应教学设计里的一个学员易错判断'
+  const prompt = sectionPrompt(SECTION)
+  for (const head of [STYLE_HEAD, FIGURES_HEAD, INTERACTIVES_HEAD]) {
+    assert.ok(prompt.includes(head), `含工艺标准块：${head}`)
+  }
+  assert.ok(prompt.indexOf(STYLE_HEAD) < prompt.indexOf(FIGURES_HEAD), '文风 → 图示 → 课件')
+  assert.ok(prompt.indexOf(INTERACTIVES_HEAD) < prompt.indexOf('全部产物落库'), '工艺标准在收尾句之前')
+
+  const withBrief = sectionPrompt(SECTION, undefined, undefined, '本节简报（方案批准时就算好的上下文）\n课程：《趋势总论》')
+  assert.ok(withBrief.indexOf('本节简报（方案批准时就算好的上下文') < withBrief.indexOf(STYLE_HEAD), '简报（本节数据）在工艺标准之前')
+
+  assert.ok(prompt.includes('判断句必带依据'), '文风规范带判断句依据')
+  assert.ok(prompt.includes('答不出来就不画'), '图示意图先行')
+  assert.ok(prompt.includes('不在课件计划里的判断不硬凑'), '课件按设计意图写、不硬凑')
+  assert.ok(prompt.includes('逐字搬运转写'), '文风规范带反例')
+})
+
 test('节提示词不再要求节 Agent 调 todo_write（总执行计划由引擎维护）', () => {
   const prompt = sectionPrompt(SECTION)
   assert.ok(!prompt.includes('todo_write'), '节提示词不出现 todo_write')
