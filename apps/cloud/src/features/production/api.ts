@@ -7,6 +7,7 @@ import {
   figureUploadResponse,
   klineEditResponse,
   productionWorkspaceResponse,
+  qualityEvaluateResponse,
   revisionListResponse,
   syncQuotesResponse,
   type BodyEditResponse,
@@ -20,6 +21,7 @@ import {
   type RevertRequest,
   type RevisionListResponse,
   type SectionBodyEditRequest,
+  type SectionQualityRecord,
   type SyncQuotesResponse,
 } from '@trend-suite/contracts'
 import { apiRequest } from '@/features/lib/http'
@@ -36,6 +38,18 @@ export async function getProductionWorkspace(
 export async function getCourseReadiness(courseId: string): Promise<CourseReadiness> {
   const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/readiness`)
   return courseReadinessResponse.parse(data).readiness
+}
+
+/** 质量复评（T12）：改完产物后重跑复核员，覆盖上次结果；没有通过校验的正文 409。 */
+export async function reevaluateSectionQuality(
+  courseId: string,
+  sectionId: string,
+): Promise<SectionQualityRecord> {
+  const data = await apiRequest<unknown>(
+    `/v1/admin/content/courses/${courseId}/production/sections/${sectionId}/quality/evaluate`,
+    { method: 'POST' },
+  )
+  return qualityEvaluateResponse.parse(data).quality
 }
 
 /**

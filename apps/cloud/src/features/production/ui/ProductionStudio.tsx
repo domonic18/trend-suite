@@ -218,6 +218,7 @@ export function ProductionStudio({
           onSelectSection={setPinned}
           onRetry={retry}
           onSyncQuotes={syncQuotes}
+          onEvaluated={refreshWorkspace}
           syncingQuotes={syncingQuotes}
           quotesError={quotesError}
         />
