@@ -28,6 +28,36 @@ export const productionSectionCounts = z.object({
 /** 节运行状态：挂在 sections.run_status（pending|running|suspended|complete）。 */
 export const productionRunStatus = z.enum(['pending', 'running', 'suspended', 'complete'])
 
+/**
+ * 教学设计（arch/05 §6「设计先于制作」）：节 Agent 动笔前写、落 sections.design，
+ * 教师可见、质量复核员可读。草稿工具形状在 design-draft.ts（zod/v4），两者同步。
+ */
+export const sectionDesign = z.object({
+  /** 本节教学目标 2~4 条。 */
+  objectives: z.array(z.string().min(1).max(60)).min(2).max(4),
+  /** 学员学完要带走的判断 1~3 条。 */
+  takeaways: z.array(z.string().min(1).max(80)).min(1).max(3),
+  /** 讲授顺序 3~7 步。 */
+  flow: z.array(z.string().min(1).max(80)).min(3).max(7),
+  /** 图示计划：每张先答「替正文讲了哪句话」。 */
+  figures: z.array(
+    z.object({
+      intent: z.string().min(1).max(120),
+      kind: z.enum(['keyframe', 'generated', 'diagram', 'svg']),
+      subject: z.string().min(1).max(120),
+    }),
+  ).max(8),
+  /** 互动课件计划：每个对应一个学员易错判断。 */
+  interactives: z.array(
+    z.object({
+      skill: z.string().min(1).max(120),
+      controls: z.string().min(1).max(160),
+      insight: z.string().min(1).max(160),
+    }),
+  ).max(6),
+})
+export type SectionDesign = z.infer<typeof sectionDesign>
+
 export const productionSectionRow = z.object({
   /** outline 骨架节点 id（目录节，非 lesson）。 */
   sectionId: z.string().min(1),
@@ -48,6 +78,8 @@ export const productionSectionRow = z.object({
   reviewVerdict: z.enum(['pass', 'needs_work']).nullable(),
   /** 质量复核结果（T12 软门禁）；null = 未复核或复核员出错。 */
   quality: sectionQuality.nullable(),
+  /** 本节教学设计（节 Agent 动笔前写）；null = 还没写。 */
+  design: sectionDesign.nullable(),
 })
 
 /**
