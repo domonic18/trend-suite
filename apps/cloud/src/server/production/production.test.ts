@@ -615,6 +615,52 @@ test('可重试错误按节自动重试：attempts 上限内回 pending 立即�
   await assertCourseDone(courseId)
 })
 
+test('LLM 侧失败的重试换新对话：对账清单当首条消息，已落库产物不重做', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('换新对话重试课')
+  const flakyId = sectionIds[0] ?? ''
+  // 首轮第 3 次模型调用失败：教学设计与案例股已落库，图示起未做。
+  mock.failSection = flakyId
+  mock.failSectionAt = 3
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+  } finally {
+    mock.failSection = null
+    mock.failSectionAt = null
+  }
+  await assertCourseDone(courseId)
+  const row = (await listSections(courseId)).find((s) => s.section_id === flakyId)
+  assert.equal(row?.run_attempts, 2, '首轮 LLM 失败，换新对话重试一次成功')
+  assert.equal(row?.run_last_error, null, '完成后失败原因清空')
+
+  type Msg = { role?: string; content?: unknown }
+  const mine = mock.calls.filter((call) => {
+    const text = JSON.stringify(((call.body.messages as Msg[] | undefined) ?? [])[0]?.content ?? '')
+    return text.includes(`course_id=${courseId}`) && text.includes(`section_id=${flakyId}`)
+  })
+  const messagesOf = (call: (typeof mine)[number]): Msg[] => (call.body.messages as Msg[]) ?? []
+  assert.equal(String(messagesOf(mine[0]!)[1]?.content).trim(), '开始本节的制作。', '首轮是普通 kickoff')
+
+  const RESYNC_HEAD = '上一轮运行未完成，本轮接着做'
+  const retried = mine.filter((call) => messagesOf(call).some((m) => String(m.content ?? '').includes(RESYNC_HEAD)))
+  assert.ok(retried.length >= 5, '重试轮有自己的模型调用')
+  const first = messagesOf(retried[0]!)
+  assert.equal(first.length, 2, '新对话只有 system + 一条用户消息（旧对话不续）')
+  assert.match(String(first[0]?.content), /上一轮运行未完成。失败原因如下/, '系统提示词带失败原因块')
+  const kickoff = String(first[1]?.content)
+  assert.match(kickoff, /- 教学设计：已写\n  - 教学目标：/, '清单带已落库的教学设计全文')
+  assert.match(kickoff, /- 案例股：已写（/, '清单带已落库的案例股')
+  assert.match(kickoff, /- 图示：未写/, '未落库的照实说')
+  for (const call of retried) {
+    const text = JSON.stringify(call.body.messages)
+    assert.ok(!text.includes('"name":"write_section_design"'), '不重做教学设计')
+    assert.ok(!text.includes('"name":"write_case_stocks"'), '不重做案例股')
+  }
+  assert.ok(
+    retried.some((call) => JSON.stringify(call.body.messages).includes('"name":"write_figure_spec"')),
+    '从未完成的图示接着做',
+  )
+})
+
 test('验收④ 两课并行：双 job 各自完整跑完互不污染', { skip }, async () => {
   const a = await seedApprovedCourse('并行课一')
   const b = await seedApprovedCourse('并行课二')

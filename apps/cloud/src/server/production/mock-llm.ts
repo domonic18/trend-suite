@@ -9,13 +9,17 @@ import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
  * 状态：checkpointer 续跑（崩溃恢复/节级重试）天然接得上。
  *
  * 注入面（不打真实网络）：
- * - failSection：提示词含该 sectionId → 上游 500（可重试错误 → 节级重试 → 挂起）。
+ * - failSection：提示词含该 sectionId → 上游 500（可重试错误 → 节级重试 → 挂起）；
+ *   failSectionAt = N 时只在该节的第 N 次调用失败（1 起；null = 每次都失败）——
+ *   中途失败让部分产物先落库，验换新对话重试的对账清单。
  * - needsWorkFor：该节的 submit_review 前 needsWorkTimes 次（默认 1）给 needs_work
  *   → 服务端 REVIEW 软评审（不计熔断）→ mock 重提；times 拉满到 3 也不再挂起
  *   （软评审设计如此——挂起要靠 rejectFor 的硬校验失败注入）。
  * - rejectFor：该节该工具前 times 次调用给「过 schema、过不了复检」的坏产物
  *   （可自定义产物）→ 服务端 REJECTED → 模型同对话自纠；times 拉满即三连拒 FATAL。
  * - delayMs：每次调用人为延迟（拉开停止/崩溃窗口）。
+ * - 重试的对账清单（kickoff.resync 的「- 产物：已写」行）视作已成功：换新对话的
+ *   重试没有旧对话可数，真模型按清单跳过已落库产物，mock 同样。
  *
  * 产物与 mock 行情源 fixture 同源（同一份案例股清单）；__MOCK_UNIT__ 占位按
  * course_id 派生确定性 unit id（测试种子用 mockUnitIdFor(courseId) 插 source_units）。
@@ -69,6 +73,8 @@ export type MockLlm = {
   calls: { path: string; body: Record<string, unknown> }[]
   /** 提示词包含该 sectionId 时上游返回 500（可重试失败注入）。 */
   failSection: string | null
+  /** failSection 命中时只在该节的第 N 次调用失败（1 起）；null = 每次都失败。 */
+  failSectionAt: number | null
   /** 该节的 submit_review 前 needsWorkTimes 次给 needs_work（软评审重提注入）。 */
   needsWorkFor: string | null
   /** needs_work 的次数（默认 1：软评审一次后 pass → 节一次运行完成）。 */
@@ -324,9 +330,38 @@ function succeededTools(messages: { role?: string; content?: unknown; tool_calls
   return done
 }
 
+/** 对账清单（production/resync.ts）的产物名 → 工具名。 */
+const RESYNC_TOOL_BY_PRODUCT: Record<string, string> = {
+  教学设计: 'write_section_design',
+  案例股: 'write_case_stocks',
+  图示: 'write_figure_spec',
+  回放课件: 'write_replay_widget',
+  正文: 'write_section_draft',
+  课件: 'write_widgets',
+  互动实验: 'write_interactive_artifact',
+}
+
+/**
+ * 对账清单里标「已写 / 已落草稿」的产物并进成功集：重试的首条用户消息（kickoff.resync）
+ * 带从库里查出的进度——真模型按它跳过已落库产物，mock 同样（换新对话的重试没有旧
+ * 对话可数）。只认用户消息里行首的「- 名：状态」，设计正文（缩进行）不算。
+ */
+function withResyncDone(done: Set<string>, messages: { role?: string; content?: unknown }[]): Set<string> {
+  const merged = new Set(done)
+  for (const message of messages) {
+    if (message.role !== 'user') continue
+    for (const match of textOf(message.content).matchAll(/^- ([^：\n]+)：(已写|已落草稿)/gm)) {
+      const tool = RESYNC_TOOL_BY_PRODUCT[match[1] ?? '']
+      if (tool) merged.add(tool)
+    }
+  }
+  return merged
+}
+
 export async function startMockLlm(): Promise<MockLlm> {
   const state: {
     failSection: string | null
+    failSectionAt: number | null
     needsWorkFor: string | null
     needsWorkTimes: number
     rejectFor: { sectionId: string; tool: string; times: number; product?: unknown } | null
@@ -335,6 +370,7 @@ export async function startMockLlm(): Promise<MockLlm> {
     artifactReplies: string[]
   } = {
     failSection: null,
+    failSectionAt: null,
     needsWorkFor: null,
     needsWorkTimes: 1,
     rejectFor: null,
@@ -343,6 +379,8 @@ export async function startMockLlm(): Promise<MockLlm> {
     artifactReplies: [],
   }
   const calls: { path: string; body: Record<string, unknown> }[] = []
+  /** failSection 命中节的累计调用次数（换新对话的重试没有旧对话可数，只能记账）。 */
+  const failCounts = new Map<string, number>()
 
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     let raw = ''
@@ -468,13 +506,18 @@ export async function startMockLlm(): Promise<MockLlm> {
     }
 
     if (state.failSection && state.failSection === sectionId) {
-      res.writeHead(500, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ error: { message: 'injected failure' } }))
-      return
+      const key = `${courseId}/${sectionId}`
+      const n = (failCounts.get(key) ?? 0) + 1
+      failCounts.set(key, n)
+      if (state.failSectionAt === null || n === state.failSectionAt) {
+        res.writeHead(500, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'injected failure' } }))
+        return
+      }
     }
 
     const called = calledTools(messages)
-    const succeeded = succeededTools(messages)
+    const succeeded = withResyncDone(succeededTools(messages), messages)
     const totalCalls = [...called.values()].reduce((sum, count) => sum + count, 0)
 
     // 上一个工具结果带 FATAL / CANCELED → 不再调用任何工具，直接结束（提示词规矩）。
@@ -570,6 +613,12 @@ export async function startMockLlm(): Promise<MockLlm> {
     },
     set failSection(value: string | null) {
       state.failSection = value
+    },
+    get failSectionAt() {
+      return state.failSectionAt
+    },
+    set failSectionAt(value: number | null) {
+      state.failSectionAt = value
     },
     get needsWorkFor() {
       return state.needsWorkFor
