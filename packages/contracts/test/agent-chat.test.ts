@@ -327,15 +327,29 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
     bodyStatus: 'draft',
     counts: { caseStocks: 2, figures: 3, widgets: 4, replayWidgets: 1, bodyChars: 1850 },
     reviewVerdict: 'needs_work',
+    quality: null,
   })
   assert.equal(row.runStatus, 'suspended')
   assert.equal(row.counts.caseStocks, 2)
+  // 质量芯片：有分数才给；复核员出错 / 未复核 → null
+  assert.equal(
+    productionSectionRow.safeParse({
+      ...row,
+      quality: {
+        rubricVersion: 1, model: 'Test/m', scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+        mean: 3.6, passed: true, flagged: false, reviseRounds: 0, issues: [], judgedAt: new Date().toISOString(),
+      },
+    }).success,
+    true,
+  )
+  assert.equal(productionSectionRow.safeParse({ ...row, quality: { mean: 3.6 } }).success, false)
   // runStatus 空值：还没进过本轮制作
   const fresh = productionSectionRow.parse({
     sectionId: 'sec_2', title: '1-2', order: 1, status: 'pending', runStatus: null,
     runAttempts: 0, runLastError: null, bodyStatus: 'none',
     counts: { caseStocks: 0, figures: 0, widgets: 0, replayWidgets: 0, bodyChars: 0 },
     reviewVerdict: null,
+    quality: null,
   })
   assert.equal(fresh.runStatus, null)
   assert.equal(productionSectionRow.safeParse({ ...row, runStatus: 'archived' }).success, false)
