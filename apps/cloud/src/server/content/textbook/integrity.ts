@@ -96,6 +96,22 @@ export function checkSectionIntegrity(input: {
   return issues
 }
 
+/** 新引入的问题（code + message 比对，行号不计）：教师只许修问题，不许引入新问题。 */
+export function newIssuesOf(before: ReadinessIssue[], after: ReadinessIssue[]): ReadinessIssue[] {
+  const pool = new Map<string, number>()
+  for (const issue of before) {
+    const key = `${issue.code}\n${issue.message}`
+    pool.set(key, (pool.get(key) ?? 0) + 1)
+  }
+  return after.filter((issue) => {
+    const key = `${issue.code}\n${issue.message}`
+    const left = pool.get(key) ?? 0
+    if (left === 0) return true
+    pool.set(key, left - 1)
+    return false
+  })
+}
+
 /** 库内一节的完整性：装配依赖 → 解析正文 → 纯函数检查（正文未落库 / 解析失败也是问题）。 */
 export async function checkSectionIntegrityById(
   courseId: string,
