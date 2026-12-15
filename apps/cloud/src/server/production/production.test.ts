@@ -212,12 +212,17 @@ test('验收① 批准即起跑：只播种 sections 行，一次 Agent 运行�
     assert.ok(section.counts.replayWidgets >= 1, '回放课件 ≥1')
     assert.ok(section.counts.bodyChars > 0, '正文已落库')
     assert.equal(section.reviewVerdict, 'pass', '评审放行落 placeholder')
+    // 教学设计先于制作：节 Agent 动笔前写的设计落库并暴露给右栏。
+    assert.ok(section.design, '教学设计已落库')
+    assert.ok(section.design!.objectives.length >= 2, '设计带教学目标')
+    assert.ok(section.design!.flow.length >= 3, '设计带讲授顺序')
+    assert.ok(section.design!.figures.length >= 1, '设计带图示计划')
   }
-  // 节级模型调用有账本（一节一轮 ≥6 次调用，两节 ≥12）。
+  // 节级模型调用有账本（一节一轮 ≥8 次调用，两节 ≥16）。
   const runCounts = await query<{ count: string }>(
     `SELECT COUNT(*)::int AS count FROM ai_runs WHERE ref_type = 'production_section'`,
   )
-  assert.ok(Number(runCounts[0]?.count ?? 0) >= 12, '节级 Agent 调用有账本')
+  assert.ok(Number(runCounts[0]?.count ?? 0) >= 16, '节级 Agent 调用有账本')
 })
 
 test('输出预算统一按节下发：出站 max_tokens 是节级预算，不是通道默认', { skip }, async () => {
@@ -284,6 +289,43 @@ test('验收② 工具拒绝自纠：坏产物 REJECTED 回对话，同对话修
   }
 })
 
+test('软评审不计熔断：评审 needs_work 以 REVIEW 回对话，模型修正后重提 → 一次运行完成、不挂起', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('软评审课', '第一章 什么是趋势\n1. 趋势的定义')
+  const sectionId = sectionIds[0] ?? ''
+  mock.needsWorkFor = sectionId
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1, '软评审在对话内消化：一次运行完成，不烧外层重试')
+    assert.equal(section?.run_last_error, null, '不留失败原因')
+
+    // 对话流：收尾自检两行都是 ok（软评审不是失败），第一行摘要给人话意见。
+    const threadId = await openProductionThread(courseId)
+    const runStart = await query<{ run_id: string }>(
+      `SELECT run_id FROM agent_events
+        WHERE thread_id = $1 AND kind = $2 AND payload->>'sectionId' = $3`,
+      [threadId, AGENT_EVENT_KIND.runStarted, sectionId],
+    )
+    const calls = await query<EventRow>(
+      `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+        WHERE thread_id = $1 AND run_id = $2 AND kind = $3 AND payload->>'name' = 'submit_review'
+        ORDER BY seq ASC`,
+      [threadId, runStart[0]!.run_id, AGENT_EVENT_KIND.toolCall],
+    )
+    assert.equal(calls.length, 2, '一次 REVIEW + 一次放行')
+    assert.ok(calls.every((row) => row.payload.ok === true), '软评审行不是失败行')
+    assert.match(String(calls[0]?.payload.resultSummary ?? ''), /需返工/, '教师看到人话意见')
+    assert.doesNotMatch(String(calls[0]?.payload.resultSummary ?? ''), /needs_work|submit_review/, '内部码不进教师可见面')
+
+    const failedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionFailed)
+    const suspendedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)
+    assert.equal(failedNotes.length + suspendedNotes.length, 0, '软评审不产生失败 / 挂起事件')
+  } finally {
+    mock.needsWorkFor = null
+  }
+})
+
 test('互动实验：创意产出两坏 → 工具 REJECTED 回对话自纠 → 落库；创意调用记自己的账不被迭代冒领', { skip }, async () => {
   // 单节课程：创意产出队列是全局 FIFO，并行节会互相消费，单节才能钉死调用次序。
   const { courseId, sectionIds } = await seedApprovedCourse('互动实验课', '第一章 什么是趋势\n1. 趋势的定义')
@@ -347,7 +389,8 @@ test('互动实验：创意产出两坏 → 工具 REJECTED 回对话自纠 → 
 test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后追平', { skip }, async () => {
   const { teacherId, username, courseId, sectionIds } = await seedApprovedCourse('验收三课')
   const suspendedId = sectionIds[0] ?? ''
-  mock.needsWorkFor = suspendedId
+  // 案例股产物连续三次过不了复检（窗口起止颠倒）→ 熔断挂起（硬校验失败才计熔断）。
+  mock.rejectFor = { sectionId: suspendedId, tool: 'write_case_stocks', times: MAX_TOOL_REJECTS }
   const teacher = { id: teacherId, username, role: 'producer' } as never
   try {
     assert.equal(await runWorkerOnce(workerId()), true)
@@ -358,7 +401,7 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
     assert.equal(suspended.status, 'pending', '挂起节对外仍是 pending（绝不部分落库）')
     assert.equal(suspended.runStatus, 'suspended', '挂起态在工作区可见')
     assert.match(suspended.runLastError ?? '', /连续 3 次复检拒绝/, '三连拒原因可见')
-    assert.match(suspended.runLastError ?? '', /submit_review/, '原因指名工具')
+    assert.match(suspended.runLastError ?? '', /write_case_stocks/, '原因指名工具')
     assert.equal(other.status, 'complete', '他节不受影响')
     assert.equal(workspace.completed, 1)
     assert.equal(workspace.pct, 50, '完成一半时百分比 50')
@@ -374,7 +417,7 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
     // 内部码与工具名不在场（精确原因只进 last_error 供重试提示词自纠）。
     const detail = String(events[0]?.payload.text ?? '')
     assert.match(detail, /挂起待人工/, '挂起事实开门见山')
-    assert.match(detail, /收尾自检/, '失败工序用人话')
+    assert.match(detail, /选定案例股/, '失败工序用人话')
     assert.match(detail, /已完成的部分已保留/, '挂起事件带成果保留说明')
     assert.doesNotMatch(detail, /[a-z]{2,}_[a-z]{2,}/, '事件不带内部码或工具名')
 
@@ -400,7 +443,7 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
     assert.equal(latest1.get(planItemIdOf(suspendedId)), 'suspended', '总计划挂起节标 suspended')
     assert.equal(latest1.get(planItemIdOf(sectionIds[1] ?? '')), 'done', '总计划完成节标 done')
   } finally {
-    mock.needsWorkFor = null
+    mock.rejectFor = null
   }
 
   await retryProductionSectionInternal(courseId, suspendedId)
@@ -847,7 +890,7 @@ test('过程入对话流（v9 主流形态）：课程级总执行计划（run_i
 
     // 活动行（统一可折叠形态）：tool_call 带人话 label / op / 模型调用账目，且无 todo_write。
     const toolCalls = runRows.filter((row) => row.kind === AGENT_EVENT_KIND.toolCall)
-    assert.ok(toolCalls.length >= 6, '六个产物工具都有留痕')
+    assert.ok(toolCalls.length >= 8, '八个产物工具都有留痕')
     assert.ok(
       toolCalls.every((row) => row.payload.name !== 'todo_write'),
       '节级 Agent 不再调用 todo_write',

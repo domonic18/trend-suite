@@ -33,5 +33,6 @@ export * from './widget-assertions'
 export * from './artifact'
 export * from './editing'
 export * from './quality'
+export * from './design-draft'
 
 export const healthResponse = z.object({ ok: z.literal(true) })

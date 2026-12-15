@@ -270,7 +270,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 237
+      "line": 259
     }
   ],
   "production.quality.retryUser": [
@@ -291,56 +291,62 @@
       "line": 199
     }
   ],
+  "production.section.brief": [
+    {
+      "file": "src/server/production/brief.ts",
+      "line": 204
+    }
+  ],
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 66
+      "line": 73
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 63
+      "line": 70
     }
   ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 64
+      "line": 71
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 57
+      "line": 63
     }
   ],
   "production.tool.canceled": [
     {
       "file": "src/server/production/evidence.ts",
-      "line": 29
+      "line": 34
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 102
+      "line": 110
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 91
+      "line": 99
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 90
+      "line": 98
     }
   ],
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 93
+      "line": 101
     }
   ]
 }

@@ -328,6 +328,7 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
     counts: { caseStocks: 2, figures: 3, widgets: 4, replayWidgets: 1, bodyChars: 1850 },
     reviewVerdict: 'needs_work',
     quality: null,
+    design: null,
   })
   assert.equal(row.runStatus, 'suspended')
   assert.equal(row.counts.caseStocks, 2)
@@ -350,6 +351,7 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
     counts: { caseStocks: 0, figures: 0, widgets: 0, replayWidgets: 0, bodyChars: 0 },
     reviewVerdict: null,
     quality: null,
+    design: null,
   })
   assert.equal(fresh.runStatus, null)
   assert.equal(productionSectionRow.safeParse({ ...row, runStatus: 'archived' }).success, false)

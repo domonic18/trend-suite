@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sectionPrompt } from './agent'
+import { renderBrief } from './brief'
 import type { SectionRow } from './repo'
 
 /**
@@ -30,29 +31,77 @@ const SECTION: SectionRow = {
   updated_at: new Date(),
 }
 
-test('节提示词带节上下文与六个产物工具的建议顺序，评审收尾', () => {
+test('节提示词带节上下文与八个产物工具的建议顺序，评审收尾', () => {
   const prompt = sectionPrompt(SECTION)
   assert.ok(prompt.includes('course_id=crs_test'), '节上下文带 course_id')
   assert.ok(prompt.includes('section_id=1-1'), '节上下文带 section_id')
   for (const tool of [
+    'write_section_design',
     'write_case_stocks',
     'write_figure_spec',
     'write_replay_widget',
     'write_section_draft',
     'write_widgets',
+    'write_interactive_artifact',
     'submit_review',
   ]) {
     assert.ok(prompt.includes(tool), `建议顺序提到 ${tool}`)
   }
+  assert.ok(prompt.indexOf('write_section_design') < prompt.indexOf('write_case_stocks'), '教学设计先于一切产物')
+  assert.ok(prompt.includes('read_source_unit'), '简报不够细时通读单元全文的工具在提示词里')
   assert.ok(prompt.includes('最后一个动作'), '评审必须收尾')
 })
 
-test('节提示词写明四类控制语义的处置（REJECTED/FATAL/CANCELED/SKIPPED）', () => {
+test('节提示词写明五类控制语义的处置（REJECTED/REVIEW/FATAL/CANCELED/SKIPPED）', () => {
   const prompt = sectionPrompt(SECTION)
   assert.ok(prompt.includes('REJECTED'), '拒绝 → 同对话自纠')
+  assert.ok(/REVIEW：软评审意见（不计熔断、不挂起）/.test(prompt), '软评审 → 按意见修正后重新提交，不计熔断')
   assert.ok(prompt.includes('FATAL'), '三连拒 → 停止尝试')
   assert.ok(prompt.includes('CANCELED'), '停止 → 不再调工具')
   assert.ok(prompt.includes('SKIPPED'), '降级 → 不算失败')
+})
+
+test('节简报块拼在工序之后：课程目标 / 位置 / 绑定单元 / 概念术语', () => {
+  const brief = renderBrief({
+    courseTitle: '趋势总论',
+    goal: '建立趋势的基本判断框架',
+    chapterTitle: '第一章 趋势的定义',
+    index: 1,
+    total: 10,
+    prevTitle: null,
+    nextTitle: '高低点序列',
+    units: [
+      {
+        id: 'su_abc',
+        startMs: 0,
+        endMs: 45000,
+        teachingPoints: ['趋势由高低点序列刻画'],
+        visualDesc: '讲师手绘趋势线',
+        chartType: 'line',
+        frameIds: ['frm_1'],
+        excerpt: '趋势是价格运行的方向……',
+      },
+    ],
+    concepts: [{ name: '趋势', aliases: ['方向'], definition: '价格的运行方向' }],
+    glossary: [{ term: '级别', note: '观察周期' }],
+  })
+  assert.ok(brief.includes('课程：《趋势总论》'), '简报带课程名')
+  assert.ok(brief.includes('课程目标：建立趋势的基本判断框架'), '简报带课程目标')
+  assert.ok(brief.includes('第 1 / 10 节'), '简报带节序号')
+  assert.ok(brief.includes('所属章「第一章 趋势的定义」'), '简报带章名')
+  assert.ok(brief.includes('下一节「高低点序列」'), '简报带下一节')
+  assert.ok(brief.includes('- [su_abc] 0:00~0:45'), '简报带绑定单元与时间码')
+  assert.ok(brief.includes('趋势由高低点序列刻画'), '简报带教学要点')
+  assert.ok(brief.includes('关键帧：frm_1'), '简报带关键帧 id')
+  assert.ok(brief.includes('趋势（又称：方向）：价格的运行方向'), '简报带概念与别名')
+  assert.ok(brief.includes('级别：观察周期'), '简报带术语')
+  assert.equal(renderBrief(null), '', '简报缺席给空串')
+
+  const prompt = sectionPrompt(SECTION, undefined, undefined, brief)
+  const BRIEF_HEAD = '本节简报（方案批准时就算好的上下文'
+  assert.ok(prompt.indexOf(BRIEF_HEAD) > prompt.indexOf('工序参考'), '简报在工序块之后')
+  assert.ok(prompt.indexOf(BRIEF_HEAD) < prompt.indexOf('全部产物落库'), '简报在收尾句之前')
+  assert.ok(!sectionPrompt(SECTION).includes(BRIEF_HEAD), '无简报时不拼简报块（工序里只是提到「读本节简报」）')
 })
 
 test('节提示词不再要求节 Agent 调 todo_write（总执行计划由引擎维护）', () => {

@@ -10,7 +10,9 @@ import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
  *
  * 注入面（不打真实网络）：
  * - failSection：提示词含该 sectionId → 上游 500（可重试错误 → 节级重试 → 挂起）。
- * - needsWorkFor：该节的 submit_review 永远 needs_work → 复检三连拒 FATAL → 挂起。
+ * - needsWorkFor：该节的 submit_review 前 needsWorkTimes 次（默认 1）给 needs_work
+ *   → 服务端 REVIEW 软评审（不计熔断）→ mock 重提；times 拉满到 3 也不再挂起
+ *   （软评审设计如此——挂起要靠 rejectFor 的硬校验失败注入）。
  * - rejectFor：该节该工具前 times 次调用给「过 schema、过不了复检」的坏产物
  *   （可自定义产物）→ 服务端 REJECTED → 模型同对话自纠；times 拉满即三连拒 FATAL。
  * - delayMs：每次调用人为延迟（拉开停止/崩溃窗口）。
@@ -26,6 +28,7 @@ export function mockUnitIdFor(courseId: string): string {
 
 /** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。 */
 const SCRIPT_ORDER = [
+  'write_section_design',
   'write_case_stocks',
   'write_figure_spec',
   'write_replay_widget',
@@ -66,8 +69,10 @@ export type MockLlm = {
   calls: { path: string; body: Record<string, unknown> }[]
   /** 提示词包含该 sectionId 时上游返回 500（可重试失败注入）。 */
   failSection: string | null
-  /** 该节的 submit_review 永远 needs_work（三连拒 FATAL 注入）。 */
+  /** 该节的 submit_review 前 needsWorkTimes 次给 needs_work（软评审重提注入）。 */
   needsWorkFor: string | null
+  /** needs_work 的次数（默认 1：软评审一次后 pass → 节一次运行完成）。 */
+  needsWorkTimes: number
   /** 该节该工具前 times 次调用给坏产物（REJECTED 自纠 / 三连拒 FATAL 注入）。 */
   rejectFor: { sectionId: string; tool: string; times: number; product?: unknown } | null
   /** 按 course+tool 持续覆盖产物（换案例股清单等：正文锚要跟着清单换）。 */
@@ -194,6 +199,13 @@ const MOCK_ARTIFACT_BRIEFS = {
 
 /** 好产物（按脚本顺序）：全部过 schema 与服务端复检。 */
 const GOOD_PRODUCTS: Record<string, unknown> = {
+  write_section_design: {
+    objectives: ['说清趋势的定义与高低点序列的刻画方式', '会按「先定级别再看方向」判断趋势'],
+    takeaways: ['趋势由高低点序列刻画，不由主观感受决定'],
+    flow: ['趋势的定义', '高低点序列', '级别与方向', '实例：招商银行周线', '检查清单与常见误用'],
+    figures: [{ intent: '让学员看到讲师原片中高低点依次抬升的样子', kind: 'keyframe', subject: `${MOCK_UNIT_TOKEN}@30` }],
+    interactives: [{ skill: '判断趋势延续的首要依据', controls: '切换日线/周线', insight: '级别不同方向可能不同，先定级别再看方向' }],
+  },
   write_case_stocks: { stocks: FIXTURE_STOCKS },
   write_figure_spec: {
     figures: [
@@ -290,7 +302,7 @@ function calledTools(messages: { role?: string; content?: unknown; tool_calls?: 
 
 /**
  * 从对话历史里取「成功落库过的工具」：assistant.tool_calls 与 tool 结果按序配对
- * （mock 一次只发一个调用，顺序配对即可），结果带 REJECTED/FATAL/CANCELED/Error 的
+ * （mock 一次只发一个调用，顺序配对即可），结果带 REJECTED/FATAL/CANCELED/REVIEW/Error 的
  * 算未完成——挂起重试/崩溃续跑时要重做的是这些，已成功的绝不重做。
  * SKIPPED 是确定性终态（如行情不可用回放降级）：算成功，不重做。
  */
@@ -306,7 +318,7 @@ function succeededTools(messages: { role?: string; content?: unknown; tool_calls
     if (message.role === 'tool' && pending.length > 0) {
       const name = pending.shift()
       const text = textOf(message.content).trim()
-      if (name && !/^(REJECTED|FATAL|CANCELED|Error:)/.test(text)) done.add(name)
+      if (name && !/^(REJECTED|FATAL|CANCELED|REVIEW|Error:)/.test(text)) done.add(name)
     }
   }
   return done
@@ -316,11 +328,20 @@ export async function startMockLlm(): Promise<MockLlm> {
   const state: {
     failSection: string | null
     needsWorkFor: string | null
+    needsWorkTimes: number
     rejectFor: { sectionId: string; tool: string; times: number; product?: unknown } | null
     overrides: { courseId: string; tool: string; product: unknown }[]
     delayMs: number
     artifactReplies: string[]
-  } = { failSection: null, needsWorkFor: null, rejectFor: null, overrides: [], delayMs: 0, artifactReplies: [] }
+  } = {
+    failSection: null,
+    needsWorkFor: null,
+    needsWorkTimes: 1,
+    rejectFor: null,
+    overrides: [],
+    delayMs: 0,
+    artifactReplies: [],
+  }
   const calls: { path: string; body: Record<string, unknown> }[] = []
 
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -490,8 +511,9 @@ export async function startMockLlm(): Promise<MockLlm> {
     const inj = state.rejectFor
     const badCalls = called.get(next) ?? 0
     const bad = !!inj && inj.sectionId === sectionId && inj.tool === next && badCalls < inj.times
-    // 注入二：评审永远 needs_work（三连拒 FATAL）。
-    const needsWork = state.needsWorkFor === sectionId && next === 'submit_review'
+    // 注入二：评审前 needsWorkTimes 次 needs_work（服务端 REVIEW 软评审 → 重提），之后 pass。
+    const needsWork =
+      state.needsWorkFor === sectionId && next === 'submit_review' && (called.get('submit_review') ?? 0) < state.needsWorkTimes
     // 注入三：按 course+tool 持续覆盖产物（换案例股清单，正文锚跟清单走）。
     const override = state.overrides.find((item) => item.courseId === courseId && item.tool === next)
     const product = needsWork
@@ -554,6 +576,12 @@ export async function startMockLlm(): Promise<MockLlm> {
     },
     set needsWorkFor(value: string | null) {
       state.needsWorkFor = value
+    },
+    get needsWorkTimes() {
+      return state.needsWorkTimes
+    },
+    set needsWorkTimes(value: number) {
+      state.needsWorkTimes = value
     },
     get rejectFor() {
       return state.rejectFor

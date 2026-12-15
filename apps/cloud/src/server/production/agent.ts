@@ -20,13 +20,14 @@ import {
   SECTION_WALL_CLOCK_MS,
 } from './limits'
 import { buildSectionTools, SectionRunContext } from './tools'
+import { renderBrief, sectionBriefOf } from './brief'
 import type { SectionRow } from './repo'
 import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
  * 节级 agent 执行面（arch/05 §6 节级 Agent）：一节一次 langchain createAgent 运行，
- * 七个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序
- * 参考；各产物自己的 DSL/断言细则下沉到对应工具 description；课程级总执行计划由
+ * 八个 write_* 产物工具 + 证据工具全量在场，模型自主决定顺序（系统提示词只给工序
+ * 参考与节简报；各产物自己的 DSL/断言细则下沉到对应工具 description；课程级总执行计划由
  * 引擎维护）。
  * 不经 deepagents 的 createDeepAgent：它会恒定注入空文件系统 8 工具、通用子 Agent
  * 与「先读文件」提示词（生产取证 2026-12-13：模型写不对就去空文件系统里找 schema，
@@ -45,13 +46,18 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 // ---------------------------------------------------------------- 系统提示词（单提示词承载全局规矩）
 
 /**
- * 节系统提示词：节上下文 + 工序参考 + 全局规矩。
- * 提示词文本在 server/prompts/production.yaml（section.rules / errorNote / closing），
- * 这里只做节上下文插值与 lastError 条件拼装。
+ * 节系统提示词：节上下文 + 工序参考 + 简报 + 全局规矩。
+ * 提示词文本在 server/prompts/production.yaml（section.rules / brief / errorNote / closing），
+ * 这里只做节上下文插值与 lastError / 简报条件拼装。
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示四路）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
-export function sectionPrompt(section: SectionRow, lastError?: string, mcpToolList?: string): string {
+export function sectionPrompt(
+  section: SectionRow,
+  lastError?: string,
+  mcpToolList?: string,
+  brief?: string,
+): string {
   const extraMcp = mcpToolList?.trim()
   return [
     promptText('production.section.rules', {
@@ -60,6 +66,7 @@ export function sectionPrompt(section: SectionRow, lastError?: string, mcpToolLi
       title: section.title,
       sortOrder: section.sort_order,
     }),
+    ...(brief?.trim() ? ['', brief] : []),
     ...(lastError ? ['', promptText('production.section.errorNote', { reason: lastError })] : []),
     ...(extraMcp ? ['', promptText('production.section.mcpGuidance', { mcpToolList: extraMcp })] : []),
     '',
@@ -88,6 +95,10 @@ function arrayLengthOf(value: unknown): number | null {
 function argsSummaryOf(name: string, args: Record<string, unknown> | undefined): string {
   const product = productOf(args ?? {})
   switch (name) {
+    case 'write_section_design': {
+      const n = arrayLengthOf(product.objectives)
+      return n !== null ? `${n} 条目标` : ''
+    }
     case 'write_case_stocks': {
       const n = arrayLengthOf(product.stocks)
       return n !== null ? `${n} 只` : ''
@@ -113,6 +124,8 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
       return product.verdict === 'pass' ? '通过' : product.verdict === 'needs_work' ? '需返工' : ''
     case 'search_source_units':
       return typeof product.query === 'string' && product.query ? `「${clip(product.query, 26)}」` : ''
+    case 'read_source_unit':
+      return typeof product.unitId === 'string' && product.unitId ? clip(product.unitId, 26) : ''
     default: {
       // 外部 MCP 工具走默认分支：入参可能带凭据，摘录前先脱敏。
       const raw = JSON.stringify(redactValue(args ?? {}) ?? {})
@@ -135,6 +148,10 @@ function toolOutcomeOf(output: unknown): { ok: boolean; summary: string | null }
   const trimmed = output.trim()
   if (/^(REJECTED|FATAL):/.test(trimmed)) {
     return { ok: false, summary: redactText(clip(humanizeSectionFailure(trimmed), 120)) }
+  }
+  if (/^REVIEW:/.test(trimmed)) {
+    // 软评审（needs_work / 缺教学设计）：不是失败，工具行照常 ok，摘要给教师看意见。
+    return { ok: true, summary: redactText(clip(humanizeSectionFailure(trimmed.replace(/^REVIEW:\s*/, '')), 120)) }
   }
   if (/^ERROR:/.test(trimmed)) {
     return { ok: false, summary: redactText(clip(trimmed.replace(/^ERROR:\s*/, ''), 120)) }
@@ -207,11 +224,16 @@ export async function runSectionAgent(fields: {
   const runId = fields.runId ?? null
   const since = new Date(Date.now() - SECTION_AI_RUN_LOOKBACK_MS)
   const mcp = await loadMcpToolsFor('section')
+  // 简报缺席不是失败（方案前建的课 / 批准后 add_chapter 的节）：装配出错照常进生产。
+  const brief = renderBrief(await sectionBriefOf(section.course_id, section).catch((err: unknown) => {
+    console.log(`[production] 节 ${section.course_id}/${section.section_id} 简报装配失败：${err instanceof Error ? err.message : String(err)}`)
+    return null
+  }))
   const agent = createAgent({
     model,
     tools: [...buildSectionTools(ctx), ...mcp.tools],
     checkpointer: await getCheckpointer(),
-    systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText),
+    systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText, brief),
     middleware: [createPatchToolCallsMiddleware()],
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)

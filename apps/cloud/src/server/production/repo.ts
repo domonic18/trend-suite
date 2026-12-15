@@ -2,8 +2,8 @@ import 'server-only'
 import type { PoolClient } from 'pg'
 import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
-import type { ProductionSectionCounts, SectionQuality, SectionQualityRecord } from '@trend-suite/contracts'
-import { sectionQuality, sectionQualityRecord } from '@trend-suite/contracts'
+import type { ProductionSectionCounts, SectionDesign, SectionQuality, SectionQualityRecord } from '@trend-suite/contracts'
+import { sectionDesign, sectionQuality, sectionQualityRecord } from '@trend-suite/contracts'
 
 /**
  * 节级生产的数据访问（arch/03 §2.2 sections）。
@@ -216,6 +216,21 @@ export function qualityResultOf(section: SectionRow): SectionQuality | null {
   if (!result || typeof result !== 'object') return null
   const parsed = sectionQuality.safeParse(result)
   return parsed.success ? parsed.data : null
+}
+
+/** 节级 Agent 落库的教学设计（右栏节行 / critic 快照）；没写或形状不合 → null。 */
+export function designOf(section: SectionRow): SectionDesign | null {
+  if (!section.design || typeof section.design !== 'object') return null
+  const parsed = sectionDesign.safeParse(section.design)
+  return parsed.success ? parsed.data : null
+}
+
+/** 落教学设计（可重写——节 Agent 返工时覆盖）。 */
+export async function saveSectionDesign(sectionRowId: string, design: SectionDesign): Promise<void> {
+  await query(`UPDATE sections SET design = $2::jsonb, updated_at = now() WHERE id = $1`, [
+    sectionRowId,
+    JSON.stringify(sectionDesign.parse(design)),
+  ])
 }
 
 /** 落质量复核记录（最新一次覆盖）：有分数 → result；复核员出错 → result 为 null、error 带原因。 */

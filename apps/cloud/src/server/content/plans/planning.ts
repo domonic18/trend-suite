@@ -38,12 +38,22 @@ export type LessonBudget = { min: number; max: number; target: number }
 
 /** 教学要点：来自 source_units.extra.teachingPoints（迭代 6 理解阶段）。 */
 export function teachingPointsOf(extra: unknown): string[] {
-  if (!extra || typeof extra !== 'object') return []
-  const raw = (extra as { teachingPoints?: unknown }).teachingPoints
-  if (!Array.isArray(raw)) return []
-  return raw
-    .filter((point): point is string => typeof point === 'string' && point.trim().length > 0)
-    .map((point) => point.trim())
+  return unitFactsOf(extra).teachingPoints
+}
+
+/** 理解阶段写进 source_units.extra 的单元事实：教学要点 / 图表类型 / 关键帧 id（类型不合的键按缺省处理）。 */
+export function unitFactsOf(extra: unknown): { teachingPoints: string[]; chartType: string | null; frameIds: string[] } {
+  if (!extra || typeof extra !== 'object') return { teachingPoints: [], chartType: null, frameIds: [] }
+  const record = extra as { teachingPoints?: unknown; chartType?: unknown; frameIds?: unknown }
+  const raw = record.teachingPoints
+  const points = Array.isArray(raw)
+    ? raw.filter((point): point is string => typeof point === 'string' && point.trim().length > 0).map((point) => point.trim())
+    : []
+  return {
+    teachingPoints: points,
+    chartType: typeof record.chartType === 'string' ? record.chartType : null,
+    frameIds: Array.isArray(record.frameIds) ? record.frameIds.filter((id): id is string => typeof id === 'string') : [],
+  }
 }
 
 /** 证据单元 → 规划输入单元（按素材名标注出处；没有要点的不进规划输入）。 */
