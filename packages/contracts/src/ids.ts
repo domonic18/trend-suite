@@ -31,6 +31,7 @@ export const idPrefix = {
   marketSource: 'mqs',
   apiToken: 'tok',
   mcpServer: 'mcs',
+  revision: 'rev',
 } as const
 
 export const idShape = {
@@ -62,6 +63,7 @@ export const idShape = {
   marketSource: /^mqs_[0-9a-f]{16}$/,
   apiToken: /^tok_[0-9a-f]{16}$/,
   mcpServer: /^mcs_[0-9a-f]{16}$/,
+  revision: /^rev_[0-9a-f]{16}$/,
 } as const
 
 export type IdKind = keyof typeof idShape

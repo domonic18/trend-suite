@@ -1,7 +1,9 @@
 import 'server-only'
+import { createHash } from 'node:crypto'
 import {
   DSL_VERSION,
   widgetSpec,
+  type FigureView,
   type KlineBar,
   type SectionContentView,
   type SourceUnitView,
@@ -21,10 +23,38 @@ import { signFigureUrl } from './figure-url'
 import * as repo from './repo'
 
 /**
- * 节教材内容视图（迭代 6）：正文 DSL 原文 + 四路图示（带签名 URL）+
+ * 节教材内容视图（迭代 6）：正文 DSL 原文 + 五路图示（带签名 URL）+
  * 被正文引用的 source units 内联展开 + 案例股清单——管理台预览单次取全，
  * 锚点回溯不出二次请求（arch/06 §1 渲染同源：学员端后续复用同一组件）。
  */
+
+/** 正文 sha256：轻量编辑的乐观锁基线（T17，baseHash 与此比对）；无正文为 null。 */
+export function bodyHashOf(body: string | null): string | null {
+  return body === null ? null : createHash('sha256').update(body).digest('hex')
+}
+
+/** 图示行 → 视图：keyframe 走帧签名，generated / uploaded 走图示媒体签名；diagram / svg 内联。 */
+export function toFigureView(row: repo.FigureRow): FigureView {
+  return {
+    id: row.id,
+    sectionId: row.section_id,
+    kind: row.kind,
+    caption: row.caption,
+    unitId: row.unit_id,
+    assetId: row.asset_id,
+    sec: row.sec,
+    template: (row.template as FigureView['template']) ?? null,
+    params: row.params,
+    svg: row.svg,
+    url:
+      row.kind === 'keyframe' && row.asset_id && row.frame_id
+        ? signFrameUrl({ assetId: row.asset_id, frameId: row.frame_id })
+        : row.kind === 'generated' || row.kind === 'uploaded'
+          ? signFigureUrl({ figureId: row.id })
+          : null,
+    prompt: row.prompt,
+  }
+}
 
 export async function getSectionContent(
   user: SessionUser,
@@ -82,26 +112,9 @@ export async function getSectionContent(
       theme: course.theme,
       dslVersion: section.dsl_version,
       body: section.body,
+      bodyHash: bodyHashOf(section.body),
       bodyStatus: section.body_status,
-      figures: figures.map((row) => ({
-        id: row.id,
-        sectionId: row.section_id,
-        kind: row.kind,
-        caption: row.caption,
-        unitId: row.unit_id,
-        assetId: row.asset_id,
-        sec: row.sec,
-        template: (row.template as SectionContentView['figures'][number]['template']) ?? null,
-        params: row.params,
-        svg: row.svg,
-        url:
-          row.kind === 'keyframe' && row.asset_id && row.frame_id
-            ? signFrameUrl({ assetId: row.asset_id, frameId: row.frame_id })
-            : row.kind === 'generated'
-              ? signFigureUrl({ figureId: row.id })
-              : null,
-        prompt: row.prompt,
-      })),
+      figures: figures.map(toFigureView),
       units: unitViews,
       widgets,
       caseStocks: stocks.map((stock) => ({

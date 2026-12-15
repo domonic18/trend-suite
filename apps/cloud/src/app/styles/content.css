@@ -260,6 +260,41 @@
   background: var(--p-soft);
 }
 
+/* 行内样式标记（arch/06 §2.0，教师轻量编辑专用）：语义色映射既有 --p-* token，不新增。 */
+.doc-body .doc-span-c-ink {
+  color: var(--p-ink);
+}
+
+.doc-body .doc-span-c-blue {
+  color: var(--p-pri);
+}
+
+.doc-body .doc-span-c-green {
+  color: var(--p-acc);
+}
+
+.doc-body .doc-span-c-orange {
+  color: var(--p-warn);
+}
+
+.doc-body .doc-span-s-sm {
+  font-size: 0.86em;
+}
+
+.doc-body .doc-span-s-lg {
+  font-size: 1.18em;
+}
+
+.doc-body .doc-span-s-xl {
+  font-size: 1.42em;
+  font-weight: 600;
+}
+
+.doc-body .doc-span-u {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .unit-anchor {
   border: none;
   background: none;

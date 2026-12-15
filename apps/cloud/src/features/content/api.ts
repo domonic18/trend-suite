@@ -7,12 +7,14 @@ import {
   planResponse,
   planView,
   conceptsResponse,
+  readinessBatchResponse,
   type ConceptsResponse,
   type CourseSummaryView,
   type CourseView,
   type DraftOrigin,
   type PlanResponse,
   type PlanView,
+  type ReadinessBadge,
   type TweakPlanRequest,
 } from '@trend-suite/contracts'
 import { apiRequest } from '@/features/lib/http'
@@ -20,6 +22,15 @@ import { apiRequest } from '@/features/lib/http'
 export async function listCourses(): Promise<CourseSummaryView[]> {
   const data = await apiRequest<unknown>('/v1/admin/content/courses')
   return courseListResponse.parse(data).items
+}
+
+/** 课程卡就绪度徽标（T15）：只对全部节已生产完成的课批量取，≤50 门。 */
+export async function getReadinessBadges(courseIds: string[]): Promise<ReadinessBadge[]> {
+  const data = await apiRequest<unknown>('/v1/admin/content/courses/readiness/batch', {
+    method: 'POST',
+    body: JSON.stringify({ courseIds }),
+  })
+  return readinessBatchResponse.parse(data).items
 }
 
 /** 建课：可带上课程目标、人工目录先验与参与本次建设的素材（可跨课选用）。 */

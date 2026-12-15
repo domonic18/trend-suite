@@ -2,26 +2,27 @@
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
-import { useState } from 'react'
+import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   DSL_VERSION,
   dslAnnotationBody,
   parseJsonLenient,
   resolveClipWindow,
   type CaseStockView,
+  type DslAlign,
   type DslBlock,
   type FigureView,
   type SectionContentView,
   type SourceUnitView,
   type WidgetView,
 } from '@trend-suite/contracts'
-import { parseDsl } from '@trend-suite/dsl'
+import { parseDsl, type SpanAttrs } from '@trend-suite/dsl'
 import { bignumView, cardsView, cmpView, timelineView } from './blockView'
 import { AnnotationCard } from './AnnotationCard'
 import { ClipCard } from './ClipCard'
 import { FigureCard } from './FigureCard'
-import { stripAnchors } from './inlineText'
-import { parseInline, parseProse } from './proseBlocks'
+import { stripAnchors, stripInline } from './inlineText'
+import { parseInline, parseProse, type InlineToken } from './proseBlocks'
 import { StockAnchor } from './StockAnchor'
 import { UnitAnchorCard } from './UnitAnchorCard'
 import { WidgetHost } from './widgets/WidgetHost'
@@ -110,11 +111,15 @@ function ProseBlock({
         switch (node.type) {
           case 'heading': {
             const Tag = (['h2', 'h3', 'h4', 'h5'][node.level - 1] ?? 'h5') as 'h2'
-            return <Tag key={index}>{stripAnchors(node.text)}</Tag>
+            return (
+              <Tag key={index} style={alignStyle(node.align)}>
+                <PlainInline text={node.text} />
+              </Tag>
+            )
           }
           case 'paragraph':
             return (
-              <p className="doc-para" key={index}>
+              <p className="doc-para" key={index} style={alignStyle(node.align)}>
                 <AnchorText text={node.text} {...anchors} />
               </p>
             )
@@ -147,7 +152,7 @@ function ProseBlock({
                     <tr>
                       {node.header.map((cell, i) => (
                         <th key={i} style={node.align[i] ? { textAlign: node.align[i]! } : undefined}>
-                          {stripAnchors(cell)}
+                          <PlainInline text={cell} />
                         </th>
                       ))}
                     </tr>
@@ -170,6 +175,66 @@ function ProseBlock({
       })}
     </>
   )
+}
+
+/** 段落属性行 `{align=…}` → textAlign（arch/06 §2.0，编辑器专用扩展）。 */
+function alignStyle(align: DslAlign | undefined): CSSProperties | undefined {
+  return align ? { textAlign: align } : undefined
+}
+
+function emphasisNode(token: Extract<InlineToken, { type: 'text' | 'bold' | 'italic' | 'code' }>): ReactNode {
+  switch (token.type) {
+    case 'text':
+      return token.text
+    case 'bold':
+      return <b>{token.text}</b>
+    case 'italic':
+      return <i>{token.text}</i>
+    case 'code':
+      return <code className="doc-code">{token.text}</code>
+  }
+}
+
+function spanClassName(attrs: SpanAttrs): string {
+  return [
+    'doc-span',
+    attrs.c ? `doc-span-c-${attrs.c}` : '',
+    attrs.s ? `doc-span-s-${attrs.s}` : '',
+    attrs.u ? 'doc-span-u' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/** 不走交互的行内文本（标题 / 表头）：锚折叠为标签，样式标记与粗斜体照常呈现。 */
+function PlainInline({ text }: { text: string }) {
+  return (
+    <>
+      {parseInline(stripAnchors(text)).map((token, key) => (
+        <InlineTokenView key={key} token={token} />
+      ))}
+    </>
+  )
+}
+
+function InlineTokenView({ token }: { token: InlineToken }) {
+  switch (token.type) {
+    case 'text':
+    case 'bold':
+    case 'italic':
+    case 'code':
+      return emphasisNode(token)
+    case 'span':
+      return (
+        <span className={spanClassName(token.attrs)}>
+          {token.children.map((child, key) => (
+            <InlineTokenView key={key} token={child} />
+          ))}
+        </span>
+      )
+    case 'anchor':
+      return token.label
+  }
 }
 
 /** 带证据锚的行内文本：[[unit:…]] 可点开证据卡——散文段与容器块正文同一份渲染。 */
@@ -223,51 +288,63 @@ function InlineText({
   onUnit?: (unitId: string) => void
   activeUnitId?: string | null
 }) {
+  const ctx: InlineContext = { courseId, sectionId, stocksByCode, onUnit, activeUnitId }
   return (
     <>
-      {parseInline(text).map((token, key) => {
-        switch (token.type) {
-          case 'text':
-            return token.text
-          case 'bold':
-            return <b key={key}>{token.text}</b>
-          case 'italic':
-            return <i key={key}>{token.text}</i>
-          case 'code':
-            return (
-              <code className="doc-code" key={key}>
-                {token.text}
-              </code>
-            )
-          case 'anchor':
-            if (token.kind === 'unit') {
-              const active = activeUnitId === token.ref
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={`unit-anchor${active ? ' on' : ''}`}
-                  onClick={() => onUnit?.(token.ref)}
-                  title="查看原始素材证据"
-                >
-                  {token.label}
-                </button>
-              )
-            }
-            return (
-              <StockAnchor
-                key={key}
-                code={token.ref}
-                label={token.label}
-                courseId={courseId}
-                sectionId={sectionId}
-                stock={stocksByCode.get(token.ref)}
-              />
-            )
-        }
-      })}
+      {parseInline(text).map((token, key) => (
+        <Fragment key={key}>{inlineNode(token, ctx)}</Fragment>
+      ))}
     </>
   )
+}
+
+type InlineContext = {
+  courseId: string
+  sectionId: string
+  stocksByCode: Map<string, CaseStockView>
+  onUnit?: ((unitId: string) => void) | undefined
+  activeUnitId?: string | null | undefined
+}
+
+function inlineNode(token: InlineToken, ctx: InlineContext): ReactNode {
+  switch (token.type) {
+    case 'text':
+    case 'bold':
+    case 'italic':
+    case 'code':
+      return emphasisNode(token)
+    case 'span':
+      return (
+        <span className={spanClassName(token.attrs)}>
+          {token.children.map((child, key) => (
+            <Fragment key={key}>{inlineNode(child, ctx)}</Fragment>
+          ))}
+        </span>
+      )
+    case 'anchor':
+      if (token.kind === 'unit') {
+        const active = ctx.activeUnitId === token.ref
+        return (
+          <button
+            type="button"
+            className={`unit-anchor${active ? ' on' : ''}`}
+            onClick={() => ctx.onUnit?.(token.ref)}
+            title="查看原始素材证据"
+          >
+            {token.label}
+          </button>
+        )
+      }
+      return (
+        <StockAnchor
+          code={token.ref}
+          label={token.label}
+          courseId={ctx.courseId}
+          sectionId={ctx.sectionId}
+          stock={ctx.stocksByCode.get(token.ref)}
+        />
+      )
+  }
 }
 
 // ---------------------------------------------------------------- 容器块
@@ -331,8 +408,8 @@ function BlockView({
         <div className="doc-cards">
           {items.map((item, i) => (
             <div key={i}>
-              <b>{stripAnchors(item.title)}</b>
-              {item.desc ? <span>{stripAnchors(item.desc)}</span> : null}
+              <b>{stripInline(item.title)}</b>
+              {item.desc ? <span>{stripInline(item.desc)}</span> : null}
             </div>
           ))}
         </div>
@@ -345,8 +422,8 @@ function BlockView({
         <div className="doc-bignum">
           {items.map((item, i) => (
             <div key={i}>
-              <b>{stripAnchors(item.value)}</b>
-              <span>{stripAnchors(item.caption)}</span>
+              <b>{stripInline(item.value)}</b>
+              <span>{stripInline(item.caption)}</span>
             </div>
           ))}
         </div>
@@ -357,17 +434,17 @@ function BlockView({
       if (!data) return <UnknownBlock block={block} />
       const column = (side: { head: string; items: string[] }, key: string) => (
         <div key={key}>
-          <b>{stripAnchors(side.head)}</b>
+          <b>{stripInline(side.head)}</b>
           <ul>
             {side.items.map((point, i) => (
-              <li key={i}>{stripAnchors(point)}</li>
+              <li key={i}>{stripInline(point)}</li>
             ))}
           </ul>
         </div>
       )
       return (
         <>
-          {data.title ? <p className="doc-para">{stripAnchors(data.title)}</p> : null}
+          {data.title ? <p className="doc-para">{stripInline(data.title)}</p> : null}
           <div className="doc-cmp">
             {column(data.left, 'left')}
             {column(data.right, 'right')}
@@ -383,8 +460,8 @@ function BlockView({
           {events.map((event, i) => (
             <div key={i}>
               <span className="mono">{event.date}</span>
-              <b>{stripAnchors(event.title)}</b>
-              {event.desc ? <span>{stripAnchors(event.desc)}</span> : null}
+              <b>{stripInline(event.title)}</b>
+              {event.desc ? <span>{stripInline(event.desc)}</span> : null}
             </div>
           ))}
         </div>

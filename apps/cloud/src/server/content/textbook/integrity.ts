@@ -1,0 +1,268 @@
+import 'server-only'
+import { createHash } from 'node:crypto'
+import {
+  DSL_VERSION,
+  missingRequiredAssertions,
+  widgetSpec,
+  type CourseReadiness,
+  type DslAst,
+  type ReadinessGate,
+  type ReadinessGateState,
+  type ReadinessIssue,
+} from '@trend-suite/contracts'
+import { parseDsl, structuralProfile, type StructuralProfile } from '@trend-suite/dsl'
+import * as quotesRepo from '@/server/content/quotes/repo'
+import * as widgetsRepo from '@/server/content/widgets/repo'
+import * as textbookRepo from './repo'
+import { loadValidatorBundle } from './validator-deps'
+import { validateDsl, type ValidatorDeps } from './validator'
+
+/**
+ * 内容完整性：一份实现，三处共用（arch/05 §12）——编辑保存拦截、就绪度展示、
+ * 发布终检都调 `checkSectionIntegrity`（纯函数）。内容 = `validateDsl` 的全部
+ * 校验码 + 课件必需要断言的 pass 证明行检查；门禁只是呈现层分组（`gateOfIssue`）。
+ */
+
+const GATES: readonly ReadinessGate[] = [
+  'figure_unresolved',
+  'widget_unproven',
+  'clip_invalid',
+  'annotation_unresolved',
+  'replay_unproven',
+  'other',
+]
+
+/** 校验码 → 门禁（arch/05 §12 映射表；配额、锚引用等其余问题归 other）。 */
+export function gateOfIssue(code: ReadinessIssue['code']): ReadinessGate {
+  if (code === 'widget_unproven') return 'widget_unproven'
+  if (code.startsWith('figure_')) return 'figure_unresolved'
+  if (code.startsWith('clip_')) return 'clip_invalid'
+  if (code.startsWith('annotation_')) return 'annotation_unresolved'
+  if (code.startsWith('replay_')) return 'replay_unproven'
+  return 'other'
+}
+
+/** 一节的问题清单按门禁归组；节的 ok 当且仅当问题清单为空。 */
+export function gatesOfIssues(issues: ReadinessIssue[]): ReadinessGateState[] {
+  return GATES.map((gate) => {
+    const own = issues.filter((issue) => gateOfIssue(issue.code) === gate)
+    return { gate, ok: own.length === 0, issues: own }
+  })
+}
+
+/**
+ * 节内容完整性（纯函数）：正文语义校验 + 课件断言证明检查。
+ * 必需要断言（spec.assertions 声明的 + 该类型 REQUIRED_ASSERTIONS 缺省的）没有
+ * pass 证明行即 widget_unproven（附 widgetIds）。
+ */
+export function checkSectionIntegrity(input: {
+  ast: DslAst
+  deps: ValidatorDeps
+  widgets: widgetsRepo.WidgetRow[]
+  validations: widgetsRepo.WidgetValidationRow[]
+  notes?: string[]
+}): ReadinessIssue[] {
+  const issues: ReadinessIssue[] = validateDsl(input.ast, input.deps, input.notes).map((issue) => ({
+    code: issue.code,
+    line: issue.line,
+    message: issue.suggestion ? `${issue.message}；最接近的已收录术语：${issue.suggestion}` : issue.message,
+  }))
+  const passed = new Set(
+    input.validations.filter((row) => row.status === 'pass').map((row) => `${row.widget_id}:${row.assertion}`),
+  )
+  for (const row of input.widgets) {
+    const parsed = widgetSpec.safeParse(row.spec)
+    if (!parsed.success) {
+      issues.push({
+        code: 'widget_unproven',
+        line: null,
+        message: `课件 ${widgetLabel(row)}的 spec 不符合契约形状`,
+        widgetIds: [row.id],
+      })
+      continue
+    }
+    const declared = Object.keys(parsed.data.assertions)
+    const unproven = [...declared, ...missingRequiredAssertions(parsed.data)].filter(
+      (name) => !passed.has(`${row.id}:${name}`),
+    )
+    if (unproven.length === 0) continue
+    issues.push({
+      code: 'widget_unproven',
+      line: null,
+      message: `课件 ${widgetLabel(row)}的断言 ${unproven.join('、')} 没有程序证明`,
+      widgetIds: [row.id],
+    })
+  }
+  return issues
+}
+
+/** 库内一节的完整性：装配依赖 → 解析正文 → 纯函数检查（正文未落库 / 解析失败也是问题）。 */
+export async function checkSectionIntegrityById(
+  courseId: string,
+  section: textbookRepo.SectionContentRow,
+): Promise<ReadinessIssue[]> {
+  if (section.body === null) {
+    return [{ code: 'body_missing', line: null, message: '正文未落库' }]
+  }
+  const version = section.dsl_version ?? DSL_VERSION
+  let ast: DslAst
+  try {
+    ast = parseDsl(section.body, version)
+  } catch (err) {
+    return [{ code: 'body_syntax_error', line: null, message: `正文解析失败：${(err as Error).message}` }]
+  }
+  const { deps, widgets } = await loadValidatorBundle(courseId, section.section_id)
+  const validations =
+    widgets.length === 0 ? [] : await widgetsRepo.listValidations(widgets.map((row) => row.id))
+  return checkSectionIntegrity({ ast, deps, widgets, validations })
+}
+
+/**
+ * 课程就绪度（教师端需求 T15）：只看已生产节（status=complete），未进制作的节不
+ * 参与判定；ready 当且仅当至少有一节已生产且待办数为 0。签批状态机在后续迭代
+ * 实建，此前恒为 unsigned。
+ */
+export async function checkCourseIntegrity(courseId: string): Promise<CourseReadiness> {
+  const [sections, figures, widgets, stocks] = await Promise.all([
+    textbookRepo.listSectionContents(courseId),
+    textbookRepo.listCourseFigures(courseId),
+    widgetsRepo.listCourseWidgets(courseId),
+    quotesRepo.listCaseStocksForCourse(courseId),
+  ])
+  const produced = sections.filter((section) => section.status === 'complete')
+  const perSection = await Promise.all(
+    produced.map(async (section) => ({
+      sectionId: section.section_id,
+      title: section.title,
+      issues: await checkSectionIntegrityById(courseId, section),
+    })),
+  )
+  const todoCount = perSection.reduce((sum, item) => sum + item.issues.length, 0)
+  return {
+    courseId,
+    fingerprint: contentFingerprintOf({ sections, figures, widgets, stocks }, 'full'),
+    approval: 'unsigned',
+    ready: produced.length > 0 && todoCount === 0,
+    todoCount,
+    sections: perSection.map((item) => ({
+      sectionId: item.sectionId,
+      title: item.title,
+      ok: item.issues.length === 0,
+      gates: gatesOfIssues(item.issues),
+    })),
+  }
+}
+
+// ---------------------------------------------------------------- 内容指纹
+
+export type FingerprintInput = {
+  sections: textbookRepo.SectionContentRow[]
+  figures: textbookRepo.FigureRow[]
+  widgets: widgetsRepo.WidgetRow[]
+  stocks: quotesRepo.CaseStockRow[]
+}
+
+export type FingerprintMode = 'full' | 'structural'
+
+/**
+ * 内容指纹（纯函数，arch/05 §12）：full 覆盖节教材（dslVersion + 正文）、课件
+ * citations（排序去重）、课件（id/type/code/specVersion/spec/assertions）、图示
+ * （id/kind/caption/assetId/sec/spec）、节级案例股清单；structural 只取各节
+ * `structuralProfile` + 图示去 caption 与路径 + 课件同 full——措辞、样式、换图不
+ * 改 structural，事实段 / 锚 / 数字 / 课件断言变化才改。
+ */
+export function contentFingerprintOf(input: FingerprintInput, mode: FingerprintMode): string {
+  const widgets = input.widgets.map((row) => [
+    row.id,
+    row.section_id,
+    row.type,
+    row.code,
+    row.spec_version,
+    row.spec,
+  ])
+  // 图示：structural 去 caption（措辞）与 path（存储位置），换图不改 structural。
+  const figures = input.figures.map((row) =>
+    mode === 'full'
+      ? [
+          row.id,
+          row.section_id,
+          row.kind,
+          row.caption,
+          row.asset_id,
+          row.sec,
+          row.unit_id,
+          row.frame_id,
+          row.template,
+          row.params,
+          row.svg,
+        ]
+      : [
+          row.id,
+          row.section_id,
+          row.kind,
+          row.asset_id,
+          row.sec,
+          row.unit_id,
+          row.frame_id,
+          row.template,
+          row.params,
+          row.svg,
+        ],
+  )
+  const sections = input.sections.map((row) =>
+    mode === 'full'
+      ? [row.section_id, row.title, row.sort_order, row.dsl_version, row.body]
+      : [row.section_id, row.title, row.sort_order, profileOf(row)],
+  )
+  const payload =
+    mode === 'full'
+      ? {
+          sections,
+          citations: [...new Set(input.widgets.flatMap(citationOf))].sort(),
+          widgets,
+          figures,
+          stocks: input.stocks.map((row) => [
+            row.section_id,
+            row.code,
+            row.name,
+            row.exchange,
+            row.period,
+            row.window_start,
+            row.window_end,
+            row.events,
+          ]),
+        }
+      : { sections, widgets, figures }
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex')
+}
+
+function citationOf(row: widgetsRepo.WidgetRow): string[] {
+  const parsed = widgetSpec.safeParse(row.spec)
+  return parsed.success ? parsed.data.citations : []
+}
+
+/** structural 指纹里 `:::figure` 的 figureId 打码：换图（走图片专用端点）不算结构性改动。 */
+const FIGURE_ID_ATTR = /(\bfigureId=)fig_[0-9a-f]{16}/g
+
+function profileOf(row: textbookRepo.SectionContentRow): StructuralProfile | null | { broken: true } {
+  if (row.body === null) return null
+  try {
+    return structuralProfile(row.body.replace(FIGURE_ID_ATTR, '$1*'), row.dsl_version ?? DSL_VERSION)
+  } catch {
+    return { broken: true }
+  }
+}
+
+function widgetLabel(row: widgetsRepo.WidgetRow): string {
+  return row.code ? `${row.type}「${row.code}」` : row.type
+}
+
+export async function courseFingerprint(courseId: string, mode: FingerprintMode): Promise<string> {
+  const [sections, figures, widgets, stocks] = await Promise.all([
+    textbookRepo.listSectionContents(courseId),
+    textbookRepo.listCourseFigures(courseId),
+    widgetsRepo.listCourseWidgets(courseId),
+    quotesRepo.listCaseStocksForCourse(courseId),
+  ])
+  return contentFingerprintOf({ sections, figures, widgets, stocks }, mode)
+}

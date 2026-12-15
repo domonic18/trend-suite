@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 
 import { Button } from '@/components/ui/button'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DSL_VERSION, type CourseThemeId, type SectionContentView } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
 import { getSectionContent } from '../api'
@@ -21,7 +21,16 @@ import { WidgetHost } from './widgets/WidgetHost'
  * 迭代 7 追加：课件清单（11 类全部渲染，含断言证明徽章）。
  */
 
-export function SectionPreview({ courseId, sectionId }: { courseId: string; sectionId: string }) {
+export function SectionPreview({
+  courseId,
+  sectionId,
+  top,
+}: {
+  courseId: string
+  sectionId: string
+  /** 顶栏右侧插槽（就绪度芯片 / 编辑工具）：拿到正文哈希做刷新键，正文一变就重取。 */
+  top?: (state: { bodyHash: string | null }) => ReactNode
+}) {
   const [content, setContent] = useState<SectionContentView | null>(null)
   const [error, setError] = useState<string | null>(null)
   /** 主题色的本地即时值：选色乐观更新，content 重取后与服务端对齐。 */
@@ -86,6 +95,7 @@ export function SectionPreview({ courseId, sectionId }: { courseId: string; sect
           {content.caseStocks.length} 案例股 · {content.widgets.length} 课件
         </span>
         <span className="grow" />
+        {top ? top({ bodyHash: content.bodyHash }) : null}
         <ThemePicker courseId={courseId} theme={theme} onChange={setTheme} />
         {content.bodyStatus === 'draft' ? <Badge className="tag ready">正文已产出</Badge> : null}
         {content.bodyStatus === 'rejected' ? <Badge className="tag draft">正文曾被复检拒绝</Badge> : null}

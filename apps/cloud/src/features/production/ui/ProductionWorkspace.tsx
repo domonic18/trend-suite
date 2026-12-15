@@ -32,6 +32,7 @@ import { assertionSummary, widgetBlurb, WIDGET_TITLES } from '@/features/coursew
 import { WidgetHost } from '@/features/courseware/ui/widgets/WidgetHost'
 import { humanizeSectionFailure, type FigureView } from '@trend-suite/contracts'
 import { KlineChart } from '@/features/courseware/ui/KlineChart'
+import { ReadinessChip } from '@/features/production/ui/readiness/ReadinessChip'
 
 /**
  * 制作台右栏工作区（arch/08 §6）：页签 = 课件元素类别（大纲 / 课件 / 配图 /
@@ -57,6 +58,7 @@ const FIGURE_KINDS: ReadonlyArray<{ kind: FigureView['kind']; label: string }> =
   { kind: 'diagram', label: '示意图' },
   { kind: 'svg', label: '矢量图' },
   { kind: 'generated', label: '装饰图' },
+  { kind: 'uploaded', label: '上传图' },
 ]
 
 export function sectionStateOf(section: ProductionSectionRow): string {
@@ -131,6 +133,10 @@ export function ProductionWorkspace({
   const sections = workspace?.sections ?? []
   const ready = workspace != null && sections.length > 0
   const runningSection = current?.runStatus === 'running'
+  /** 就绪度刷新键：任一节的状态 / 运行态 / 产物计数一变就重取（看板随对话流事件刷新）。 */
+  const readinessSig = sections
+    .map((section) => `${section.sectionId}:${section.status}:${section.runStatus}:${section.bodyStatus}:${JSON.stringify(section.counts)}`)
+    .join('|')
 
   // 大纲页签的树：sections 只有叶子节，章/节层级在 workspace.outline——
   // 按 parentId 归拢成树，脱离树上下文的章内序号才读得懂。
@@ -345,6 +351,11 @@ export function ProductionWorkspace({
                       {runningSection ? '制作中' : sectionStateOf(current)}
                     </Badge>
                     <span className="right">
+                      <ReadinessChip
+                        courseId={courseId}
+                        refreshKey={readinessSig}
+                        currentSectionId={current.sectionId}
+                      />
                       <Button variant="link" size="sm" asChild>
                         <Link href={routes.workbench.preview(courseId, current.sectionId)}>
                         本节预览

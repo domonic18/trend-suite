@@ -84,3 +84,53 @@ test('兼容既有正文：标题/无序列表/粗体的解析结果与旧渲染
     { type: 'list', ordered: false, items: [{ text: '**先看位置**再谈力度', checked: null }] },
   ])
 })
+
+test('行内样式（arch/06 §2.0）：span 先切、内容递归解析，锚可整体在 span 里', () => {
+  assert.deepEqual(parseInline('前 [重点 **粗**]{c=blue s=lg u} 后'), [
+    { type: 'text', text: '前 ' },
+    {
+      type: 'span',
+      attrs: { c: 'blue', s: 'lg', u: true },
+      children: [
+        { type: 'text', text: '重点 ' },
+        { type: 'bold', text: '粗' },
+      ],
+    },
+    { type: 'text', text: ' 后' },
+  ])
+  assert.deepEqual(parseInline('[见 [[unit:su_0123456789abcdef|原片 02:14]]]{u}'), [
+    {
+      type: 'span',
+      attrs: { u: true },
+      children: [
+        { type: 'text', text: '见 ' },
+        { type: 'anchor', kind: 'unit', ref: 'su_0123456789abcdef', label: '原片 02:14' },
+      ],
+    },
+  ])
+})
+
+test('行内样式：白名单外的键值整段按字面，不吞字也不误切', () => {
+  assert.deepEqual(parseInline('[a]{c=pink} [b]{x=1} [c]{c=blue s=bad}'), [
+    { type: 'text', text: '[a]{c=pink} [b]{x=1} [c]{c=blue s=bad}' },
+  ])
+  assert.deepEqual(parseInline('[[stock:600519|贵州茅台]]{c=orange}'), [
+    { type: 'anchor', kind: 'stock', ref: '600519', label: '贵州茅台' },
+    { type: 'text', text: '{c=orange}' },
+  ])
+})
+
+test('段落属性行 {align=…}：只对紧贴的段落 / 标题生效，列表 / 表格 / 引用前的被吞掉', () => {
+  assert.deepEqual(parseProse('{align=center}\n# 标题\n\n{align=right}\n正文一行\n正文两行'), [
+    { type: 'heading', level: 1, text: '标题', align: 'center' },
+    { type: 'paragraph', text: '正文一行\n正文两行', align: 'right' },
+  ])
+  assert.deepEqual(parseProse('{align=center}\n\n隔了空行的段落'), [{ type: 'paragraph', text: '隔了空行的段落' }])
+  assert.deepEqual(parseProse('{align=center}\n- 甲\n- 乙'), [
+    { type: 'list', ordered: false, items: [{ text: '甲', checked: null }, { text: '乙', checked: null }] },
+  ])
+  // 段落中间的属性行是普通文字（不是「上一行」）
+  assert.deepEqual(parseProse('第一行\n{align=center}\n第二行'), [
+    { type: 'paragraph', text: '第一行\n{align=center}\n第二行' },
+  ])
+})

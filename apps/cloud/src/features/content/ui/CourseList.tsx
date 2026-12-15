@@ -11,6 +11,7 @@ import { deleteCourse, renameCourse } from '../api'
 import { useCourses } from './CoursesProvider'
 import { NewCoursePanel } from './NewCoursePanel'
 import { courseScaleOf, courseStatusTagOf, progressOf } from './coursePhase'
+import { useReadinessBadges } from './useReadinessBadges'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -40,6 +41,7 @@ function coverHueOf(id: string): number {
 
 export function CourseList() {
   const { courses, loading, error, refresh } = useCourses()
+  const badges = useReadinessBadges(courses)
   const [renaming, setRenaming] = useState<CourseSummaryView | null>(null)
   const [deleting, setDeleting] = useState<CourseSummaryView | null>(null)
   // 新建课程是页面内嵌面板（Sasan 式）：#create 锚点驱动，无弹窗无路由跳转。
@@ -94,7 +96,8 @@ export function CourseList() {
       ) : (
         <div className="cards">
           {courses.map((course) => {
-            const tag = courseStatusTagOf(course)
+            const readiness = badges.get(course.id)
+            const tag = courseStatusTagOf(readiness ? { ...course, readiness } : course)
             const progress = Math.round(progressOf(course) * 100)
             return (
               <article

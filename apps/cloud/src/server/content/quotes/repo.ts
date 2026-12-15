@@ -81,6 +81,14 @@ export function listCaseStocks(courseId: string, sectionId: string): Promise<Cas
   )
 }
 
+export function listCaseStocksForCourse(courseId: string): Promise<CaseStockRow[]> {
+  return query<CaseStockRow>(
+    `SELECT ${STOCK_COLUMNS} FROM section_case_stocks
+     WHERE course_id = $1 ORDER BY section_id ASC, code ASC`,
+    [courseId],
+  )
+}
+
 /** 读回一个股票一个周期窗口内的 bars（升序）。 */
 export function barsFor(
   code: string,

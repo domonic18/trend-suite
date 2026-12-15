@@ -3,13 +3,14 @@ import { idShape } from './ids'
 import { DIAGRAM_TEMPLATE_NAMES } from './figure-params'
 
 /**
- * 图示四路（arch/05 §8 / arch/06 §3）：keyframe 讲师原始画面（按 source unit
+ * 图示五路（arch/05 §8 / arch/06 §3）：keyframe 讲师原始画面（按 source unit
  * 时间戳取帧）、diagram 确定性 SVG 模板图、generated 文生图（仅装饰，
- * 禁止承载教学信息）、svg 自由教学矢量图（模型自绘，服务端清洗器把关）。
- * 配额：keyframe ≤6/节、diagram ≤4/节、svg ≤4/节、generated 章≤3 课≤24。
+ * 禁止承载教学信息）、svg 自由教学矢量图（模型自绘，服务端清洗器把关）、
+ * uploaded 教师轻量编辑上传的本地图片（T17，字节落本地媒体目录）。
+ * 配额：keyframe ≤6/节、diagram ≤4/节、svg ≤4/节、generated 章≤3 课≤24；uploaded 不设配额。
  */
 
-export const figureKind = z.enum(['keyframe', 'diagram', 'generated', 'svg'])
+export const figureKind = z.enum(['keyframe', 'diagram', 'generated', 'svg', 'uploaded'])
 export type FigureKind = z.infer<typeof figureKind>
 
 /**
@@ -64,7 +65,7 @@ export const figureView = z.object({
   params: z.record(z.string(), z.unknown()).nullable(),
   /** diagram 模板渲好的 SVG / svg 自由矢量图经清洗器放行的原文。 */
   svg: z.string().nullable(),
-  /** keyframe 帧图 / generated 成图的短时签名 URL；diagram 与 svg 恒 null。 */
+  /** keyframe 帧图 / generated 成图 / uploaded 上传图的短时签名 URL；diagram 与 svg 恒 null。 */
   url: z.string().nullable(),
   /** generated 的生成提示词（审计）。 */
   prompt: z.string().nullable(),

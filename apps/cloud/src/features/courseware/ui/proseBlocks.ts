@@ -1,3 +1,5 @@
+import type { DslAlign } from '@trend-suite/contracts'
+import { SPAN_RE, parseAlignLine, parseSpanAttrs, type SpanAttrs } from '@trend-suite/dsl'
 import { ANCHOR_SPLIT } from './inlineText'
 
 /**
@@ -5,7 +7,8 @@ import { ANCHOR_SPLIT } from './inlineText'
  * 本文件是纯函数（可脱离浏览器单测），DslRenderer 只负责把节点映射成 React。
  *
  * 支持：标题（#~####）、段落、无序/有序列表、任务列表（- [ ] / - [x]）、
- * 引用（>）、GFM 表格（含对齐行）、行内粗体/斜体/代码，以及既有内联锚。
+ * 引用（>）、GFM 表格（含对齐行）、行内粗体/斜体/代码，以及既有内联锚；
+ * 编辑器样式扩展（arch/06 §2.0）：行内 `[文字]{c s u}` 样式节点与段落属性行 `{align=…}`。
  * 刻意不做：图片、外链、脚注、HTML 片段——正文里的链接一律走 [[unit:…]] 证据锚。
  */
 
@@ -15,14 +18,15 @@ export type InlineToken =
   | { type: 'italic'; text: string }
   | { type: 'code'; text: string }
   | { type: 'anchor'; kind: 'unit' | 'stock'; ref: string; label: string }
+  | { type: 'span'; attrs: SpanAttrs; children: InlineToken[] }
 
 export type TableAlign = 'left' | 'center' | 'right' | null
 
 export type ProseListItem = { text: string; checked: boolean | null }
 
 export type ProseNode =
-  | { type: 'heading'; level: number; text: string }
-  | { type: 'paragraph'; text: string }
+  | { type: 'heading'; level: number; text: string; align?: DslAlign }
+  | { type: 'paragraph'; text: string; align?: DslAlign }
   | { type: 'list'; ordered: boolean; items: ProseListItem[] }
   | { type: 'quote'; text: string }
   | { type: 'table'; header: string[]; align: TableAlign[]; rows: string[][] }
@@ -37,25 +41,39 @@ const INLINE = /`([^`]+)`|\*\*(.+?)\*\*|\*([^*\n]+)\*/g
 export function parseProse(text: string): ProseNode[] {
   const lines = text.split('\n')
   const nodes: ProseNode[] = []
+  let pendingAlign: DslAlign | null = null
   let i = 0
 
   while (i < lines.length) {
     const line = lines[i]!.trim()
     if (line === '') {
+      pendingAlign = null
+      i += 1
+      continue
+    }
+
+    // 属性行只认紧贴段落 / 标题的上一行；列表 / 表格 / 引用前的属性行被吞掉不生效。
+    const align = parseAlignLine(line)
+    if (align !== null) {
+      pendingAlign = align
       i += 1
       continue
     }
 
     const heading = HEADING.exec(line)
     if (heading) {
-      nodes.push({ type: 'heading', level: heading[1]!.length, text: heading[2] ?? '' })
+      const level = heading[1]!.length
+      const text = heading[2] ?? ''
+      nodes.push(pendingAlign ? { type: 'heading', level, text, align: pendingAlign } : { type: 'heading', level, text })
+      pendingAlign = null
       i += 1
       continue
     }
 
     if (isTableStart(lines, i)) {
+      pendingAlign = null
       const header = splitCells(line)
-      const align = splitCells(lines[i + 1]!.trim()).map(alignOf)
+      const alignRow = splitCells(lines[i + 1]!.trim()).map(alignOf)
       const rows: string[][] = []
       i += 2
       while (i < lines.length) {
@@ -65,11 +83,12 @@ export function parseProse(text: string): ProseNode[] {
         rows.push(header.map((_cell, index) => cells[index] ?? ''))
         i += 1
       }
-      nodes.push({ type: 'table', header, align, rows })
+      nodes.push({ type: 'table', header, align: alignRow, rows })
       continue
     }
 
     if (line.startsWith('>')) {
+      pendingAlign = null
       const quoted: string[] = []
       while (i < lines.length && lines[i]!.trim().startsWith('>')) {
         quoted.push(lines[i]!.trim().replace(/^>\s?/, ''))
@@ -82,6 +101,7 @@ export function parseProse(text: string): ProseNode[] {
     const unordered = UNORDERED.exec(line)
     const ordered = ORDERED.exec(line)
     if (unordered || ordered) {
+      pendingAlign = null
       const isOrdered = Boolean(ordered)
       const items: ProseListItem[] = []
       while (i < lines.length) {
@@ -109,14 +129,32 @@ export function parseProse(text: string): ProseNode[] {
       paragraph.push(current)
       i += 1
     }
-    nodes.push({ type: 'paragraph', text: paragraph.join('\n') })
+    const text = paragraph.join('\n')
+    nodes.push(pendingAlign ? { type: 'paragraph', text, align: pendingAlign } : { type: 'paragraph', text })
+    pendingAlign = null
   }
 
   return nodes
 }
 
-/** 行内切分：内联锚优先，其余按 代码 > 粗体 > 斜体 的顺序匹配。 */
+/** 行内切分：样式标记优先（锚可整体在内容里），其余内联锚优先、再按 代码 > 粗体 > 斜体 匹配。 */
 export function parseInline(text: string): InlineToken[] {
+  const tokens: InlineToken[] = []
+  let last = 0
+  for (const match of text.matchAll(SPAN_RE)) {
+    const attrs = parseSpanAttrs(match[2] ?? '')
+    // 不在白名单的标记整段按字面：不推进 last，随下一段切片按普通文本出去。
+    if (!attrs) continue
+    const index = match.index ?? 0
+    if (index > last) tokens.push(...anchorTokens(text.slice(last, index)))
+    tokens.push({ type: 'span', attrs, children: parseInline(match[1]!) })
+    last = index + match[0].length
+  }
+  if (last < text.length) tokens.push(...anchorTokens(text.slice(last)))
+  return tokens
+}
+
+function anchorTokens(text: string): InlineToken[] {
   const tokens: InlineToken[] = []
   let last = 0
   for (const match of text.matchAll(ANCHOR_SPLIT)) {
