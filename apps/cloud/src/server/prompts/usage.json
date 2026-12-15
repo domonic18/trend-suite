@@ -356,25 +356,37 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 110
+      "line": 111
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 99
+      "line": 100
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 98
+      "line": 99
+    }
+  ],
+  "production.tool.qualityFlagged": [
+    {
+      "file": "src/server/production/tools.ts",
+      "line": 467
+    }
+  ],
+  "production.tool.qualityRevise": [
+    {
+      "file": "src/server/production/quality/gate.ts",
+      "line": 71
     }
   ],
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 101
+      "line": 102
     }
   ]
 }

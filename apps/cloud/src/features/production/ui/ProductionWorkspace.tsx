@@ -33,6 +33,7 @@ import { WidgetHost } from '@/features/courseware/ui/widgets/WidgetHost'
 import { humanizeSectionFailure, type FigureView } from '@trend-suite/contracts'
 import { KlineChart } from '@/features/courseware/ui/KlineChart'
 import { ReadinessChip } from '@/features/production/ui/readiness/ReadinessChip'
+import { QualityChip, QualityMark, qualityMarkOf } from '@/features/production/ui/quality/QualityChip'
 
 /**
  * 制作台右栏工作区（arch/08 §6）：页签 = 课件元素类别（大纲 / 课件 / 配图 /
@@ -95,6 +96,7 @@ export function ProductionWorkspace({
   onSelectSection,
   onRetry,
   onSyncQuotes,
+  onEvaluated,
   syncingQuotes = false,
   quotesError = null,
 }: {
@@ -113,6 +115,8 @@ export function ProductionWorkspace({
   onSelectSection: (sectionId: string) => void
   onRetry: (sectionId: string) => void
   onSyncQuotes: () => void
+  /** 质量复评落库后重取看板（节行 quality 刷新）。 */
+  onEvaluated?: (() => void) | undefined
   /** 同步行情进行中（直连拉取，不经 Agent）。 */
   syncingQuotes?: boolean
   /** 同步行情失败的原因（局部错误，不与看板错误混用）。 */
@@ -192,6 +196,7 @@ export function ProductionWorkspace({
             <b>{section.title}</b>
             <small>
               {sectionStateOf(section)} · {sectionCountsText(section)}
+              {qualityMarkOf(section) ? <> · <QualityMark section={section} /></> : null}
             </small>
             {suspended && section.runLastError ? (
               <small className="err">{humanizeSectionFailure(section.runLastError)}</small>
@@ -351,6 +356,7 @@ export function ProductionWorkspace({
                       {runningSection ? '制作中' : sectionStateOf(current)}
                     </Badge>
                     <span className="right">
+                      <QualityChip courseId={courseId} section={current} onEvaluated={onEvaluated} />
                       <ReadinessChip
                         courseId={courseId}
                         refreshKey={readinessSig}

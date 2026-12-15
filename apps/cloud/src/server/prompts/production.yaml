@@ -121,6 +121,14 @@ tool.fatal: |-
 tool.canceled: |-
   CANCELED: 已收到停止请求——不要再调用任何工具，直接结束本轮工作。
 
+# 质量门禁处置语（production/quality/gate.ts）：复核不达标的两条路——返工一轮 / 放行标记。
+# REVIEW 前缀由对话流识别为软评审（不是失败行）；ok（…）是放行，Agent 据此直接收尾。
+tool.qualityRevise: |-
+  REVIEW: 质量复核未达标（均分 {{mean}} / 5，放行线：各维 ≥ 3 且均分 ≥ 3.5）——按下面的问题修正产物后重新 submit_review（不计熔断、不挂起；这是唯一一轮返工机会，先改分数最低的维度，正文改了就连图示 / 课件一起对齐）：
+  {{issues}}
+tool.qualityFlagged: |-
+  ok（本节已放行并标记「质量待改」：返工后复核仍未达标——不要再改产物，直接结束本轮工作）
+
 # 互动实验创意槽位（production/artifact-service.ts）：节 Agent 交实验脚本（brief），
 # 创意模型按脚本写单文件 HTML；硬规矩与 arch/06 §11.1 沙箱安全护栏逐条对应。
 artifact.system: |-

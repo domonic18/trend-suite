@@ -251,14 +251,16 @@
 
 /* ---------------- 发布就绪度芯片（教师端需求 T15）：预览页顶栏 / 制作台课件页签 ---------------- */
 
-.rd-chip {
+.rd-chip,
+.qc-chip {
   cursor: pointer;
   border: 1px solid transparent;
   font: inherit;
   line-height: 1.6;
 }
 
-.rd-chip:hover {
+.rd-chip:hover,
+.qc-chip:hover {
   border-color: color-mix(in srgb, currentColor 35%, var(--p-line));
 }
 
@@ -383,6 +385,166 @@
   padding: 8px 12px;
   border-top: 1px solid var(--p-line);
   color: var(--p-mut);
+}
+
+/* ---------------- 质量复核芯片（教师端需求 T12）：制作台课件页签头部 / 大纲节行 ---------------- */
+
+.qc-pop {
+  font-size: 12.5px;
+  color: var(--p-ink);
+  /* 教学设计展开后可能高过视口：按 Radix 算出的可用高度限高、内部滚动，复评按钮始终够得着 */
+  max-height: var(--radix-popover-content-available-height, calc(100vh - 2rem));
+  overflow-y: auto;
+}
+
+.qc-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--p-line);
+  background: var(--p-soft);
+}
+
+.qc-pop-head .tag {
+  margin-left: auto;
+}
+
+.qc-pop-empty {
+  padding: 12px;
+  color: var(--p-mut);
+  line-height: 1.7;
+}
+
+.qc-dims {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px 4px;
+  display: grid;
+  gap: 6px;
+}
+
+.qc-dims li {
+  display: grid;
+  grid-template-columns: 9em 1fr 1.2em;
+  align-items: center;
+  gap: 8px;
+}
+
+.qc-dim-label {
+  font-size: 11.5px;
+  color: var(--p-mut);
+  white-space: nowrap;
+}
+
+.qc-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--p-line);
+  overflow: hidden;
+}
+
+.qc-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--p-acc);
+}
+
+.qc-bar i.low {
+  background: var(--p-warn);
+}
+
+.qc-dim-score {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.qc-meta {
+  margin: 0;
+  padding: 4px 12px 8px;
+  font-size: 11.5px;
+  color: var(--p-mut);
+}
+
+.qc-issues {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px 8px;
+  display: grid;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.qc-issues li {
+  border-top: 1px solid var(--p-line);
+  padding-top: 8px;
+  line-height: 1.6;
+}
+
+.qc-issues b {
+  font-size: 11.5px;
+  color: var(--p-pri-deep);
+  margin-right: 6px;
+}
+
+.qc-loc {
+  font-size: 11.5px;
+  color: var(--p-mut);
+}
+
+.qc-issues p {
+  margin: 2px 0 0;
+}
+
+.qc-suggest {
+  color: var(--p-mut);
+}
+
+.qc-design {
+  border-top: 1px solid var(--p-line);
+  padding: 8px 12px;
+}
+
+.qc-design summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--p-mut);
+}
+
+.qc-design b {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.qc-design ul,
+.qc-design ol {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  line-height: 1.7;
+}
+
+.qc-design .qc-meta {
+  padding: 6px 0 0;
+}
+
+.qc-pop-foot {
+  padding: 8px 12px;
+  border-top: 1px solid var(--p-line);
+  color: var(--p-mut);
+  line-height: 1.6;
+}
+
+.qc-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.qc-err {
+  color: var(--p-err);
 }
 
 /* ---------------- 素材库行式列表（教师端需求 T4b：一行一视频，展开三段） ---------------- */

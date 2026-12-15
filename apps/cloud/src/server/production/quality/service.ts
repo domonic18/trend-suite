@@ -86,8 +86,8 @@ function describeCriticError(err: unknown): string {
 }
 
 /**
- * 复核一节并落库（教师手动复评的 HTTP 端点与门禁共用）：没有正文的节直接 409；
- * 复核员出错 → 记录 error、result 置空，不抛。
+ * 复核一节并落库（教师手动复评的 HTTP 端点）：没有正文的节直接 409；
+ * 复核员出错 → 记录 error、result 置空，不抛。手动复评的 reviseRounds 恒 0（不累计返工轮次）。
  */
 export async function evaluateSectionQualityInternal(
   courseId: string,
@@ -97,16 +97,27 @@ export async function evaluateSectionQualityInternal(
   const section = await repo.findSection(courseId, sectionId)
   if (!section) throw notFound('节不存在')
   if (section.body_status !== 'draft') throw conflict('本节还没有通过校验的正文，无法复核')
-  const snapshot = await loadQualitySnapshot(courseId, sectionId)
-  if (!snapshot) throw notFound('节不存在')
-  let record: SectionQualityRecord
-  try {
-    record = { result: await runQualityCritic({ snapshot, refId: section.id, ...opts }), error: null }
-  } catch (err) {
-    record = { result: null, error: describeCriticError(err).slice(0, 300) }
-  }
+  const record = await judgeSectionQuality(section, opts)
+  if (!record) throw notFound('节不存在')
   await repo.saveSectionQuality(section.id, record)
   return record
+}
+
+/**
+ * 复核一节不落库（手动复评与门禁共用）：复核员出错 → result 置空、error 带原因，不抛。
+ * 返回 null 表示节内容不存在（调用方决定 404 还是跳过）。
+ */
+export async function judgeSectionQuality(
+  section: repo.SectionRow,
+  opts: { fetchImpl?: FetchLike } = {},
+): Promise<SectionQualityRecord | null> {
+  const snapshot = await loadQualitySnapshot(section.course_id, section.section_id)
+  if (!snapshot) return null
+  try {
+    return { result: await runQualityCritic({ snapshot, refId: section.id, ...opts }), error: null }
+  } catch (err) {
+    return { result: null, error: describeCriticError(err).slice(0, 300) }
+  }
 }
 
 /** 教师手动复评：写动作权限同其他课程写动作（producer 本人 / admin；operator 只读）。 */

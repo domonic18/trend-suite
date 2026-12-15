@@ -22,7 +22,7 @@ import {
   retryProductionSectionInternal,
   stopProductionInternal,
 } from './service'
-import { listSections } from './repo'
+import { listSections, qualityResultOf } from './repo'
 import { planItemIdOf } from './plan-board'
 import { MAX_TOOL_REJECTS, SECTION_LLM_MAX_TOKENS } from './limits'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
@@ -231,10 +231,12 @@ test('输出预算统一按节下发：出站 max_tokens 是节级预算，不�
   assert.equal(await runWorkerOnce(workerId()), true)
   await assertCourseDone(courseId)
 
+  // 只看节 Agent 的出站调用（带工具）：submit_review 里的质量复核员是独立的 runLlmText
+  // 槽位，自带 2000 的评审预算，不在「节级预算统一」的口径里。
   const bodies = mock.calls
     .slice(before)
-    .map((call) => call.body as { max_tokens?: unknown })
-    .filter((body) => typeof body.max_tokens === 'number')
+    .map((call) => call.body as { max_tokens?: unknown; tools?: unknown })
+    .filter((body) => typeof body.max_tokens === 'number' && Array.isArray(body.tools))
   assert.ok(bodies.length > 0, '节级 Agent 有出站调用')
   assert.ok(
     bodies.every((body) => body.max_tokens === SECTION_LLM_MAX_TOKENS),
@@ -323,6 +325,113 @@ test('软评审不计熔断：评审 needs_work 以 REVIEW 回对话，模型修
     assert.equal(failedNotes.length + suspendedNotes.length, 0, '软评审不产生失败 / 挂起事件')
   } finally {
     mock.needsWorkFor = null
+  }
+})
+
+/** 复核员不达标输出：正文教材感 2 分（单维 < 3 不放行），带一条定位到行号的问题。 */
+const QUALITY_FAIL = JSON.stringify({
+  scores: { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+  issues: [{ dimension: 'prose', location: 'L3', problem: '口语碎片', suggestion: '改成完整陈述句' }],
+})
+
+/** 本节评审工具行（对话流 tool_call 事件，按 seq 升序）。 */
+async function reviewCalls(threadId: string, sectionId: string): Promise<EventRow[]> {
+  const runStart = await query<{ run_id: string }>(
+    `SELECT run_id FROM agent_events
+      WHERE thread_id = $1 AND kind = $2 AND payload->>'sectionId' = $3`,
+    [threadId, AGENT_EVENT_KIND.runStarted, sectionId],
+  )
+  return query<EventRow>(
+    `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
+      WHERE thread_id = $1 AND run_id = $2 AND kind = $3 AND payload->>'name' = 'submit_review'
+      ORDER BY seq ASC`,
+    [threadId, runStart[0]!.run_id, AGENT_EVENT_KIND.toolCall],
+  )
+}
+
+test('质量门禁：首评不达标 REVIEW 返工 → 复评达标放行——一次运行完成、reviseRounds=1、不计熔断', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('质量返工课', '第一章 什么是趋势\n1. 趋势的定义')
+  const sectionId = sectionIds[0] ?? ''
+  mock.qualityReplies = [QUALITY_FAIL]
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1, '返工在对话内消化：一次运行完成，不烧外层重试')
+    assert.equal(section?.run_last_error, null)
+    const quality = qualityResultOf(section!)
+    assert.equal(quality?.passed, true, '复评达标放行')
+    assert.equal(quality?.flagged, false)
+    assert.equal(quality?.reviseRounds, 1, '记已返工一轮')
+
+    const calls = await reviewCalls(await openProductionThread(courseId), sectionId)
+    assert.equal(calls.length, 2, '一次 REVIEW 返工 + 一次放行')
+    assert.ok(calls.every((row) => row.payload.ok === true), '质量返工行不是失败行')
+    assert.match(String(calls[0]?.payload.resultSummary ?? ''), /质量复核未达标/)
+    assert.doesNotMatch(String(calls[0]?.payload.resultSummary ?? ''), /submit_review|prose/, '内部码不进教师可见面')
+
+    const failedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionFailed)
+    const suspendedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)
+    const flaggedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionQualityFlagged)
+    assert.equal(failedNotes.length + suspendedNotes.length + flaggedNotes.length, 0, '返工后达标：无失败 / 挂起 / 标记')
+  } finally {
+    mock.qualityReplies = []
+  }
+})
+
+test('质量门禁：返工后仍不达标 → 放行并标记「质量待改」——节 complete、留痕、run_ended 摘要可见', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('质量标记课', '第一章 什么是趋势\n1. 趋势的定义')
+  const sectionId = sectionIds[0] ?? ''
+  mock.qualityReplies = [QUALITY_FAIL, QUALITY_FAIL]
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1, '标记不是失败：不烧外层重试')
+    assert.equal(section?.run_last_error, null)
+    const quality = qualityResultOf(section!)
+    assert.equal(quality?.flagged, true)
+    assert.equal(quality?.passed, false)
+    assert.equal(quality?.reviseRounds, 1)
+    assert.equal(quality?.issues[0]?.location, 'L3')
+
+    const threadId = await openProductionThread(courseId)
+    const calls = await reviewCalls(threadId, sectionId)
+    assert.equal(calls.length, 2, '两轮复核都在对话内：REVIEW 返工 + 放行标记')
+    assert.ok(calls.every((row) => row.payload.ok === true), '放行标记不是失败行')
+    assert.match(String(calls[1]?.payload.resultSummary ?? ''), /质量待改/)
+
+    const flaggedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionQualityFlagged)
+    assert.equal(flaggedNotes.length, 1, '标记留痕一条')
+    assert.equal(flaggedNotes[0]?.payload.sectionId, sectionId)
+    assert.equal(flaggedNotes[0]?.payload.level, 'info', '标记是提示不是错误')
+    const ended = await query<{ payload: Record<string, unknown> }>(
+      `SELECT payload FROM agent_events
+        WHERE thread_id = $1 AND kind = $2 AND payload->>'outcome' = 'completed'
+        ORDER BY seq DESC LIMIT 1`,
+      [threadId, AGENT_EVENT_KIND.runEnded],
+    )
+    assert.match(String(ended[0]?.payload.summary ?? ''), /质量待改/, 'run_ended 摘要让人看见')
+  } finally {
+    mock.qualityReplies = []
+  }
+})
+
+test('质量门禁：复核员出错 → 跳过复核照常完成，error 留痕、不标记不挂起', { skip }, async () => {
+  const { courseId } = await seedApprovedCourse('质量复核员出错课', '第一章 什么是趋势\n1. 趋势的定义')
+  mock.qualityReplies = ['不是 JSON', '{"scores":']
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = (await listSections(courseId))[0]!
+    assert.equal(section.run_attempts, 1)
+    assert.equal(section.quality?.result, null)
+    assert.match(String(section.quality?.error), /两次都无法解析/)
+    const flaggedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionQualityFlagged)
+    const suspendedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)
+    assert.equal(flaggedNotes.length + suspendedNotes.length, 0)
+  } finally {
+    mock.qualityReplies = []
   }
 })
 
