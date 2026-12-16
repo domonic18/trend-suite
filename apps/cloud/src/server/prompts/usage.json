@@ -192,79 +192,89 @@
   "production.artifact.condenseHint": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 189
+      "line": 231
+    },
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 243
     }
   ],
   "production.artifact.modelError": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 183
+      "line": 237
     }
   ],
   "production.artifact.noHtml": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 196
+      "line": 250
     }
   ],
   "production.artifact.retryUser": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 150
+      "line": 186
     }
   ],
   "production.artifact.sizeCompact": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 64
+      "line": 92
     }
   ],
   "production.artifact.sizeMedium": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 65
+      "line": 93
     }
   ],
   "production.artifact.sizeTall": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 66
+      "line": 94
     }
   ],
   "production.artifact.stockHeader": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 97
+      "line": 125
     }
   ],
   "production.artifact.stockLine": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 89
+      "line": 117
     }
   ],
   "production.artifact.stockNone": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 86
+      "line": 114
     }
   ],
   "production.artifact.system": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 69
+      "line": 97
+    }
+  ],
+  "production.artifact.thinkingOverflowFeedback": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 230
     }
   ],
   "production.artifact.truncatedFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 182
+      "line": 236
     }
   ],
   "production.artifact.user": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 143
+      "line": 179
     }
   ],
   "production.kickoff": [
@@ -356,25 +366,25 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 111
+      "line": 114
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 100
+      "line": 103
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 99
+      "line": 102
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 467
+      "line": 472
     }
   ],
   "production.tool.qualityRevise": [
@@ -386,7 +396,7 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 102
+      "line": 105
     }
   ]
 }

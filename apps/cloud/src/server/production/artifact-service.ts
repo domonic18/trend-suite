@@ -8,7 +8,7 @@ import {
   type InteractiveArtifactBrief,
   type WidgetIssue,
 } from '@trend-suite/contracts'
-import { LlmError, runLlmText, type FetchLike } from '@/server/content/agents/llm'
+import { LlmError, runLlmTextStream, type FetchLike } from '@/server/content/agents/llm'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import { checkArtifactScriptSyntax } from '@/server/content/widgets/artifact-syntax'
 import type { WidgetAssertionDeps } from '@/server/content/widgets/assertions'
@@ -20,7 +20,7 @@ import {
   type ArtifactDraftInput,
 } from '@/server/content/widgets/service'
 import { promptText } from '@/server/prompts/catalog'
-import { ARTIFACT_BREAKER_FAILURES, ARTIFACT_LLM_MAX_TOKENS, ARTIFACT_LLM_TIMEOUT_MS } from './limits'
+import { ARTIFACT_BREAKER_FAILURES, ARTIFACT_LLM_MAX_TOKENS, ARTIFACT_LLM_TIMEOUT_MS, ARTIFACT_THINKING_MAX_CHARS } from './limits'
 
 /**
  * 互动实验生成（arch/06 §12 互动实验工艺 / §11.1 沙箱安全护栏）：节 Agent 交实验
@@ -32,8 +32,11 @@ import { ARTIFACT_BREAKER_FAILURES, ARTIFACT_LLM_MAX_TOKENS, ARTIFACT_LLM_TIMEOU
  * 做落库前二次校验（断言层与这里的预检双跑是有意冗余：这里给模型快速反馈、不烧
  * 创意调用；断言层才是入库门槛）。
  *
- * 创意模型不可用（超时 / 网络 / 上游 / 未配置）走降级口径（对齐 replayMarketAvailable）：
- * 不算失败、剩余 brief 不再烧，工具返回 SKIPPED 让节 Agent 继续其余产物。
+ * 创意调用走流式（runLlmTextStream）边收边守：思考在正文未开始时超过
+ * ARTIFACT_THINKING_MAX_CHARS 即提前中止（llm_thinking_overflow，带反馈重试一次），
+ * 不等思考烧完整个输出预算。创意模型不可用（超时 / 网络 / 上游 / 未配置 / 重试后仍
+ * 思考跑飞）走降级口径（对齐 replayMarketAvailable）：不算失败、剩余 brief 不再烧，
+ * 工具返回 SKIPPED 让节 Agent 继续其余产物。
  */
 
 export type ArtifactBriefOutcome =
@@ -64,6 +67,7 @@ export type ArtifactGenerationResult = {
 const UNAVAILABLE_REASON: Record<string, string> = {
   breaker_open: '同课程连续多节生成失败，本节起自动跳过互动实验',
   llm_timeout: '创意模型响应超时',
+  llm_thinking_overflow: '创意模型陷入长时间思考、未产出正文',
   llm_upstream: '创意模型上游异常',
   llm_network: '创意模型连接失败',
   model_not_configured: '创意模型未配置',
@@ -190,7 +194,7 @@ export async function generateAndPersistArtifacts(input: {
             })
       let text: string
       try {
-        ;({ text } = await runLlmText({
+        ;({ text } = await runLlmTextStream({
           task: 'content.courseware_creative',
           purpose: 'llm',
           bindingTask: 'content.section_agent',
@@ -201,6 +205,8 @@ export async function generateAndPersistArtifacts(input: {
           maxTokens: ARTIFACT_LLM_MAX_TOKENS,
           temperature: ARTIFACT_TEMPERATURE,
           timeoutMs: ARTIFACT_LLM_TIMEOUT_MS,
+          thinkingMaxChars: ARTIFACT_THINKING_MAX_CHARS,
+          textMaxBytes: ARTIFACT_MAX_BYTES,
           phase: 'artifact',
           ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
         }))
@@ -213,16 +219,28 @@ export async function generateAndPersistArtifacts(input: {
           result.unavailable = { code: err.code, message: err.message }
           break
         }
-        const issues =
-          err.code === 'llm_truncated'
-            ? [promptText('production.artifact.truncatedFeedback')]
-            : [promptText('production.artifact.modelError', { code: err.code })]
+        if (err.code === 'llm_thinking_overflow') {
+          if (attempt === ARTIFACT_ATTEMPTS) {
+            // 带反馈重试仍思考跑飞 = 创意模型当前状态不可用（与超时同口径）：降级 + 计熔断，
+            // 不判产物失败——这是模型状态问题，重试同一份脚本没有意义，也不能因此挂节。
+            breakerByCourse.set(input.courseId, (breakerByCourse.get(input.courseId) ?? 0) + 1)
+            result.unavailable = { code: err.code, message: err.message }
+            break
+          }
+          feedback = promptText('production.artifact.thinkingOverflowFeedback')
+          extra = promptText('production.artifact.condenseHint')
+          continue
+        }
+        const condensable = err.code === 'llm_truncated' || err.code === 'llm_text_overflow'
+        const issues = condensable
+          ? [promptText('production.artifact.truncatedFeedback')]
+          : [promptText('production.artifact.modelError', { code: err.code })]
         if (attempt === ARTIFACT_ATTEMPTS) {
           failure = issues.join('；')
           break
         }
         feedback = issues.join('\n')
-        extra = err.code === 'llm_truncated' ? promptText('production.artifact.condenseHint') : ''
+        extra = condensable ? promptText('production.artifact.condenseHint') : ''
         continue
       }
 

@@ -162,9 +162,11 @@ artifact.retryUser: |-
   {{stocks}}
   {{sizeHint}}
 artifact.truncatedFeedback: |-
-  上一版输出因超出长度上限被截断，文件不完整（脚本没有闭合）。
+  上一版输出因超出长度上限被截断，文件不完整（思考与正文共用输出预算：在思考里起草代码会挤占正文）。
 artifact.condenseHint: |-
-  这一版请大幅精简：删掉非必要装饰与重复样式，脚本只保留实验主链路，结尾必须是完整的闭合标签。
+  这一版把实现做小、思考从简：控件 ≤2 个、主图 1 张、结论 1 句；只想清三件事（数据从哪取、控件怎么改状态、图画什么）就直接输出 HTML，不要在思考里逐行推演代码。
+artifact.thinkingOverflowFeedback: |-
+  上一版在思考里花了太长时间（已超预算上限被中止），正文一个字都没开始写。
 artifact.modelError: |-
   创意模型返回异常（{{code}}），没有拿到可用产出。
 artifact.noHtml: |-

@@ -510,15 +510,19 @@ export async function startMockLlm(): Promise<MockLlm> {
     }
     const streaming = body.stream === true
 
-    // 创意槽位调用（非流式 runLlmText，系统提示词是互动实验实现工程师）：回纯文本 HTML。
+    // 创意槽位调用（流式 runLlmTextStream，系统提示词是互动实验实现工程师）：回纯文本 HTML。
     // 产出队列按调用次序弹出（坏→好的自纠注入），耗尽回落到默认好 HTML。
-    if (!streaming && transcript.includes('互动教学课件的实现工程师')) {
+    if (transcript.includes('互动教学课件的实现工程师')) {
       if (state.artifactStatus !== null) {
         res.writeHead(state.artifactStatus, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: { message: 'injected artifact failure' } }))
         return
       }
-      const html = state.artifactReplies.length > 0 ? state.artifactReplies.shift() : MOCK_ARTIFACT_HTML
+      const html = state.artifactReplies.shift() ?? MOCK_ARTIFACT_HTML
+      if (streaming) {
+        streamReply({ text: html })
+        return
+      }
       reply({
         choices: [{ message: { content: html } }],
         usage: { prompt_tokens: 300, completion_tokens: 200 },
