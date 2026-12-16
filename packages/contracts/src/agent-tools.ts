@@ -81,7 +81,7 @@ export const AGENT_TOOLS = {
     promptHint: '任务清单卡',
     uiHint: null,
   },
-  // ---- 节级车道（八产物 + 证据工具）
+  // ---- 节级车道（八产物 + 图示清理 + 证据工具）
   write_section_design: {
     lane: 'section',
     label: '撰写教学设计',
@@ -146,6 +146,8 @@ export const AGENT_TOOLS = {
     promptHint: null,
     uiHint: '正在自检本节产物，全部通过后这一节才算完成',
   },
+  // 孤儿图清理（落库未被引用的图示）：产物整理动作，瞬时完成无在途提示。
+  drop_figures: { lane: 'section', label: '清理图示', sectionLabel: null, op: 'write', promptHint: null, uiHint: null },
   // ---- 节级只读证据工具：读类短工序，不打扰
   search_source_units: { lane: 'section', label: '检索素材证据', sectionLabel: null, op: 'search', promptHint: null, uiHint: null },
   read_source_unit: { lane: 'section', label: '通读素材单元', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
@@ -165,7 +167,7 @@ export const AGENT_TOOL_LABELS: Record<string, string> = Object.fromEntries(
   entries.filter(([, meta]) => meta.lane !== 'section').map(([name, meta]) => [name, meta.label]),
 )
 
-/** 节级车道工序名表（同源口径）：八产物 + 证据工具。 */
+/** 节级车道工序名表（同源口径）：八产物 + 图示清理 + 证据工具。 */
 export const SECTION_TOOL_LABELS: Record<string, string> = Object.fromEntries(
   entries.filter(([, meta]) => meta.lane !== 'chat').map(([name, meta]) => [name, meta.sectionLabel ?? meta.label]),
 )

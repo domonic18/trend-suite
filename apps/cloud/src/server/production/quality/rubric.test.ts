@@ -10,7 +10,8 @@ function scoresOf(prose: number, teaching: number, figures: number, interactives
 }
 
 test('量表版本：基线与对照必须在同一版本内比', () => {
-  assert.equal(RUBRIC_VERSION, 1)
+  // v2：figures 维把「落库未被正文/课件引用」按凑数图计——改量表措辞必须同步升版并更新此钉子。
+  assert.equal(RUBRIC_VERSION, 2)
 })
 
 test('均分：五维平均保留一位小数', () => {

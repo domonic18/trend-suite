@@ -24,6 +24,7 @@ import { isCancelRequested } from '@/server/pipeline/jobs/repo'
 import { promptText } from '@/server/prompts/catalog'
 import { artifactUnavailableReason, generateAndPersistArtifacts } from './artifact-service'
 import { evidenceTools } from './evidence'
+import { dropSectionFigures, listOrphanFigures } from './figure-orphans'
 import { runQualityGate } from './quality/gate'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
@@ -39,7 +40,8 @@ import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
- * 一节一次 agent 运行，模型经八个 write_* 工具分产物落库——完整 schema 照常发给
+ * 一节一次 agent 运行，模型经八个 write_* 产物工具分产物落库（另有 drop_figures
+ * 清理用不上的图示）——完整 schema 照常发给
  * 模型（模型看得见字段与取值域），但形状校验延迟到 func 内（createDeferredTool）：
  * 形状不过与云端复检拒绝同样走 ctx.reject——照常发 on_tool_start/end 回调、计入
  * 三连拒熔断，模型只拿到字段级中文诊断，不回显入参 JSON。拒绝时返回
@@ -65,6 +67,8 @@ export class SectionRunContext {
   cancelSeen = false
   /** 互动实验降级原因（教师口径）：run_ended 收口摘要让人看见「本节没有互动实验、为什么」。 */
   artifactDegraded: string | null = null
+  /** 孤儿图软评审只提醒一次（防死循环）：仍不引用就放行，交质量复核按凑数图扣分。 */
+  orphanReminded = false
 
   constructor(fields: { section: SectionRow; jobId: string }) {
     this.courseId = fields.section.course_id
@@ -232,7 +236,7 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   '- 服务端逐份程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等）：通过的份先落库保留，未通过的份会返回精确原因；你只需修正失败份并传 merge="append" 补交（也可传完整列表默认 replace 覆盖）。',
 ].join('\n')
 
-/** 八个产物工具 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
+/** 八个产物工具 + 图示清理 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
 export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool[] {
   const write = (
     name: string,
@@ -318,6 +322,23 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       }
       const noteText = result.notes.length > 0 ? `（备注：${result.notes.slice(0, 3).join('；')}）` : ''
       return `${figureSummary(specs)}已落库${noteText}`
+    },
+  )
+
+  const dropFigures = write(
+    'drop_figures',
+    '删除本节用不上的已落库图示（figureIds 取自 list_figures）。只能删未被正文 :::figure 与课件引用的图——被引用的先改正文或课件再删；每节至少保留 1 张图示（评审硬校验）。删图不计产物失败、不占配额。',
+    z.object({ figureIds: z.array(z.string().min(1).max(64)).min(1).max(16) }),
+    async (product) => {
+      const figureIds = ((product as { figureIds?: unknown } | null)?.figureIds ?? []) as string[]
+      const result = await dropSectionFigures({ courseId: ctx.courseId, sectionId: ctx.sectionId, figureIds })
+      if (result.deleted === 0 && result.blocked.length > 0) {
+        throw new Error(`图示删除拒绝：${result.blocked.join('、')} 正被正文或课件引用——先移除引用再删`)
+      }
+      const parts = [`已删除 ${result.deleted} 张图示`]
+      if (result.blocked.length > 0) parts.push(`未删（被正文/课件引用）：${result.blocked.join('、')}`)
+      if (result.unknown.length > 0) parts.push(`不存在（已忽略）：${result.unknown.join('、')}`)
+      return parts.join('；')
     },
   )
 
@@ -447,7 +468,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
 
   const submitReview = write(
     'submit_review',
-    '提交本节评审结论（最后一个动作）：verdict=pass 表示全部产物自审通过；needs_work 表示发现问题（服务端把意见作为软评审返回：按意见修正后重新 submit_review，不计熔断、不挂起）。pass 时服务端会硬校验产物齐备（案例股≥2、图示≥1、正文已落库；教学设计缺失走软评审），不齐会被拒绝；齐备后再过质量复核——首评不达标会以 REVIEW 返回问题清单让你返工一轮，返工后仍不达标则放行并标记「质量待改」。',
+    '提交本节评审结论（最后一个动作）：verdict=pass 表示全部产物自审通过；needs_work 表示发现问题（服务端把意见作为软评审返回：按意见修正后重新 submit_review，不计熔断、不挂起）。pass 时服务端会硬校验产物齐备（案例股≥2、图示≥1、正文已落库；教学设计缺失走软评审），不齐会被拒绝；落库但未被正文 :::figure / 课件引用的图示会先以 REVIEW 提醒一次（补引用或用 drop_figures 删除）；齐备后再过质量复核——首评不达标会以 REVIEW 返回问题清单让你返工一轮，返工后仍不达标则放行并标记「质量待改」。',
     reviewProduct,
     async (product) => {
       const { verdict, notes } = (product ?? {}) as { verdict?: string; notes?: string }
@@ -460,6 +481,16 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       if (missing.text) {
         if (missing.soft) return `REVIEW: 评审未放行：${missing.text}${SOFT_REVIEW_NOTE}`
         throw new Error(`评审放行拒绝：${missing.text}`)
+      }
+      // 孤儿图（落库但无人引用 = 凑数图）：确定性检查，只软评审提醒一次——
+      // 仍不引用就放行，由质量复核按凑数图扣分（绝不因孤儿图挂节）。
+      if (!ctx.orphanReminded) {
+        const orphans = await listOrphanFigures(ctx.courseId, ctx.sectionId)
+        if (orphans.length > 0) {
+          ctx.orphanReminded = true
+          const listing = orphans.map((row) => `${row.id}（${row.caption.slice(0, 24)}）`).join('、')
+          return `REVIEW: ${orphans.length} 张图示已落库但没被正文引用——在讲解对应内容处补 :::figure 块（caption 写一句话结论 + 看哪里），用不上的用 drop_figures 删除：${listing}${SOFT_REVIEW_NOTE}`
+        }
       }
       // 质量门禁（arch/05 §7.1）：硬校验全过后、翻 complete 前复核——不达标返工一轮
       // （REVIEW 软评审串），再不达标放行标记；门禁自身的意外异常也跳过，绝不因复核挂节。
@@ -480,6 +511,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     writeSectionDesign,
     writeCaseStocks,
     writeFigureSpec,
+    dropFigures,
     writeReplayWidget,
     writeWidgets,
     writeInteractiveArtifact,

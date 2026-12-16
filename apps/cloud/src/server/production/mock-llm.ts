@@ -5,8 +5,8 @@ import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
 /**
  * 测试用 mock LLM（openai 协议）：模拟节级 Agent 的工具调用序列——
  * 按系统提示词里的节上下文认出 course/section，从对话历史里数已调用过的工具，
- * 按建议顺序补下一个 write_* 调用；全部调用完 → 最终答复。对话历史驱动、无进程内
- * 状态：checkpointer 续跑（崩溃恢复/节级重试）天然接得上。
+ * 按建议顺序补下一个工具调用（write_* 产物 + list_figures 只读查证）；全部调用完 →
+ * 最终答复。对话历史驱动、无进程内状态：checkpointer 续跑（崩溃恢复/节级重试）天然接得上。
  *
  * 注入面（不打真实网络）：
  * - failSection：提示词含该 sectionId → 上游 500（可重试错误 → 节级重试 → 挂起）；
@@ -32,12 +32,14 @@ export function mockUnitIdFor(courseId: string): string {
   return `su_${createHash('sha256').update(courseId).digest('hex').slice(0, 16)}`
 }
 
-/** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。 */
+/** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。list_figures 是只读查证步：
+ *  正文动笔前看一眼已落库图示，正文才能逐张补 :::figure 引用（好模型行为）。 */
 const SCRIPT_ORDER = [
   'write_section_design',
   'write_case_stocks',
   'write_figure_spec',
   'write_replay_widget',
+  'list_figures',
   'write_section_draft',
   'write_widgets',
   'write_interactive_artifact',
@@ -105,11 +107,16 @@ const MOCK_QUALITY_PASS = JSON.stringify({
 /** mock 产物里的素材证据单元占位：响应前按 course_id 替换为确定性 id。 */
 const MOCK_UNIT_TOKEN = '__MOCK_UNIT__'
 
+/** mock 正文里的图示引用占位：正文步响应前按 list_figures 结果替换为逐张 :::figure 块。 */
+const MOCK_FIGURE_BLOCKS_TOKEN = '__MOCK_FIGURE_BLOCKS__'
+
 /** mock 正文：五段骨架 + 证据锚 + 个股锚 + 术语边注，全部过 validator。 */
 const MOCK_DRAFT_MARKDOWN = [
   `# 1. 趋势的定义`,
   ``,
   `趋势是价格运行的方向：高点与低点依次抬升为多头，依次下移为空头。这是本节最核心的概念，讲师在原片 [[unit:${MOCK_UNIT_TOKEN}|原片演示]] 中逐笔画出了这条主线。`,
+  ``,
+  MOCK_FIGURE_BLOCKS_TOKEN,
   ``,
   `判断依据：先定级别再看方向。周线上只看大波段，日线上才谈入场时机；两个级别打架时，听大级别的。`,
   ``,
@@ -340,6 +347,37 @@ function succeededTools(messages: { role?: string; content?: unknown; tool_calls
     }
   }
   return done
+}
+
+/**
+ * 从对话历史里取 list_figures 的结果（[{figureId,kind,caption}]），渲染成逐张 :::figure 块——
+ * 好模型的正文写作行为：动笔前查落库图示、正文逐张引用，不留孤儿图。
+ * 没查过图示（旧对话续跑）或结果读不出来 → 空串，孤儿图软评审会兜住。
+ */
+function figureBlocksFrom(messages: { role?: string; content?: unknown; tool_calls?: unknown }[]): string {
+  const pending: string[] = []
+  const blocks: string[] = []
+  for (const message of messages) {
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    for (const call of calls) {
+      const name = (call as { function?: { name?: string } }).function?.name
+      if (typeof name === 'string') pending.push(name)
+    }
+    if (message.role === 'tool' && pending.length > 0) {
+      if (pending.shift() !== 'list_figures') continue
+      try {
+        const rows = JSON.parse(textOf(message.content)) as { figureId?: unknown; caption?: unknown }[]
+        for (const row of rows) {
+          if (typeof row.figureId === 'string' && typeof row.caption === 'string') {
+            blocks.push(`:::figure figureId=${row.figureId} caption="${row.caption.replaceAll('"', '')}"\n:::`)
+          }
+        }
+      } catch {
+        // 图示清单读不出来（异常结果）→ 正文不带图块。
+      }
+    }
+  }
+  return blocks.join('\n\n')
 }
 
 /** 对账清单（production/resync.ts）的产物名 → 工具名。 */
@@ -609,10 +647,17 @@ export async function startMockLlm(): Promise<MockLlm> {
       for (const artifact of (product as { artifacts: Record<string, unknown>[] }).artifacts) delete artifact.stockCodes
     }
 
+    // 好模型行为：正文步动笔前已按脚本顺序 list_figures 查过落库图示，正文逐张引用进来。
+    if (next === 'write_section_draft' && product && typeof product === 'object' && 'markdown' in product) {
+      const draft = product as { markdown?: unknown }
+      if (typeof draft.markdown === 'string') draft.markdown = draft.markdown.replace(MOCK_FIGURE_BLOCKS_TOKEN, figureBlocksFrom(messages))
+    }
+
     const toolCall = {
       id: `call_mock_${totalCalls + 1}`,
       name: next,
-      argsJson: JSON.stringify({ product }),
+      // list_figures 是裸 schema 的只读工具（无 product 包装），参数给空对象。
+      argsJson: next === 'list_figures' ? '{}' : JSON.stringify({ product }),
     }
     if (streaming) {
       streamReply({ toolCall })

@@ -296,19 +296,19 @@
   "production.quality.retryUser": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 228
+      "line": 231
     }
   ],
   "production.quality.system": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 197
+      "line": 200
     }
   ],
   "production.quality.user": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 199
+      "line": 202
     }
   ],
   "production.section.brief": [
@@ -366,25 +366,25 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 114
+      "line": 118
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 103
+      "line": 107
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 102
+      "line": 106
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 472
+      "line": 503
     }
   ],
   "production.tool.qualityRevise": [
@@ -396,7 +396,7 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 105
+      "line": 109
     }
   ]
 }

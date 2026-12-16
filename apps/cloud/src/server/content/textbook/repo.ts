@@ -68,6 +68,15 @@ export function findFigureById(figureId: string): Promise<FigureRow | null> {
   return queryOne<FigureRow>(`SELECT ${FIGURE_COLUMNS} FROM figures WHERE id = $1`, [figureId])
 }
 
+/** 删除本节图示（孤儿图清理）：只动属于该节的行；图片文件由存储生命周期管理，不随行删。 */
+export async function deleteFiguresByIds(courseId: string, sectionId: string, figureIds: string[]): Promise<number> {
+  const rows = await query<{ id: string }>(
+    `DELETE FROM figures WHERE course_id = $1 AND section_id = $2 AND id = ANY($3::text[]) RETURNING id`,
+    [courseId, sectionId, figureIds],
+  )
+  return rows.length
+}
+
 /** 覆盖写一张图：命中 (course, section, kind, caption) 时保留原 figureId。 */
 export async function upsertFigure(input: {
   id: string

@@ -361,7 +361,15 @@ test('submit_review 软评审：needs_work 反复返回 REVIEW、不计熔断、
     ],
   })
   assert.equal(figures.persisted, 1)
-  await textbookRepo.saveSectionBody({ courseId, sectionId, dslVersion: 2, body: '# 占位正文' })
+  // 正文引用落库图，避免触发孤儿图软评审——本测只验 needs_work / 缺设计两条软评审路径。
+  const figureId = (await textbookRepo.listFigures(courseId, sectionId))[0]?.id
+  assert.ok(figureId)
+  await textbookRepo.saveSectionBody({
+    courseId,
+    sectionId,
+    dslVersion: 2,
+    body: `# 占位正文\n\n:::figure figureId=${figureId} caption="筹码对照"\n:::`,
+  })
   const soft = String(await tool2!.invoke({ product: { verdict: 'pass', notes: '' } }))
   assert.match(soft, /^REVIEW: 评审未放行：产物不齐：教学设计未写——先把缺的产物补齐再提交评审（软评审不计熔断、不挂起）$/)
   assert.equal(ctx2.fatalReason, null)
