@@ -192,79 +192,79 @@
   "production.artifact.condenseHint": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 190
+      "line": 225
     }
   ],
   "production.artifact.modelError": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 184
+      "line": 219
     }
   ],
   "production.artifact.noHtml": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 197
+      "line": 232
     }
   ],
   "production.artifact.retryUser": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 150
+      "line": 182
     }
   ],
   "production.artifact.sizeCompact": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 64
+      "line": 88
     }
   ],
   "production.artifact.sizeMedium": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 65
+      "line": 89
     }
   ],
   "production.artifact.sizeTall": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 66
+      "line": 90
     }
   ],
   "production.artifact.stockHeader": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 97
+      "line": 121
     }
   ],
   "production.artifact.stockLine": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 89
+      "line": 113
     }
   ],
   "production.artifact.stockNone": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 86
+      "line": 110
     }
   ],
   "production.artifact.system": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 69
+      "line": 93
     }
   ],
   "production.artifact.truncatedFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 183
+      "line": 218
     }
   ],
   "production.artifact.user": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 143
+      "line": 175
     }
   ],
   "production.kickoff": [
@@ -356,25 +356,25 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 112
+      "line": 114
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 101
+      "line": 103
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 100
+      "line": 102
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 468
+      "line": 472
     }
   ],
   "production.tool.qualityRevise": [
@@ -386,7 +386,7 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 103
+      "line": 105
     }
   ]
 }
