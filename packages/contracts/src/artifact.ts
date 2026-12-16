@@ -24,6 +24,12 @@ import type { KlineBar } from './market'
 export const ARTIFACT_MAX_BYTES = 64_000
 /** 每节互动实验上限（覆盖写按 key 幂等，arch/06 §12）。 */
 export const ARTIFACTS_PER_SECTION_MAX = 2
+/**
+ * 实验脚本（design）字数上限：脚本越大，创意实现越容易超预算——强制思考的
+ * 创意模型会在思考里起草代码，500~900 字的 app 级脚本实测必然烧光输出预算
+ * （arch/06 §12）。一个实验 = 一个判断：控件 ≤2、主图 1、结论 1 句，600 字够写。
+ */
+export const ARTIFACT_DESIGN_MAX_CHARS = 600
 
 /** 沙箱 iframe 高度限幅（px）：桥上报经宿主 clamp 后生效。 */
 export const ARTIFACT_HEIGHT_MIN = 180
@@ -69,7 +75,7 @@ export const interactiveArtifactBrief = z.object({
   title: z.string().min(1).max(40),
   citations: z.array(z.string().regex(/^su_[0-9a-f]{16}$/)).min(1),
   goal: z.string().min(1).max(300),
-  design: z.string().min(1).max(2000),
+  design: z.string().min(1).max(ARTIFACT_DESIGN_MAX_CHARS),
   stockCodes: z.array(z.string().regex(/^\d{6}$/)).max(3).optional(),
   sizeHint: z.enum(['compact', 'medium', 'tall']).optional(),
 })

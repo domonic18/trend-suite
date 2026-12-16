@@ -3,6 +3,7 @@ import type { DynamicStructuredTool } from '@langchain/core/tools'
 import { z } from 'zod/v4'
 import {
   ARTIFACTS_PER_SECTION_MAX,
+  ARTIFACT_DESIGN_MAX_CHARS,
   artifactBriefList,
   batchWidgetDraftList,
   designDraftProduct,
@@ -380,7 +381,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     [
       `生成本节互动实验（可选产物，每节 ≤${ARTIFACTS_PER_SECTION_MAX} 个）：你只写实验脚本（brief），HTML 由创意模型按脚本生成、在沙箱 iframe 里运行——不要自己写 HTML/CSS/JS。只为「控件操作才讲得清」的内容写实验（仓位回撤模拟、周期对照、参数实验等），声明式课件能表达的就走 write_widgets；实验只对应教学设计课件计划里的一个判断——要有明确的变量、即时的反馈和一句可带走的结论。动笔前 search_source_units 查 citations、list_case_stocks 查案例股。规矩：`,
       '- key：小写字母/数字/连字符（如 position-lab）；同 key 重交即覆盖更新（list_widgets 可查已有 key，覆盖不占配额）；title ≤40 字。',
-      '- goal 是学员实验目标（≤300 字）；design 是交互设计脚本（≤2000 字）：写清有哪些控件（滑块/按钮/阶段）、学员操作后看到什么、每步反馈文案（讲「为什么」）、结论何时出现、引用哪些真实数据。',
+      `- goal 是学员实验目标（≤300 字）；design 是交互设计脚本（≤${ARTIFACT_DESIGN_MAX_CHARS} 字）：一个实验只练一个判断——控件 ≤2 个（另可加一个「跑一遍」动作按钮）、主图 1 张、结论 1 句，写清学员操作后看到什么、反馈文案（讲「为什么」）、引用哪些真实数据；脚本越大创意实现越容易失败，宁可砍功能别加功能。`,
       '- stockCodes 可选（≤3 只，只能取自 list_case_stocks）：只有实验需要真实行情时才给，行情由沙箱只读桥注入、创意模型不会手编股价。',
       '- 服务端静态安检 + 脚本语法校验：首版不过会自动带反馈重试一次，仍不过才 REJECTED（附逐条原因，修正脚本后重交）；创意模型不可用时返回 SKIPPED（不算失败，继续其余产物）。',
       FORMAT_RULES,

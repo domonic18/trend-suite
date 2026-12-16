@@ -149,6 +149,8 @@ test('一次过：预检 → 创意调用回落节制作 Agent 绑定 → 剥围
   assert.equal(fetch.calls[0]?.url, `${baseUrl}/chat/completions`)
   const body = fetch.calls[0]?.body ?? ''
   assert.ok(!body.includes('response_format'), '纯文本任务不带 JSON 模式')
+  assert.ok(body.includes('"max_tokens":48000'), '创意槽位按「思考 + 正文」合计给预算（limits.ts 档位）')
+  assert.ok(body.includes('篇幅纪律'), 'system 带篇幅纪律（与 brief 限额同口径，治思考里起草代码）')
   assert.ok(body.includes('仓位与回撤实验'), '提示词带实验标题')
   assert.ok(body.includes('600519'), '提示词带真实行情清单（代码 / 窗口 / 根数）')
   assert.ok(body.includes('2023-01-01 ~ 2023-12-31'))
