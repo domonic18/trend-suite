@@ -20,6 +20,7 @@ import {
   type ArtifactDraftInput,
 } from '@/server/content/widgets/service'
 import { promptText } from '@/server/prompts/catalog'
+import { ARTIFACT_LLM_MAX_TOKENS, ARTIFACT_LLM_TIMEOUT_MS } from './limits'
 
 /**
  * 互动实验生成（arch/06 §12 互动实验工艺 / §11.1 沙箱安全护栏）：节 Agent 交实验
@@ -35,7 +36,10 @@ import { promptText } from '@/server/prompts/catalog'
  * 不算失败、剩余 brief 不再烧，工具返回 SKIPPED 让节 Agent 继续其余产物。
  */
 
-export const ARTIFACT_LLM_MAX_TOKENS = 32_000
+export type ArtifactBriefOutcome =
+  | { ok: true; draft: ArtifactDraftInput }
+  | { ok: false; label: string; reason: string }
+
 const ARTIFACT_TEMPERATURE = 0.3
 const ARTIFACT_ATTEMPTS = 2
 /** 创意槽位不可用的错误码：降级（SKIPPED），不计入工具拒绝熔断。 */
@@ -46,10 +50,6 @@ const UNAVAILABLE_CODES = new Set([
   'model_not_configured',
   'llm_internal',
 ])
-
-export type ArtifactBriefOutcome =
-  | { ok: true; draft: ArtifactDraftInput }
-  | { ok: false; label: string; reason: string }
 
 export type ArtifactGenerationResult = {
   outcomes: ArtifactBriefOutcome[]
@@ -168,6 +168,7 @@ export async function generateAndPersistArtifacts(input: {
           user,
           maxTokens: ARTIFACT_LLM_MAX_TOKENS,
           temperature: ARTIFACT_TEMPERATURE,
+          timeoutMs: ARTIFACT_LLM_TIMEOUT_MS,
           phase: 'artifact',
           ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
         }))

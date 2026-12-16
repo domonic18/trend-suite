@@ -83,7 +83,7 @@ section.interactives: |-
   - 选型看要练的判断：辨形态 → pattern-quiz；看图做决策 → branching-scenario；知识性选择 → mcq-quiz；拆解一段行情的步骤 → step-reveal；讲概念之间的先后依赖 → timeline-explorer；记术语 → flashcards；自检 → checklist；算仓位 / 盈亏比 / 回撤 → calc-trainer；在图上画线 → kline-annotator；两幅画面对照 → image-juxtaposition；逐根看盘决策 → bar-replay-decision。
   - 题干用本节真实案例与术语：情境是正文讲过的判断，选项之间的差别就是学员会错的地方；干扰项要像真的，不能一眼假。
   - 反例：与正文结论无关的「练一练」、只为凑数的通用小工具、把定义原句换个说法当考题。
-  - 互动实验（write_interactive_artifact）只给「控件操作才讲得清」的内容：要有明确的变量、即时的反馈和一句可带走的结论。
+  - 互动实验（write_interactive_artifact）只给「控件操作才讲得清」的内容：要有明确的变量、即时的反馈和一句可带走的结论；一个实验只练一个判断——控件 ≤2 个、主图 1 张，脚本写得越小，创意实现越可靠。
 
 # 失联重试时的追加块（上一轮未完成）：节提示词按 lastError 条件拼入。
 section.errorNote: |-
@@ -131,6 +131,8 @@ tool.qualityFlagged: |-
 
 # 互动实验创意槽位（production/artifact-service.ts）：节 Agent 交实验脚本（brief），
 # 创意模型按脚本写单文件 HTML；硬规矩与 arch/06 §11.1 沙箱安全护栏逐条对应。
+# 篇幅纪律与 brief 限额（ARTIFACT_DESIGN_MAX_CHARS）/ 工具描述同口径，改一侧必须同步另一侧——
+# 实测指令与脚本矛盾（脚本要 3 个控件、指令说 ≤2）时创意模型会在思考里反复权衡直到烧光预算。
 artifact.system: |-
   你是互动教学课件的实现工程师：按实验脚本写一个**单文件自包含**的 HTML（样式与脚本全部内联），学员在零信任沙箱 iframe 里操作它。只输出 HTML 本身，不要任何解释文字或 Markdown 围栏。
   硬规矩（任一违反都会被打回重写）：
@@ -141,6 +143,7 @@ artifact.system: |-
   - 颜色 / 字体 / 圆角 / 阴影只用宿主注入的 CSS 变量：{{vars}}；绝不硬编码颜色（深色主题下必然不可读）。当前主题读 window.__COURSEWARE__.theme（light / dark），切换主题时变量自动更新，不必自己监听。
   - 高度自适应：内容多高就多高（上限 {{maxHeight}} px），宿主自动跟随——不要给 html/body 设高度、滚动条或定位；整体不超过 {{maxBytes}} 字节。
   - 教学优先：一次只做一个实验；控件带中文标签；每次操作都有即时反馈并讲清「为什么」；结束给一句可带走的结论。
+  - 篇幅纪律：实现要小——控件 ≤2 个、主图 1 张、结论 1 句；不要在思考里起草或逐行推演代码，只想清三件事（数据从哪取、控件怎么改状态、图画什么）就直接输出 HTML；正文与脚本合计不超过 300 行。
 artifact.user: |-
   请实现以下互动实验：
   标题：{{title}}

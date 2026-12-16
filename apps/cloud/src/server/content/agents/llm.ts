@@ -116,6 +116,8 @@ type LlmCallInput = {
   images?: LlmImage[] | undefined
   jsonMode?: boolean | undefined
   temperature?: number | undefined
+  /** 单次调用超时覆盖（毫秒）：缺省用全局 LLM_TIMEOUT_MS；长产出任务（如创意槽位）自带档位。 */
+  timeoutMs?: number | undefined
 }
 
 type RawCompletion = {
@@ -164,7 +166,7 @@ async function callOpenai(
         'content-type': 'application/json',
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(input.timeoutMs ?? LLM_TIMEOUT_MS),
     })
   } catch (err) {
     if ((err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
@@ -247,7 +249,7 @@ async function callAnthropic(
         system: input.system,
         messages: [{ role: 'user', content: userContent }],
       }),
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(input.timeoutMs ?? LLM_TIMEOUT_MS),
     })
   } catch (err) {
     if ((err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
@@ -553,6 +555,8 @@ export async function runLlmText(input: {
   user: string
   maxTokens: number
   temperature?: number
+  /** 单次调用超时覆盖（毫秒）：缺省全局 LLM_TIMEOUT_MS。 */
+  timeoutMs?: number
   /** 阶段标记：写进 ai_runs.summary 前缀，供工作台按阶段归类调用。 */
   phase?: string
   fetchImpl?: FetchLike
@@ -564,6 +568,7 @@ export async function runLlmText(input: {
     maxTokens: input.maxTokens,
     jsonMode: false,
     ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
   }
   const { data, runId } = await runAccounted({
     task: input.task,

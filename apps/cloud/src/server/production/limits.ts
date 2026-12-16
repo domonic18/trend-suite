@@ -20,6 +20,16 @@ export const SECTION_LLM_TIMEOUT_MS = 600_000
 export const SECTION_WALL_CLOCK_MS = 45 * 60 * 1000
 
 /**
+ * 互动实验创意槽位（content.courseware_creative）的单次调用档位：创意模型强制
+ * 思考且厂商不允许关闭/封顶（思考与正文共用 max_tokens，实测思考 7~10 万字符、
+ * 正文不足 3k token），预算必须按「思考 + 正文」合计给；超时按实测最低吞吐
+ * ~80 tok/s 兜（arch/06 §12）。脚本收敛（ARTIFACT_DESIGN_MAX_CHARS + 篇幅纪律
+ * 提示词）才是治本，这里的档位只是安全阀——脚本失控时加预算只是把超时变成等待。
+ */
+export const ARTIFACT_LLM_MAX_TOKENS = 48_000
+export const ARTIFACT_LLM_TIMEOUT_MS = 600_000
+
+/**
  * 节运行的图步数上限：沿用 deepagents 旧默认——真正的边界是墙钟与三连拒熔断，
  * 不是它；取值只需保证正常节（几十次工具调用）永远碰不到。
  */

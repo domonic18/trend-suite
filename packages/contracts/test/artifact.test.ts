@@ -4,6 +4,7 @@ import vm from 'node:vm'
 import {
   ARTIFACT_BRIDGE_SRC,
   ARTIFACT_CSP,
+  ARTIFACT_DESIGN_MAX_CHARS,
   ARTIFACT_GENERATOR_SRC,
   ARTIFACT_MAX_BYTES,
   ARTIFACT_THEME_VARS,
@@ -361,6 +362,17 @@ test('brief 契约：1~2 份、key 允许大小写下划线、html 不是脚本�
   assert.equal(interactiveArtifactBrief.safeParse({ ...brief, stockCodes: ['60051'] }).success, false)
   assert.equal(interactiveArtifactBrief.safeParse({ ...brief, sizeHint: 'huge' }).success, false)
   assert.equal(interactiveArtifactBrief.safeParse({ ...brief, citations: [] }).success, false)
+})
+
+test('brief design 限额：一个实验 = 一个判断，超 ARTIFACT_DESIGN_MAX_CHARS 的 app 级脚本第一层就拒', () => {
+  const base = {
+    key: 'position-lab',
+    title: '仓位与回撤实验',
+    citations: ['su_0123456789abcdef'],
+    goal: '体会仓位轻重对回撤的影响',
+  }
+  assert.equal(interactiveArtifactBrief.safeParse({ ...base, design: '字'.repeat(ARTIFACT_DESIGN_MAX_CHARS) }).success, true)
+  assert.equal(interactiveArtifactBrief.safeParse({ ...base, design: '字'.repeat(ARTIFACT_DESIGN_MAX_CHARS + 1) }).success, false)
 })
 
 test('normalizeArtifactKey：小写 + 下划线转连字符，归一结果落在 code_check 正则内', () => {
