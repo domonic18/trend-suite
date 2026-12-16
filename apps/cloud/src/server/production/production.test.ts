@@ -349,6 +349,55 @@ async function reviewCalls(threadId: string, sectionId: string): Promise<EventRo
   )
 }
 
+/** 不含 :::figure 的正文（过校验）：三张已落库图示全部成为孤儿（孤儿图软评审注入）。 */
+const FIGURELESS_DRAFT = [
+  '# 1. 趋势的定义',
+  '',
+  '趋势是价格运行的方向：高点与低点依次抬升为多头，依次下移为空头。这是本节最核心的概念，讲师在原片 [[unit:__MOCK_UNIT__|原片演示]] 中逐笔画出了这条主线。',
+  '',
+  '判断依据：先定级别再看方向。周线上只看大波段，日线上才谈入场时机；两个级别打架时，听大级别的。',
+  '',
+  '实例：[[stock:600519|贵州茅台]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本。',
+  '',
+  '检查清单：周期是否一致；高低点是否依次抬升；量能是否配合；级别之间是否互相印证，四个问题逐一过。',
+  '',
+  '常见误用：把日内波动当趋势反转，或在两个级别信号冲突时强行入场——级别混看是初学者最常踩的坑，务必先定级别再看方向。',
+].join('\n')
+
+test('孤儿图软评审：正文没引用落库图示 → REVIEW 提醒一次 → 重提放行，不计熔断、不删图、不挂节', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('孤儿图课', '第一章 什么是趋势\n1. 趋势的定义')
+  const sectionId = sectionIds[0] ?? ''
+  mock.overrides = [{ courseId, tool: 'write_section_draft', product: { markdown: FIGURELESS_DRAFT } }]
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1, '软评审在对话内消化：一次运行完成，不烧外层重试')
+    assert.equal(section?.run_last_error, null, '不留失败原因')
+
+    const calls = await reviewCalls(await openProductionThread(courseId), sectionId)
+    assert.equal(calls.length, 2, '只提醒一次：一次孤儿图 REVIEW + 一次放行')
+    assert.ok(calls.every((row) => row.payload.ok === true), '孤儿图提醒不是失败行')
+    const firstSummary = String(calls[0]?.payload.resultSummary ?? '')
+    assert.match(firstSummary, /没被正文引用/, '教师看到人话意见')
+    assert.doesNotMatch(firstSummary, /drop_figures|list_figures/, '工具名不进教师可见面')
+
+    // 提醒不代删：评审时提醒几张，完成时就还是几张（删或补引用由模型 / 教师决定），绝不因孤儿图挂节。
+    const figures = await query<{ count: string }>(
+      `SELECT COUNT(*)::int AS count FROM figures WHERE course_id = $1 AND section_id = $2`,
+      [courseId, sectionId],
+    )
+    const mentioned = Number(firstSummary.match(/^(\d+) 张图示/)?.[1])
+    assert.ok(mentioned >= 1, '提醒行带孤儿图张数')
+    assert.equal(Number(figures[0]?.count), mentioned, '图示未被代删，原样保留')
+    const failedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionFailed)
+    const suspendedNotes = await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)
+    assert.equal(failedNotes.length + suspendedNotes.length, 0, '孤儿图提醒不产生失败 / 挂起事件')
+  } finally {
+    mock.overrides = []
+  }
+})
+
 test('质量门禁：首评不达标 REVIEW 返工 → 复评达标放行——一次运行完成、reviseRounds=1、不计熔断', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('质量返工课', '第一章 什么是趋势\n1. 趋势的定义')
   const sectionId = sectionIds[0] ?? ''

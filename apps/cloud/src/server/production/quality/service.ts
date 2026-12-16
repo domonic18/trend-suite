@@ -13,6 +13,7 @@ import { requireOwnedCourse } from '@/server/content/service'
 import { LlmError, type FetchLike } from '@/server/content/agents/llm'
 import * as repo from '@/server/production/repo'
 import { renderDesign } from '../brief'
+import { collectFigureRefs } from '../figure-orphans'
 import { runQualityCritic, widgetSummaryOf, type QualitySnapshot } from './critic'
 
 /**
@@ -37,6 +38,11 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
   if (!course || !content) return null
   const unitIds = content.body ? safeUnitRefs(content.body, content.dsl_version ?? DSL_VERSION) : []
   const unitRows = unitIds.length > 0 ? (await listSourceUnitsByCourse(courseId)).filter((row) => unitIds.includes(row.id)) : []
+  const figureRefs = collectFigureRefs({
+    body: content.body,
+    dslVersion: content.dsl_version,
+    widgets: widgetRows.map((row) => ({ type: row.type, spec: row.spec })),
+  })
   return {
     courseTitle: course.title,
     goal: planInput?.goal ?? '',
@@ -59,6 +65,7 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
       params: row.params,
       unitId: row.unit_id,
       sec: row.sec,
+      referenced: figureRefs.has(row.id),
     })),
     widgets: widgetRows.map((row) => ({ type: row.type, code: row.code, ...widgetSummaryOf(row.type, row.spec) })),
     stocks: stocks.map((row) => ({

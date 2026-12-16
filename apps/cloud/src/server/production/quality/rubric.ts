@@ -6,7 +6,7 @@ import type { QualityDimension } from '@trend-suite/contracts'
  * 分数只在同版本内可比，基线与对照必须同版本。
  */
 
-export const RUBRIC_VERSION = 1
+export const RUBRIC_VERSION = 2
 export const QUALITY_MIN_DIMENSION = 3
 export const QUALITY_MIN_MEAN = 3.5
 

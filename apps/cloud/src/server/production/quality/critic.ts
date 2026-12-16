@@ -37,6 +37,8 @@ export type QualitySnapshot = {
     params: Record<string, unknown> | null
     unitId: string | null
     sec: number | null
+    /** 被正文 :::figure 或课件引用；false = 落库未引用（按凑数图判）。 */
+    referenced: boolean
   }[]
   widgets: { type: string; code: string | null; title: string | null; summary: string }[]
   stocks: { code: string; name: string | null; period: string; windowStart: string; windowEnd: string }[]
@@ -104,6 +106,7 @@ export function renderFigures(figures: QualitySnapshot['figures']): string {
       if (figure.template) parts.push(`template=${figure.template}`)
       if (figure.params) parts.push(`params=${clip(JSON.stringify(figure.params), 200)}`)
       if (figure.prompt) parts.push(`prompt=${clip(figure.prompt, 200)}`)
+      if (!figure.referenced) parts.push('【未被正文/课件引用】')
       return `- [${figure.id}] ${parts.join(' ')}`
     })
     .join('\n')

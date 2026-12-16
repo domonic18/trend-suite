@@ -12,6 +12,7 @@ import type { SectionQuality, SessionUser } from '@trend-suite/contracts'
 import { seedProduction } from '../repo'
 import { getProductionWorkspaceInternal } from '../service'
 import { renderGateIssues, reviseRoundOf, runQualityGate } from './gate'
+import { RUBRIC_VERSION } from './rubric'
 import { evaluateSectionQuality, evaluateSectionQualityInternal, loadQualitySnapshot } from './service'
 
 /**
@@ -132,6 +133,7 @@ test('快照：正文锚引用的素材单元带教学要点；图示 / 案例�
   assert.equal(snapshot.figures.length, 1)
   assert.equal(snapshot.figures[0]?.kind, 'keyframe')
   assert.equal(snapshot.figures[0]?.sec, 30)
+  assert.equal(snapshot.figures[0]?.referenced, false, '正文没有 :::figure 引用该图 → 按凑数图标记')
   assert.equal(snapshot.widgets.length, 0)
   assert.deepEqual(snapshot.stocks.map((s) => s.code), ['600036'])
 })
@@ -151,7 +153,7 @@ test('复核：结果落 sections.quality，工作区节行带 quality（右栏�
 
   assert.equal(record.error, null)
   assert.ok(record.result)
-  assert.equal(record.result.rubricVersion, 1)
+  assert.equal(record.result.rubricVersion, RUBRIC_VERSION)
   assert.equal(record.result.passed, false, 'prose 2 分：单维 < 3 不放行')
   assert.equal(record.result.issues[0]?.location, 'L3')
 
@@ -225,7 +227,7 @@ test('复核权限：别的 producer 403、operator 403、admin 兼具 producer 
 
 const SCORES = { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 }
 const qualityFixture = (patch: Partial<SectionQuality> = {}): SectionQuality => ({
-  rubricVersion: 1,
+  rubricVersion: RUBRIC_VERSION,
   model: 'Test/test-model',
   scores: SCORES,
   mean: 3.2,

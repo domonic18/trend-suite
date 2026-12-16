@@ -10,6 +10,7 @@ import {
   parseCriticOutput,
   qualityOf,
   renderBody,
+  renderFigures,
   runQualityCritic,
   widgetSummaryOf,
   type QualitySnapshot,
@@ -59,7 +60,7 @@ const snapshot: QualitySnapshot = {
     },
   ],
   body: '# 1. 趋势的定义\n\n趋势是价格运行的方向。',
-  figures: [{ id: 'fig_1', kind: 'keyframe', caption: '高低点依次抬升', template: null, prompt: null, params: null, unitId: 'su_abc', sec: 30 }],
+  figures: [{ id: 'fig_1', kind: 'keyframe', caption: '高低点依次抬升', template: null, prompt: null, params: null, unitId: 'su_abc', sec: 30, referenced: true }],
   widgets: [{ type: 'interactive-artifact', code: 'lab-1', title: '仓位实验', summary: '拖动滑块看回撤' }],
   stocks: [{ code: '600036', name: '招商银行', period: '1w', windowStart: '2023-01-01', windowEnd: '2023-12-31' }],
 }
@@ -133,7 +134,7 @@ test('qualityOf：按量表判达标，缺省字段补齐，issues 截到 8 条'
   assert.ok(quality.judgedAt.endsWith('Z'))
 })
 
-test('渲染：正文每行带 L 行号；互动实验摘要剥标签', () => {
+test('渲染：正文每行带 L 行号；互动实验摘要剥标签；孤儿图带未引用标记', () => {
   const body = renderBody('# 标题\n\n正文')
   assert.equal(body, 'L1: # 标题\nL2: \nL3: 正文')
   const summary = widgetSummaryOf('interactive-artifact', {
@@ -145,6 +146,12 @@ test('渲染：正文每行带 L 行号；互动实验摘要剥标签', () => {
   const plain = widgetSummaryOf('choice-quiz', { question: 'Q', citations: ['su_1'] })
   assert.equal(plain.title, null)
   assert.ok(!plain.summary.includes('citations'))
+  const figures = renderFigures([
+    { ...snapshot.figures[0]!, referenced: false },
+    { ...snapshot.figures[0]!, id: 'fig_2', referenced: true },
+  ])
+  assert.ok(figures.includes('- [fig_1]') && figures.includes('【未被正文/课件引用】'))
+  assert.ok(figures.includes('- [fig_2]') && !figures.split('- [fig_2]')[1]!.includes('未被正文'))
 })
 
 // ---------------------------------------------------------------- 集成：模型调用
