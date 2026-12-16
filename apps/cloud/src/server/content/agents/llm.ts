@@ -26,10 +26,38 @@ const SUMMARY_MAX_BYTES = 8 * 1024
 
 export type LlmPurpose = 'llm' | 'vlm' | 'image'
 
+/**
+ * 错误码单源清单：抛点字面量与消费方（不可用降级、人话映射）都以它为准——
+ * LlmError.code 的类型由它派生，没登记的码在抛点和比对处都是编译错误。
+ * 新增码先登记这里；给教师看的解释不在此维护（走各消费方的人话映射）。
+ */
+export const LLM_ERROR = {
+  modelNotConfigured: 'model_not_configured',
+  budgetExhausted: 'budget_exhausted',
+  canceled: 'llm_canceled',
+  timeout: 'llm_timeout',
+  network: 'llm_network',
+  upstream: 'llm_upstream',
+  truncated: 'llm_truncated',
+  badJson: 'llm_bad_json',
+  schema: 'llm_schema',
+  emptyContent: 'llm_empty_content',
+  thinkingOverflow: 'llm_thinking_overflow',
+  textOverflow: 'llm_text_overflow',
+  internal: 'llm_internal',
+  imageProtocolUnsupported: 'image_protocol_unsupported',
+  imageTimeout: 'image_timeout',
+  imageUpstream: 'image_upstream',
+  imageNetwork: 'image_network',
+  imageEmpty: 'image_empty',
+  imageInternal: 'image_internal',
+} as const
+export type LlmErrorCode = (typeof LLM_ERROR)[keyof typeof LLM_ERROR]
+
 export class LlmError extends Error {
   /** true = 可重试（网络/超时/429/5xx/坏 JSON/截断）；false = 终态失败（配置缺失、schema 不符）。 */
   readonly retryable: boolean
-  readonly code: string
+  readonly code: LlmErrorCode
   /** 上游已返回时的用量（失败调用也要入台账，否则重试的花费不可见）。 */
   readonly tokensIn: number | null
   readonly tokensOut: number | null
@@ -40,7 +68,7 @@ export class LlmError extends Error {
     message: string,
     options: {
       retryable: boolean
-      code: string
+      code: LlmErrorCode
       tokensIn?: number | null
       tokensOut?: number | null
       tokensCached?: number | null
@@ -135,11 +163,10 @@ function upstreamSnippet(text: string): string {
   return text.replace(/\s+/g, ' ').slice(0, 200)
 }
 
-async function callOpenai(
-  channel: LlmChannel,
-  input: LlmCallInput,
-  fetchImpl: FetchLike,
-): Promise<RawCompletion> {
+/** 协议请求面（URL / 头 / 体）：非流式与流式共用同一份组装，改协议细节只动这里。 */
+type ProtocolRequest = { url: string; headers: Record<string, string>; body: Record<string, unknown> }
+
+function openaiRequest(channel: LlmChannel, input: LlmCallInput, options: { stream: boolean }): ProtocolRequest {
   const userContent =
     input.images && input.images.length > 0
       ? [
@@ -158,17 +185,58 @@ async function callOpenai(
       { role: 'system', content: input.system },
       { role: 'user', content: userContent },
     ],
+    ...(options.stream ? { stream: true } : {}),
   }
   if (input.jsonMode !== false) body.response_format = { type: 'json_object' }
+  return {
+    url: `${channel.baseUrl}/chat/completions`,
+    headers: { authorization: `Bearer ${channel.apiKey}`, 'content-type': 'application/json' },
+    body,
+  }
+}
+
+function anthropicRequest(channel: LlmChannel, input: LlmCallInput, options: { stream: boolean }): ProtocolRequest {
+  return {
+    url: `${channel.baseUrl}/v1/messages`,
+    headers: {
+      'x-api-key': channel.apiKey,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+    },
+    body: {
+      model: channel.model,
+      max_tokens: input.maxTokens,
+      temperature: input.temperature ?? 0.2,
+      system: input.system,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            ...(input.images ?? []).map((image) => ({
+              type: 'image',
+              source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
+            })),
+            { type: 'text', text: input.user },
+          ],
+        },
+      ],
+      ...(options.stream ? { stream: true } : {}),
+    },
+  }
+}
+
+async function callOpenai(
+  channel: LlmChannel,
+  input: LlmCallInput,
+  fetchImpl: FetchLike,
+): Promise<RawCompletion> {
+  const req = openaiRequest(channel, input, { stream: false })
   let res: Response
   try {
-    res = await fetchImpl(`${channel.baseUrl}/chat/completions`, {
+    res = await fetchImpl(req.url, {
       method: 'POST',
-      headers: {
-        authorization: `Bearer ${channel.apiKey}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
+      headers: req.headers,
+      body: JSON.stringify(req.body),
       signal: AbortSignal.timeout(input.timeoutMs ?? LLM_TIMEOUT_MS),
     })
   } catch (err) {
@@ -229,29 +297,13 @@ async function callAnthropic(
   input: LlmCallInput,
   fetchImpl: FetchLike,
 ): Promise<RawCompletion> {
-  const userContent = [
-    ...(input.images ?? []).map((image) => ({
-      type: 'image',
-      source: { type: 'base64', media_type: image.mediaType, data: image.base64 },
-    })),
-    { type: 'text', text: input.user },
-  ]
+  const req = anthropicRequest(channel, input, { stream: false })
   let res: Response
   try {
-    res = await fetchImpl(`${channel.baseUrl}/v1/messages`, {
+    res = await fetchImpl(req.url, {
       method: 'POST',
-      headers: {
-        'x-api-key': channel.apiKey,
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: channel.model,
-        max_tokens: input.maxTokens,
-        temperature: input.temperature ?? 0.2,
-        system: input.system,
-        messages: [{ role: 'user', content: userContent }],
-      }),
+      headers: req.headers,
+      body: JSON.stringify(req.body),
       signal: AbortSignal.timeout(input.timeoutMs ?? LLM_TIMEOUT_MS),
     })
   } catch (err) {
@@ -333,25 +385,9 @@ async function streamText(
 ): Promise<RawCompletion> {
   const isAnthropic = channel.protocol === 'anthropic'
   const parser = isAnthropic ? createAnthropicStreamParser() : createOpenaiStreamParser()
-  const body: Record<string, unknown> = isAnthropic
-    ? {
-        model: channel.model,
-        max_tokens: input.maxTokens,
-        temperature: input.temperature ?? 0.2,
-        system: input.system,
-        messages: [{ role: 'user', content: [{ type: 'text', text: input.user }] }],
-        stream: true,
-      }
-    : {
-        model: channel.model,
-        max_tokens: input.maxTokens,
-        temperature: input.temperature ?? 0.2,
-        messages: [
-          { role: 'system', content: input.system },
-          { role: 'user', content: input.user },
-        ],
-        stream: true,
-      }
+  const req = isAnthropic
+    ? anthropicRequest(channel, input, { stream: true })
+    : openaiRequest(channel, input, { stream: true })
   const controller = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => {
@@ -396,12 +432,10 @@ async function streamText(
   try {
     let res: Response
     try {
-      res = await fetchImpl(isAnthropic ? `${channel.baseUrl}/v1/messages` : `${channel.baseUrl}/chat/completions`, {
+      res = await fetchImpl(req.url, {
         method: 'POST',
-        headers: isAnthropic
-          ? { 'x-api-key': channel.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }
-          : { authorization: `Bearer ${channel.apiKey}`, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        headers: req.headers,
+        body: JSON.stringify(req.body),
         signal: controller.signal,
       })
     } catch (err) {

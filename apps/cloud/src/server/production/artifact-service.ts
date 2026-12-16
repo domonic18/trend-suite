@@ -8,7 +8,7 @@ import {
   type InteractiveArtifactBrief,
   type WidgetIssue,
 } from '@trend-suite/contracts'
-import { LlmError, runLlmTextStream, type FetchLike } from '@/server/content/agents/llm'
+import { LLM_ERROR, LlmError, runLlmTextStream, type FetchLike, type LlmErrorCode } from '@/server/content/agents/llm'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import { checkArtifactScriptSyntax } from '@/server/content/widgets/artifact-syntax'
 import type { WidgetAssertionDeps } from '@/server/content/widgets/assertions'
@@ -45,13 +45,13 @@ export type ArtifactBriefOutcome =
 
 const ARTIFACT_TEMPERATURE = 0.3
 const ARTIFACT_ATTEMPTS = 2
-/** 创意槽位不可用的错误码：降级（SKIPPED），不计入工具拒绝熔断。 */
-const UNAVAILABLE_CODES = new Set([
-  'llm_timeout',
-  'llm_network',
-  'llm_upstream',
-  'model_not_configured',
-  'llm_internal',
+/** 创意槽位不可用的错误码（取自 LLM_ERROR 单源）：降级（SKIPPED），不计入工具拒绝熔断。 */
+const UNAVAILABLE_CODES = new Set<LlmErrorCode>([
+  LLM_ERROR.timeout,
+  LLM_ERROR.network,
+  LLM_ERROR.upstream,
+  LLM_ERROR.modelNotConfigured,
+  LLM_ERROR.internal,
 ])
 
 export type ArtifactGenerationResult = {
