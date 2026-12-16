@@ -7,7 +7,7 @@ import { query } from '@/server/lib/db'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
-import { LlmError, runLlmJson, runLlmText } from './llm'
+import { LLM_ERROR, LlmError, runLlmJson, runLlmText } from './llm'
 
 /**
  * LLM 通道用例：openai / anthropic 双协议报文、max_tokens 截断、ai_runs 记账。
@@ -26,6 +26,11 @@ before(async () => {
 })
 
 const schema = z.object({ title: z.string(), count: z.number() })
+
+test('LLM_ERROR 单源清单：码值唯一（重复会静默收窄 LlmErrorCode 联合类型）', () => {
+  const codes = Object.values(LLM_ERROR)
+  assert.equal(new Set(codes).size, codes.length)
+})
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

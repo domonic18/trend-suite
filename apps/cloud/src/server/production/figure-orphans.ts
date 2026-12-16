@@ -9,6 +9,8 @@ import * as widgetsRepo from '@/server/content/widgets/repo'
  * （image-juxtaposition 两侧）是仅有的两个引用面。判定是确定性的（不耗模型）：
  * submit_review 先软评审提醒一次（引用或删除），critic 快照带 referenced 标记、
  * 量表按凑数图扣分——不是完整性硬门禁，绝不因孤儿图挂节。
+ * 删除永不删空：评审硬校验要求每节 ≥1 张图，全删会让下一次 submit_review 硬拒绝
+ * 白烧熔断次数——删光时保住清单第一张（kept 报回给模型）。
  */
 
 /** 正文 :::figure 与课件（image-juxtaposition 两侧）引用到的 figureId 集。 */
@@ -70,15 +72,21 @@ export async function dropSectionFigures(input: {
   courseId: string
   sectionId: string
   figureIds: string[]
-}): Promise<{ deleted: number; blocked: string[]; unknown: string[] }> {
+}): Promise<{ deleted: number; blocked: string[]; unknown: string[]; kept: string | null }> {
   const { rows, refs } = await loadSectionFigureState(input.courseId, input.sectionId)
   const owned = new Set(rows.map((row) => row.id))
   const blocked = input.figureIds.filter((id) => refs.has(id))
   const unknown = input.figureIds.filter((id) => !owned.has(id))
   const deletable = [...new Set(input.figureIds)].filter((id) => owned.has(id) && !refs.has(id))
+  // 评审硬校验要求每节 ≥1 张图：删光会让下一次 submit_review 硬拒绝、白烧熔断——
+  // 全删时保住清单第一张（kept 报回模型，不是 blocked：它没被引用，纯粹是保底）。
+  let kept: string | null = null
+  if (deletable.length > 0 && deletable.length === rows.length) {
+    kept = deletable.shift() ?? null
+  }
   const deleted =
     deletable.length > 0
       ? await textbookRepo.deleteFiguresByIds(input.courseId, input.sectionId, deletable)
       : 0
-  return { deleted, blocked, unknown }
+  return { deleted, blocked, unknown, kept }
 }
