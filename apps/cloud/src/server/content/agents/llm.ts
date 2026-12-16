@@ -5,7 +5,7 @@ import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
 import { findBinding, findDefaultModel, findModelById, type ModelRow } from '@/server/models/repo'
 import { normalizeBaseUrl } from '@/server/models/service'
-import { anthropicCached, openaiCached, openaiReasoning, type OpenaiUsage } from '@/server/models/stream-parse'
+import { anthropicCached, createAnthropicStreamParser, createOpenaiStreamParser, openaiCached, openaiReasoning, type OpenaiUsage, type StreamDelta } from '@/server/models/stream-parse'
 
 /**
  * 课程生产 LLM 通道（arch/07 §9/§10）：按任务键解析绑定 → openai/anthropic
@@ -126,6 +126,9 @@ type RawCompletion = {
   tokensOut: number | null
   tokensCached: number | null
   tokensReasoning: number | null
+  /** 流式调用才有：思考累计字符与上游停止原因（遥测进 ai_runs.summary，排障不用再探针）。 */
+  thinkingChars?: number | null
+  stopReason?: string | null
 }
 
 function upstreamSnippet(text: string): string {
@@ -307,6 +310,182 @@ async function callAnthropic(
     tokensCached: anthropicCached(payload.usage),
     tokensReasoning: null,
   }
+}
+
+/** 流式守卫（arch/06 §12）：思考或正文超限即提前中止，不等整段响应写完。 */
+type StreamGuard = {
+  /** 正文未开始时，思考累计字符超过它就中止——健康思考实测 ~6.8 万字符，失控推演 >9 万。 */
+  thinkingMaxChars?: number | undefined
+  /** 正文累计字节超过它就中止（与落库侧 ARTIFACT_MAX_BYTES 同值，提前止损）。 */
+  textMaxBytes?: number | undefined
+}
+
+/**
+ * 纯文本流式调用：复用对话流的 SSE 解析器，边收边守。非流式通道拿不到中途信号，
+ * 思考跑飞只能陪跑到超时——强制思考的创意模型会在思考里起草代码烧完输出预算，
+ * 这里在「正文未开始 + 思考超限」或「正文超限」时主动断流。
+ */
+async function streamText(
+  channel: LlmChannel,
+  input: LlmCallInput,
+  fetchImpl: FetchLike,
+  guard: StreamGuard,
+): Promise<RawCompletion> {
+  const isAnthropic = channel.protocol === 'anthropic'
+  const parser = isAnthropic ? createAnthropicStreamParser() : createOpenaiStreamParser()
+  const body: Record<string, unknown> = isAnthropic
+    ? {
+        model: channel.model,
+        max_tokens: input.maxTokens,
+        temperature: input.temperature ?? 0.2,
+        system: input.system,
+        messages: [{ role: 'user', content: [{ type: 'text', text: input.user }] }],
+        stream: true,
+      }
+    : {
+        model: channel.model,
+        max_tokens: input.maxTokens,
+        temperature: input.temperature ?? 0.2,
+        messages: [
+          { role: 'system', content: input.system },
+          { role: 'user', content: input.user },
+        ],
+        stream: true,
+      }
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, input.timeoutMs ?? LLM_TIMEOUT_MS)
+  const raw: RawCompletion = {
+    text: '',
+    tokensIn: null,
+    tokensOut: null,
+    tokensCached: null,
+    tokensReasoning: null,
+    thinkingChars: 0,
+    stopReason: null,
+  }
+  let textBytes = 0
+  let overflow: 'thinking' | 'text' | null = null
+  const apply = (delta: StreamDelta): void => {
+    switch (delta.kind) {
+      case 'text':
+        raw.text += delta.text
+        textBytes += Buffer.byteLength(delta.text, 'utf8')
+        return
+      case 'thinking':
+        raw.thinkingChars = (raw.thinkingChars ?? 0) + delta.text.length
+        return
+      case 'usage':
+        raw.tokensIn = delta.tokensIn
+        raw.tokensOut = delta.tokensOut
+        raw.tokensCached = delta.tokensCached
+        raw.tokensReasoning = delta.tokensReasoning
+        return
+      case 'done':
+        raw.stopReason = delta.stopReason
+        return
+      case 'error':
+        throw new LlmError(`上游流式返回错误：${delta.message}`, { retryable: true, code: 'llm_upstream' })
+      default:
+        return
+    }
+  }
+  try {
+    let res: Response
+    try {
+      res = await fetchImpl(isAnthropic ? `${channel.baseUrl}/v1/messages` : `${channel.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: isAnthropic
+          ? { 'x-api-key': channel.apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }
+          : { authorization: `Bearer ${channel.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+    } catch (err) {
+      throw new LlmError(timedOut ? '模型调用超时' : `模型连接失败：${(err as Error).message}`, {
+        retryable: true,
+        code: timedOut ? 'llm_timeout' : 'llm_network',
+      })
+    }
+    if (res.status < 200 || res.status >= 300) {
+      throw new LlmError(`上游返回 ${res.status}：${upstreamSnippet(await res.text())}`, {
+        retryable: res.status === 429 || res.status >= 500,
+        code: 'llm_upstream',
+      })
+    }
+    if (res.body === null) {
+      throw new LlmError('上游返回空流', { retryable: true, code: 'llm_upstream' })
+    }
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    while (overflow === null) {
+      const { done, value } = await reader.read()
+      if (done) break
+      for (const delta of parser.push(decoder.decode(value, { stream: true }))) {
+        apply(delta)
+        if (
+          raw.text.length === 0 &&
+          guard.thinkingMaxChars !== undefined &&
+          (raw.thinkingChars ?? 0) > guard.thinkingMaxChars
+        ) {
+          overflow = 'thinking'
+          break
+        }
+        if (guard.textMaxBytes !== undefined && textBytes > guard.textMaxBytes) {
+          overflow = 'text'
+          break
+        }
+      }
+    }
+    if (overflow !== null) {
+      controller.abort()
+      reader.cancel().catch(() => undefined)
+    } else {
+      for (const delta of parser.flush()) apply(delta)
+    }
+  } catch (err) {
+    if (err instanceof LlmError) throw err
+    throw new LlmError(timedOut ? '模型调用超时' : `模型连接失败：${(err as Error).message}`, {
+      retryable: true,
+      code: timedOut ? 'llm_timeout' : 'llm_network',
+    })
+  } finally {
+    clearTimeout(timer)
+  }
+  const tokens = {
+    tokensIn: raw.tokensIn,
+    tokensOut: raw.tokensOut,
+    tokensCached: raw.tokensCached,
+    tokensReasoning: raw.tokensReasoning,
+  }
+  if (overflow === 'thinking') {
+    throw new LlmError(`思考 ${raw.thinkingChars} 字符仍无正文（上限 ${guard.thinkingMaxChars}），提前中止`, {
+      retryable: true,
+      code: 'llm_thinking_overflow',
+      ...tokens,
+    })
+  }
+  if (overflow === 'text') {
+    throw new LlmError(`正文超 ${guard.textMaxBytes} 字节，提前中止`, {
+      retryable: true,
+      code: 'llm_text_overflow',
+      ...tokens,
+    })
+  }
+  if (raw.stopReason === 'max_tokens' || raw.stopReason === 'length') {
+    throw new LlmError(`模型输出因 max_tokens 截断（思考 ${raw.thinkingChars ?? 0} 字符）`, {
+      retryable: true,
+      code: 'llm_truncated',
+      ...tokens,
+    })
+  }
+  if (raw.text.length === 0) {
+    throw new LlmError('模型返回空内容', { retryable: true, code: 'llm_bad_json' })
+  }
+  return raw
 }
 
 function clipSummary(summary: string): string {
@@ -585,4 +764,54 @@ export async function runLlmText(input: {
     summarize: (text) => `${text.length} 字符`,
   })
   return { text: data, runId }
+}
+
+/**
+ * 任务级纯文本流式调用（互动实验创意槽位）：与 runLlmText 同一记账口径，但边收边守——
+ * 思考超 thinkingMaxChars（正文未开始）或正文超 textMaxBytes 即提前中止，错误码
+ * llm_thinking_overflow / llm_text_overflow；思考字符与停止原因进 ai_runs.summary。
+ */
+export async function runLlmTextStream(input: {
+  task: string
+  purpose: LlmPurpose
+  bindingTask?: string
+  refType: string
+  refId: string
+  system: string
+  user: string
+  maxTokens: number
+  temperature?: number
+  timeoutMs?: number
+  /** 思考字符上限：正文未开始时超过即中止（llm_thinking_overflow）。 */
+  thinkingMaxChars?: number
+  /** 正文字节上限：超过即中止（llm_text_overflow）。 */
+  textMaxBytes?: number
+  phase?: string
+  fetchImpl?: FetchLike
+}): Promise<{ text: string; runId: string }> {
+  const channel = await resolveTaskChannel(input.task, input.purpose, input.bindingTask)
+  const callInput: LlmCallInput = {
+    system: input.system,
+    user: input.user,
+    maxTokens: input.maxTokens,
+    jsonMode: false,
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+  }
+  const guard: StreamGuard = {
+    ...(input.thinkingMaxChars !== undefined ? { thinkingMaxChars: input.thinkingMaxChars } : {}),
+    ...(input.textMaxBytes !== undefined ? { textMaxBytes: input.textMaxBytes } : {}),
+  }
+  const { data, runId } = await runAccounted({
+    task: input.task,
+    refType: input.refType,
+    refId: input.refId,
+    channel,
+    phase: input.phase,
+    fetchImpl: input.fetchImpl,
+    call: (fetchImpl) => streamText(channel, callInput, fetchImpl, guard),
+    transform: (raw) => raw,
+    summarize: (raw) => `${raw.text.length} 字符（思考 ${raw.thinkingChars ?? 0} 字符）`,
+  })
+  return { text: data.text, runId }
 }

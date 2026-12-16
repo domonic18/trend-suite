@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import type { InteractiveArtifactBrief } from '@trend-suite/contracts'
+import { ARTIFACT_MAX_BYTES, type InteractiveArtifactBrief } from '@trend-suite/contracts'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
@@ -10,6 +10,7 @@ import { createCourse } from '@/server/content/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import * as widgetsRepo from '@/server/content/widgets/repo'
 import { artifactUnavailableReason, generateAndPersistArtifacts } from './artifact-service'
+import { ARTIFACT_THINKING_MAX_CHARS } from './limits'
 
 /**
  * 互动实验工艺（arch/05 §6「互动实验」/ arch/06 §11.1）：预检不过不动创意模型；
@@ -105,9 +106,16 @@ function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-type Step = string | number | { content: string; finish: 'length' }
+type Step =
+  | string
+  | number
+  | { reasoning?: string; content?: string; finish?: 'stop' | 'length' }
 
-/** 按序弹出的模型应答脚本；记下每次请求的 url 与 body。 */
+/**
+ * 按序弹出的模型应答脚本；记下每次请求的 url 与 body。
+ * 创意槽位走流式（runLlmTextStream）：字符串/对象步进回 SSE 流（正文拆两片喂解析器），
+ * 数字步进回 HTTP 错误状态。
+ */
 function scriptedFetch(steps: Step[]) {
   const calls: { url: string; body: string }[] = []
   const fetchImpl = async (reqUrl: string, init: RequestInit) => {
@@ -115,13 +123,22 @@ function scriptedFetch(steps: Step[]) {
     const step = steps.shift()
     if (step === undefined) throw new Error('脚本耗尽：出现未预期的模型调用')
     if (typeof step === 'number') return jsonResponse({ error: 'boom' }, step)
-    if (typeof step === 'string') {
-      return jsonResponse({ choices: [{ message: { content: step }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
+    const content = typeof step === 'string' ? step : step.content
+    const reasoning = typeof step === 'string' ? undefined : step.reasoning
+    const finish = typeof step === 'string' ? 'stop' : (step.finish ?? 'stop')
+    const frames: unknown[] = []
+    if (reasoning !== undefined) frames.push({ choices: [{ delta: { reasoning_content: reasoning } }] })
+    if (content !== undefined) {
+      const mid = Math.ceil(content.length / 2)
+      frames.push({ choices: [{ delta: { content: content.slice(0, mid) } }] })
+      frames.push({ choices: [{ delta: { content: content.slice(mid) } }] })
     }
-    return jsonResponse({
-      choices: [{ message: { content: step.content }, finish_reason: step.finish }],
+    frames.push({
+      choices: [{ delta: {}, finish_reason: finish }],
       usage: { prompt_tokens: 10, completion_tokens: 5 },
     })
+    const body = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
   return { calls, fetchImpl }
 }
@@ -149,6 +166,7 @@ test('一次过：预检 → 创意调用回落节制作 Agent 绑定 → 剥围
   assert.equal(fetch.calls[0]?.url, `${baseUrl}/chat/completions`)
   const body = fetch.calls[0]?.body ?? ''
   assert.ok(!body.includes('response_format'), '纯文本任务不带 JSON 模式')
+  assert.ok(body.includes('"stream":true'), '创意槽位走流式（思考超限可提前中止）')
   assert.ok(body.includes('"max_tokens":48000'), '创意槽位按「思考 + 正文」合计给预算（limits.ts 档位）')
   assert.ok(body.includes('篇幅纪律'), 'system 带篇幅纪律（与 brief 限额同口径，治思考里起草代码）')
   assert.ok(body.includes('仓位与回撤实验'), '提示词带实验标题')
@@ -254,7 +272,75 @@ test('截断 → 带精简提示重试一次', { skip }, async () => {
   })
   assert.equal(result.persisted, 1)
   assert.equal(fetch.calls.length, 2)
-  assert.ok((fetch.calls[1]?.body ?? '').includes('精简'), '截断重试带精简提示')
+  assert.ok((fetch.calls[1]?.body ?? '').includes('做小'), '截断重试带做小 + 思考从简提示')
+})
+
+test('思考超限：正文未开始思考超上限 → 提前中止 → 带思考反馈重试一次 → 通过', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const runaway = '推'.repeat(ARTIFACT_THINKING_MAX_CHARS + 1)
+  const fetch = scriptedFetch([{ reasoning: runaway }, GOOD_HTML])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.persisted, 1)
+  assert.equal(fetch.calls.length, 2, '思考超限中止后带反馈重试，不陪跑完整个输出预算')
+  const retry = fetch.calls[1]?.body ?? ''
+  assert.ok(retry.includes('思考里花了太长时间'), '重试反馈点明思考跑飞')
+  assert.ok(retry.includes('做小'), '重试带篇幅收缩提示')
+
+  const runs = await query<{ status: string; summary: string }>(
+    `SELECT status, summary FROM ai_runs WHERE ref_type = 'production_section' AND ref_id = $1`,
+    [ROW_ID],
+  )
+  assert.equal(runs.length, 2)
+  const failed = runs.find((row) => row.status === 'failed')
+  const succeeded = runs.find((row) => row.status === 'succeeded')
+  assert.match(failed?.summary ?? '', /llm_thinking_overflow: 思考 \d+ 字符仍无正文/, '失败行留思考字符遥测')
+  assert.match(succeeded?.summary ?? '', /（思考 \d+ 字符）/, '成功行记思考字符（排障不用再探针）')
+})
+
+test('连续两次思考超限 → 按不可用降级（计熔断），不判产物失败', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const runaway = '推'.repeat(ARTIFACT_THINKING_MAX_CHARS + 1)
+  const fetch = scriptedFetch([{ reasoning: runaway }, { reasoning: runaway }])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(fetch.calls.length, 2)
+  assert.deepEqual(result.outcomes, [], '思考跑飞不算产物失败——按不可用降级，不触工具拒绝熔断')
+  assert.equal(result.unavailable?.code, 'llm_thinking_overflow')
+  assert.match(artifactUnavailableReason('llm_thinking_overflow'), /思考/, '教师口径是人话')
+  assert.equal(result.persisted, 0)
+})
+
+test('正文超 ARTIFACT_MAX_BYTES → 提前中止 → 带精简提示重试一次', { skip }, async () => {
+  const { courseId } = await seedAll()
+  await seedSectionModelOnly()
+  const huge = `<div>${'x'.repeat(ARTIFACT_MAX_BYTES)}</div>`
+  const fetch = scriptedFetch([huge, GOOD_HTML])
+
+  const result = await generateAndPersistArtifacts({
+    courseId,
+    sectionId: SECTION_ID,
+    sectionRowId: ROW_ID,
+    briefs: [brief()],
+    fetchImpl: fetch.fetchImpl,
+  })
+  assert.equal(result.persisted, 1)
+  assert.equal(fetch.calls.length, 2)
+  assert.ok((fetch.calls[1]?.body ?? '').includes('做小'), '正文超限重试带做小提示')
 })
 
 test('创意模型不可用（上游 500）→ 降级 unavailable、不落库、剩余 brief 不再烧', { skip }, async () => {
