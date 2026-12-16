@@ -89,6 +89,8 @@ export type MockLlm = {
   delayMs: number
   /** 创意槽位（write_interactive_artifact 触发的 runLlmText）的产出队列：按调用次序弹出，耗尽回落到默认好 HTML。 */
   artifactReplies: string[]
+  /** 创意槽位调用直接回该 HTTP 状态（不可用降级 / 课程熔断注入）；null = 正常按队列回复。 */
+  artifactStatus: number | null
   /** 质量复核员（submit_review 质量门禁触发的 runLlmText）的产出队列：按调用次序弹出，耗尽回落到默认达标 JSON。 */
   qualityReplies: string[]
   close(): Promise<void>
@@ -378,6 +380,7 @@ export async function startMockLlm(): Promise<MockLlm> {
     overrides: { courseId: string; tool: string; product: unknown }[]
     delayMs: number
     artifactReplies: string[]
+    artifactStatus: number | null
     qualityReplies: string[]
   } = {
     failSection: null,
@@ -388,6 +391,7 @@ export async function startMockLlm(): Promise<MockLlm> {
     overrides: [],
     delayMs: 0,
     artifactReplies: [],
+    artifactStatus: null,
     qualityReplies: [],
   }
   const calls: { path: string; body: Record<string, unknown> }[] = []
@@ -509,6 +513,11 @@ export async function startMockLlm(): Promise<MockLlm> {
     // 创意槽位调用（非流式 runLlmText，系统提示词是互动实验实现工程师）：回纯文本 HTML。
     // 产出队列按调用次序弹出（坏→好的自纠注入），耗尽回落到默认好 HTML。
     if (!streaming && transcript.includes('互动教学课件的实现工程师')) {
+      if (state.artifactStatus !== null) {
+        res.writeHead(state.artifactStatus, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { message: 'injected artifact failure' } }))
+        return
+      }
       const html = state.artifactReplies.length > 0 ? state.artifactReplies.shift() : MOCK_ARTIFACT_HTML
       reply({
         choices: [{ message: { content: html } }],
@@ -678,6 +687,12 @@ export async function startMockLlm(): Promise<MockLlm> {
     },
     set artifactReplies(value: string[]) {
       state.artifactReplies = value
+    },
+    get artifactStatus() {
+      return state.artifactStatus
+    },
+    set artifactStatus(value: number | null) {
+      state.artifactStatus = value
     },
     get qualityReplies() {
       return state.qualityReplies

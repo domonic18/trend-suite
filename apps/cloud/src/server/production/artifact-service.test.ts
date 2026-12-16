@@ -9,7 +9,7 @@ import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import * as widgetsRepo from '@/server/content/widgets/repo'
-import { generateAndPersistArtifacts } from './artifact-service'
+import { artifactUnavailableReason, generateAndPersistArtifacts } from './artifact-service'
 
 /**
  * 互动实验工艺（arch/05 §6「互动实验」/ arch/06 §11.1）：预检不过不动创意模型；
@@ -287,6 +287,35 @@ test('未配置任何模型 → model_not_configured 同样走降级', { skip },
   })
   assert.equal(result.unavailable?.code, 'model_not_configured')
   assert.equal(fetch.calls.length, 0)
+})
+
+test('课程级熔断：连续 2 次不可用 → 第三节直接跳过不烧调用；成功即复位；按课程计不串门', { skip }, async () => {
+  const first = await seedAll()
+  await seedSectionModelOnly()
+  const fetch = scriptedFetch([500, 500, 500, GOOD_HTML, 500, GOOD_HTML])
+  const run = (courseId: string) =>
+    generateAndPersistArtifacts({
+      courseId,
+      sectionId: SECTION_ID,
+      sectionRowId: ROW_ID,
+      briefs: [brief()],
+      fetchImpl: fetch.fetchImpl,
+    })
+
+  assert.equal((await run(first.courseId)).unavailable?.code, 'llm_upstream')
+  assert.equal((await run(first.courseId)).unavailable?.code, 'llm_upstream')
+  const tripped = await run(first.courseId)
+  assert.equal(tripped.unavailable?.code, 'breaker_open', '连续不可用后熔断：本次未发起调用')
+  assert.equal(fetch.calls.length, 2, '熔断后不再烧创意调用')
+  assert.match(artifactUnavailableReason('breaker_open'), /自动跳过互动实验/, '教师口径是人话')
+
+  const second = await seedAll()
+  await seedSectionModelOnly()
+  assert.equal((await run(second.courseId)).unavailable?.code, 'llm_upstream', '熔断按课程计，不跨课程')
+  assert.equal((await run(second.courseId)).persisted, 1)
+  assert.equal((await run(second.courseId)).unavailable?.code, 'llm_upstream', '成功已复位——单次不可用不再熔断')
+  assert.equal((await run(second.courseId)).persisted, 1)
+  assert.equal(fetch.calls.length, 6)
 })
 
 test('预检不过不动创意模型：未知股票 / 配额超限 / 引用不真实', { skip }, async () => {

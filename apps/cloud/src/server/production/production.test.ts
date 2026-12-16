@@ -495,6 +495,34 @@ test('互动实验：创意产出两坏 → 工具 REJECTED 回对话自纠 → 
   }
 })
 
+test('互动实验降级不再静默：创意模型不可用 → 节照常完成不挂起，收口摘要注明原因', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('创意不可用课', '第一章 什么是趋势\n1. 趋势的定义')
+  const sectionId = sectionIds[0] ?? ''
+  mock.artifactStatus = 500
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+    await assertCourseDone(courseId)
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.run_attempts, 1, '降级不烧外层重试')
+
+    const widgets = await query<{ code: string | null }>(
+      `SELECT code FROM widget_specs WHERE course_id = $1 AND section_id = $2 AND type = 'interactive-artifact'`,
+      [courseId, sectionId],
+    )
+    assert.deepEqual(widgets, [], '互动实验未落库')
+
+    const threadId = await openProductionThread(courseId)
+    const ended = await query<{ payload: { outcome?: string; summary?: string } }>(
+      `SELECT payload FROM agent_events WHERE thread_id = $1 AND kind = $2 ORDER BY seq DESC LIMIT 1`,
+      [threadId, AGENT_EVENT_KIND.runEnded],
+    )
+    assert.equal(ended[0]?.payload.outcome, 'completed')
+    assert.match(String(ended[0]?.payload.summary ?? ''), /互动实验未生成：创意模型上游异常/, '收口摘要让人看见降级原因')
+  } finally {
+    mock.artifactStatus = null
+  }
+})
+
 test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后追平', { skip }, async () => {
   const { teacherId, username, courseId, sectionIds } = await seedApprovedCourse('验收三课')
   const suspendedId = sectionIds[0] ?? ''
