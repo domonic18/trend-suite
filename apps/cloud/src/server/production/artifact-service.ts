@@ -20,7 +20,7 @@ import {
   type ArtifactDraftInput,
 } from '@/server/content/widgets/service'
 import { promptText } from '@/server/prompts/catalog'
-import { ARTIFACT_LLM_MAX_TOKENS, ARTIFACT_LLM_TIMEOUT_MS } from './limits'
+import { ARTIFACT_BREAKER_FAILURES, ARTIFACT_LLM_MAX_TOKENS, ARTIFACT_LLM_TIMEOUT_MS } from './limits'
 
 /**
  * 互动实验生成（arch/06 §12 互动实验工艺 / §11.1 沙箱安全护栏）：节 Agent 交实验
@@ -53,11 +53,35 @@ const UNAVAILABLE_CODES = new Set([
 
 export type ArtifactGenerationResult = {
   outcomes: ArtifactBriefOutcome[]
-  /** 创意模型不可用：剩余 brief 未尝试（降级口径，不算失败）。 */
+  /** 创意模型不可用：剩余 brief 未尝试（降级口径，不算失败）。code=breaker_open 表示课程级熔断生效、本次未发起调用。 */
   unavailable: { code: string; message: string } | null
   /** 预检或落库前二次校验的问题（预检不过时 outcomes 为空、不触创意模型）。 */
   issues: WidgetIssue[]
   persisted: number
+}
+
+/** 创意槽位不可用的教师口径（run_ended 收口摘要用）：内部码不进教师可见面。 */
+const UNAVAILABLE_REASON: Record<string, string> = {
+  breaker_open: '同课程连续多节生成失败，本节起自动跳过互动实验',
+  llm_timeout: '创意模型响应超时',
+  llm_upstream: '创意模型上游异常',
+  llm_network: '创意模型连接失败',
+  model_not_configured: '创意模型未配置',
+  llm_internal: '创意调用异常',
+}
+export function artifactUnavailableReason(code: string): string {
+  return UNAVAILABLE_REASON[code] ?? '创意模型暂不可用'
+}
+
+/**
+ * 课程级熔断（进程内、尽力而为，不跨 worker 生效）：同一课程连续 ARTIFACT_BREAKER_FAILURES
+ * 次创意槽位不可用 → 余下节直接跳过，不再每节陪跑一次完整超时；任一次创意调用成功即复位。
+ */
+const breakerByCourse = new Map<string, number>()
+/** 测试钩子：清熔断计数（缺省清全部）。 */
+export function resetArtifactBreaker(courseId?: string): void {
+  if (courseId === undefined) breakerByCourse.clear()
+  else breakerByCourse.delete(courseId)
 }
 
 const SIZE_HINT_TEXT: Record<NonNullable<InteractiveArtifactBrief['sizeHint']>, string> = {
@@ -128,6 +152,14 @@ export async function generateAndPersistArtifacts(input: {
   })
   if (refs.issues.length > 0) return { ...result, issues: refs.issues }
 
+  if ((breakerByCourse.get(input.courseId) ?? 0) >= ARTIFACT_BREAKER_FAILURES) {
+    result.unavailable = {
+      code: 'breaker_open',
+      message: `同课程连续 ${ARTIFACT_BREAKER_FAILURES} 次创意槽位不可用，本节不再发起创意调用`,
+    }
+    return result
+  }
+
   for (const [index, brief] of input.briefs.entries()) {
     const label = `第 ${index + 1} 份实验`
     const stocksBlock = stocksBlockOf(brief, deps, stocks)
@@ -172,9 +204,12 @@ export async function generateAndPersistArtifacts(input: {
           phase: 'artifact',
           ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
         }))
+        // 创意调用成功（拿到了产出文本）即复位课程熔断：不可用是暂态，别让一次抖动记到整门课。
+        breakerByCourse.delete(input.courseId)
       } catch (err) {
         if (!(err instanceof LlmError)) throw err
         if (UNAVAILABLE_CODES.has(err.code)) {
+          breakerByCourse.set(input.courseId, (breakerByCourse.get(input.courseId) ?? 0) + 1)
           result.unavailable = { code: err.code, message: err.message }
           break
         }

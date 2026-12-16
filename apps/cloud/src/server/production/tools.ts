@@ -22,7 +22,7 @@ import * as textbookRepo from '@/server/content/textbook/repo'
 import { persistWidgets, replayMarketAvailable } from '@/server/content/widgets/service'
 import { isCancelRequested } from '@/server/pipeline/jobs/repo'
 import { promptText } from '@/server/prompts/catalog'
-import { generateAndPersistArtifacts } from './artifact-service'
+import { artifactUnavailableReason, generateAndPersistArtifacts } from './artifact-service'
 import { evidenceTools } from './evidence'
 import { runQualityGate } from './quality/gate'
 import { formatIssues, formatWidgetIssues } from './issues'
@@ -63,6 +63,8 @@ export class SectionRunContext {
   fatalReason: string | null = null
   /** 本轮确实读到过停止请求（锁存）：revokeCancel 会清请求，但轮次按 stopped 认。 */
   cancelSeen = false
+  /** 互动实验降级原因（教师口径）：run_ended 收口摘要让人看见「本节没有互动实验、为什么」。 */
+  artifactDegraded: string | null = null
 
   constructor(fields: { section: SectionRow; jobId: string }) {
     this.courseId = fields.section.course_id
@@ -408,8 +410,10 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       }
       if (result.unavailable) {
         // 降级（对齐 arch/06 §5.4 回放口径）：创意模型不可用 → 不产实验、不计拒绝、不算失败。
+        // 原因落 ctx（教师口径），节收口摘要拼接——降级不再静默。
+        ctx.artifactDegraded = artifactUnavailableReason(result.unavailable.code)
         console.log(`[production] 节 ${ctx.courseId}/${ctx.sectionId} 互动实验降级：${result.unavailable.code}`)
-        return `SKIPPED: 创意模型暂不可用，本节互动实验未生成（已落库 ${result.persisted} 份）——不算失败，继续其余产物，正文不要提未生成的实验。`
+        return `SKIPPED: ${ctx.artifactDegraded}，本节互动实验未生成（已落库 ${result.persisted} 份）——不算失败，继续其余产物，正文不要提未生成的实验。`
       }
       return `互动实验 ${result.persisted} 份已落库（沙箱内运行，课件页签可预览）`
     },

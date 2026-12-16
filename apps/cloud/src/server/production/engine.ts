@@ -119,9 +119,14 @@ export async function executeSection(
     // 评审放行以 sections.status 为准：submit_review pass 且产物齐备才翻 complete。
     const final = await findSection(courseId, sectionId)
     if (final?.status === 'complete') {
-      // 质量待改（arch/05 §7.1）：返工后复核仍不达标、已放行——留痕 + 收口摘要让人看见。
-      const flagged = qualityResultOf(final)?.flagged === true
-      if (flagged) {
+      // 收口摘要拼「人要知道的事」：质量待改留痕 + 互动实验降级原因——都不算失败，但不能静默。
+      const summaryParts = [
+        qualityResultOf(final)?.flagged === true
+          ? '质量待改：复核未达标已放行，可在右栏「质量」芯片查看问题'
+          : null,
+        ctx.artifactDegraded ? `互动实验未生成：${ctx.artifactDegraded}（不算失败）` : null,
+      ].filter((part): part is string => part !== null)
+      if (qualityResultOf(final)?.flagged === true) {
         await recordSystemEvent(
           courseId,
           'production',
@@ -131,13 +136,7 @@ export async function executeSection(
           { sectionId, sectionTitle: section.title, retryable: false },
         )
       }
-      await closeRun(
-        threadId,
-        runId,
-        sectionId,
-        'completed',
-        flagged ? '质量待改：复核未达标已放行，可在右栏「质量」芯片查看问题' : null,
-      )
+      await closeRun(threadId, runId, sectionId, 'completed', summaryParts.length > 0 ? summaryParts.join('；') : null)
       return 'completed'
     }
     // 模型口径（喂重试提示词，带工具名）与教师口径（run_ended/留痕，人话）分开；

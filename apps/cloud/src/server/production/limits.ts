@@ -28,6 +28,11 @@ export const SECTION_WALL_CLOCK_MS = 45 * 60 * 1000
  */
 export const ARTIFACT_LLM_MAX_TOKENS = 48_000
 export const ARTIFACT_LLM_TIMEOUT_MS = 600_000
+/**
+ * 课程级创意熔断阈值（进程内、尽力而为）：同一课程连续 N 次创意槽位不可用 → 余下节
+ * 直接跳过。创意模型一旦瘫痪，逐节陪跑一次超时就是整门课每节白等 ARTIFACT_LLM_TIMEOUT_MS。
+ */
+export const ARTIFACT_BREAKER_FAILURES = 2
 
 /**
  * 节运行的图步数上限：沿用 deepagents 旧默认——真正的边界是墙钟与三连拒熔断，
