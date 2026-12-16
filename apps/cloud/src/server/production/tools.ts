@@ -337,6 +337,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       }
       const parts = [`已删除 ${result.deleted} 张图示`]
       if (result.blocked.length > 0) parts.push(`未删（被正文/课件引用）：${result.blocked.join('、')}`)
+      if (result.kept !== null) parts.push(`未删（评审硬校验要求每节至少保留 1 张图示，想删它先用 write_figure_spec 补新图）：${result.kept}`)
       if (result.unknown.length > 0) parts.push(`不存在（已忽略）：${result.unknown.join('、')}`)
       return parts.join('；')
     },

@@ -111,6 +111,38 @@ test('listOrphanFigures：正文 / 课件引用过的都不算孤儿，没引用
   assert.deepEqual(orphans.map((row) => row.id), [figC])
 })
 
+test('dropSectionFigures：删光前保住清单第一张——评审硬校验要求每节 ≥1 张图，删光烧熔断', { skip }, async () => {
+  const username = `laoshi-${randomBytes(4).toString('hex')}`
+  const account = await createAccount({ username, password: 'correct-horse', role: 'producer' })
+  const course = await createCourse(account.id, '保底删图课')
+  await seedProduction(course.id, [{ sectionId: SECTION_ID, title: '1. 趋势的定义', order: 1 }])
+  const figIds = await Promise.all(
+    ['孤儿一', '孤儿二', '孤儿三'].map(async (caption) => {
+      const id = newId('figure')
+      await query(`INSERT INTO figures (id, course_id, section_id, kind, caption) VALUES ($1, $2, $3, 'keyframe', $4)`, [
+        id,
+        course.id,
+        SECTION_ID,
+        caption,
+      ])
+      return id
+    }),
+  )
+
+  const result = await dropSectionFigures({ courseId: course.id, sectionId: SECTION_ID, figureIds: figIds })
+  assert.equal(result.deleted, 2, '三张全孤儿也只删两张')
+  assert.equal(result.kept, figIds[0], '保住清单里第一张')
+  const remaining = await textbookRepo.listFigures(course.id, SECTION_ID)
+  assert.equal(remaining.length, 1)
+  assert.equal(remaining[0]?.id, figIds[0])
+
+  // 只剩一张再请求删它：仍保底（deleted 0 / kept 报出），且不进 blocked——它没被引用，纯粹是保底。
+  const again = await dropSectionFigures({ courseId: course.id, sectionId: SECTION_ID, figureIds: [figIds[0]!] })
+  assert.equal(again.deleted, 0)
+  assert.equal(again.kept, figIds[0])
+  assert.deepEqual(again.blocked, [], '保底不是「被引用」')
+})
+
 test('dropSectionFigures：只删未引用的；被引用的进 blocked、不存在 / 别节的进 unknown', { skip }, async () => {
   const { courseId, figA, figB, figC } = await seedCourseFigures('孤儿删除课')
   const otherSectionFig = newId('figure')
