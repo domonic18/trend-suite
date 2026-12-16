@@ -16,6 +16,8 @@ coverage/
 workspace/
 # 消息桥接（cc-connect）的本地运行态（附件暂存等），不入库
 .cc-connect/
+# Claude Code 本机态（技能软链指向机器本地路径），不入库
+.claude/
 # 过程性文档（开发计划等）：本地工作稿，不入库
 docs/plan/
 # 密钥与令牌永不入库
