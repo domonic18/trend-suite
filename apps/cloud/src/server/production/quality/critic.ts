@@ -16,10 +16,15 @@ import { RUBRIC_VERSION, meanOf, passedOf, type QualityScores } from './rubric'
 export const QUALITY_TASK = 'rubric_review'
 const QUALITY_BINDING_FALLBACK = 'content.section_agent'
 /**
- * 输出上限与策划起草同档：推理模型的思考与正文共用 max_tokens 预算——2026-12-17
- * 生产实测 2000 下十节全部约 30s 烧满即 llm_truncated（质量门禁与基线评测双双失效）。
+ * 输出上限与超时按真实节提示词直连实测给档（2026-12-17，容器内探针）：MiniMax-M4
+ * 自适应思考不可关（thinking.type=disabled → 400/2013）、budget_tokens 被无视、
+ * temperature 无关——不约束时思考自然收在 ~18.7k，16k 档生产 13 次全部烧满即
+ * llm_truncated。两层修法：quality.system 末尾的思考纪律把思考压到 6k~16k
+ * （实测随措辞与样本波动，136~280s）；32k / 480s 档保证纪律失守时也能出正文
+ * （自然收口 ~18.7k / ~230s）。两处实测都 end_turn + 可解析 JSON。
  */
-const QUALITY_MAX_TOKENS = 16_000
+const QUALITY_MAX_TOKENS = 32_000
+const QUALITY_TIMEOUT_MS = 480_000
 const QUALITY_TEMPERATURE = 0
 const QUALITY_ATTEMPTS = 2
 
@@ -226,6 +231,7 @@ export async function runQualityCritic(input: { snapshot: QualitySnapshot; refId
       user: attemptUser,
       maxTokens: QUALITY_MAX_TOKENS,
       temperature: QUALITY_TEMPERATURE,
+      timeoutMs: QUALITY_TIMEOUT_MS,
       phase: 'quality',
       ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
     })
