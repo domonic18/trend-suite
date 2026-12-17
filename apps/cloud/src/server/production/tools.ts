@@ -13,6 +13,7 @@ import {
   calcFormulaRuleText,
   designDraftProduct,
   figureDraftProduct,
+  rejectCodesOf,
   replayWidgetDraftList,
   type InteractiveArtifactBrief,
   type SectionDesign,
@@ -75,14 +76,40 @@ import {
 
 // ---------------------------------------------------------------- 工具运行上下文
 
+/** 节级拒绝遥测快照（engine 收口时打结构化日志，验收口径按它前后对比，arch/05 §7）。 */
+export type SectionRejectStats = {
+  /** 实际执行的工具调用次数（取消的不算）。 */
+  calls: number
+  /** 拒绝次数（schema 不过 + 复检拒绝，含 FATAL 那次）。 */
+  rejects: number
+  /** 拒绝率 = rejects / calls（无调用时 0）。 */
+  rejectRate: number
+  byTool: Record<string, number>
+  /** 按「工具:遥测码」计数（码表见 contracts rejectCodesOf）。 */
+  byCode: Record<string, number>
+  /** 被拒过、之后同对话重交通过的工具数（自纠成功的口径）。 */
+  recovered: number
+  /** 收口时仍处于「拒后未通过」的工具（挂起或运行中断时非空；拒→过→再拒的也算）。 */
+  unrecovered: string[]
+  fatal: boolean
+}
+
 export class SectionRunContext {
   readonly courseId: string
   readonly sectionId: string
   /** 节行 id：创意槽位调用的 refId 与节 Agent 一致（ai_runs 按 production_section 对账）。 */
   readonly sectionRowId: string
   readonly jobId: string
+  /** 连续拒绝计数（熔断用，accept 清零）。 */
   private rejects = new Map<string, number>()
   private coerced = new Map<string, number>()
+  /** 遥测累计值（不清零）：调用数、按工具/按「工具:码」的拒绝分布、自纠成功的工具。 */
+  private callCounts = new Map<string, number>()
+  private rejectTotals = new Map<string, number>()
+  private rejectByCode = new Map<string, number>()
+  private recoveredTools = new Set<string>()
+  /** 当前处于「拒后未通过」的工具（accept 移出；收口时仍在其中的即未纠）。 */
+  private pendingRecovered = new Set<string>()
   /** FATAL 后由 runSectionAgent 读取：节挂起原因。 */
   fatalReason: string | null = null
   /** 本轮确实读到过停止请求（锁存）：revokeCancel 会清请求，但轮次按 stopped 认。 */
@@ -113,6 +140,11 @@ export class SectionRunContext {
     return [...this.coerced].map(([tool, count]) => `${tool}×${count}`).join('、')
   }
 
+  /** 工具实际执行计数（遥测分母；取消返回在计数之前，不算调用）。 */
+  recordCall(tool: string): void {
+    this.callCounts.set(tool, (this.callCounts.get(tool) ?? 0) + 1)
+  }
+
   /** 取消请求是否已下达（每个工具入口检查一次）；读到即锁存。 */
   async cancelled(): Promise<boolean> {
     const requested = await isCancelRequested(this.jobId)
@@ -138,10 +170,20 @@ export class SectionRunContext {
     return this.unitIdsPromise
   }
 
-  /** 产物拒绝：返回给模型的文本；达上限时置 fatal 并返回 FATAL 文本。 */
-  reject(tool: string, reason: string): string {
+  /**
+   * 产物拒绝：返回给模型的文本；达上限时置 fatal 并返回 FATAL 文本。
+   * codes 是遥测码（schema 失败传 `schema:<issue.code>`；缺省按原因串结构归类）。
+   */
+  reject(tool: string, reason: string, codes?: readonly string[]): string {
     const count = (this.rejects.get(tool) ?? 0) + 1
     this.rejects.set(tool, count)
+    this.rejectTotals.set(tool, (this.rejectTotals.get(tool) ?? 0) + 1)
+    this.pendingRecovered.add(tool)
+    // 每次拒绝每个码只计一次：一条拒绝串可带多条同码 issue，按条累加会让分布失真。
+    for (const code of new Set(codes ?? rejectCodesOf(reason))) {
+      const key = `${tool}:${code}`
+      this.rejectByCode.set(key, (this.rejectByCode.get(key) ?? 0) + 1)
+    }
     if (count >= MAX_TOOL_REJECTS) {
       this.fatalReason = promptText('production.tool.fatalReason', { tool, count, reason })
       return promptText('production.tool.fatal', { reason: this.fatalReason })
@@ -149,9 +191,34 @@ export class SectionRunContext {
     return promptText('production.tool.rejected', { reason, tool })
   }
 
-  /** 产物通过：清该工具的连续拒绝计数（同一产物修好后再犯从头数）。 */
+  /** 产物通过：清该工具的连续拒绝计数（同一产物修好后再犯从头数）；拒过后通过记一次自纠。 */
   accept(tool: string): void {
+    if (this.pendingRecovered.delete(tool)) this.recoveredTools.add(tool)
     this.rejects.delete(tool)
+  }
+
+  /** 拒绝遥测快照：节运行收口时由 engine 打结构化日志。 */
+  rejectStats(): SectionRejectStats {
+    let calls = 0
+    for (const count of this.callCounts.values()) calls += count
+    let rejects = 0
+    const byTool: Record<string, number> = {}
+    for (const [tool, count] of this.rejectTotals) {
+      rejects += count
+      byTool[tool] = count
+    }
+    const byCode: Record<string, number> = {}
+    for (const [key, count] of this.rejectByCode) byCode[key] = count
+    return {
+      calls,
+      rejects,
+      rejectRate: calls > 0 ? Math.round((rejects / calls) * 10_000) / 10_000 : 0,
+      byTool,
+      byCode,
+      recovered: this.recoveredTools.size,
+      unrecovered: [...this.pendingRecovered],
+      fatal: this.fatalReason !== null,
+    }
   }
 }
 
@@ -299,13 +366,18 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       schema,
       func: async (raw) => {
         if (await ctx.cancelled()) return CANCELED
+        ctx.recordCall(name)
         const coerced = coerceToSchema(raw, schema)
         if (coerced.coerced) ctx.recordCoercion(name)
         const parsed = schema.safeParse(coerced.value)
         if (!parsed.success) {
           const issues = collectSchemaIssues(parsed.error, coerced.value, schema)
           const unitIds = needsUnitCandidates(issues) ? await ctx.unitIdCandidates() : []
-          return ctx.reject(name, formatSchemaIssues(withNearestUnitIds(issues, unitIds)))
+          return ctx.reject(
+            name,
+            formatSchemaIssues(withNearestUnitIds(issues, unitIds)),
+            issues.map((issue) => `schema:${issue.code}`),
+          )
         }
         try {
           const result = await run(parsed.data.product)

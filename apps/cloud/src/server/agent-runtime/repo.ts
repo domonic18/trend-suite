@@ -8,6 +8,7 @@ import {
   AGENT_EVENT_KIND,
   agentEventView,
   clampAgentPayload,
+  normalizeLegacyToolSummary,
   type AgentEventKind,
   type AgentEventView,
   type AgentNoteKind,
@@ -316,7 +317,7 @@ export function toEventView(row: AgentEventRow): AgentEventView {
     aiRunId: row.ai_run_id,
   }
   try {
-    return agentEventView.parse({ ...base, kind: row.kind, ...row.payload })
+    return agentEventView.parse({ ...base, kind: row.kind, ...teacherPayloadOf(row) })
   } catch {
     return {
       ...base,
@@ -329,4 +330,20 @@ export function toEventView(row: AgentEventRow): AgentEventView {
       retryable: false,
     }
   }
+}
+
+/**
+ * 存量工具行的教师口径读侧归一（arch/05 §7 教师面与模型反馈分层）：写侧已改走
+ * 短语，但旧事件的摘录还带着内部校验原文（:::board、断言名、merge="append"）——
+ * 读取时按同一规则收敛。只认节级工具行（sectionTitle 非空）；chat 车道的工具行
+ * 摘要有自己的口径，不动。
+ */
+function teacherPayloadOf(row: AgentEventRow): Record<string, unknown> {
+  if (row.kind !== AGENT_EVENT_KIND.toolCall) return row.payload
+  if (typeof row.payload.sectionTitle !== 'string') return row.payload
+  const summary = normalizeLegacyToolSummary(
+    typeof row.payload.resultSummary === 'string' ? row.payload.resultSummary : null,
+    row.payload.ok !== false,
+  )
+  return summary === row.payload.resultSummary ? row.payload : { ...row.payload, resultSummary: summary }
 }

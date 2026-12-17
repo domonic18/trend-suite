@@ -1,7 +1,13 @@
 import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { AGENT_BOUND_ACTION, AGENT_EVENT_KIND, AGENT_NOTE_KIND } from '@trend-suite/contracts'
+import {
+  AGENT_BOUND_ACTION,
+  AGENT_EVENT_KIND,
+  AGENT_NOTE_KIND,
+  SECTION_TOOL_FATAL_SUMMARY,
+  SECTION_TOOL_REJECTED_SUMMARY,
+} from '@trend-suite/contracts'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
@@ -523,8 +529,18 @@ test('互动实验：创意产出两坏 → 工具 REJECTED 回对话自纠 → 
     )
     assert.equal(calls.length, 2, '一次 REJECTED + 一次成功')
     assert.equal(calls[0]?.payload.ok, false)
-    assert.match(String(calls[0]?.payload.resultSummary ?? ''), /fetch\(\)/, '教师看到的拒绝原因带安检命中项')
+    assert.equal(calls[0]?.payload.resultSummary, SECTION_TOOL_REJECTED_SUMMARY, '教师只看短语，安检命中项不进对话流')
     assert.equal(calls[1]?.payload.ok, true)
+    // 精确原因（含安检命中项）只留在 agent_tool_traces：给模型的自纠反馈与排障都从这里来。
+    const traces = await query<{ result: string; ok: boolean }>(
+      `SELECT result, ok FROM agent_tool_traces
+        WHERE thread_id = $1 AND run_id = $2 AND tool_name = 'write_interactive_artifact'
+        ORDER BY created_at ASC`,
+      [threadId, runStart[0]!.run_id],
+    )
+    assert.equal(traces.length, 2)
+    assert.equal(traces[0]?.ok, false)
+    assert.match(traces[0]?.result ?? '', /fetch\(\)/, '拒绝原文留在追踪里')
 
     // 创意调用记自己的 task_key（content.courseware_creative），不挂到节迭代的任何事件上。
     const creative = await query<{ id: string; status: string; summary: string }>(
@@ -662,7 +678,7 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
   assert.deepEqual(retriedStates, ['active', 'done'], '重试节在总计划中 active → done')
 })
 
-test('形状不过同样走复检口径：同产物三连拒即挂起，工具行落 err 带字段级诊断', { skip }, async () => {
+test('形状不过同样走复检口径：同产物三连拒即挂起，工具行落 err 归短语、字段级诊断留在追踪', { skip }, async () => {
   // 不可归一化的非数组对象仍走字段级诊断与三连拒熔断，绝不空转到墙钟。
   const { courseId, sectionIds } = await seedApprovedCourse('形状课')
   const sectionId = sectionIds[0] ?? ''
@@ -679,8 +695,8 @@ test('形状不过同样走复检口径：同产物三连拒即挂起，工具�
     assert.match(section?.run_last_error ?? '', /write_figure_spec 连续 3 次复检拒绝：参数格式错误：figures：应为 JSON 数组/)
     assert.ok(!String(section?.run_last_error ?? '').includes('扉页装饰'), '诊断只给字段级定位，不回显入参正文')
 
-    // 对话流工具行（并行节共线程：按本节轮次 run_id 过滤）：三次都落 err 并带人话原因——
-    // 既不是「进行中」也不是成功。
+    // 对话流工具行（并行节共线程：按本节轮次 run_id 过滤）：三次都落 err 并归短语——
+    // 既不是「进行中」也不是成功；教师可见面不带校验原文。
     const threadId = await openProductionThread(courseId)
     const runStart = await query<{ run_id: string }>(
       `SELECT run_id FROM agent_events
@@ -695,9 +711,23 @@ test('形状不过同样走复检口径：同产物三连拒即挂起，工具�
     )
     assert.equal(calls.length, MAX_TOOL_REJECTS)
     assert.ok(calls.every((row) => row.payload.ok === false), 'REJECTED 行落 ok:false')
+    assert.deepEqual(
+      calls.map((row) => row.payload.resultSummary),
+      [
+        ...Array.from({ length: MAX_TOOL_REJECTS - 1 }, () => SECTION_TOOL_REJECTED_SUMMARY),
+        SECTION_TOOL_FATAL_SUMMARY,
+      ],
+      '教师只看短语：前两次「已交回修正重试」，第三次（FATAL）「本节已暂停」',
+    )
+    const traces = await query<{ result: string }>(
+      `SELECT result FROM agent_tool_traces
+        WHERE thread_id = $1 AND run_id = $2 AND tool_name = 'write_figure_spec'`,
+      [threadId, runStart[0]!.run_id],
+    )
+    assert.equal(traces.length, MAX_TOOL_REJECTS)
     assert.ok(
-      calls.every((row) => /参数格式错误：figures：应为 JSON 数组/.test(String(row.payload.resultSummary ?? ''))),
-      '教师看到字段级原因',
+      traces.every((row) => /参数格式错误：figures：应为 JSON 数组/.test(row.result ?? '')),
+      '字段级诊断原文留在追踪里',
     )
     const suspended = (await productionNotes(courseId, AGENT_NOTE_KIND.sectionSuspended)).filter(
       (row) => row.payload.sectionId === sectionId,

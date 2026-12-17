@@ -111,6 +111,39 @@ export type ProductionWorkspaceResponse = z.infer<typeof productionWorkspaceResp
 
 // ---------------------------------------------------------------- 失败文案的教师口径归一
 
+/** 正文 DSL 块名的教师口径（对话流与挂起原因里不出现 ::: 指令原文）。 */
+const SECTION_DSL_BLOCK_LABELS: Record<string, string> = {
+  cards: '卡片块',
+  think: '思考块',
+  sidenote: '边注块',
+  warn: '提醒块',
+  board: '白板块',
+  bignum: '数字块',
+  cmp: '对比块',
+  timeline: '时间线块',
+  figure: '图示块',
+  clip: '片段块',
+  replay: '回放块',
+  annotation: '标注块',
+}
+
+/**
+ * 内部记号清理（教师可见面的最后一道）：DSL 指令（含说明文字里裸写的结束行
+ * `:::`）、断言名、merge 参数、课件问题条目的序号、漏网的 snake_case 码——
+ * 这些是给模型的自纠词汇。
+ */
+function stripInternalTokens(text: string): string {
+  return text
+    .replace(/:::([a-z][a-z0-9-]*)/g, (_match, name: string) => SECTION_DSL_BLOCK_LABELS[name] ?? '容器块')
+    .replaceAll(':::', '结束标记')
+    .replace(/（[a-z][a-zA-Z0-9]*）/g, '')
+    .replace(/merge="(append|replace)"/g, (_match, mode: string) => (mode === 'append' ? '追加' : '替换'))
+    .replace(/(^|[；。：\s])\d+\)\s*/g, '$1')
+    .replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+
 /**
  * 节失败文案的教师口径（前后端同源）：内部码与工具名不进教师可见面——
  * 消息流留痕、工作区挂起原因、重试消息都先过这里。工具名换工序名、剥结构化
@@ -128,5 +161,127 @@ export function humanizeSectionFailure(raw: string): string {
   text = text.replace(/^(上游返回 \d+)：[^\n]*/, '模型调用失败（$1）——稍后重试，连续失败请联系运营')
   // 复检拒绝行的结构化前缀：`issue_code@L12（中文说明）` → `中文说明`。
   text = text.replace(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+(@L\d+)?（/g, '（')
-  return text.replaceAll('复检拒绝', '未通过检查').replaceAll('needs_work', '需返工')
+  text = text.replaceAll('复检拒绝', '未通过检查').replaceAll('needs_work', '需返工')
+  return stripInternalTokens(text)
+}
+
+// ---------------------------------------------------------------- 节级工具行的教师口径
+
+/**
+ * 教师面与模型反馈分层（arch/05 §7）：模型自纠在 Agent 形态里是正常工序，
+ * 内部校验原文（REJECTED: / :::board / 断言名 / merge="append"）只进
+ * agent_tool_traces 给模型；对话流的工具行只说「发生了什么」。
+ * 写侧（production/agent.ts 的 toolOutcomeOf）与读侧（存量事件归一）共用这三句。
+ */
+export const SECTION_TOOL_REJECTED_SUMMARY = '未通过检查，已交回 Agent 修正后重试'
+export const SECTION_TOOL_FATAL_SUMMARY = '连续未通过检查，本节已暂停，等待处理'
+export const SECTION_TOOL_CANCELED_SUMMARY = '收到停止请求，本步未执行'
+export const SECTION_TOOL_SKIPPED_SUMMARY = '本步已跳过（不算失败，继续其余产物）'
+
+export type TeacherToolOutcome = { ok: boolean; summary: string | null }
+
+/** SKIPPED 串的教师口径：取破折号前的原因句，指令与内部记号剥掉。 */
+export function humanizeSkipped(raw: string): string {
+  const body = raw.replace(/^SKIPPED:\s*/, '').split('——')[0] ?? ''
+  const text = stripInternalTokens(body)
+  return text.length > 0 ? `已跳过：${text}` : SECTION_TOOL_SKIPPED_SUMMARY
+}
+
+/**
+ * 节级工具结果的教师视角收口：入参是工具返回串或抛出的 Error。REJECTED / FATAL
+ * 只回固定短语（精确原因在 agent_tool_traces 里，模型拿它自纠）；SKIPPED 归一人话；
+ * 软评审与成功串保留原意但剥内部记号；证据工具的原始 JSON 不外露。
+ */
+export function teacherToolOutcomeOf(output: unknown): TeacherToolOutcome {
+  if (output instanceof Error) {
+    const text = humanizeSectionFailure(output.message)
+    return { ok: false, summary: text.length > 0 ? text : null }
+  }
+  if (typeof output !== 'string') return { ok: true, summary: null }
+  const trimmed = output.trim()
+  if (/^REJECTED:/.test(trimmed)) return { ok: false, summary: SECTION_TOOL_REJECTED_SUMMARY }
+  if (/^FATAL:/.test(trimmed)) return { ok: false, summary: SECTION_TOOL_FATAL_SUMMARY }
+  if (/^CANCELED:/.test(trimmed)) return { ok: true, summary: SECTION_TOOL_CANCELED_SUMMARY }
+  if (/^SKIPPED:/.test(trimmed)) return { ok: true, summary: humanizeSkipped(trimmed) }
+  if (/^REVIEW:/.test(trimmed)) {
+    const text = humanizeSectionFailure(trimmed.replace(/^REVIEW:\s*/, ''))
+    return { ok: true, summary: text.length > 0 ? text : null }
+  }
+  if (/^ERROR:/.test(trimmed)) {
+    const text = stripInternalTokens(trimmed.replace(/^ERROR:\s*/, ''))
+    return { ok: false, summary: text.length > 0 ? text : null }
+  }
+  if (/^[\[{]/.test(trimmed)) return { ok: true, summary: null }
+  const text = stripInternalTokens(trimmed)
+  return { ok: true, summary: text.length > 0 ? text : null }
+}
+
+const LEGACY_REJECTION_MARKER =
+  /未通过检查|参数格式错误|正文语法错误|复检拒绝|评审放行拒绝|图示删除拒绝|产物缺少 markdown|产物不齐/
+const LEGACY_INTERNAL_MARKER =
+  /^(REJECTED|FATAL|SKIPPED|REVIEW):|:::|merge="|（[a-z][a-zA-Z0-9]*）|@L\d+|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/
+
+/**
+ * 存量事件的读侧归一（与写侧同规则）：老事件的工具行摘录带着内部校验原文
+ * （`:::board`、断言名、`merge="append"`），读取时按当前口径收敛——失败行归短语、
+ * 跳过行归人话、软评审与成功行剥内部记号；本来就干净的摘要原样返回（幂等）。
+ */
+export function normalizeLegacyToolSummary(summary: string | null, ok: boolean): string | null {
+  if (summary === null) return null
+  const trimmed = summary.trim()
+  if (
+    trimmed === SECTION_TOOL_REJECTED_SUMMARY ||
+    trimmed === SECTION_TOOL_FATAL_SUMMARY ||
+    trimmed === SECTION_TOOL_CANCELED_SUMMARY ||
+    trimmed === SECTION_TOOL_SKIPPED_SUMMARY
+  ) {
+    return trimmed
+  }
+  if (/^SKIPPED:/.test(trimmed)) return humanizeSkipped(trimmed)
+  if (!ok && LEGACY_REJECTION_MARKER.test(trimmed)) {
+    return /连续 \d+ 次未通过检查/.test(trimmed) ? SECTION_TOOL_FATAL_SUMMARY : SECTION_TOOL_REJECTED_SUMMARY
+  }
+  if (!LEGACY_INTERNAL_MARKER.test(trimmed)) return summary
+  const text = stripInternalTokens(humanizeSectionFailure(trimmed))
+  return text.length > 0 ? text : null
+}
+
+// ---------------------------------------------------------------- 拒绝遥测码
+
+/** 认不出结构的拒绝串按开头归类的码表（新增拒绝面时先在这里登记，报表才看得到）。 */
+const REJECT_CODE_BY_HEAD: [RegExp, string][] = [
+  [/^参数格式错误/, 'schema_invalid'],
+  [/^正文语法错误/, 'dsl_syntax'],
+  [/^正文复检拒绝/, 'dsl_validation'],
+  [/^图示复检拒绝/, 'figure_validation'],
+  [/^评审放行拒绝/, 'missing_products'],
+  [/^图示删除拒绝/, 'figure_referenced'],
+  [/产物缺少 markdown 字段/, 'draft_missing_markdown'],
+]
+
+/**
+ * 拒绝原因 → 遥测码（节级指标的类型分布，arch/05 §7）：调用点显式传码的以它
+ * 为准（schema 失败传 `schema:<issue.code>`），其余拒绝串按结构化前缀归类——
+ * 课件问题条 `1) code（assertion）` 归 `code:assertion`，DSL/图示 issue 归 issue code，
+ * 认不出的归 other。
+ */
+export function rejectCodesOf(reason: string): string[] {
+  const trimmed = reason.trim()
+  const widgetHead = /^(课件|回放课件|互动实验)复检拒绝/.exec(trimmed)
+  if (widgetHead) {
+    const codes = [
+      ...trimmed.matchAll(/\b\d+\)\s*([a-z][a-z0-9_]*)\s*(?:（([A-Za-z][A-Za-z0-9]*)）)?/g),
+    ].map((match) => (match[2] ? `${match[1]}:${match[2]}` : match[1]!))
+    const unique = [...new Set(codes)]
+    if (unique.length > 0) return unique
+    return [widgetHead[1] === '互动实验' ? 'artifact_validation' : 'widget_assertion']
+  }
+  const issueCodes = [
+    ...trimmed.matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:@L\d+)?（/g),
+  ].map((match) => match[1]!)
+  if (issueCodes.length > 0) return [...new Set(issueCodes)]
+  for (const [pattern, code] of REJECT_CODE_BY_HEAD) {
+    if (pattern.test(trimmed)) return [code]
+  }
+  return ['other']
 }

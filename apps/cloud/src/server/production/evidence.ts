@@ -44,8 +44,11 @@ import {
 /** 证据工具与产物工具共用的节运行守卫（SectionRunContext 的结构子集，免循环引用）。 */
 export type SectionGuard = {
   cancelled(): Promise<boolean>
-  reject(tool: string, reason: string): string
+  /** codes 是遥测码（schema 失败传 `schema:<issue.code>`）；缺省按原因串结构归类。 */
+  reject(tool: string, reason: string, codes?: readonly string[]): string
   recordCoercion?(tool: string): void
+  /** 可选：工具实际执行计数（遥测分母）。 */
+  recordCall?(tool: string): void
   /** 可选：本课程真实素材单元 id 候选（su_ id 写错时给最近似提示）。 */
   unitIdCandidates?(): Promise<readonly string[]>
 }
@@ -88,6 +91,7 @@ export function evidenceTools(
       schema,
       func: async (raw) => {
         if (await guard.cancelled()) return CANCELED
+        guard.recordCall?.(name)
         const coerced = coerceToSchema(raw, schema)
         if (coerced.coerced) guard.recordCoercion?.(name)
         const parsed = schema.safeParse(coerced.value)
@@ -95,7 +99,11 @@ export function evidenceTools(
           const issues = collectSchemaIssues(parsed.error, coerced.value, schema)
           const unitIds =
             needsUnitCandidates(issues) && guard.unitIdCandidates ? await guard.unitIdCandidates() : []
-          return guard.reject(name, formatSchemaIssues(withNearestUnitIds(issues, unitIds)))
+          return guard.reject(
+            name,
+            formatSchemaIssues(withNearestUnitIds(issues, unitIds)),
+            issues.map((issue) => `schema:${issue.code}`),
+          )
         }
         return impl(parsed.data)
       },
