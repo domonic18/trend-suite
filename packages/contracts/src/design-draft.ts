@@ -50,7 +50,7 @@ export const designDraftProduct = z.object({
   interactives: z
     .array(designInteractiveDraft)
     .max(6)
-    .describe('互动课件计划（每个对应一个学员易错判断；没有要练的判断就空数组）'),
+    .describe('互动课件计划（最多 6 项；每个对应一个学员易错判断，没有要练的判断就空数组）'),
 })
 
 export type DesignDraftProduct = z.infer<typeof designDraftProduct>

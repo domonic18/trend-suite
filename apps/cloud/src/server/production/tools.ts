@@ -395,7 +395,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const writeSectionDesign = write(
     'write_section_design',
     [
-      '撰写本节教学设计（设计先于制作，动笔写任何产物前先写它）：教学目标 2~4 条（每条 ≤60 字，写学员学完能做什么）、学员带走的判断 1~3 条（这节课让学员敢下哪些判断）、讲授顺序 3~7 步（讲—示—练的节奏）、图示计划（每张图先回答「这张图替我讲了哪句话」：intent 意图 + kind 选型 keyframe/generated/diagram/svg + subject 主体；素材里有对应画面优先 keyframe）、互动课件计划（每个课件对应一个学员易错判断：练什么 skill + 变什么 controls + 看到什么 insight）。设计可重写——返工时按评审意见改设计再改产物。',
+      '撰写本节教学设计（设计先于制作，动笔写任何产物前先写它）：教学目标 2~4 条（每条 ≤60 字，写学员学完能做什么）、学员带走的判断 1~3 条（这节课让学员敢下哪些判断）、讲授顺序 3~7 步（讲—示—练的节奏）、图示计划（每张图先回答「这张图替我讲了哪句话」：intent 意图 + kind 选型 keyframe/generated/diagram/svg + subject 主体；素材里有对应画面优先 keyframe）、互动课件计划（最多 6 项，每个课件对应一个学员易错判断：练什么 skill + 变什么 controls + 看到什么 insight）。设计可重写——返工时按评审意见改设计再改产物。',
       FORMAT_RULES,
     ].join('\n'),
     designDraftProduct,
