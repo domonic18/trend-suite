@@ -12,7 +12,6 @@ import { BaseChatModel, type BaseChatModelCallOptions, type BaseChatModelParams 
 import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager'
 import type { ChatGeneration, ChatResult } from '@langchain/core/outputs'
 import { ChatGenerationChunk } from '@langchain/core/outputs'
-import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
 import { queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
@@ -24,6 +23,7 @@ import {
   type ModelRow,
 } from './repo'
 import { normalizeBaseUrl } from './service'
+import { toOpenAiTool, type WireToolDef } from './openai-tool'
 import {
   LlmError,
   failRun,
@@ -47,8 +47,9 @@ import {
  * Agent 线的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
  * 我们的 HTTP 调用——密钥不出服务边界、逐次落 ai_runs/ai_usage_events。
  * 方案期对话与节级生产共用同一通道（streaming 开关分流）。
- * deepagents 只见到一个会 bindTools 的 chat model；工具 schema 由 langchain 的
- * convertToOpenAITool 归一（zod v3/v4 皆收），双协议 wire 各自序列化。
+ * deepagents 只见到一个会 bindTools 的 chat model；工具 schema 经 toOpenAiTool
+ * 归一成 openai function 形态（zod v4 直转，保住 .describe() 字段级指引），
+ * 双协议 wire 各自序列化。
  */
 
 /** 通道的默认调用超时；节级 Agent 的真实超时由 limits.ts 的 SECTION_LLM_TIMEOUT_MS 给。 */
@@ -250,25 +251,14 @@ function toAnthropicMessages(
   return { system: systemParts.join('\n\n'), messages: out }
 }
 
-type WireToolDef = { name: string; description: string | undefined; parameters: unknown }
-
 function wireToolNames(tools: unknown[] | undefined): WireToolDef[] {
   if (!tools || tools.length === 0) return []
   return tools.map((tool) => {
-    // convertToOpenAITool 已在 bindTools 归一；这里只防测试直接塞原始 wire。
-    const openaiTool = tool as { function?: { name?: string; description?: string; parameters?: unknown } }
-    if (openaiTool.function?.name) {
-      return {
-        name: openaiTool.function.name,
-        description: openaiTool.function.description ?? '',
-        parameters: openaiTool.function.parameters ?? {},
-      }
-    }
-    const converted = convertToOpenAITool(tool as never)
+    const def = toOpenAiTool(tool).function
     return {
-      name: converted.function.name,
-      description: converted.function.description,
-      parameters: converted.function.parameters,
+      name: def.name,
+      description: def.description,
+      parameters: def.parameters ?? {},
     }
   })
 }
@@ -345,7 +335,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
 
   override bindTools(tools: unknown[], kwargs?: Partial<TrendCallOptions>) {
     // 传给上游的统一是 openai function 形态；anthropic 侧由 callAnthropic 再映射。
-    const wire = tools.map((tool) => convertToOpenAITool(tool as never))
+    const wire = tools.map(toOpenAiTool)
     return this.withConfig({ tools: wire, ...kwargs } as Partial<TrendCallOptions>)
   }
 

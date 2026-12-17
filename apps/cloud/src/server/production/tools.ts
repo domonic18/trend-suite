@@ -4,8 +4,13 @@ import { z } from 'zod/v4'
 import {
   ARTIFACTS_PER_SECTION_MAX,
   ARTIFACT_DESIGN_MAX_CHARS,
+  ASSERTION_RULES,
+  CALC_FORMULAS,
+  DIAGRAM_TEMPLATE_GUIDE,
+  DIAGRAM_TEMPLATE_NAMES,
   artifactBriefList,
   batchWidgetDraftList,
+  calcFormulaRuleText,
   designDraftProduct,
   figureDraftProduct,
   replayWidgetDraftList,
@@ -36,7 +41,16 @@ import {
   type SectionRow,
 } from './repo'
 import { coerceToSchema, createDeferredTool, formatSchemaError } from './schema-errors'
-import { BRANCHING_SCENARIO_EXAMPLE_JSON } from './widget-examples'
+import {
+  BRANCHING_SCENARIO_EXAMPLE_JSON,
+  CALC_TRAINER_EXAMPLE_JSON,
+  KLINE_ANNOTATOR_EXAMPLE_JSON,
+  SECTION_DRAFT_ANNOTATION_EXAMPLE,
+  SECTION_DRAFT_BLOCK_ANTI_EXAMPLE,
+  SECTION_DRAFT_BOARD_EXAMPLE,
+  SECTION_DRAFT_JSON_BLOCK_EXAMPLE,
+  STEP_REVEAL_EXAMPLE_JSON,
+} from './widget-examples'
 
 /**
  * 节 Agent 的产物工具集（arch/05 §6 节级 Agent）：
@@ -231,7 +245,15 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   FORMAT_RULES,
   '- citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐全部必带断言及默认参数，无需手填）。',
   '- 涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算；step-reveal 的 markers 只需 idx 与 label（不必填 price）。',
-  '- branching-scenario 关键规则：next / entryId / optimalPath 只能填本课件 nodes 里已定义的节点 id；选项走到尽头写 JSON null（不带引号）——"/" 等占位字符串不是节点 id，会被当场拒绝。按这个范文的结构写（citations 换成真实单元 id）：',
+  `- step-reveal 窗口与标记规则：${ASSERTION_RULES.markersInRange}。按这个范文的结构写：`,
+  STEP_REVEAL_EXAMPLE_JSON,
+  '- calc-trainer 按 formula 三选一（字段名、参数名与取值域都在 schema 里，不得自造参数名）：',
+  ...CALC_FORMULAS.map((formula) => `  · ${calcFormulaRuleText(formula)}`),
+  '  按这个范文的结构写（answer 必须与公式复算一致）：',
+  CALC_TRAINER_EXAMPLE_JSON,
+  `- kline-annotator 断言规则：${ASSERTION_RULES.trendlineTouches}；${ASSERTION_RULES.slopeRange}；${ASSERTION_RULES.noBreakBelow}。按这个范文的结构写（换 generator/seed 后锚点要按同样规则重新核验）：`,
+  KLINE_ANNOTATOR_EXAMPLE_JSON,
+  `- branching-scenario 关键规则：next / entryId / optimalPath 只能填本课件 nodes 里已定义的节点 id；选项走到尽头写 JSON null（不带引号）——"/" 等占位字符串不是节点 id，会被当场拒绝；${ASSERTION_RULES.optimalPathReachable}。按这个范文的结构写（citations 换成真实单元 id）：`,
   BRANCHING_SCENARIO_EXAMPLE_JSON,
   '- 服务端逐份程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等）：通过的份先落库保留，未通过的份会返回精确原因；你只需修正失败份并传 merge="append" 补交（也可传完整列表默认 replace 覆盖）。',
 ].join('\n')
@@ -302,8 +324,8 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     'write_figure_spec',
     [
       '写入本节教学图示规格，按教学设计的图示计划逐张写；每张图先回答「这张图替我讲了哪句话」，caption 写一句话结论 + 看哪里（不写「××示意图」这种没有信息的标题）。动笔前先 search_source_units 检索与本节主题相关的证据单元。数量宁缺毋滥——通常 2~4 张，上限是安全阀不是目标（硬上限：keyframe ≤6、diagram ≤4、svg ≤4、generated ≤2）：',
-      '- keyframe 讲师原始画面帧（素材里有看得清的真实画面就优先它）：必带 unitId（search_source_units 返回的 id，不可编造）与 caption；atMs 选讲师画完、指到关键处、字幕点题的那一帧（用 read_source_unit 看上下文再定，随手取中点常常是半张图），缺省取单元中点；优先传 atMs（该单元时间窗内的毫秒整数，与 search_source_units 的 startMs/endMs 同单位），也兼容 secHint（秒）。',
-      '- diagram 参数化 SVG 示意图，模板各管一类话：chip-contrast 两组对照（如密集 vs 发散的筹码）/ chip-horizontal 一排分布（某价位上的筹码剖面）/ timeline 先后与阶段（事件、周期阶段）/ stat-inline 1~6 个关键数字并排；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。',
+      '- keyframe 讲师原始画面帧（素材里有看得清的真实画面就优先它）：必带 unitId（search_source_units 返回的完整 id，原样复制——su_ 加 16 位十六进制，不增删字符、不可编造）与 caption；atMs 选讲师画完、指到关键处、字幕点题的那一帧（用 read_source_unit 看上下文再定，随手取中点常常是半张图），缺省取单元中点；优先传 atMs（该单元时间窗内的毫秒整数，与 search_source_units 的 startMs/endMs 同单位），也兼容 secHint（秒）。',
+      `- diagram 参数化 SVG 示意图，template 只能取这四个之一（别把正文 DSL 块名如 cmp 或自造词当 template）：${DIAGRAM_TEMPLATE_NAMES.map((name) => `${name}（${DIAGRAM_TEMPLATE_GUIDE[name]}）`).join(' / ')}；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。`,
       '- svg 自由教学矢量图：模板画不出的结构/逻辑/周期图自己画（结构图优先用 diagram，diagram 画不出才用 svg）。必带 caption 与 svg 原文，规矩：根元素 <svg> 必带 viewBox="minX minY 宽 高"（宽高比 0.4~4，缺 viewBox 直接拒）；元素只用 svg/g/path/rect/circle/ellipse/line/polyline/polygon/text/tspan/defs/marker/linearGradient/stop/clipPath/title/desc；颜色一律写主题变量（var(--p-ink) 墨色、var(--p-mut) 次要、var(--p-pri) 强调、var(--p-line) 线、var(--k-up) 涨、var(--k-down) 跌，或 none/currentColor/本图 url(#id)）——硬编码颜色（#fff、red、rgb()）一律拒，因为深色主题下必然不可读；文字只写在 <text>/<tspan> 里且字号 ≥10；整体 ≤48KB、≤400 个元素、嵌套 ≤12 层、图内文字 ≤4000 字（只标关键节点，不搬正文）。临摹讲师原片画面时可带 unitId 作证据锚（不可编造）。',
       '- generated 纯装饰图（章节扉页/氛围图，通常一节 0~1 张）：只给 caption 与 prompt（画面描述），禁止承载任何教学信息或具体数字——要讲概念走前三路。',
       '- 局部落库：同批内合法图示会直接落库并保留，若有失败项仅修正失败项后补交（或带原项幂等重交）即可。',
@@ -348,8 +370,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     [
       '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语。规矩：',
       '- code/window/period 只能取自 list_case_stocks；citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐）。',
-      '- decisions ≥1 个判断点：atDate 必须是该股真实交易日；correct 必须与某选项的 label 完全一致；判断点日期严格递增；每个判断点之后都要有可揭晓的标注（标注日期不早于判断点日期）。',
-      '- annotations ≥1 条：unitId 真实存在、atMs 落在该单元时间窗内、d 落在案例窗内且是真实交易日、label ≤30 字。',
+      `- 判断点与标注规则：decisions ≥1 个判断点、annotations ≥1 条——${ASSERTION_RULES.decisionPointsGrounded}；${ASSERTION_RULES.revealMonotonic}；${ASSERTION_RULES.answerUnique}；${ASSERTION_RULES.annotationTermsGrounded}。`,
       '- 其余 10 类课件请用 write_widgets，不要混进来。',
       FORMAT_RULES,
     ].join('\n'),
@@ -448,10 +469,16 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       '- 事实段必带证据锚 [[unit:素材单元id|标签]]（id 来自 search_source_units，不可编造）。',
       '- 散文段支持 Markdown 子集：标题（##~####）、段落、无序/有序列表、任务列表（- [ ] / - [x]）、引用（>）、GFM 表格（表头下必须有 | --- | 对齐行）、**粗体**、*斜体*、`行内代码`；表格适合对照（如「位置 / 信号 / 力度」），引用适合老师原话。',
       '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤16、cards≤4、figure≤8、clip≤3。',
-      '- :::think / :::warn 必带 title（1~50 字），:::warn 另带 variant（def/rule/misuse/risk 之一），正文 1~500 字；:::sidenote 必带 title（优先用 list_concepts 中的术语，也允许解释本节衍生词）；:::board 必带 unitId。',
-      '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）的 body 是 JSON（可折成多行，尾逗号无妨）：cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~6 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。',
+      '- :::think / :::warn 必带 title（1~50 字），:::warn 另带 variant（def/rule/misuse/risk 之一）；正文上限：:::think 1~800 字，:::warn / :::sidenote / :::board 1~500 字；:::sidenote 必带 title（优先用 list_concepts 中的术语，也允许解释本节衍生词）；:::board 必带 unitId 且正文 1~500 字（不能只有属性没有正文）。:::board 正例：',
+      SECTION_DRAFT_BOARD_EXAMPLE,
+      '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）与 :::annotation 的 JSON 一律写在首行指令与末行 ::: 之间的正文位置，绝不能写在指令行上（写在指令行上 body 为空，整篇会被拒）。cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~6 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。:::cmp 正例：',
+      SECTION_DRAFT_JSON_BLOCK_EXAMPLE,
+      '反例（JSON 写在指令行上、:::board 只有属性——都是错的，会被拒绝）：',
+      SECTION_DRAFT_BLOCK_ANTI_EXAMPLE,
       '- :::figure figureId 只能引用 list_figures 返回的 id，caption 必填（1~200 字）；:::clip 只能裁所引素材单元窗内 60s 以内片段（assetId/unitId/caption 必填；时间窗优先用 fromMs/toMs 毫秒整数，与 startMs/endMs 同单位，也兼容 from/to 秒）。',
-      '- v2 溯源块：:::annotation 老师标注卡——unitId/assetId/code/kind（structure/invalidation/rhythm）/atMs（毫秒，落在该素材单元时间窗内）必填，body 是 JSON {"d":"YYYY-MM-DD","label":"…","quote":"老师原话","glossary":["术语"]}，d 必须是该股案例窗内的真实交易日、glossary 术语出自 list_concepts；:::replay 正文内嵌逐根回放入口——code 与 caption 必填，code 只能取你用 write_replay_widget 已落库课件的 code（没有回放课件就别写 :::replay）。',
+      '- v2 溯源块：:::annotation 老师标注卡——unitId/assetId/code/kind（structure/invalidation/rhythm）/atMs（毫秒，落在该素材单元时间窗内）必填，body 是写在两行之间的 JSON {"d":"YYYY-MM-DD","label":"…","quote":"老师原话","glossary":["术语"]}，d 必须是该股案例窗内的真实交易日、glossary 术语出自 list_concepts；:::annotation 正例：',
+      SECTION_DRAFT_ANNOTATION_EXAMPLE,
+      '- :::replay 正文内嵌逐根回放入口——code 与 caption 必填，code 只能取你用 write_replay_widget 已落库课件的 code（没有回放课件就别写 :::replay）。',
       '- 全过校验才整体落库，任一容器块/锚点不合法都会被整体拒绝并指名问题。',
     ].join('\n'),
     sectionDraftProduct,
