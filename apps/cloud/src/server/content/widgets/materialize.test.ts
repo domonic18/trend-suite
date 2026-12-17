@@ -17,8 +17,8 @@ const MCQ_DRAFT = {
   ...BASE,
   question: '判断趋势延续的首要依据是什么？',
   options: [
-    { id: 'a', label: '高点与低点依次抬升' },
-    { id: 'b', label: '单根 K 线涨跌' },
+    { id: 'a', label: '高点与低点依次抬升', explain: '结构高低点同步抬升，方向向上' },
+    { id: 'b', label: '单根 K 线涨跌', explain: '单根 K 线不构成方向证据' },
   ],
   answerId: 'a',
   conceptRefs: ['趋势'],
@@ -31,6 +31,39 @@ function ok(draft: unknown): NonNullable<ReturnType<typeof materializeWidget>['s
   assert.ok(result.spec, '物化应产出 spec')
   return result.spec
 }
+
+test('选择题逐项解释透传：mcq 与 pattern 的 explain 原样进 spec；草稿缺 explain 直接拒', () => {
+  const mcq = ok(MCQ_DRAFT)
+  if (mcq.type !== 'mcq-quiz') throw new Error('应为 mcq-quiz')
+  assert.deepEqual(
+    mcq.options.map((option) => option.explain),
+    ['结构高低点同步抬升，方向向上', '单根 K 线不构成方向证据'],
+  )
+  const pattern = ok({
+    type: 'pattern-quiz',
+    ...BASE,
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+    question: '这是哪种形态？',
+    options: [
+      { id: 'a', label: '图 A', explain: '高低点依次抬升' },
+      { id: 'b', label: '图 B', explain: '高点依次降低' },
+    ],
+    answerId: 'a',
+  })
+  if (pattern.type !== 'pattern-quiz') throw new Error('应为 pattern-quiz')
+  assert.equal(pattern.options[0]?.explain, '高低点依次抬升')
+  assert.equal(pattern.options[1]?.explain, '高点依次降低')
+
+  const missing = materializeWidget({
+    ...MCQ_DRAFT,
+    options: [
+      { id: 'a', label: '高点与低点依次抬升' },
+      { id: 'b', label: '单根 K 线涨跌', explain: '…' },
+    ],
+  })
+  assert.equal(missing.spec, null)
+  assert.match(missing.issues[0]?.message ?? '', /explain/)
+})
 
 test('省略 assertions 与 step-reveal 省略 marker.price：物化自动补全必带断言且不硬补 price', () => {
   const noAssertions = { ...MCQ_DRAFT } as Record<string, unknown>
@@ -108,9 +141,9 @@ test('pattern-quiz 未声明生成器的干扰项按「形态互不相同」确�
     data: { generator: 'uptrend', seed: 42, bars: 60 },
     question: '这是哪种形态？',
     options: [
-      { id: 'a', label: '上升' },
-      { id: 'b', label: '下降' },
-      { id: 'c', label: '震荡' },
+      { id: 'a', label: '图 A', explain: '高低点依次抬升' },
+      { id: 'b', label: '图 B', explain: '高点依次降低' },
+      { id: 'c', label: '图 C', explain: '横盘无方向' },
     ],
     answerId: 'a',
   })
@@ -129,8 +162,8 @@ test('补齐是确定性的：同一草稿两次物化结果逐字节一致（�
     data: { generator: 'uptrend', seed: 42, bars: 60 },
     question: '这是哪种形态？',
     options: [
-      { id: 'a', label: '上升' },
-      { id: 'b', label: '下降' },
+      { id: 'a', label: '图 A', explain: '高低点依次抬升' },
+      { id: 'b', label: '图 B', explain: '高点依次降低' },
     ],
     answerId: 'a',
   }
@@ -154,8 +187,8 @@ test('v4 草稿 ↔ v3 spec 交叉：同一份 fixture 两边都过（字段名�
       data: { generator: 'uptrend', seed: 42, bars: 60 },
       question: '这是哪种形态？',
       options: [
-        { id: 'a', label: '上升', generator: 'uptrend', seed: 42, bars: 60 },
-        { id: 'b', label: '下降', generator: 'downtrend', seed: 7, bars: 60 },
+        { id: 'a', label: '图 A', generator: 'uptrend', seed: 42, bars: 60, explain: '高低点依次抬升' },
+        { id: 'b', label: '图 B', generator: 'downtrend', seed: 7, bars: 60, explain: '高点依次降低' },
       ],
       answerId: 'a',
     },

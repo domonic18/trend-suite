@@ -105,6 +105,8 @@ const patternQuizSpec = z
             generator: z.enum(GENERATORS).optional(),
             seed: generatorSeed.optional(),
             bars: generatorBars.optional(),
+            /** 选项解释（增量字段，旧 spec 可缺省）：作答后逐项展示对错依据。 */
+            explain: z.string().min(1).max(120).optional(),
           })
           .strict(),
       )
@@ -120,7 +122,7 @@ const mcqQuizSpec = z
     ...specEnvelope,
     question: text,
     options: z
-      .array(z.object({ id: z.string().min(1).max(40), label }).strict())
+      .array(z.object({ id: z.string().min(1).max(40), label, explain: z.string().min(1).max(120).optional() }).strict())
       .min(2)
       .max(4),
     answerId: z.string().min(1).max(40),

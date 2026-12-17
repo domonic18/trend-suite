@@ -144,6 +144,11 @@ const klineAnnotatorDraft = z
     }
   })
 
+/** 选项解释：作答后逐项展示——对讲依据、错讲错在哪个判断；没有它练习就只剩答案键。 */
+const optionExplain = z.string().min(1).max(120).describe('为什么对 / 错（一句）：对——依据是什么；错——错在哪个判断')
+/** 图形题的选项名：学员要点图辨认，标签不能替图说话。 */
+const neutralLabel = z.string().min(1).max(200).describe('中性名（如「图 A」「图 B」），不写形态特征——特征判断留给 explain')
+
 const patternQuizDraft = z.strictObject({
   type: z.literal('pattern-quiz'),
   ...draftEnvelope,
@@ -154,10 +159,11 @@ const patternQuizDraft = z.strictObject({
     .array(
       z.strictObject({
         id: z.string().min(1).max(40),
-        label,
+        label: neutralLabel,
         generator: z.enum(GENERATORS).optional(),
         seed: generatorSeed.optional(),
         bars: z.number().int().min(GENERATOR_BARS_MIN).max(GENERATOR_BARS_MAX).optional(),
+        explain: optionExplain,
       }),
     )
     .min(2)
@@ -171,7 +177,7 @@ const mcqQuizDraft = z.strictObject({
   ...draftEnvelope,
   assertions: assertionsOf('mcq-quiz'),
   question: text,
-  options: z.array(z.strictObject({ id: z.string().min(1).max(40), label })).min(2).max(4),
+  options: z.array(z.strictObject({ id: z.string().min(1).max(40), label, explain: optionExplain })).min(2).max(4),
   answerId: z.string().min(1).max(40),
   conceptRefs: z.array(text).min(1).describe('术语引用：必须与课程概念表（list_concepts）的 name 或别名全词匹配'),
 })

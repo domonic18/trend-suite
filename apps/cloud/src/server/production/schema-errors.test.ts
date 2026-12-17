@@ -96,8 +96,8 @@ test('常见格式病的诊断直接给修法：非法布尔串 / 未知判别�
             question: 'q',
             conceptRefs: ['趋势'],
             options: [
-              { id: 'a', label: 'x' },
-              { id: 'b', label: 'y' },
+              { id: 'a', label: 'x', explain: '依据甲' },
+              { id: 'b', label: 'y', explain: '依据乙' },
             ],
             answerId: 'a',
           },
@@ -434,8 +434,8 @@ test('collectSchemaIssues：结构化诊断带 code / path / allowed / hint，�
           question: 'q',
           conceptRefs: ['趋势'],
           options: [
-            { id: 'a', label: 'x' },
-            { id: 'b', label: 'y' },
+            { id: 'a', label: 'x', explain: '依据甲' },
+            { id: 'b', label: 'y', explain: '依据乙' },
           ],
           answerId: 'a',
           extra: 1,

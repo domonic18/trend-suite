@@ -400,13 +400,47 @@ test('spec/draft 形状：artifact spec 进 widgetSpec，key 归一后才能过�
     citations: ['su_0123456789abcdef'],
     question: '甲',
     options: [
-      { id: 'a', label: '甲' },
-      { id: 'b', label: '乙' },
+      { id: 'a', label: '甲', explain: '高点低点依次抬升，方向向上' },
+      { id: 'b', label: '乙', explain: '单根 K 线不构成方向证据' },
     ],
     answerId: 'a',
     conceptRefs: ['止损'],
   }
   assert.equal(batchWidgetDraftList.safeParse({ widgets: [mcqDraft] }).success, true, '基线：其余类型照常')
+  assert.equal(
+    batchWidgetDraftList
+      .safeParse({
+        widgets: [
+          {
+            ...mcqDraft,
+            options: [
+              { id: 'a', label: '甲' },
+              { id: 'b', label: '乙', explain: '…' },
+            ],
+          },
+        ],
+      })
+      .success,
+    false,
+    '草稿里选择题每个选项必带 explain（只报对错不讲原因的题等于没练）',
+  )
+  const mcqSpecBase = { type: 'mcq-quiz', specVersion: 1, citations: ['su_0123456789abcdef'], assertions: {}, question: '甲', answerId: 'a', conceptRefs: ['止损'] }
+  assert.equal(
+    widgetSpec.safeParse({ ...mcqSpecBase, options: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }] }).success,
+    true,
+    'spec 里 explain 可缺省：旧库里的 spec 没有这个字段也要能解析',
+  )
+  assert.equal(
+    widgetSpec.safeParse({
+      ...mcqSpecBase,
+      options: [
+        { id: 'a', label: '甲', explain: '依据在这里' },
+        { id: 'b', label: '乙', explain: '' },
+      ],
+    }).success,
+    false,
+    'explain 给了就不能是空串',
+  )
   const artifactDraft = { ...spec, assertions: undefined }
   assert.equal(
     batchWidgetDraftList.safeParse({ widgets: [artifactDraft] }).success,

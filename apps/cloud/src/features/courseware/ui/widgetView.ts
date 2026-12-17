@@ -22,22 +22,54 @@ import { stripAnchors } from './inlineText'
  * 契约包 widget-data.ts）：客户端的即时反馈与服务端的入库判据不会各说一套。
  */
 
+export type QuizNote = { id: string; label: string; explain: string; kind: 'ok' | 'bad' | '' }
+
 export type Verdict = {
   correct: boolean
   answerText: string
   explain: string
+  /** 逐项解释：只有带 explain 的选项进列表（旧 spec 没有该字段 → 空数组，反馈退回只有答案键）。 */
+  notes: QuizNote[]
+}
+
+type QuizOption = { id: string; label: string; explain?: string | undefined }
+
+function quizVerdictOf(
+  options: readonly QuizOption[],
+  answerId: string,
+  selectedId: string | null,
+  correctText: string,
+  wrongText: string,
+): Verdict | null {
+  if (!selectedId) return null
+  const answer = options.find((option) => option.id === answerId)
+  const correct = selectedId === answerId
+  const notes = options.flatMap((option): QuizNote[] =>
+    option.explain
+      ? [
+          {
+            id: option.id,
+            label: option.label,
+            explain: option.explain,
+            kind: option.id === answerId ? 'ok' : option.id === selectedId ? 'bad' : '',
+          },
+        ]
+      : [],
+  )
+  const answerText = answer?.label ?? ''
+  return {
+    correct,
+    answerText,
+    // 有逐项解释时，「为什么」都在逐项列表里——标题行只报结论，不重复所选项的解释。
+    explain: notes.length > 0 ? (correct ? correctText : `正确答案：${answerText}`) : correct ? correctText : wrongText,
+    notes,
+  }
 }
 
 /** mcq-quiz 判题（选项有 id，答案 answerId）。 */
 export function mcqVerdict(spec: WidgetSpec, selectedId: string | null): Verdict | null {
-  if (spec.type !== 'mcq-quiz' || !selectedId) return null
-  const answer = spec.options.find((option) => option.id === spec.answerId)
-  const correct = selectedId === spec.answerId
-  return {
-    correct,
-    answerText: answer?.label ?? '',
-    explain: correct ? '答对了' : '再看看选项之间的差别',
-  }
+  if (spec.type !== 'mcq-quiz') return null
+  return quizVerdictOf(spec.options, spec.answerId, selectedId, '答对了', '再看看选项之间的差别')
 }
 
 export type PatternOptionView = {
@@ -61,14 +93,8 @@ export function patternOptionViews(spec: WidgetSpec): PatternOptionView[] {
 
 /** pattern-quiz 判题（答案项 id）。 */
 export function patternVerdict(spec: WidgetSpec, selectedId: string | null): Verdict | null {
-  if (spec.type !== 'pattern-quiz' || !selectedId) return null
-  const answer = spec.options.find((option) => option.id === spec.answerId)
-  const correct = selectedId === spec.answerId
-  return {
-    correct,
-    answerText: answer?.label ?? '',
-    explain: correct ? '形态识别正确' : '这条走势不是题目要的那个形态',
-  }
+  if (spec.type !== 'pattern-quiz') return null
+  return quizVerdictOf(spec.options, spec.answerId, selectedId, '形态识别正确', '这条走势不是题目要的那个形态')
 }
 
 export type AnnotatorCheck = {

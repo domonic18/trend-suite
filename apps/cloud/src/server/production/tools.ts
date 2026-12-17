@@ -337,6 +337,7 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   '写入互动课件（12 类白名单中除 bar-replay-decision 与 interactive-artifact 外的 10 类，每批 1~8 份）。每份课件对应教学设计课件计划里的一个学员易错判断——练什么 / 变什么 / 看到什么；没有要练的判断就不写，凑数的课件比没有更差。选型看要练的判断：辨形态 pattern-quiz、情境决策 branching-scenario、知识选择 mcq-quiz、拆解一段行情的步骤 step-reveal、概念先后依赖 timeline-explorer、记术语 flashcards、自检 checklist、算仓位 / 盈亏比 / 回撤 calc-trainer、画线判断 kline-annotator、两图对照 image-juxtaposition。题干用本节真实案例与术语，干扰项要像真的。动笔前 list_concepts 查术语表（mcq-quiz/flashcards/checklist 的术语引用必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
   FORMAT_RULES,
   '- citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐全部必带断言及默认参数，无需手填）。',
+  '- 选择题规矩（mcq-quiz / pattern-quiz）：选项标签中性（识图题写「图 A」「图 B」，不写形态特征）、题干不带判据；每个选项必带 explain——对讲依据、错讲错在哪个判断（一句，≤120 字）。',
   '- 涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算；动笔前先调 preview_kline（同 generator/seed/bars）看清复算出的走势、shape 与 breakTolerance，再定趋势线锚点 / 标注 idx / 步骤窗口；step-reveal 的 markers 只需 idx 与 label（不必填 price）。',
   `- step-reveal 窗口与标记规则：${ASSERTION_RULES.markersInRange}。按这个范文的结构写：`,
   STEP_REVEAL_EXAMPLE_JSON,
@@ -472,6 +473,7 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     [
       '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语。规矩：',
       '- code/window/period 只能取自 list_case_stocks；citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐）。',
+      '- 判断点与正文同一口径：period 跟正文讲的周期一致（正文讲周线就传 "1w"）；选项不直写结论式的标签，revealText 讲「为什么是它」而不只报对错。',
       `- 判断点与标注规则：decisions ≥1 个判断点、annotations ≥1 条——${ASSERTION_RULES.decisionPointsGrounded}；${ASSERTION_RULES.revealMonotonic}；${ASSERTION_RULES.answerUnique}；${ASSERTION_RULES.annotationTermsGrounded}。`,
       '- 其余 10 类课件请用 write_widgets，不要混进来。',
       FORMAT_RULES,

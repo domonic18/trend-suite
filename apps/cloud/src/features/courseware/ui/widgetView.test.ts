@@ -61,6 +61,51 @@ test('mcqVerdict：选对选错都给出答案文案', () => {
   assert.equal(mcqVerdict(spec, null), null)
 })
 
+const EXPLAINED_MCQ: WidgetSpec = {
+  type: 'mcq-quiz',
+  specVersion: 1,
+  citations: CITATIONS,
+  assertions: { answerUnique: true, termsInConcepts: true },
+  question: '什么是趋势？',
+  options: [
+    { id: 'a', label: '成交量的放大', explain: '量能不是趋势的定义' },
+    { id: 'b', label: '价格的方向性运动', explain: '趋势由高低点序列刻画方向' },
+    { id: 'c', label: '价格的无方向横盘', explain: '横盘没有方向，不是趋势' },
+  ],
+  answerId: 'b',
+  conceptRefs: ['趋势'],
+}
+
+test('mcqVerdict：选项带 explain → 逐项列出（正确项 ok、选错项 bad、其余中性），标题行只报结论', () => {
+  const wrong = mcqVerdict(EXPLAINED_MCQ, 'c')
+  assert.ok(wrong)
+  assert.equal(wrong.correct, false)
+  assert.equal(wrong.explain, '正确答案：价格的方向性运动')
+  assert.deepEqual(
+    wrong.notes.map((note) => [note.label, note.kind]),
+    [
+      ['成交量的放大', ''],
+      ['价格的方向性运动', 'ok'],
+      ['价格的无方向横盘', 'bad'],
+    ],
+  )
+  const right = mcqVerdict(EXPLAINED_MCQ, 'b')
+  assert.equal(right?.explain, '答对了')
+  assert.equal(right?.notes[1]?.kind, 'ok')
+  assert.equal(right?.notes[2]?.kind, '')
+})
+
+test('mcqVerdict：旧 spec 没有 explain → notes 为空、标题行回落泛语；只有部分选项带 explain 就只列这些', () => {
+  const legacy = mcqVerdict(mcqSpec(), 'a')
+  assert.deepEqual(legacy?.notes, [])
+  assert.equal(legacy?.explain, '再看看选项之间的差别')
+
+  const partial = mcqVerdict({ ...EXPLAINED_MCQ, options: EXPLAINED_MCQ.options.slice(1, 2) }, 'a')
+  assert.equal(partial?.notes.length, 1)
+  assert.equal(partial?.notes[0]?.kind, 'ok')
+  assert.equal(partial?.explain, '正确答案：价格的方向性运动')
+})
+
 test('patternOptionViews：选项 K 线由生成器复算，形态只看 bars', () => {
   const spec: WidgetSpec = {
     type: 'pattern-quiz',
@@ -85,6 +130,31 @@ test('patternOptionViews：选项 K 线由生成器复算，形态只看 bars', 
   assert.deepEqual(views[0]?.bars, generateBars('uptrend', 11, 40))
   assert.equal(patternVerdict(spec, 'up')?.correct, true)
   assert.equal(patternVerdict(spec, 'flat')?.correct, false)
+})
+
+test('patternVerdict：识图题同样逐项讲为什么——正确图 ok、选错图 bad，标题行给正确答案', () => {
+  const spec: WidgetSpec = {
+    type: 'pattern-quiz',
+    specVersion: 1,
+    citations: CITATIONS,
+    assertions: { answerUnique: true, distractorsDistinct: true },
+    data: { generator: 'uptrend', seed: 11, bars: 40 },
+    question: '哪张图是上升趋势？',
+    options: [
+      { id: 'up', label: '图 A', generator: 'uptrend', seed: 11, bars: 40, explain: '高点与低点依次抬升，方向向上' },
+      { id: 'down', label: '图 B', generator: 'downtrend', seed: 22, bars: 40, explain: '高点依次降低，方向向下' },
+    ],
+    answerId: 'up',
+  }
+  const wrong = patternVerdict(spec, 'down')
+  assert.equal(wrong?.explain, '正确答案：图 A')
+  assert.deepEqual(
+    wrong?.notes.map((note) => [note.label, note.kind]),
+    [
+      ['图 A', 'ok'],
+      ['图 B', 'bad'],
+    ],
+  )
 })
 
 test('annotatorVerdict：线画在天上 → 不触及且跌破，三项检查都要说人话', () => {
