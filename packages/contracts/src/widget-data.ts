@@ -228,6 +228,62 @@ export const CALC_PARAM_KEYS: Record<CalcFormula, string[]> = {
 }
 
 /**
+ * 公式的可读规则元数据（与参数域、复算函数同模块维护）：工具 schema 的
+ * .describe()、工具描述与形状关拒绝批语都从这里取材——模型看见的规则
+ * 与服务端复算永远是同一份说法（生产实案 2026-12：模型自造参数名
+ * account/riskPct/stopPct，只因为公式参数名从没出现在模型看得见的地方）。
+ */
+export type CalcFormulaMeta = {
+  label: string
+  /** 算式（模型据此自算示例 answer）。 */
+  formulaText: string
+  /** 跨字段约束（参数名都取自 CALC_PARAM_KEYS）。 */
+  crossRule: string
+}
+
+export const CALC_FORMULA_META: Record<CalcFormula, CalcFormulaMeta> = {
+  'position-size': {
+    label: '仓位计算',
+    formulaText: '股数 = floor((accountEquity × riskPerTradePct ÷ 100) ÷ (entryPrice − stopPrice))',
+    crossRule: 'entryPrice > stopPrice > 0',
+  },
+  'risk-reward': {
+    label: '盈亏比',
+    formulaText: '盈亏比 = (targetPrice − entryPrice) ÷ (entryPrice − stopPrice)',
+    crossRule: 'targetPrice > entryPrice > stopPrice > 0',
+  },
+  'drawdown-recovery': {
+    label: '回本涨幅',
+    formulaText: '回本所需涨幅% = (100 ÷ (100 − drawdownPct) − 1) × 100',
+    crossRule: '0 < drawdownPct < 100',
+  },
+}
+
+/** 参数域的紧凑可读文本：`> 0 且 ≤ 5`。 */
+export function calcParamBoundText(bound: CalcParamBound): string {
+  const parts: string[] = []
+  if (bound.exclusiveMin !== undefined) parts.push(`> ${bound.exclusiveMin}`)
+  else if (bound.min !== undefined) parts.push(`≥ ${bound.min}`)
+  if (bound.exclusiveMax !== undefined) parts.push(`< ${bound.exclusiveMax}`)
+  else if (bound.max !== undefined) parts.push(`≤ ${bound.max}`)
+  return parts.join(' 且 ')
+}
+
+/** 某公式的完整参数规则文本（参数名 + 域 + 跨字段约束 + 算式）。 */
+export function calcFormulaRuleText(formula: CalcFormula): string {
+  const meta = CALC_FORMULA_META[formula]
+  const params = CALC_PARAM_KEYS[formula]
+    .map((key) => `${key}（${calcParamBoundText(CALC_PARAM_DOMAINS[formula][key]!)}）`)
+    .join('、')
+  return `公式 ${formula} 的参数名只能取 ${params}；还须满足 ${meta.crossRule}；${meta.formulaText}`
+}
+
+/** 相对容差：max(1e-6 × |answer|, 1e-9)——断言证明与草稿形状关共用。 */
+export function relativeTolerance(answer: number): number {
+  return Math.max(1e-6 * Math.abs(answer), 1e-9)
+}
+
+/**
  * 按公式复算示例值。参数越界或跨字段约束不成立 → 返回 null（判不过，不猜）。
  * - position-size：可承受亏损额 ÷ 每股风险 = 股数（向下取整）
  * - risk-reward：止盈空间 ÷ 止损空间

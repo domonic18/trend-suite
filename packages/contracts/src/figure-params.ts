@@ -72,6 +72,14 @@ export const statInlineParams = z.strictObject({
     .max(6),
 })
 
+/** 模板的一句话用法（schema 描述与工具描述共用，避免模板指引两处漂移）。 */
+export const DIAGRAM_TEMPLATE_GUIDE: Record<DiagramTemplateName, string> = {
+  'chip-contrast': '两组对照（如密集 vs 发散）：leftLabel/rightLabel 组名 + leftCount/rightCount 各自筹码数（各 4~24）',
+  'chip-horizontal': '一排分布（某价位的筹码剖面）：rows 每行给 y（0=底部，100=顶部）、width（10~100）、可选 label',
+  timeline: '先后与阶段（事件、周期阶段）：events 为 2~8 个节点（label + 可选 desc）',
+  'stat-inline': '1~6 个关键数字并排：items 每项 label / value / 可选 note',
+}
+
 /** 模板 → 参数形状（服务端复检、渲染器、agent 草稿共用）。 */
 export const diagramParamsByTemplate: Record<DiagramTemplateName, z.ZodType> = {
   'chip-contrast': chipContrastParams,

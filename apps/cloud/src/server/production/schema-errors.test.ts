@@ -344,3 +344,16 @@ test('formatSchemaError：nullable 字段缺省时提示「应为字符串或 nu
   )
   assert.match(result, /widgets\[0\]\.nodes\[0\]\.options\[0\]\.next：缺少必填字段（应为字符串或 null）/)
 })
+
+test('素材单元 id 写错（生产实案多打一位 0）：诊断点明格式与「原样复制」修法', async () => {
+  const result = String(
+    await toolOf(dbFreeContext(), 'write_figure_spec').invoke({
+      product: { figures: [{ kind: 'keyframe', unitId: 'su_095c80985b6b464a0', caption: 'x' }] },
+    }),
+  )
+  assert.match(result, /^REJECTED: /)
+  assert.match(
+    result,
+    /figures\[0\]\.unitId：应为真实素材单元 id（格式 su_ 加 16 位十六进制，原样复制 search_source_units 返回的 id，不要增删字符），实际收到 "su_095c80985b6b464a0"/,
+  )
+})

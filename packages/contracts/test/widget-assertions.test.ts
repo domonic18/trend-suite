@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { z } from 'zod/v4'
 import {
   ASSERTION_NAMES,
+  ASSERTION_RULES,
   applicableAssertions,
   assertionsForType,
   widgetDraft,
@@ -97,4 +99,19 @@ test('断言表形状：每类课件的断言键与其参数形状一一对应',
   assert.equal(shape.shape.cardCount?.safeParse({ min: 3, max: 20, extra: 1 }).success, false)
   assert.equal(shape.shape.termsInConcepts?.safeParse(true).success, true)
   assert.equal(shape.shape.termsInConcepts?.safeParse('yes').success, false)
+})
+
+test('断言规则文案覆盖全部断言名且进了模型可见的 JSON schema', () => {
+  assert.deepEqual(Object.keys(ASSERTION_RULES).sort(), [...ASSERTION_NAMES].sort())
+  for (const name of ASSERTION_NAMES) {
+    assert.ok(ASSERTION_RULES[name].length > 8, `${name} 有可读规则文案`)
+  }
+  for (const type of ['flashcards', 'step-reveal', 'calc-trainer', 'branching-scenario'] as const) {
+    const json = JSON.stringify(
+      z.toJSONSchema(assertionsForType(type), { unrepresentable: 'any' }),
+    )
+    for (const name of applicableAssertions(type)) {
+      assert.ok(json.includes(ASSERTION_RULES[name]), `${type} 的 schema 里带 ${name} 的规则文案`)
+    }
+  }
 })

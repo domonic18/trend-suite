@@ -123,3 +123,160 @@ test('resolveClipWindow：优先 fromMs/toMs，兼容 from/to 秒及毫秒误填
   })
   assert.equal(resolveClipWindow({ fromMs: '45000', toMs: '22000' }, unit), null)
 })
+
+// ---------------------------------------------------------------- 形状关前移的生产实案（2026-12 趋势总论）
+
+test('step-reveal：窗口重叠 / 倒置 / 越界 / 标记出窗都在形状关被当场拦下并给修法', () => {
+  const base = {
+    type: 'step-reveal',
+    ...BASE,
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+  }
+  const overlap = rejectsOf({
+    ...base,
+    steps: [
+      { title: '第一段', fromIdx: 0, toIdx: 19, conclusion: '重心上移' },
+      { title: '第二段', fromIdx: 19, toIdx: 39, conclusion: '趋势延续' },
+    ],
+    finalConclusion: '趋势完整成立',
+  })
+  assert.ok(overlap.some((m) => m.includes('steps.1.fromIdx') && m.includes('重叠')), overlap.join(' | '))
+
+  const inverted = rejectsOf({
+    ...base,
+    steps: [
+      { title: '第一段', fromIdx: 25, toIdx: 20, conclusion: '重心上移' },
+      { title: '第二段', fromIdx: 30, toIdx: 39, conclusion: '趋势延续' },
+    ],
+    finalConclusion: '趋势完整成立',
+  })
+  assert.ok(inverted.some((m) => m.includes('steps.0.fromIdx') && m.includes('倒置')), inverted.join(' | '))
+
+  const outOfRange = rejectsOf({
+    ...base,
+    steps: [
+      { title: '第一段', fromIdx: 0, toIdx: 19, markers: [{ idx: 25, label: '越界标记' }], conclusion: '重心上移' },
+      { title: '第二段', fromIdx: 20, toIdx: 60, conclusion: '趋势延续' },
+    ],
+    finalConclusion: '趋势完整成立',
+  })
+  assert.ok(outOfRange.some((m) => m.includes('steps.0.markers.0.idx') && m.includes('不在本步窗口')), outOfRange.join(' | '))
+  assert.ok(outOfRange.some((m) => m.includes('steps.1.toIdx') && m.includes('越界')), outOfRange.join(' | '))
+})
+
+const CALC_OK = {
+  type: 'calc-trainer',
+  ...BASE,
+  formula: 'position-size',
+  inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 25.6, stopPrice: 24.2 },
+  examples: [
+    {
+      inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 25.6, stopPrice: 24.2 },
+      answer: 714,
+    },
+  ],
+}
+
+test('calc-trainer：自造参数名在形状关被拒（strict 参数字段）', () => {
+  const parsed = widgetDraft.safeParse({
+    ...CALC_OK,
+    inputs: { account: 100000, riskPct: 1, entry: 25.6, stop: 24.2 },
+    examples: [
+      {
+        inputs: { account: 100000, riskPct: 1, entry: 25.6, stop: 24.2 },
+        answer: 714,
+      },
+    ],
+  })
+  assert.equal(parsed.success, false, '自造参数名必须被形状关拒绝')
+  assert.ok(
+    parsed.error!.issues.some((issue) => issue.code === 'unrecognized_keys'),
+    JSON.stringify(parsed.error!.issues),
+  )
+})
+
+test('calc-trainer：answer 与公式复算不一致 / 跨字段约束不成立 → 形状关当场拒绝并给修法', () => {
+  const wrongAnswer = rejectsOf({
+    ...CALC_OK,
+    examples: [
+      {
+        inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 25.6, stopPrice: 24.2 },
+        answer: 700,
+      },
+    ],
+  })
+  assert.ok(wrongAnswer.some((m) => m.includes('examples.0.answer') && m.includes('复算得 714')), wrongAnswer.join(' | '))
+
+  const badCross = rejectsOf({
+    ...CALC_OK,
+    inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 24.2, stopPrice: 25.6 },
+  })
+  assert.ok(badCross.some((m) => m.includes('entryPrice > stopPrice > 0')), badCross.join(' | '))
+})
+
+test('calc-trainer：合法范文过形状关；未知 formula 被拒', () => {
+  assert.equal(widgetDraft.safeParse(CALC_OK).success, true)
+  const unknownFormula = widgetDraft.safeParse({ ...CALC_OK, formula: 'kelly' })
+  assert.equal(unknownFormula.success, false, 'formula 只能三选一')
+})
+
+test('branching-scenario：optimalPath 起点 / 相邻连通 / 终点选项都在形状关核验', () => {
+  const notFromEntry = rejectsOf(branching({ optimalPath: ['n2'] }))
+  assert.ok(notFromEntry.some((m) => m.includes('等于 entryId')), notFromEntry.join(' | '))
+
+  const disconnected = rejectsOf(
+    branching({
+      optimalPath: ['n1', 'n2'],
+      nodes: [
+        {
+          id: 'n1',
+          prompt: '怎么办？',
+          options: [{ label: '先观望', next: null, feedback: 'x' }],
+        },
+        { id: 'n2', prompt: '怎么办？', options: [{ label: '离场', next: null, feedback: 'x' }] },
+      ],
+    }),
+  )
+  assert.ok(disconnected.some((m) => m.includes('optimalPath.1') && m.includes('断开')), disconnected.join(' | '))
+
+  const noTerminal = rejectsOf(
+    branching({
+      optimalPath: ['n1', 'n2'],
+      nodes: [
+        {
+          id: 'n1',
+          prompt: '怎么办？',
+          options: [
+            { label: '去二', next: 'n2', feedback: 'x' },
+            { label: '终点', next: null, feedback: 'x' },
+          ],
+        },
+        {
+          id: 'n2',
+          prompt: '怎么办？',
+          options: [{ label: '绕回', next: 'n1', feedback: 'x' }],
+        },
+      ],
+    }),
+  )
+  assert.ok(noTerminal.some((m) => m.includes('终点选项')), noTerminal.join(' | '))
+})
+
+test('kline-annotator：锚点顺序与越界在形状关被拒，合法锚点通过', () => {
+  const base = {
+    type: 'kline-annotator',
+    ...BASE,
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+    task: '画出这段上升趋势线',
+  }
+  assert.equal(
+    widgetDraft.safeParse({ ...base, solution: { trendline: { startIdx: 0, endIdx: 19 } } }).success,
+    true,
+  )
+  const same = rejectsOf({ ...base, solution: { trendline: { startIdx: 5, endIdx: 5 } } })
+  assert.ok(same.some((m) => m.includes('无法确定直线')), same.join(' | '))
+  const reversed = rejectsOf({ ...base, solution: { trendline: { startIdx: 12, endIdx: 8 } } })
+  assert.ok(reversed.some((m) => m.includes('startIdx < endIdx')), reversed.join(' | '))
+  const oob = rejectsOf({ ...base, solution: { trendline: { startIdx: 0, endIdx: 60 } } })
+  assert.ok(oob.some((m) => m.includes('越界') && m.includes('60')), oob.join(' | '))
+})

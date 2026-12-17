@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
+import { z } from 'zod/v4'
+import {
+  ASSERTION_RULES,
+  CALC_FORMULAS,
+  CALC_FORMULA_META,
+  applicableAssertions,
+} from '@trend-suite/contracts'
 import { buildSectionTools, SectionRunContext } from './tools'
 import type { SectionRow } from './repo'
 
@@ -41,11 +47,11 @@ function widgetTool(name: 'write_widgets' | 'write_replay_widget') {
   return tool!
 }
 
+/** 模型收到的 parameters 就是通道 put 上 wire 的那份：本仓 zod 直转（保住 describe）。 */
 function toolJsonSchema(name: 'write_widgets' | 'write_replay_widget'): string {
-  const converted = convertToOpenAITool(widgetTool(name)) as unknown as {
-    function: { parameters: Record<string, unknown> }
-  }
-  return JSON.stringify(converted.function.parameters)
+  return JSON.stringify(
+    z.toJSONSchema(widgetTool(name).schema as z.ZodType, { unrepresentable: 'any' }),
+  )
 }
 
 /** 在 JSON schema 里按键名深搜（anyOf 展开后的结构）。 */
@@ -201,4 +207,141 @@ test('类型关前移：回放工具只收 bar-replay-decision，其余课件工
     false,
     'write_widgets 写 bar-replay-decision → 第一层就拒',
   )
+})
+
+test('契约即文档：模型 schema 里看得见 calc-trainer 参数名 / 公式规则 / 断言规则文案', () => {
+  const schema = toolJsonSchema('write_widgets')
+  // JSON 文本里的描述是转义后的形态（规则文案含引号时比对转义形式）。
+  const escaped = (text: string): string => JSON.stringify(text).slice(1, -1)
+
+  // calc-trainer 按 formula 判别联合：每条公式的参数名直接展开成字段。
+  for (const key of ['accountEquity', 'riskPerTradePct', 'entryPrice', 'stopPrice', 'targetPrice', 'drawdownPct']) {
+    assert.ok(schema.includes(`"${key}"`), `schema 里看得见参数名 ${key}`)
+  }
+  for (const formula of CALC_FORMULAS) {
+    const meta = CALC_FORMULA_META[formula]
+    assert.ok(schema.includes(escaped(meta.formulaText)), `schema 里带 ${formula} 的算式`)
+    assert.ok(schema.includes(escaped(meta.crossRule)), `schema 里带 ${formula} 的跨字段约束`)
+  }
+
+  // 每类批处理课件的每条适用断言，规则文案都进了模型可见的 schema（assertions[].describe）。
+  const batchTypes = [
+    'kline-annotator',
+    'pattern-quiz',
+    'mcq-quiz',
+    'step-reveal',
+    'calc-trainer',
+    'flashcards',
+    'checklist',
+    'timeline-explorer',
+    'image-juxtaposition',
+    'branching-scenario',
+  ] as const
+  for (const type of batchTypes) {
+    for (const name of applicableAssertions(type)) {
+      assert.ok(schema.includes(escaped(ASSERTION_RULES[name])), `${type} 的 ${name} 规则文案缺失`)
+    }
+  }
+
+  // 回放工具同样带自己的断言规则文案。
+  const replaySchema = toolJsonSchema('write_replay_widget')
+  for (const name of applicableAssertions('bar-replay-decision')) {
+    assert.ok(replaySchema.includes(escaped(ASSERTION_RULES[name])), `bar-replay-decision 的 ${name} 规则文案缺失`)
+  }
+})
+
+async function invokeWidgets(product: unknown): Promise<{ message: string; ctx: SectionRunContext }> {
+  const ctx = new SectionRunContext({ section: SECTION, jobId: 'job_test' })
+  ctx.cancelled = async () => false
+  const tool = buildSectionTools(ctx).find((item) => item.name === 'write_widgets')
+  assert.ok(tool)
+  const message = String(await tool.invoke({ product }))
+  return { message, ctx }
+}
+
+test('形状关前移经工具层到达模型：calc 自造参数名 / calc 答案错 / step-reveal 窗口重叠都当场被拒', async () => {
+  const calcBadKey = await invokeWidgets({
+    widgets: [
+      {
+        type: 'calc-trainer',
+        citations: ['su_0123456789abcdef'],
+        formula: 'position-size',
+        inputs: { account: 100000, riskPct: 1, entry: 25.6, stop: 24.2 },
+        examples: [
+          { inputs: { account: 100000, riskPct: 1, entry: 25.6, stop: 24.2 }, answer: 714 },
+        ],
+      },
+    ],
+  })
+  assert.match(calcBadKey.message, /^REJECTED: 参数格式错误：/)
+  assert.match(calcBadKey.message, /widgets\[0\]\.inputs\.accountEquity：缺少必填字段/)
+  assert.match(calcBadKey.message, /widgets\[0\]\.inputs：包含未定义字段 account、riskPct、entry、stop/)
+  assert.equal(calcBadKey.ctx.fatalReason, null)
+
+  const calcWrongAnswer = await invokeWidgets({
+    widgets: [
+      {
+        type: 'calc-trainer',
+        citations: ['su_0123456789abcdef'],
+        formula: 'position-size',
+        inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 25.6, stopPrice: 24.2 },
+        examples: [
+          {
+            inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 25.6, stopPrice: 24.2 },
+            answer: 700,
+          },
+        ],
+      },
+    ],
+  })
+  assert.match(calcWrongAnswer.message, /widgets\[0\]\.examples\[0\]\.answer：第 1 个示例按 position-size 复算得 714/)
+
+  const stepOverlap = await invokeWidgets({
+    widgets: [
+      {
+        type: 'step-reveal',
+        citations: ['su_0123456789abcdef'],
+        data: { generator: 'uptrend', seed: 42, bars: 60 },
+        steps: [
+          { title: '第一段', fromIdx: 0, toIdx: 19, conclusion: '重心上移' },
+          { title: '第二段', fromIdx: 19, toIdx: 39, conclusion: '趋势延续' },
+        ],
+        finalConclusion: '趋势完整成立',
+      },
+    ],
+  })
+  assert.match(stepOverlap.message, /widgets\[0\]\.steps\[1\]\.fromIdx：第 2 步窗口与前一步重叠或不单调/)
+  assert.match(stepOverlap.message, /后一步的 fromIdx 必须大于前一步的 toIdx/)
+})
+
+test('形状关前移：branching optimalPath 断边 / formula 非法值同样带字段定位的修法', async () => {
+  const disconnected = await invokeWidgets({
+    widgets: [
+      {
+        type: 'branching-scenario',
+        citations: ['su_0123456789abcdef'],
+        scenario: 'x',
+        entryId: 'n1',
+        optimalPath: ['n1', 'n2'],
+        nodes: [
+          { id: 'n1', prompt: 'x', options: [{ label: 'x', next: null, feedback: 'x' }] },
+          { id: 'n2', prompt: 'x', options: [{ label: 'x', next: null, feedback: 'x' }] },
+        ],
+      },
+    ],
+  })
+  assert.match(disconnected.message, /widgets\[0\]\.optimalPath\[1\]：最优路径在 n1→n2 处断开/)
+
+  const badFormula = await invokeWidgets({
+    widgets: [
+      {
+        type: 'calc-trainer',
+        citations: ['su_0123456789abcdef'],
+        formula: 'kelly',
+        inputs: { drawdownPct: 20 },
+        examples: [{ inputs: { drawdownPct: 20 }, answer: 25 }],
+      },
+    ],
+  })
+  assert.match(badFormula.message, /widgets\[0\]\.formula：取值不合法（formula 只能是工具 schema 里列出的值之一），实际收到 "kelly"/)
 })

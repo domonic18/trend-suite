@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
+import { z } from 'zod/v4'
+import { DIAGRAM_TEMPLATE_GUIDE, DIAGRAM_TEMPLATE_NAMES } from '@trend-suite/contracts'
 import { buildSectionTools, SectionRunContext } from './tools'
 import type { SectionRow } from './repo'
 
@@ -41,11 +42,11 @@ function figureTool() {
   return tool!
 }
 
+/** 模型收到的 parameters 就是通道 put 上 wire 的那份：本仓 zod 直转（保住 describe）。 */
 function toolJsonSchema(): Record<string, unknown> {
-  const converted = convertToOpenAITool(figureTool()) as unknown as {
-    function: { parameters: Record<string, unknown> }
-  }
-  return converted.function.parameters
+  return JSON.parse(
+    JSON.stringify(z.toJSONSchema(figureTool().schema as z.ZodType, { unrepresentable: 'any' })),
+  ) as Record<string, unknown>
 }
 
 test('模型看到的工具 schema 里含模板参数的字段与取值域', () => {
@@ -60,7 +61,6 @@ test('模型看到的工具 schema 里含模板参数的字段与取值域', () 
 
 test('第一步层就拒掉形状错的图示产物（数组写成对象、数字写成字符串）', () => {
   const schema = figureTool().schema as { safeParse: (v: unknown) => { success: boolean } }
-
   const itemsAsObject = schema.safeParse({
     product: {
       figures: [
@@ -114,4 +114,19 @@ test('第一步层就拒掉形状错的图示产物（数组写成对象、数�
     },
   })
   assert.equal(ok.success, true, '形状对就过')
+})
+
+test('模型 schema 里看得见四个模板的用法指引，描述里有模板反例与 unitId 原样复制提醒', () => {
+  const schema = JSON.stringify(toolJsonSchema())
+  for (const name of DIAGRAM_TEMPLATE_NAMES) {
+    assert.ok(schema.includes(DIAGRAM_TEMPLATE_GUIDE[name]), `schema 里带模板 ${name} 的用法指引`)
+  }
+
+  const description = figureTool().description
+  for (const name of DIAGRAM_TEMPLATE_NAMES) {
+    assert.ok(description.includes(DIAGRAM_TEMPLATE_GUIDE[name]), `描述里带模板 ${name} 的用法指引`)
+  }
+  // 生产实案：模型把正文 DSL 块名 cmp 当 diagram template 填——描述里明确排除。
+  assert.match(description, /别把正文 DSL 块名如 cmp .*当 template/)
+  assert.match(description, /原样复制.*不增删字符/)
 })

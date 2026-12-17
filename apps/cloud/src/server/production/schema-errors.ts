@@ -18,7 +18,7 @@ import { z } from 'zod/v4'
  */
 
 const MAX_FORMATTED_ISSUES = 6
-const DISCRIMINATORS = ['type', 'kind', 'template'] as const
+const DISCRIMINATORS = ['type', 'kind', 'template', 'formula'] as const
 const NUMERIC_STRING = /^-?\d+(\.\d+)?$/
 
 type JsonSchemaNode = {
@@ -548,7 +548,7 @@ function describeLeaf(
   if (issue.code === 'invalid_format') {
     const pattern = issue.pattern ?? ''
     if (pattern.includes('^su_')) {
-      return `应为真实素材单元 id（格式 su_ 加 16 位十六进制，先调 search_source_units 获取），实际收到 ${briefValue(actual)}`
+      return `应为真实素材单元 id（格式 su_ 加 16 位十六进制，原样复制 search_source_units 返回的 id，不要增删字符），实际收到 ${briefValue(actual)}`
     }
     if (pattern.includes('^fig_')) {
       return `应为本节已落库图示 id（格式 fig_ 加 16 位十六进制，先调 list_figures 获取），实际收到 ${briefValue(actual)}`

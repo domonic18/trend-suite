@@ -366,25 +366,25 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 118
+      "line": 132
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 107
+      "line": 121
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 106
+      "line": 120
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 504
+      "line": 531
     }
   ],
   "production.tool.qualityRevise": [
@@ -396,7 +396,7 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 109
+      "line": 123
     }
   ]
 }

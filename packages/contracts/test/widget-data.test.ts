@@ -2,14 +2,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CALC_FORMULAS,
+  CALC_FORMULA_META,
+  CALC_PARAM_DOMAINS,
+  CALC_PARAM_KEYS,
   GENERATORS,
   GENERATOR_BARS_MAX,
   GENERATOR_BARS_MIN,
   calcFormula,
+  calcFormulaRuleText,
+  calcParamBoundText,
   calcParamsInBounds,
   classifyShape,
   generateBars,
   mulberry32,
+  relativeTolerance,
 } from '../src/index'
 
 /**
@@ -116,4 +122,26 @@ test('参数域判定与公式复算一致（越界的必判不过）', () => {
   }
   assert.equal(calcParamsInBounds('risk-reward', { entryPrice: 100, stopPrice: 90 }), false)
   assert.equal(calcParamsInBounds('drawdown-recovery', { drawdownPct: 120 }), false)
+})
+
+test('公式元数据与规则文案同源：每条公式的参数名、取值域与算式都出现在规则文本里', () => {
+  assert.deepEqual(Object.keys(CALC_FORMULA_META).sort(), [...CALC_FORMULAS].sort())
+  for (const formula of CALC_FORMULAS) {
+    const text = calcFormulaRuleText(formula)
+    for (const key of CALC_PARAM_KEYS[formula]) {
+      assert.ok(text.includes(key), `${formula} 规则文本含参数名 ${key}`)
+      const bound = calcParamBoundText(CALC_PARAM_DOMAINS[formula][key]!)
+      assert.ok(bound.length > 0, `${key} 有可读取值域`)
+      assert.ok(text.includes(bound), `${formula} 规则文本含 ${key} 的取值域 ${bound}`)
+    }
+    assert.ok(text.includes(CALC_FORMULA_META[formula].formulaText), `${formula} 规则文本含算式`)
+    assert.ok(text.includes(CALC_FORMULA_META[formula].crossRule), `${formula} 规则文本含跨字段约束`)
+  }
+  assert.equal(calcParamBoundText({ exclusiveMin: 0, max: 5 }), '> 0 且 ≤ 5')
+  assert.equal(calcParamBoundText({ exclusiveMin: 0, exclusiveMax: 100 }), '> 0 且 < 100')
+})
+
+test('相对容差：max(1e-6×|answer|, 1e-9)', () => {
+  assert.equal(relativeTolerance(0), 1e-9)
+  assert.equal(relativeTolerance(-2000000), 2)
 })
