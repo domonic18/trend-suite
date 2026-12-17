@@ -14,7 +14,7 @@ import { LlmError, type FetchLike } from '@/server/content/agents/llm'
 import * as repo from '@/server/production/repo'
 import { renderDesign } from '../brief'
 import { collectFigureRefs } from '../figure-orphans'
-import { runQualityCritic, widgetSummaryOf, type QualitySnapshot } from './critic'
+import { collectSpecUnitRefs, runQualityCritic, widgetSummaryOf, type QualitySnapshot } from './critic'
 
 /**
  * 质量复核的服务端执行点（arch/05 §7.1）：从库装配节的纯数据快照 → 复核员打分 →
@@ -22,8 +22,10 @@ import { runQualityCritic, widgetSummaryOf, type QualitySnapshot } from './criti
  * 复核员出错不抛给节：记录 error、result 置空——软门禁绝不成为节的失败原因。
  */
 
-/** 正文 DSL 的转写摘录长度（快照里给复核员的事实依据）。 */
-const UNIT_EXCERPT_CHARS = 400
+/** 转写摘录长度（快照里给复核员的事实依据）：证据单元全文通常 300~560 字，600 字即整段。 */
+const UNIT_EXCERPT_CHARS = 600
+/** 快照最多带的引用单元数（正文锚优先，其后图示 / 课件引用）——防提示词无界膨胀。 */
+const UNIT_REFERENCED_MAX = 20
 
 export async function loadQualitySnapshot(courseId: string, sectionId: string): Promise<QualitySnapshot | null> {
   const [course, planInput, sectionRow, content, figureRows, widgetRows, stocks] = await Promise.all([
@@ -36,8 +38,22 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
     quotesRepo.listCaseStocks(courseId, sectionId),
   ])
   if (!course || !content) return null
-  const unitIds = content.body ? safeUnitRefs(content.body, content.dsl_version ?? DSL_VERSION) : []
-  const unitRows = unitIds.length > 0 ? (await listSourceUnitsByCourse(courseId)).filter((row) => unitIds.includes(row.id)) : []
+  // 复核员的事实依据 = 本节实际引用的单元并集（正文锚 → 图示 → 课件），按引用顺序；
+  // 只看正文锚时，图 / 课件引的素材与有要点单元的转写原话都被判成「无依据」（对照课实案）。
+  const referencedUnitIds = [
+    ...(content.body ? safeUnitRefs(content.body, content.dsl_version ?? DSL_VERSION) : []),
+    ...figureRows.map((row) => row.unit_id),
+    ...widgetRows.flatMap((row) => collectSpecUnitRefs(row.spec)),
+  ]
+    .filter((id): id is string => typeof id === 'string')
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .slice(0, UNIT_REFERENCED_MAX)
+  const courseUnitRows = referencedUnitIds.length > 0 ? await listSourceUnitsByCourse(courseId) : []
+  const courseUnitById = new Map(courseUnitRows.map((row) => [row.id, row]))
+  const unitRows = referencedUnitIds.flatMap((id) => {
+    const row = courseUnitById.get(id)
+    return row ? [row] : []
+  })
   const figureRefs = collectFigureRefs({
     body: content.body,
     dslVersion: content.dsl_version,

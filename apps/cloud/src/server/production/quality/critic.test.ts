@@ -7,10 +7,13 @@ import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { LlmError } from '@/server/content/agents/llm'
 import {
   QualityCriticError,
+  collectSpecUnitRefs,
   parseCriticOutput,
   qualityOf,
   renderBody,
   renderFigures,
+  renderPoints,
+  renderWidgets,
   runQualityCritic,
   widgetSummaryOf,
   type QualitySnapshot,
@@ -61,7 +64,7 @@ const snapshot: QualitySnapshot = {
   ],
   body: '# 1. 趋势的定义\n\n趋势是价格运行的方向。',
   figures: [{ id: 'fig_1', kind: 'keyframe', caption: '高低点依次抬升', template: null, prompt: null, params: null, unitId: 'su_abc', sec: 30, referenced: true }],
-  widgets: [{ type: 'interactive-artifact', code: 'lab-1', title: '仓位实验', summary: '拖动滑块看回撤' }],
+  widgets: [{ type: 'interactive-artifact', code: 'lab-1', title: '仓位实验', summary: '拖动滑块看回撤', unitIds: [] }],
   stocks: [{ code: '600036', name: '招商银行', period: '1w', windowStart: '2023-01-01', windowEnd: '2023-12-31' }],
 }
 
@@ -143,15 +146,43 @@ test('渲染：正文每行带 L 行号；互动实验摘要剥标签；孤儿�
   })
   assert.equal(summary.title, '仓位实验')
   assert.equal(summary.summary, '拖动 滑块 看回撤')
-  const plain = widgetSummaryOf('choice-quiz', { question: 'Q', citations: ['su_1'] })
+  const plain = widgetSummaryOf('choice-quiz', { question: 'Q', citations: ['su_0123456789abcdef'] })
   assert.equal(plain.title, null)
   assert.ok(!plain.summary.includes('citations'))
+  assert.deepEqual(plain.unitIds, ['su_0123456789abcdef'], '引用单元单独带出，正文摘要里不重复')
   const figures = renderFigures([
     { ...snapshot.figures[0]!, referenced: false },
     { ...snapshot.figures[0]!, id: 'fig_2', referenced: true },
   ])
   assert.ok(figures.includes('- [fig_1]') && figures.includes('【未被正文/课件引用】'))
   assert.ok(figures.includes('- [fig_2]') && !figures.split('- [fig_2]')[1]!.includes('未被正文'))
+})
+
+test('渲染：有教学要点的单元也带转写摘录（要点是概括，年份 / 原话只在转写里）；课件摘要带引用单元', () => {
+  const points = renderPoints(snapshot.units)
+  assert.ok(points.includes('- 高点低点依次抬升为多头'))
+  assert.ok(points.includes('（转写摘录）讲师在周线图上逐笔画出趋势线。'), '有要点也不能隐藏摘录')
+  assert.equal(renderPoints([]), '（无引用素材）')
+
+  const widgets = renderWidgets([
+    { type: 'bar-replay-decision', code: '000661', title: null, summary: '{"question":"Q"}', unitIds: ['su_0123456789abcdef'] },
+    { type: 'interactive-artifact', code: null, title: '仓位实验', summary: '拖动滑块看回撤', unitIds: [] },
+  ])
+  assert.ok(widgets.includes('- [000661] type=bar-replay-decision\n  引用素材：su_0123456789abcdef'))
+  assert.ok(!widgets.split('- [-]')[1]!.includes('引用素材'), '没有引用单元不渲染该行')
+})
+
+test('spec 深度遍历：citations、annotations[].unitId、decisions[].unitId 里的单元 id 都认，重复去重、不认字段名', () => {
+  const refs = collectSpecUnitRefs({
+    specVersion: 1,
+    citations: ['su_aaaaaaaaaaaaaaaa', 'su_bbbbbbbbbbbbbbbb'],
+    annotations: [{ unitId: 'su_aaaaaaaaaaaaaaaa', atMs: 1_000 }],
+    decisions: [{ unitId: 'su_cccccccccccccccc', options: [{ label: '买' }] }],
+    extra: { nested: ['su_not_an_id', 42, null, { deep: 'su_dddddddddddddddd' }] },
+  })
+  assert.deepEqual(refs, ['su_aaaaaaaaaaaaaaaa', 'su_bbbbbbbbbbbbbbbb', 'su_aaaaaaaaaaaaaaaa', 'su_cccccccccccccccc', 'su_dddddddddddddddd'])
+  assert.deepEqual(collectSpecUnitRefs('su_0123456789abcdef'), ['su_0123456789abcdef'])
+  assert.deepEqual(collectSpecUnitRefs(null), [])
 })
 
 // ---------------------------------------------------------------- 集成：模型调用
@@ -182,6 +213,8 @@ test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_ru
   assert.ok(user.includes('趋势理论入门'))
   assert.ok(user.includes('L1: # 1. 趋势的定义'))
   assert.ok(user.includes('高点低点依次抬升为多头'))
+  assert.ok(user.includes('（转写摘录）讲师在周线图上逐笔画出趋势线。'), '有要点的单元也带转写原话')
+  assert.ok(user.includes('本节引用的素材单元'), '快照头行说明依据面是引用并集')
   assert.ok(user.includes('0:20~1:05'), '单元时间段按分秒渲染')
   assert.ok(user.includes('招商银行'))
   assert.ok(!user.includes('<style>'), '互动实验 HTML 不进提示词')

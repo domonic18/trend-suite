@@ -35,6 +35,7 @@ export type QualitySnapshot = {
   sectionTitle: string
   /** 教学设计已渲染成文本；没有则「无」。 */
   design: string
+  /** 正文锚 → 图示 → 课件引用的单元并集（按引用顺序，service 装配）。 */
   units: { id: string; startMs: number; endMs: number; teachingPoints: string[]; excerpt: string }[]
   body: string | null
   figures: {
@@ -49,7 +50,7 @@ export type QualitySnapshot = {
     /** 被正文 :::figure 或课件引用；false = 落库未引用（按凑数图判）。 */
     referenced: boolean
   }[]
-  widgets: { type: string; code: string | null; title: string | null; summary: string }[]
+  widgets: { type: string; code: string | null; title: string | null; summary: string; unitIds: string[] }[]
   stocks: { code: string; name: string | null; period: string; windowStart: string; windowEnd: string }[]
 }
 
@@ -85,12 +86,39 @@ const mmss = (ms: number): string => {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+const UNIT_ID_PATTERN = /^su_[0-9a-f]{16}$/
+
+/**
+ * 课件 spec 里出现的素材单元 id：深度遍历不认字段名——envelope 的 citations、
+ * replay 的 annotations[].unitId / decisions[].unitId 等形状各异，漏一种就漏一片依据。
+ */
+export function collectSpecUnitRefs(spec: unknown): string[] {
+  const found: string[] = []
+  const walk = (node: unknown): void => {
+    if (typeof node === 'string') {
+      if (UNIT_ID_PATTERN.test(node)) found.push(node)
+      return
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item)
+      return
+    }
+    if (node !== null && typeof node === 'object') {
+      for (const value of Object.values(node)) walk(value)
+    }
+  }
+  walk(spec)
+  return found
+}
+
+/** 每个单元：教学要点 + 转写摘录都给——要点是概括，年份 / 数字 / 原话只在转写里（对照课实案：有要点的单元被隐藏摘录后，素材原话被判「无依据」）。 */
 export function renderPoints(units: QualitySnapshot['units']): string {
-  if (units.length === 0) return '（无绑定素材要点）'
+  if (units.length === 0) return '（无引用素材）'
   return units
     .map((unit) => {
-      const points = unit.teachingPoints.length > 0 ? unit.teachingPoints.map((p) => `  - ${p}`).join('\n') : `  - （转写摘录）${clip(unit.excerpt, 300)}`
-      return `- [${unit.id}] ${mmss(unit.startMs)}~${mmss(unit.endMs)}\n${points}`
+      const lines = unit.teachingPoints.map((p) => `  - ${p}`)
+      lines.push(`  - （转写摘录）${clip(unit.excerpt, 600)}`)
+      return `- [${unit.id}] ${mmss(unit.startMs)}~${mmss(unit.endMs)}\n${lines.join('\n')}`
     })
     .join('\n')
 }
@@ -123,7 +151,13 @@ export function renderFigures(figures: QualitySnapshot['figures']): string {
 
 export function renderWidgets(widgets: QualitySnapshot['widgets']): string {
   if (widgets.length === 0) return '（无课件）'
-  return widgets.map((widget) => `- [${widget.code ?? '-'}] type=${widget.type}${widget.title ? ` title=「${widget.title}」` : ''}\n  ${widget.summary}`).join('\n')
+  return widgets
+    .map((widget) => {
+      const head = `- [${widget.code ?? '-'}] type=${widget.type}${widget.title ? ` title=「${widget.title}」` : ''}`
+      const cited = widget.unitIds.length > 0 ? `  引用素材：${widget.unitIds.join('、')}\n` : ''
+      return `${head}\n${cited}  ${widget.summary}`
+    })
+    .join('\n')
 }
 
 export function renderStocks(stocks: QualitySnapshot['stocks']): string {
@@ -131,8 +165,9 @@ export function renderStocks(stocks: QualitySnapshot['stocks']): string {
   return stocks.map((stock) => `${stock.code}${stock.name ? ` ${stock.name}` : ''}（${stock.period}，${stock.windowStart} ~ ${stock.windowEnd}）`).join('；')
 }
 
-/** 课件一行摘要：互动实验给标题 + 正文文本摘录（HTML 不进提示词），其余给 spec 摘录。 */
-export function widgetSummaryOf(type: string, spec: Record<string, unknown>): { title: string | null; summary: string } {
+/** 课件一行摘要：互动实验给标题 + 正文文本摘录（HTML 不进提示词），其余给 spec 摘要；两者都带引用的素材单元 id。 */
+export function widgetSummaryOf(type: string, spec: Record<string, unknown>): { title: string | null; summary: string; unitIds: string[] } {
+  const unitIds = collectSpecUnitRefs(spec).filter((id, index, all) => all.indexOf(id) === index)
   if (type === 'interactive-artifact') {
     const title = typeof spec.title === 'string' ? spec.title : null
     const html = typeof spec.html === 'string' ? spec.html : ''
@@ -142,10 +177,10 @@ export function widgetSummaryOf(type: string, spec: Record<string, unknown>): { 
       .replace(/<[^>]+>/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-    return { title, summary: clip(text, 500) || '（无可读正文文本）' }
+    return { title, summary: clip(text, 500) || '（无可读正文文本）', unitIds }
   }
   const { citations: _citations, ...rest } = spec
-  return { title: null, summary: clip(JSON.stringify(rest), 700) }
+  return { title: null, summary: clip(JSON.stringify(rest), 1_200), unitIds }
 }
 
 // ---------------------------------------------------------------- 解析
