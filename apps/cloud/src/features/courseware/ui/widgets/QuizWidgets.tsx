@@ -9,12 +9,35 @@ import {
   mcqVerdict,
   patternOptionViews,
   patternVerdict,
+  type Verdict,
 } from '../widgetView'
 
 /**
  * 不依赖图表的互动课件：选择题、形态识别题、计算训练器、检查清单。
  * 学员作答只在本机即时反馈（arch/06 §11 隐私护栏）——不落库、不上报。
  */
+
+/** 选择题 / 识图题的作答反馈：结论行 + 逐项解释（正确项 ✓、选错项 ✕、其余中性）。 */
+function QuizFeedback({ verdict }: { verdict: Verdict }) {
+  return (
+    <>
+      <div className={`widget-feedback ${verdict.correct ? 'ok' : 'bad'}`}>
+        {verdict.correct ? '✓' : '✕'} {verdict.explain}
+        {!verdict.correct && verdict.notes.length === 0 ? `（正确答案：${verdict.answerText}）` : ''}
+      </div>
+      {verdict.notes.length > 0 ? (
+        <ul className="widget-explains">
+          {verdict.notes.map((note) => (
+            <li key={note.id} className={`widget-feedback ${note.kind}`}>
+              {note.kind === 'ok' ? '✓ ' : note.kind === 'bad' ? '✕ ' : ''}
+              <b>{note.label}</b>：{note.explain}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  )
+}
 
 /** mcq-quiz：概念选择题。 */
 export function McqQuiz({ widget }: { widget: WidgetView }) {
@@ -37,12 +60,7 @@ export function McqQuiz({ widget }: { widget: WidgetView }) {
           </button>
         ))}
       </div>
-      {verdict ? (
-        <div className={`widget-feedback ${verdict.correct ? 'ok' : 'bad'}`}>
-          {verdict.correct ? '✓' : '✕'} {verdict.explain}
-          {!verdict.correct ? `（正确答案：${verdict.answerText}）` : ''}
-        </div>
-      ) : null}
+      {verdict ? <QuizFeedback verdict={verdict} /> : null}
     </div>
   )
 }
@@ -70,12 +88,7 @@ export function PatternQuiz({ widget }: { widget: WidgetView }) {
           </button>
         ))}
       </div>
-      {verdict ? (
-        <div className={`widget-feedback ${verdict.correct ? 'ok' : 'bad'}`}>
-          {verdict.correct ? '✓' : '✕'} {verdict.explain}
-          {!verdict.correct ? `（正确答案：${verdict.answerText}）` : ''}
-        </div>
-      ) : null}
+      {verdict ? <QuizFeedback verdict={verdict} /> : null}
     </div>
   )
 }

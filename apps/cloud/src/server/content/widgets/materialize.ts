@@ -248,13 +248,17 @@ export function materializeWidget(draft: unknown): MaterializeResult {
         type: value.type,
         data: { generator: value.data.generator, seed: value.data.seed, bars: value.data.bars },
         question: value.question,
-        options: options.map((option) => ({
-          id: option.id,
-          label: value.options.find((draftOption) => draftOption.id === option.id)?.label ?? option.id,
-          generator: option.generator,
-          seed: option.seed,
-          bars: option.bars,
-        })),
+        options: options.map((option) => {
+          const draftOption = value.options.find((candidateOption) => candidateOption.id === option.id)
+          return {
+            id: option.id,
+            label: draftOption?.label ?? option.id,
+            generator: option.generator,
+            seed: option.seed,
+            bars: option.bars,
+            ...(draftOption?.explain ? { explain: draftOption.explain } : {}),
+          }
+        }),
         answerId: value.answerId,
       }
       break
@@ -264,7 +268,7 @@ export function materializeWidget(draft: unknown): MaterializeResult {
         ...base,
         type: value.type,
         question: value.question,
-        options: value.options.map((option) => ({ id: option.id, label: option.label })),
+        options: value.options.map((option) => ({ id: option.id, label: option.label, explain: option.explain })),
         answerId: value.answerId,
         conceptRefs: value.conceptRefs,
       }

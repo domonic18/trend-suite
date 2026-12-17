@@ -146,8 +146,8 @@ test('断言不成立 → 服务端拒绝回对话：一次拒绝自纠，判不
           assertions: {},
           question: '均线是什么？',
           options: [
-            { id: 'a', label: '平均成本' },
-            { id: 'b', label: '成交量' },
+            { id: 'a', label: '平均成本', explain: '均线是一段时间的平均成本' },
+            { id: 'b', label: '成交量', explain: '成交量不是均线' },
           ],
           answerId: 'a',
           conceptRefs: ['均线'],
@@ -191,8 +191,8 @@ test('断言连拒三次 → FATAL 整节挂起：失败项在原因里可见、
           assertions: {},
           question: '均线是什么？',
           options: [
-            { id: 'a', label: '平均成本' },
-            { id: 'b', label: '成交量' },
+            { id: 'a', label: '平均成本', explain: '均线是一段时间的平均成本' },
+            { id: 'b', label: '成交量', explain: '成交量不是均线' },
           ],
           answerId: 'a',
           conceptRefs: ['均线'],

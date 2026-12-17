@@ -83,7 +83,10 @@ section.interactives: |-
   - 选型看要练的判断：辨形态 → pattern-quiz；看图做决策 → branching-scenario；知识性选择 → mcq-quiz；拆解一段行情的步骤 → step-reveal；讲概念之间的先后依赖 → timeline-explorer；记术语 → flashcards；自检 → checklist；算仓位 / 盈亏比 / 回撤 → calc-trainer；在图上画线 → kline-annotator；两幅画面对照 → image-juxtaposition；逐根看盘决策 → bar-replay-decision。
   - 生成器 K 线不是盲盒：kline-annotator / step-reveal / pattern-quiz / image-juxtaposition 用 generator+seed+bars 合成 K 线，先调 preview_kline 复算看走势、shape 与 breakTolerance（0.5×atr），再选趋势线锚点 startIdx/endIdx（noBreakBelow 看收盘不跌破线、trendlineTouches 看 l/h 触及）、标注 idx 与步骤窗口——断言按同一份生成器结算。
   - 题干用本节真实案例与术语：情境是正文讲过的判断，选项之间的差别就是学员会错的地方；干扰项要像真的，不能一眼假。
-  - 反例：与正文结论无关的「练一练」、只为凑数的通用小工具、把定义原句换个说法当考题。
+  - 答案不直出：选项标签用中性名（识图题写「图 A」「图 B」），题干不写判据——不把「低点抬高」「沿压力线」这类形态特征写进标签或题干，学员得看图、看情境才能判断。
+  - 每题讲为什么：mcq-quiz / pattern-quiz 每个选项都带 explain（一句）：对——依据是什么；错——错在哪个判断。只报对错不讲原因的题等于没练。
+  - 课件与正文同一口径：回放周期跟正文一致（正文讲周线就传 period="1w"）、术语与规则以正文为准；情境取自本节案例，不另编一套。
+  - 反例：与正文结论无关的「练一练」、只为凑数的通用小工具、把定义原句换个说法当考题、标签里直接写出正确形态特征。
   - 互动实验（write_interactive_artifact）只给「控件操作才讲得清」的内容：要有明确的变量、即时的反馈和一句可带走的结论；一个实验只练一个判断——控件 ≤2 个、主图 1 张，脚本写得越小，创意实现越可靠。
 
 # 失联重试时的追加块（上一轮未完成）：节提示词按 lastError 条件拼入。

@@ -178,9 +178,9 @@ const MOCK_OTHER_WIDGETS = {
       assertions: {},
       question: '判断趋势延续的首要依据是什么？',
       options: [
-        { id: 'a', label: '高点与低点依次抬升' },
-        { id: 'b', label: '单根 K 线的涨跌' },
-        { id: 'c', label: '分时成交的活跃度' },
+        { id: 'a', label: '高点与低点依次抬升', explain: '结构高低点同步抬升，方向向上' },
+        { id: 'b', label: '单根 K 线的涨跌', explain: '单根 K 线不构成方向证据' },
+        { id: 'c', label: '分时成交的活跃度', explain: '活跃度描述的是参与度，不是方向' },
       ],
       answerId: 'a',
       conceptRefs: ['趋势'],
@@ -291,8 +291,8 @@ const BAD_PRODUCTS: Record<string, unknown> = {
         assertions: {},
         question: '幽灵引用的判断题',
         options: [
-          { id: 'a', label: '高点与低点依次抬升' },
-          { id: 'b', label: '单根 K 线的涨跌' },
+          { id: 'a', label: '高点与低点依次抬升', explain: '结构高低点同步抬升，方向向上' },
+          { id: 'b', label: '单根 K 线的涨跌', explain: '单根 K 线不构成方向证据' },
         ],
         answerId: 'a',
         conceptRefs: ['趋势'],
