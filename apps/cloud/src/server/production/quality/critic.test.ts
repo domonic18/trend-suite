@@ -165,11 +165,19 @@ test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_ru
 
   assert.equal(calls.length, 1)
   assert.ok(calls[0]?.url.startsWith(SECTION_BASE), 'rubric_review 未绑定 → 回落节模型')
-  const body = JSON.parse(calls[0]!.body) as { messages: { role: string; content: string }[]; max_tokens: number }
-  assert.ok(body.max_tokens >= 16_000, '推理模型思考与正文共用预算：输出上限不得回到 2000 档（生产实测必截断）')
+  const body = JSON.parse(calls[0]!.body) as {
+    messages: { role: string; content: string }[]
+    max_tokens: number
+    thinking?: unknown
+    temperature?: number
+  }
+  assert.ok(body.max_tokens >= 32_000, '输出上限要容纳真实节的自然思考量（实测 ~18.7k）：16k 档生产 13 次全部烧满即 llm_truncated')
+  assert.equal(body.thinking, undefined, 'MiniMax-M4 无视 budget_tokens、拒绝 disabled（400/2013）——不发 thinking 参数，思考量靠 system 的思考纪律收口')
+  assert.equal(body.temperature, 0, '打分要稳定：temperature 0（MiniMax 思考模式下实测接受）')
   const system = body.messages.find((m) => m.role === 'system')?.content ?? ''
   const user = body.messages.find((m) => m.role === 'user')?.content ?? ''
   assert.ok(system.includes('五维量表'))
+  assert.ok(system.includes('思考纪律'), '推理模型思考与正文共用输出上限——没有纪律就烧满截断')
   assert.ok(system.includes('interactives'))
   assert.ok(user.includes('趋势理论入门'))
   assert.ok(user.includes('L1: # 1. 趋势的定义'))

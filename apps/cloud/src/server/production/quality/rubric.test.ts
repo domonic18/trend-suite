@@ -10,8 +10,9 @@ function scoresOf(prose: number, teaching: number, figures: number, interactives
 }
 
 test('量表版本：基线与对照必须在同一版本内比', () => {
-  // v2：figures 维把「落库未被正文/课件引用」按凑数图计——改量表措辞必须同步升版并更新此钉子。
-  assert.equal(RUBRIC_VERSION, 2)
+  // v2：figures 维把「落库未被正文/课件引用」按凑数图计；v3：system 加思考纪律（推理模型
+  // 思考与正文共用输出上限）——改量表或 system 措辞必须同步升版并更新此钉子。
+  assert.equal(RUBRIC_VERSION, 3)
 })
 
 test('均分：五维平均保留一位小数', () => {

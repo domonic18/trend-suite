@@ -6,7 +6,8 @@ import type { QualityDimension } from '@trend-suite/contracts'
  * 分数只在同版本内可比，基线与对照必须同版本。
  */
 
-export const RUBRIC_VERSION = 2
+/** v3：system 加思考纪律（推理模型思考与正文共用输出上限，不约束就烧满截断）；v2：量表定稿。 */
+export const RUBRIC_VERSION = 3
 export const QUALITY_MIN_DIMENSION = 3
 export const QUALITY_MIN_MEAN = 3.5
 

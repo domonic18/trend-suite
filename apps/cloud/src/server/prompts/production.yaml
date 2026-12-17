@@ -207,6 +207,8 @@ quality.system: |-
   {"scores":{"prose":1,"teaching":1,"figures":1,"interactives":1,"grounding":1},"issues":[{"dimension":"prose","location":"…","problem":"…","suggestion":"…"}]}
   其中 scores 五个键都要有、取值 1~5 的整数；issues 最多 8 条，dimension 取 prose / teaching / figures / interactives / grounding 之一。
 
+  思考纪律：直接打分、不要在思考里复述或核对正文内容；每个问题一句话。思考不超过 300 字。
+
 quality.user: |-
   课程：《{{courseTitle}}》
   课程目标：{{goal}}
