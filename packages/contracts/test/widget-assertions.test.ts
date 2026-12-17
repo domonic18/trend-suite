@@ -35,8 +35,8 @@ const MCQ = {
   citations: [UNIT_ID],
   question: '判断趋势延续的首要依据是什么？',
   options: [
-    { id: 'a', label: '高点与低点依次抬升' },
-    { id: 'b', label: '单根 K 线涨跌' },
+    { id: 'a', label: '高点与低点依次抬升', explain: '结构高点与低点同步抬升，方向向上' },
+    { id: 'b', label: '单根 K 线涨跌', explain: '单根 K 线不构成方向证据' },
   ],
   answerId: 'a',
   conceptRefs: ['趋势'],
