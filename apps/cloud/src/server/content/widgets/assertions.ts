@@ -7,6 +7,7 @@ import {
   calcParamsInBounds,
   classifyShape,
   generateBars,
+  relativeTolerance,
   screenArtifactHtml,
   type AssertionName,
   type Generator,
@@ -58,11 +59,6 @@ type Verdict = { ok: boolean; detail: string }
 
 const pass = (detail: string): Verdict => ({ ok: true, detail })
 const fail = (detail: string): Verdict => ({ ok: false, detail })
-
-/** 相对容差：max(1e-6 × |answer|, 1e-9)。 */
-export function relativeTolerance(answer: number): number {
-  return Math.max(1e-6 * Math.abs(answer), 1e-9)
-}
 
 function barsOf(data: { generator: Generator; seed: number; bars: number }): WidgetBar[] {
   return generateBars(data.generator, data.seed, data.bars)
