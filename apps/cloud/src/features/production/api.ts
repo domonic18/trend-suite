@@ -1,15 +1,19 @@
 'use client'
 
 import {
+  applyMaterialAppendResponse,
   bodyEditResponse,
   courseFiguresResponse,
   courseReadinessResponse,
   figureUploadResponse,
   klineEditResponse,
+  materialAppendPreviewResponse,
   productionWorkspaceResponse,
   qualityEvaluateResponse,
   revisionListResponse,
   syncQuotesResponse,
+  type ApplyMaterialAppendRequest,
+  type ApplyMaterialAppendResponse,
   type BodyEditResponse,
   type CourseFiguresResponse,
   type CourseReadiness,
@@ -17,6 +21,7 @@ import {
   type FigureUploadResponse,
   type KlineEditRequest,
   type KlineEditResponse,
+  type MaterialAppendPreviewResponse,
   type ProductionWorkspaceView,
   type RevertRequest,
   type RevisionListResponse,
@@ -32,6 +37,29 @@ export async function getProductionWorkspace(
 ): Promise<ProductionWorkspaceView> {
   const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/production`)
   return productionWorkspaceResponse.parse(data).workspace
+}
+
+/** 追加素材影响面只读预览（T9）：哪些节会被重评 + 活跃态 + 历史决策。 */
+export async function getMaterialAppendPreview(
+  courseId: string,
+  assetId: string,
+): Promise<MaterialAppendPreviewResponse> {
+  const data = await apiRequest<unknown>(
+    `/v1/admin/content/courses/${courseId}/append/preview?assetId=${encodeURIComponent(assetId)}`,
+  )
+  return materialAppendPreviewResponse.parse(data)
+}
+
+/** 执行追加素材三选一（A 只补这节 / B 重做课程骨架 / C 只入库暂不生产）。 */
+export async function applyMaterialAppend(
+  courseId: string,
+  input: ApplyMaterialAppendRequest,
+): Promise<ApplyMaterialAppendResponse> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/append`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return applyMaterialAppendResponse.parse(data)
 }
 
 /** 发布就绪度（T15）：五道门禁按节聚合 + 待办数 + 内容指纹；只看已生产节。 */

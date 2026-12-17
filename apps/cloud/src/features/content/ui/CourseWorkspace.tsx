@@ -40,7 +40,7 @@ export function CourseWorkspace({
   userName?: string
 }) {
   const router = useRouter()
-  const { courses, loading } = useCourses()
+  const { courses, loading, refresh: refreshCourses } = useCourses()
   const course = courses.find((item) => item.id === courseId)
 
   useEffect(() => {
@@ -51,7 +51,13 @@ export function CourseWorkspace({
   if (!course) return <CourseWorkspaceSkeleton />
 
   if (course.planStatus === 'approved') {
-    return <ProductionStudio courseId={courseId} userName={userName} />
+    return (
+      <ProductionStudio
+        courseId={courseId}
+        userName={userName}
+        onCourseChanged={() => void refreshCourses()}
+      />
+    )
   }
   if (course.planAcked) {
     return <PlanPanel courseId={courseId} userName={userName} />
