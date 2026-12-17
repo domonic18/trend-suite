@@ -26,6 +26,7 @@ import { withTransaction } from '@/server/lib/db'
 import { badRequest, HttpError } from '@/server/lib/http'
 import { getCourseForUser, requireOwnedCourse } from '../service'
 import { recordSystemEvent, findOpenThread, setThreadPhase } from '@/server/agent-runtime/repo'
+import { clearSectionConversation } from '@/server/agent-runtime/checkpoint'
 import { listOwnedAssetIds } from '../repo'
 import { listAssetsByCourse, listAssetsByIds, listAssetsByOwner, listCourseTitles } from '@/server/pipeline/repo'
 import {
@@ -34,7 +35,12 @@ import {
 } from '@/server/pipeline/processing/repo'
 import { enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
-import { seedProduction } from '@/server/production/repo'
+import { MAX_SECTION_ATTEMPTS } from '@/server/production/limits'
+import {
+  findPendingRebuildDecision,
+  markDecisionAppliedTx,
+  reconcileSectionsTx,
+} from '@/server/production/append/repo'
 import {
   parseOutline,
   parseStoredOutline,
@@ -302,9 +308,19 @@ export async function approvePlan(actor: PlanActor, courseId: string): Promise<P
   }
 
   const conceptMap = content.conceptMap
-  // 逐节生产播种：目录叶子节点 = 节（arch/05 §6 粒度），批准事务内幂等预插。
+  // 逐节生产播种：目录叶子节点 = 节（arch/05 §6 粒度），批准事务内幂等对账。
   const leafNodes = leafSectionNodes(content.skeleton.nodes)
+  const oldApproved = await repo.findApprovedPlan(courseId)
+  const oldContent = oldApproved ? contentOf(oldApproved) : null
+  const pendingRebuild = await findPendingRebuildDecision(courseId)
+  let resetSections: { sectionId: string; title: string; attempts: number }[] = []
+  let deletedSections: { sectionId: string; attempts: number }[] = []
   await withTransaction(async (tx) => {
+    // 重新批准（B 重做课程骨架）：旧批准版入历史，概念库整体替换为新方案的概念。
+    if (oldApproved) {
+      await repo.updatePlanStatus(oldApproved.id, 'superseded', tx)
+      await repo.clearConcepts(courseId, tx)
+    }
     // 概念落库沿用草案 id（cpt_），保证后续微调 add_alias 能同步更新。
     await repo.insertConcepts(
       conceptMap.concepts.map((concept) => ({
@@ -327,21 +343,74 @@ export async function approvePlan(actor: PlanActor, courseId: string): Promise<P
       tx,
     )
     await repo.updatePlanStatus(draft.id, 'approved', tx)
-    await seedProduction(
-      courseId,
-      leafNodes.map((node, index) => ({
+    const reconciled = await reconcileSectionsTx(tx, courseId, {
+      leaves: leafNodes.map((node, index) => ({
         sectionId: node.id,
         title: node.title,
         order: index,
       })),
-      tx,
-    )
+      oldApproved: oldContent
+        ? {
+            nodes: oldContent.skeleton.nodes.map((node) => ({
+              id: node.id,
+              parentId: node.parentId,
+              sourceUnitIds: node.sourceUnitIds ?? [],
+            })),
+            lessons: (oldContent.sectionPlan?.lessons ?? []).map((lesson) => ({
+              sectionId: lesson.sectionId,
+              sourceUnitIds: lesson.sourceUnitIds ?? [],
+            })),
+          }
+        : null,
+      newSkeleton: {
+        nodes: content.skeleton.nodes.map((node) => ({
+          id: node.id,
+          parentId: node.parentId,
+          sourceUnitIds: node.sourceUnitIds ?? [],
+        })),
+      },
+      newLessons: (content.sectionPlan?.lessons ?? []).map((lesson) => ({
+        sectionId: lesson.sectionId,
+        sourceUnitIds: lesson.sourceUnitIds ?? [],
+      })),
+      decisionAffected: Array.isArray(pendingRebuild?.affected_section_ids)
+        ? pendingRebuild.affected_section_ids
+        : [],
+    })
+    resetSections = reconciled.reset
+    deletedSections = reconciled.deleted
+    if (pendingRebuild) {
+      await markDecisionAppliedTx(
+        tx,
+        pendingRebuild.id,
+        resetSections.map((section) => section.sectionId),
+      )
+    }
     // 一课一线程：批准不换线程，只把线程的阶段属性翻成 production——
     // 方案阶段的对话留在同一条流里（arch/08 §2）。与批准同事务：方案已批而阶段没翻，
     // 界面会短暂地拿生产口径读一条还在方案期的线程。
     const thread = await findOpenThread(courseId)
     if (thread) await setThreadPhase(thread.id, 'production', tx)
   })
+  // 重置 / 删除的节清模型对话（含按尝试分出的新对话键）；新批次从新对话起。
+  for (const section of [...resetSections, ...deletedSections]) {
+    await clearSectionConversation(
+      courseId,
+      section.sectionId,
+      section.attempts + MAX_SECTION_ATTEMPTS + 2,
+    ).catch(() => undefined)
+  }
+  if (pendingRebuild) {
+    await recordSystemEvent(
+      courseId,
+      'production',
+      AGENT_NOTE_KIND.materialAppended,
+      `方案新版本已批准：追加素材「${pendingRebuild.asset_name}」的重做骨架完成${
+        resetSections.length > 0 ? `，${resetSections.length} 节将重新制作` : '，没有节需要重做'
+      }。`,
+      'info',
+    )
+  }
   await enqueueJob({ courseId, kind: JOB_KIND.productionRun, origin: 'agent' })
   const approved = await repo.findPlanById(draft.id)
   return await toPlanView(approved!)
