@@ -54,7 +54,20 @@ function scriptedFetch(steps: string[]) {
   return { fetchImpl }
 }
 
-type Seeded = { teacherId: string; courseId: string; unitId: string }
+type Seeded = { teacherId: string; courseId: string; assetId: string; unitId: string }
+
+let unitSeq = 0
+/** 再种一个证据单元（同课同素材），返回 id；正文 / 图 / 课件从不同路径引用它。起始毫秒递增——(asset_id, start_ms) 唯一。 */
+async function seedUnit(courseId: string, assetId: string, text: string, tag: string): Promise<string> {
+  unitSeq += 1
+  const unitId = `su_${createHash('sha256').update(`${courseId}:${tag}`).digest('hex').slice(0, 16)}`
+  await query(
+    `INSERT INTO source_units (id, course_id, asset_id, start_ms, end_ms, text, visual_desc, extra, chunk_index)
+     VALUES ($1, $2, $3, $4, $5, $6, '', '{}'::jsonb, 1)`,
+    [unitId, courseId, assetId, 100_000 + unitSeq * 30_000, 100_000 + unitSeq * 30_000 + 25_000, text],
+  )
+  return unitId
+}
 
 async function seedCourse(name: string, opts: { body: boolean }): Promise<Seeded> {
   const username = `laoshi-${randomBytes(4).toString('hex')}`
@@ -91,7 +104,16 @@ async function seedCourse(name: string, opts: { body: boolean }): Promise<Seeded
       bodyOf(unitId),
     ])
   }
-  return { teacherId: account.id, courseId: course.id, unitId }
+  return { teacherId: account.id, courseId: course.id, assetId, unitId }
+}
+
+/** 种一个声明式课件（mcq-quiz 的 code 必须为 NULL——表级 CHECK）。 */
+async function seedWidget(courseId: string, spec: Record<string, unknown>): Promise<void> {
+  await query(
+    `INSERT INTO widget_specs (id, course_id, section_id, type, code, spec_version, spec)
+     VALUES ($1, $2, $3, 'mcq-quiz', NULL, 1, $4::jsonb)`,
+    [newId('widget'), courseId, SECTION_ID, JSON.stringify(spec)],
+  )
 }
 
 async function seedModel(): Promise<void> {
@@ -138,12 +160,48 @@ test('快照：正文锚引用的素材单元带教学要点；图示 / 案例�
   assert.deepEqual(snapshot.stocks.map((s) => s.code), ['600036'])
 })
 
-test('快照：正文 DSL 语法错不炸（单元引用取空，复核员照常判正文）', { skip }, async () => {
+test('快照：引用单元 = 正文锚 → 图示 → 课件并集，按引用顺序去重；摘录给整段转写', { skip }, async () => {
+  const seeded = await seedCourse('引用并集课', { body: true })
+  const figureUnitId = await seedUnit(seeded.courseId, seeded.assetId, '图引单元：一四年七月底讲师判断底部。', 'figure')
+  const widgetUnitId = await seedUnit(seeded.courseId, seeded.assetId, '课件引单元：' + '长'.repeat(700), 'widget')
+  await query(
+    `INSERT INTO figures (id, course_id, section_id, kind, caption, unit_id, sec)
+     VALUES ($1, $2, $3, 'keyframe', '底部判断', $4, 60)`,
+    [newId('figure'), seeded.courseId, SECTION_ID, figureUnitId],
+  )
+  await seedWidget(seeded.courseId, { specVersion: 1, citations: [widgetUnitId, seeded.unitId], question: 'Q' })
+
+  const snapshot = await loadQualitySnapshot(seeded.courseId, SECTION_ID)
+  assert.ok(snapshot)
+  assert.deepEqual(
+    snapshot.units.map((u) => u.id),
+    [seeded.unitId, figureUnitId, widgetUnitId],
+    '正文锚优先，其后图示、课件引用；重复引用只算一次',
+  )
+  assert.equal(snapshot.units[0]?.excerpt, '讲师在周线图上逐笔画出趋势线，讲解高低点抬升的判断依据。', '短单元全文给足')
+  assert.equal(snapshot.units[2]?.excerpt.length, 600, '摘录上限 600 字（证据单元全文通常 300~560 字）')
+  assert.equal(snapshot.units[1]?.teachingPoints.length, 0)
+  assert.deepEqual(snapshot.widgets[0]?.unitIds, [widgetUnitId, seeded.unitId], '课件摘要带引用单元')
+})
+
+test('快照：引用单元超过 20 个按引用顺序截断；别课的单元 id 不进快照', { skip }, async () => {
+  const seeded = await seedCourse('引用截断课', { body: true })
+  const many = []
+  for (let index = 0; index < 23; index += 1) many.push(await seedUnit(seeded.courseId, seeded.assetId, `单元 ${index}`, `many-${index}`))
+  await seedWidget(seeded.courseId, { specVersion: 1, citations: ['su_0000000000000000', ...many], question: 'Q' })
+
+  const snapshot = await loadQualitySnapshot(seeded.courseId, SECTION_ID)
+  assert.ok(snapshot)
+  // 引用顺序：正文锚 → 别课 id → 23 个本课单元；截断（20）在课程过滤之前，别课 id 占一个名额后滤掉 → 进快照 19 个。
+  assert.deepEqual(snapshot.units.map((u) => u.id), [seeded.unitId, ...many.slice(0, 18)])
+})
+
+test('快照：正文 DSL 语法错不炸（正文锚取空，图示引用的单元照常进快照，复核员照常判正文）', { skip }, async () => {
   const seeded = await seedCourse('坏正文课', { body: true })
   await query(`UPDATE sections SET body = '# 标题\n:::figure id="未闭合' WHERE course_id = $1`, [seeded.courseId])
   const snapshot = await loadQualitySnapshot(seeded.courseId, SECTION_ID)
   assert.ok(snapshot)
-  assert.deepEqual(snapshot.units, [])
+  assert.deepEqual(snapshot.units.map((u) => u.id), [seeded.unitId], '种子图的 unit_id 引用不依赖正文解析')
 })
 
 test('复核：结果落 sections.quality，工作区节行带 quality（右栏同一数据源）', { skip }, async () => {

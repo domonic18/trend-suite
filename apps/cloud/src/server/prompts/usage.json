@@ -296,19 +296,19 @@
   "production.quality.retryUser": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 241
+      "line": 276
     }
   ],
   "production.quality.system": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 209
+      "line": 244
     }
   ],
   "production.quality.user": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 211
+      "line": 246
     }
   ],
   "production.section.brief": [
