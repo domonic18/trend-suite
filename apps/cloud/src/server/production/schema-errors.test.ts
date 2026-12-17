@@ -345,30 +345,66 @@ test('coerceToSchema：还原上游 XML 网关把 <svg ...> 拆成键名的畸�
   )
 })
 
-test('formatSchemaError：nullable 字段缺省时提示「应为字符串或 null」（如 branching-scenario 的 next）', async () => {
-  const result = String(
-    await toolOf(dbFreeContext(), 'write_widgets').invoke({
-      product: {
-        widgets: [
-          {
-            type: 'branching-scenario',
-            citations: ['su_0123456789abcdef'],
-            scenario: '破位处置',
-            entryId: 'n1',
-            optimalPath: ['n1'],
-            nodes: [
-              {
-                id: 'n1',
-                prompt: '跌破 M60 怎么办？',
-                options: [{ label: '减仓观察', feedback: '正确' }],
-              },
-            ],
-          },
-        ],
-      },
-    }),
-  )
-  assert.match(result, /widgets\[0\]\.nodes\[0\]\.options\[0\]\.next：缺少必填字段（应为字符串或 null）/)
+test('必填且可为 null 的字段缺键时补 null（生产实案：branching-scenario 终点选项的 next 被模型重写时删掉 → 三连拒挂节）', () => {
+  const widgetSchema = toolOf(dbFreeContext(), 'write_widgets').schema as z.ZodType
+  const raw = {
+    product: {
+      widgets: [
+        {
+          type: 'branching-scenario',
+          citations: ['su_0123456789abcdef'],
+          scenario: '破位处置',
+          entryId: 'n1',
+          optimalPath: ['n1', 'n2'],
+          nodes: [
+            { id: 'n1', prompt: '跌破 M60 怎么办？', options: [{ label: '减仓观察', next: 'n2', feedback: '正确' }] },
+            { id: 'n2', prompt: '减完之后？', options: [{ label: '等回踩确认', feedback: '对' }] },
+          ],
+        },
+      ],
+    },
+  }
+  const coerced = coerceToSchema(raw, widgetSchema)
+  assert.equal(coerced.coerced, true)
+  const parsed = widgetSchema.safeParse(coerced.value)
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? null : parsed.error.issues))
+  const terminal = (
+    coerced.value as { product: { widgets: { nodes: { options: { next?: unknown }[] }[] }[] } }
+  ).product.widgets[0]!.nodes[1]!.options[0]!
+  assert.equal(terminal.next, null, '缺键的必填 nullable 字段应补 null')
+  assert.equal('next' in terminal, true)
+})
+
+test('嵌套判别联合按判别值下钻：calc-trainer（type → formula）里的数字串照常归一化（生产实案：两节挂起）', () => {
+  const widgetSchema = toolOf(dbFreeContext(), 'write_widgets').schema as z.ZodType
+  const raw = {
+    product: {
+      widgets: [
+        {
+          type: 'calc-trainer',
+          citations: ['su_0123456789abcdef'],
+          formula: 'drawdown-recovery',
+          inputs: { drawdownPct: '50' },
+          examples: [
+            { inputs: { drawdownPct: '50' }, answer: '100' },
+            { inputs: { drawdownPct: '30' }, answer: '42.857142857142854' },
+          ],
+        },
+      ],
+    },
+  }
+  const coerced = coerceToSchema(raw, widgetSchema)
+  assert.equal(coerced.coerced, true)
+  const parsed = widgetSchema.safeParse(coerced.value)
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? null : parsed.error.issues))
+  const widget = (
+    coerced.value as {
+      product: { widgets: { inputs: Record<string, unknown>; examples: { inputs: Record<string, unknown>; answer: unknown }[] }[] }
+    }
+  ).product.widgets[0]!
+  assert.equal(widget.inputs.drawdownPct, 50)
+  assert.equal(widget.examples[0]!.inputs.drawdownPct, 50)
+  assert.equal(widget.examples[1]!.answer, 42.857142857142854)
 })
 
 test('collectSchemaIssues：结构化诊断带 code / path / allowed / hint，模板写成 DSL 块名直接点破', () => {

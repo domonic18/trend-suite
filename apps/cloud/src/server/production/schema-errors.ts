@@ -12,7 +12,11 @@ export { nearestId }
  *    - 目标为 number/integer（且非 string）且实收纯数字串 → Number(val)
  *    - 目标为 boolean（且非 string）且实收 "true"/"false" → 布尔值
  *    - 目标允许 null 且实收 "null"/"" → null
- *    仅做无歧义转换，绝不改动字符串字段（如 6 位股票代码）。
+ *    - 目标为对象、字段必填且允许 null、实收缺键 → 补 null（生产实案：模型改完别的字段
+ *      后把原本正确的 next:null 整个删掉，三连拒挂节）
+ *    判别联合嵌套判别联合（calc-trainer 按 type 再按 formula）时逐层按判别值下钻，
+ *    否则嵌套分支整个不可见、里面的数字串永远不会被归一化。仅做无歧义转换，绝不改动
+ *    字符串字段（如 6 位股票代码）。
  * 2) createDeferredTool 保留完整 zod/v4 schema 给模型与 /ops/tools 目录，但把校验
  *    延迟到 func 内，让格式失败照常发 on_tool_start/end 回调、计入三连拒熔断，
  *    且绝不把多 KB 的完整入参 JSON 回显进上下文。
@@ -78,6 +82,7 @@ type JsonSchemaNode = {
   const?: unknown
   enum?: unknown[]
   properties?: Record<string, JsonSchemaNode>
+  required?: string[]
   additionalProperties?: boolean | JsonSchemaNode
   items?: JsonSchemaNode | JsonSchemaNode[]
   anyOf?: JsonSchemaNode[]
@@ -116,12 +121,23 @@ function branchAllowsType(node: JsonSchemaNode, root: JsonSchemaNode, target: st
   return false
 }
 
+/** 联合的分支本身还可能是联合（calc-trainer：外层按 type、内层按 formula）——摊平到叶子分支。 */
+function flattenBranches(branches: JsonSchemaNode[], root: JsonSchemaNode, depth = 0): JsonSchemaNode[] {
+  if (depth > 4) return branches
+  return branches.flatMap((branch) => {
+    const resolved = resolveRef(branch, root)
+    const nested = resolved.anyOf ?? resolved.oneOf
+    if (nested && nested.length > 0 && !resolved.properties) return flattenBranches(nested, root, depth + 1)
+    return [branch]
+  })
+}
+
 function pickBestObjectBranch(
   value: Record<string, unknown>,
   branches: JsonSchemaNode[],
   root: JsonSchemaNode,
 ): JsonSchemaNode | null {
-  const objectBranches = branches
+  const objectBranches = flattenBranches(branches, root)
     .map((branch) => resolveRef(branch, root))
     .filter((branch) => typesOf(branch).includes('object') && branch.properties)
   if (objectBranches.length === 0) return null
@@ -274,6 +290,15 @@ function coerceNode(
       const next = childSchema ? coerceNode(propVal, childSchema, root, state) : propVal
       if (next !== propVal) changed = true
       out[key] = next
+    }
+    // 必填且允许 null 的字段缺键 → 补 null：schema 自己说了 null 合法，补上零信息损失；
+    // 拒绝只会让模型重写整份入参（生产实案：重写时又把别的字段改坏，三连拒挂节）。
+    for (const [key, propSchema] of Object.entries(props)) {
+      if (key in value || !node.required?.includes(key)) continue
+      if (!branchAllowsType(propSchema, root, 'null')) continue
+      out[key] = null
+      changed = true
+      state.coerced = true
     }
     return changed ? out : value
   }
