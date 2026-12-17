@@ -70,6 +70,55 @@ test('unit_anchor_unknown：内联证据锚不存在（带行号）', () => {
   assert.equal(issues.find((i) => i.code === 'unit_anchor_unknown')?.line, 1)
 })
 
+test('素材单元 id 写错一位：诊断给最近似候选（内联锚与块属性同规则）', () => {
+  const anchorIssues = issuesOf('正文提到 [[unit:su_ok11|补零了]] 这一段。')
+  const anchorIssue = anchorIssues.find((i) => i.code === 'unit_anchor_unknown')
+  assert.ok(anchorIssue)
+  assert.match(anchorIssue.message, /是否想写 su_ok1？/)
+  assert.equal(anchorIssue.suggestion, 'su_ok1')
+
+  const blockIssues = issuesOf([':::board unitId=su_ok11', '板书内容', ':::'].join('\n'))
+  const blockIssue = blockIssues.find((i) => i.code === 'unit_ref_unknown')
+  assert.ok(blockIssue)
+  assert.match(blockIssue.message, /是否想写 su_ok1？/)
+  assert.equal(blockIssue.suggestion, 'su_ok1')
+})
+
+test('JSON 写在指令行 / 指令行写了正文：诊断点明位置并给出正确写法', () => {
+  const jsonOnDirective = issuesOf([':::cards {"items":[{"title":"甲","desc":"乙"}]}', ':::'].join('\n'))
+  const jsonIssue = jsonOnDirective.find((i) => i.code === 'body_schema_failed')
+  assert.ok(jsonIssue)
+  assert.match(jsonIssue.message, /:::cards body 不是合法 JSON——JSON 写在了指令行/)
+  assert.match(jsonIssue.message, /写在指令行下一行、单独一行的 ::: 之前/)
+
+  const emptyJson = issuesOf([':::cards', ':::'].join('\n'))
+  assert.match(
+    emptyJson.find((i) => i.code === 'body_schema_failed')?.message ?? '',
+    /块体为空；JSON 写在指令行与单独一行的 ::: 之间/,
+  )
+
+  const annotationOnDirective = issuesOf([
+    ':::annotation unitId=su_ok1 assetId=med_a1 code=600519 kind=structure atMs=30000 {"d":"2024-03-01"}',
+    ':::',
+  ].join('\n'))
+  assert.match(
+    annotationOnDirective.find((i) => i.code === 'body_schema_failed')?.message ?? '',
+    /:::annotation body 不是合法 JSON——JSON 写在了指令行/,
+  )
+
+  const emptyBoard = issuesOf([':::board unitId=su_ok1', ':::'].join('\n'))
+  assert.match(
+    emptyBoard.find((i) => i.code === 'body_schema_failed')?.message ?? '',
+    /^:::board 正文须 1~500 字（得到 0）——正文须写在指令行下一行、单独一行的 ::: 之前/,
+  )
+
+  const proseOnDirective = issuesOf([':::board unitId=su_ok1 板书内容写在了指令行', ':::'].join('\n'))
+  assert.match(
+    proseOnDirective.find((i) => i.code === 'body_schema_failed')?.message ?? '',
+    /^:::board 正文须 1~500 字（得到 0）——正文写在了指令行？/,
+  )
+})
+
 test('stock_not_in_list：个股锚不在本节案例股清单', () => {
   const issues = issuesOf('对照 [[stock:000001|平安银行]] 看走势。')
   assert.ok(codeOf(issues).includes('stock_not_in_list'))

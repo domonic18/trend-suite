@@ -85,3 +85,33 @@ test('collectStockRefs：只收内联个股锚', () => {
   const source = '[[stock:600519|茅台]] 与 [[stock:000858|五粮]]。'
   assert.deepEqual(collectStockRefs(parseDsl(source)), ['600519', '000858'])
 })
+
+test('openTail：保留开块行除指令与属性之外的原文（误把 JSON/正文写在指令行时校验器据此诊断）', () => {
+  const ast = parseDsl(
+    [
+      ':::cards {"items":[{"title":"甲"}]}',
+      ':::',
+      '',
+      ':::board unitId=su_a1',
+      '正文',
+      ':::',
+      '',
+      ':::board unitId=su_a1 正文写到了指令行',
+      ':::',
+    ].join('\n'),
+  )
+  const first = ast.segments[0]
+  assert.equal(first?.type, 'block')
+  if (first?.type !== 'block') return
+  assert.equal(first.block.body, '')
+  assert.equal(first.block.openTail, '{"items":[{"title":"甲"}]}')
+  const second = ast.segments[1]
+  assert.equal(second?.type, 'block')
+  if (second?.type !== 'block') return
+  assert.equal(second.block.openTail, '', '只有属性时 openTail 为空')
+  const third = ast.segments[2]
+  assert.equal(third?.type, 'block')
+  if (third?.type !== 'block') return
+  assert.equal(third.block.openTail, '正文写到了指令行')
+  assert.equal(third.block.attrs.unitId, 'su_a1')
+})

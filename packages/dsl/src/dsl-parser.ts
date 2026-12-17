@@ -1,5 +1,6 @@
 import {
   DSL_VERSION,
+  parseJsonLenient,
   type DslAst,
   type DslBlock,
   type DslInlineAnchor,
@@ -40,7 +41,7 @@ export function parseDsl(source: string, version: number = DSL_VERSION): DslAst 
     if (open) {
       const startLine = i + 1
       const directive = open[1]!
-      const attrs = parseAttrs(open[2] ?? '')
+      const { attrs, openTail } = parseOpenLine(open[2] ?? '')
       const bodyLines: string[] = []
       i += 1
       let closed = false
@@ -55,7 +56,7 @@ export function parseDsl(source: string, version: number = DSL_VERSION): DslAst 
       }
       if (!closed) throw new DslSyntaxError(`容器块 :::${directive} 未闭合`, startLine)
       const body = bodyLines.join('\n').trim()
-      const block: DslBlock = { directive, attrs, body, line: startLine }
+      const block: DslBlock = { directive, attrs, body, line: startLine, openTail }
       segments.push({ type: 'block', block })
       anchors.push(...extractAnchors(body, startLine + 1))
       continue
@@ -88,6 +89,39 @@ function extractAnchors(text: string, line: number): DslInlineAnchor[] {
     out.push({ kind: match[1] as 'unit' | 'stock', ref: match[2]!, label: match[3]!.trim(), line })
   }
   return out
+}
+
+/** 开块行：解析属性，并保留「除指令与属性之外」的原文（误写到指令行的 JSON / 正文）。 */
+function parseOpenLine(raw: string): { attrs: Record<string, string>; openTail: string } {
+  const jsonStart = findJsonStart(raw)
+  if (jsonStart >= 0) {
+    return { attrs: parseAttrs(raw.slice(0, jsonStart)), openTail: raw.slice(jsonStart).trim() }
+  }
+  let rest = ''
+  let last = 0
+  for (const match of raw.matchAll(ATTR_RE)) {
+    const index = match.index ?? 0
+    rest += raw.slice(last, index) + ' '
+    last = index + match[0].length
+  }
+  rest += raw.slice(last)
+  return { attrs: parseAttrs(raw), openTail: rest.replace(/\s+/g, ' ').trim() }
+}
+
+/** 在开块行里找能整段解析为 JSON 的位置（属性之后或行首的 { / [）。 */
+function findJsonStart(raw: string): number {
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]
+    if (ch !== '{' && ch !== '[') continue
+    if (i > 0 && !/\s/.test(raw[i - 1]!)) continue
+    try {
+      parseJsonLenient(raw.slice(i))
+      return i
+    } catch {
+      // 继续往后找（如带引号属性值里恰好出现 {）。
+    }
+  }
+  return -1
 }
 
 function parseAttrs(raw: string): Record<string, string> {

@@ -1,6 +1,9 @@
 import 'server-only'
 import { DynamicStructuredTool } from '@langchain/core/tools'
+import { nearestId } from '@trend-suite/contracts'
 import { z } from 'zod/v4'
+
+export { nearestId }
 
 /**
  * 节级工具参数归一化、校验与中文诊断（arch/05 §7）：
@@ -16,6 +19,55 @@ import { z } from 'zod/v4'
  * 3) formatSchemaError 拆开 zod/v4 的 invalid_union 分支，按 kind/template/type
  *    定位到模型实际填写的那一条分支，产出紧凑中文字段级错误。
  */
+
+export type SchemaErrorCode =
+  | 'missing_required'
+  | 'wrong_type'
+  | 'invalid_enum'
+  | 'unrecognized_keys'
+  | 'too_small'
+  | 'too_big'
+  | 'invalid_format'
+  | 'array_wrapped'
+  | 'stringified_scalar'
+  | 'rule_violation'
+
+/**
+ * 单条形状诊断的结构化形态（path / allowed / hint 供测试与埋点按类计；
+ * 模型看到的是 formatSchemaIssues 渲染后的紧凑中文，修法写在 message 里）。
+ */
+export type SchemaIssue = {
+  code: SchemaErrorCode
+  path: string
+  message: string
+  allowed?: (string | number | boolean)[]
+  hint?: string
+  actual?: unknown
+  /** 写错的 su_ 素材单元 id 最近似候选（由 withNearestUnitIds 补齐）。 */
+  suggestion?: string
+}
+
+type LeafDiagnosis = {
+  text: string
+  code: SchemaErrorCode
+  allowed?: (string | number | boolean)[]
+  hint?: string
+}
+
+const DSL_BLOCK_NAMES = new Set([
+  'cards',
+  'bignum',
+  'cmp',
+  'timeline',
+  'board',
+  'think',
+  'warn',
+  'sidenote',
+  'annotation',
+  'replay',
+  'figure',
+  'clip',
+])
 
 const MAX_FORMATTED_ISSUES = 6
 const DISCRIMINATORS = ['type', 'kind', 'template', 'formula'] as const
@@ -358,41 +410,77 @@ function hasFieldMismatch(branch: ZodIssueLike[], key: string): boolean {
   )
 }
 
-function allowedValuesFor(branches: ZodIssueLike[][], key: string): string[] {
-  const out = new Set<string>()
+function allowedValuesFor(branches: ZodIssueLike[][], key: string): unknown[] {
+  const out: unknown[] = []
+  const seen = new Set<string>()
   for (const branch of branches) {
     for (const issue of branch) {
       if (issue.path?.length === 1 && issue.path[0] === key && issue.code === 'invalid_value') {
-        for (const v of issue.values ?? []) out.add(JSON.stringify(v))
+        for (const v of issue.values ?? []) {
+          const token = JSON.stringify(v)
+          if (seen.has(token)) continue
+          seen.add(token)
+          out.push(v)
+        }
       }
     }
   }
-  return [...out]
+  return out
 }
+
+function allowedTextOf(values: unknown[]): string {
+  return values.map((v) => JSON.stringify(v)).join(' / ')
+}
+
+function allowedScalarsOf(values: unknown[]): (string | number | boolean)[] {
+  return values.filter(
+    (v): v is string | number | boolean =>
+      typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+  )
+}
+
+type PickedUnion =
+  | {
+      custom: {
+        path: PropertyKey[]
+        message: string
+        code: SchemaErrorCode
+        allowed?: (string | number | boolean)[]
+        hint?: string
+      }
+    }
+  | { issues: { path: PropertyKey[]; issue: ZodIssueLike }[] }
 
 function pickUnionIssues(
   issue: ZodIssueLike,
   prefix: readonly PropertyKey[],
   rawInput: unknown,
-): { path: PropertyKey[]; issue: ZodIssueLike }[] | { customMessage: string; path: PropertyKey[] } {
+): PickedUnion {
   const branches = issue.errors ?? []
   const actual = valueAt(rawInput, prefix)
   if (branches.length === 0) {
     // zod/v4 判别联合「无匹配判别值」：errors 为空，合法值只能回看工具 schema。
     const key = String(prefix[prefix.length - 1] ?? '')
     return {
-      path: [...prefix],
-      customMessage: `取值不合法（${key} 只能是工具 schema 里列出的值之一），实际收到 ${briefValue(actual)}`,
+      custom: {
+        path: [...prefix],
+        code: 'invalid_enum',
+        message: `取值不合法（${key} 只能是工具 schema 里列出的值之一），实际收到 ${briefValue(actual)}`,
+        hint: '从工具 schema 列出的取值里选一个，不要自造',
+      },
     }
   }
   if (!isPlainObject(actual)) {
     return {
-      path: [...prefix],
-      customMessage: `应为 JSON 对象 {...}，实际收到 ${briefValue(actual)}`,
+      custom: {
+        path: [...prefix],
+        code: 'wrong_type',
+        message: `应为 JSON 对象 {...}，实际收到 ${briefValue(actual)}`,
+      },
     }
   }
 
-  // 优先匹配 type / kind / template 均未报错的分支（精准定位模型实际填写的那一种）。
+  // 优先匹配 type / kind / template / formula 均未报错的分支（精准定位模型实际填写的那一种）。
   const matched = branches.filter((branch) =>
     DISCRIMINATORS.every((key) => !hasFieldMismatch(branch, key)),
   )
@@ -407,7 +495,7 @@ function pickUnionIssues(
     })
     scored.sort((a, b) => a.unrecognizedOverlap - b.unrecognizedOverlap || a.branch.length - b.branch.length)
     const best = scored[0]!.branch
-    return best.map((sub) => ({ path: [...prefix, ...(sub.path ?? [])], issue: sub }))
+    return { issues: best.map((sub) => ({ path: [...prefix, ...(sub.path ?? [])], issue: sub })) }
   }
 
   // 如果 kind 匹配但 template 错（如 diagram 写了未知模板），直接列举合法 template。
@@ -415,9 +503,19 @@ function pickUnionIssues(
   if (kindMatched.length > 0 && kindMatched.every((branch) => hasFieldMismatch(branch, 'template'))) {
     const allowed = allowedValuesFor(kindMatched, 'template')
     if (allowed.length > 0) {
+      const actualTemplate = actual.template
+      const dslBlockNote =
+        typeof actualTemplate === 'string' && DSL_BLOCK_NAMES.has(actualTemplate)
+          ? `——${JSON.stringify(actualTemplate)} 是正文 DSL 容器块名，不是图示 template`
+          : ''
       return {
-        path: [...prefix, 'template'],
-        customMessage: `取值只能是 ${allowed.join(' / ')}，实际收到 ${briefValue(actual.template)}`,
+        custom: {
+          path: [...prefix, 'template'],
+          code: 'invalid_enum',
+          allowed: allowedScalarsOf(allowed),
+          hint: 'template 只能取这组值之一；正文 DSL 块名（如 cmp）不是 template',
+          message: `取值只能是 ${allowedTextOf(allowed)}，实际收到 ${briefValue(actualTemplate)}${dslBlockNote}`,
+        },
       }
     }
   }
@@ -426,14 +524,19 @@ function pickUnionIssues(
     const allowed = allowedValuesFor(branches, key)
     if (allowed.length > 0) {
       return {
-        path: [...prefix, key],
-        customMessage: `取值只能是 ${allowed.join(' / ')}，实际收到 ${briefValue(actual[key])}`,
+        custom: {
+          path: [...prefix, key],
+          code: 'invalid_enum',
+          allowed: allowedScalarsOf(allowed),
+          hint: '从允许值中选一个，不要自造',
+          message: `取值只能是 ${allowedTextOf(allowed)}，实际收到 ${briefValue(actual[key])}`,
+        },
       }
     }
   }
 
   const shortest = [...branches].sort((a, b) => a.length - b.length)[0] ?? []
-  return shortest.map((sub) => ({ path: [...prefix, ...(sub.path ?? [])], issue: sub }))
+  return { issues: shortest.map((sub) => ({ path: [...prefix, ...(sub.path ?? [])], issue: sub })) }
 }
 
 function schemaAllowsNullAt(
@@ -488,88 +591,167 @@ function describeLeaf(
   fullPath: readonly PropertyKey[],
   rawInput: unknown,
   rootSchema?: JsonSchemaNode,
-): string {
+): LeafDiagnosis {
   const actual = valueAt(rawInput, fullPath)
   const lastKey = fullPath[fullPath.length - 1]
   const secHintNote = lastKey === 'secHint' ? '（secHint 单位为秒，非毫秒，且须为非负整数）' : ''
 
   if (issue.code === 'custom' && issue.message) {
-    return issue.message
+    return { text: issue.message, code: 'rule_violation' }
   }
 
   if (issue.code === 'invalid_type') {
     const allowsNull = issue.expected !== 'null' && schemaAllowsNullAt(rootSchema, fullPath, rawInput)
     const expectedText = allowsNull ? `${typeLabel(issue.expected)}或 null` : typeLabel(issue.expected)
     if (actual === undefined) {
-      return `缺少必填字段（应为${expectedText}）${secHintNote}`
+      return { text: `缺少必填字段（应为${expectedText}）${secHintNote}`, code: 'missing_required' }
     }
     if (issue.expected === 'array' && isPlainObject(actual) && Array.isArray(actual.item)) {
-      return '应为 JSON 数组 [...]，收到 {"item":[...]}——请直接写数组 [...]，不要包一层 {"item":...}'
+      return {
+        text: '应为 JSON 数组 [...]，收到 {"item":[...]}——请直接写数组 [...]，不要包一层 {"item":...}',
+        code: 'array_wrapped',
+        hint: '直接写数组 [...]，不要包一层 {"item":...}',
+      }
     }
     if (issue.expected === 'boolean' && typeof actual === 'string') {
-      return `应为 JSON 布尔值 true/false，收到字符串 ${briefValue(actual)}——请去掉引号`
+      return {
+        text: `应为 JSON 布尔值 true/false，收到字符串 ${briefValue(actual)}——请去掉引号`,
+        code: 'stringified_scalar',
+        hint: '布尔值直接写 true/false，不加引号',
+      }
     }
     if ((issue.expected === 'number' || issue.expected === 'int') && typeof actual === 'string') {
-      return `应为数字，收到字符串 ${briefValue(actual)}——请去掉引号${secHintNote}`
+      return {
+        text: `应为数字，收到字符串 ${briefValue(actual)}——请去掉引号${secHintNote}`,
+        code: 'stringified_scalar',
+        hint: '数字直接写数字，不加引号',
+      }
     }
-    return `应为${expectedText}，实际收到 ${briefValue(actual)}${secHintNote}`
+    return {
+      text: `应为${expectedText}，实际收到 ${briefValue(actual)}${secHintNote}`,
+      code: 'wrong_type',
+    }
   }
 
   if (issue.code === 'invalid_value') {
     const values = issue.values ?? []
     if (values.length > 0 && values.every((v) => typeof v === 'boolean') && typeof actual === 'string') {
-      return `应为 JSON 布尔值 ${values.join('/')}，收到字符串 ${briefValue(actual)}——请去掉引号`
+      return {
+        text: `应为 JSON 布尔值 ${values.join('/')}，收到字符串 ${briefValue(actual)}——请去掉引号`,
+        code: 'stringified_scalar',
+        allowed: values as boolean[],
+        hint: '布尔值直接写 true/false，不加引号',
+      }
     }
     if (values.length === 1) {
-      return `应为 ${JSON.stringify(values[0])}，实际收到 ${briefValue(actual)}`
+      return {
+        text: `应为 ${JSON.stringify(values[0])}，实际收到 ${briefValue(actual)}`,
+        code: 'invalid_enum',
+        allowed: allowedScalarsOf(values),
+      }
     }
     if (values.length > 1) {
-      return `取值只能是 ${values.map((v) => JSON.stringify(v)).join(' / ')}，实际收到 ${briefValue(actual)}`
+      return {
+        text: `取值只能是 ${allowedTextOf(values)}，实际收到 ${briefValue(actual)}`,
+        code: 'invalid_enum',
+        allowed: allowedScalarsOf(values),
+        hint: '从允许值中选一个，不要自造',
+      }
     }
   }
 
   if (issue.code === 'unrecognized_keys') {
     const keys = issue.keys ?? []
-    return `包含未定义字段 ${keys.join('、')}（请删去）`
+    return {
+      text: `包含未定义字段 ${keys.join('、')}（请删去）`,
+      code: 'unrecognized_keys',
+      hint: '删去未定义字段，字段名以工具 schema 为准',
+    }
   }
 
   if (issue.code === 'too_small') {
-    if (issue.origin === 'array') return `数组至少需要 ${issue.minimum} 项`
-    if (issue.origin === 'string') return `文本长度至少 ${issue.minimum} 字`
-    return `数值不得小于 ${issue.minimum}${secHintNote}`
+    if (issue.origin === 'array') {
+      return { text: `数组至少需要 ${issue.minimum} 项`, code: 'too_small', hint: `补足到至少 ${issue.minimum} 项` }
+    }
+    if (issue.origin === 'string') {
+      return { text: `文本长度至少 ${issue.minimum} 字`, code: 'too_small', hint: `补足到至少 ${issue.minimum} 字` }
+    }
+    return { text: `数值不得小于 ${issue.minimum}${secHintNote}`, code: 'too_small' }
   }
 
   if (issue.code === 'too_big') {
-    if (issue.origin === 'array') return `数组最多允许 ${issue.maximum} 项`
-    if (issue.origin === 'string') return `文本长度最多 ${issue.maximum} 字`
-    return `数值不得大于 ${issue.maximum}${secHintNote}`
+    if (issue.origin === 'array') {
+      return { text: `数组最多允许 ${issue.maximum} 项`, code: 'too_big', hint: `精简到最多 ${issue.maximum} 项` }
+    }
+    if (issue.origin === 'string') {
+      return { text: `文本长度最多 ${issue.maximum} 字`, code: 'too_big', hint: `压缩到最多 ${issue.maximum} 字` }
+    }
+    return { text: `数值不得大于 ${issue.maximum}${secHintNote}`, code: 'too_big' }
   }
 
   if (issue.code === 'invalid_format') {
     const pattern = issue.pattern ?? ''
     if (pattern.includes('^su_')) {
-      return `应为真实素材单元 id（格式 su_ 加 16 位十六进制，原样复制 search_source_units 返回的 id，不要增删字符），实际收到 ${briefValue(actual)}`
+      return {
+        text: `应为真实素材单元 id（格式 su_ 加 16 位十六进制，原样复制 search_source_units 返回的 id，不要增删字符），实际收到 ${briefValue(actual)}`,
+        code: 'invalid_format',
+        hint: '原样复制 search_source_units 返回的 id，不增删字符',
+      }
     }
     if (pattern.includes('^fig_')) {
-      return `应为本节已落库图示 id（格式 fig_ 加 16 位十六进制，先调 list_figures 获取），实际收到 ${briefValue(actual)}`
+      return {
+        text: `应为本节已落库图示 id（格式 fig_ 加 16 位十六进制，先调 list_figures 获取），实际收到 ${briefValue(actual)}`,
+        code: 'invalid_format',
+        hint: '先调 list_figures 获取已落库图示 id',
+      }
     }
     if (pattern.includes('\\d{4}-\\d{2}-\\d{2}')) {
-      return `日期格式应为 YYYY-MM-DD，实际收到 ${briefValue(actual)}`
+      return {
+        text: `日期格式应为 YYYY-MM-DD，实际收到 ${briefValue(actual)}`,
+        code: 'invalid_format',
+        hint: '日期写成 YYYY-MM-DD（如 2024-03-01）',
+      }
     }
     if (pattern.includes('\\d{6}')) {
-      return `股票代码应为 6 位数字，实际收到 ${briefValue(actual)}`
+      return {
+        text: `股票代码应为 6 位数字，实际收到 ${briefValue(actual)}`,
+        code: 'invalid_format',
+        hint: '股票代码写成 6 位数字字符串（如 "600519"）',
+      }
     }
-    return `格式不符合要求，实际收到 ${briefValue(actual)}`
+    return { text: `格式不符合要求，实际收到 ${briefValue(actual)}`, code: 'invalid_format' }
   }
 
-  return `${issue.message ?? '格式不符合要求'}${secHintNote}`
+  return { text: `${issue.message ?? '格式不符合要求'}${secHintNote}`, code: 'rule_violation' }
 }
 
-function collectFormatted(
+function makeIssue(
+  diagnosis: {
+    path: readonly PropertyKey[]
+    code: SchemaErrorCode
+    message?: string
+    text?: string
+    allowed?: (string | number | boolean)[]
+    hint?: string
+  },
+  actual: unknown,
+): SchemaIssue {
+  const issue: SchemaIssue = {
+    code: diagnosis.code,
+    path: formatPath(diagnosis.path),
+    message: diagnosis.message ?? diagnosis.text ?? '',
+    actual,
+  }
+  if (diagnosis.allowed !== undefined) issue.allowed = diagnosis.allowed
+  if (diagnosis.hint !== undefined) issue.hint = diagnosis.hint
+  return issue
+}
+
+function collectIssues(
   issues: readonly ZodIssueLike[],
   prefix: readonly PropertyKey[],
   rawInput: unknown,
-  out: string[],
+  out: SchemaIssue[],
   rootSchema?: JsonSchemaNode,
   depth = 0,
 ): void {
@@ -578,11 +760,12 @@ function collectFormatted(
     const fullPath = [...prefix, ...(issue.path ?? [])]
     if (issue.code === 'invalid_union' && Array.isArray(issue.errors)) {
       const picked = pickUnionIssues(issue, fullPath, rawInput)
-      if ('customMessage' in picked) {
-        out.push(`${formatPath(picked.path)}：${picked.customMessage}`)
+      if ('custom' in picked) {
+        const custom = picked.custom
+        out.push(makeIssue(custom, valueAt(rawInput, custom.path)))
       } else {
-        for (const sub of picked) {
-          collectFormatted(
+        for (const sub of picked.issues) {
+          collectIssues(
             [sub.issue],
             sub.path.slice(0, sub.path.length - (sub.issue.path?.length ?? 0)),
             rawInput,
@@ -594,19 +777,69 @@ function collectFormatted(
       }
       continue
     }
-    out.push(`${formatPath(fullPath)}：${describeLeaf(issue, fullPath, rawInput, rootSchema)}`)
+    out.push(makeIssue({ path: fullPath, ...describeLeaf(issue, fullPath, rawInput, rootSchema) }, valueAt(rawInput, fullPath)))
   }
 }
 
-/** 将 zod/v4 校验错误整理为模型可直接照改的紧凑中文说明（绝不回显完整入参 JSON）。 */
-export function formatSchemaError(error: z.ZodError, rawInput: unknown, schema?: z.ZodType): string {
-  const lines: string[] = []
+/** 收集结构化形状诊断（code / path / allowed / hint 可编程消费：埋点、最近似 id 提示、测试）。 */
+export function collectSchemaIssues(
+  error: z.ZodError,
+  rawInput: unknown,
+  schema?: z.ZodType,
+): SchemaIssue[] {
+  const out: SchemaIssue[] = []
   const rootSchema = schema ? toJsonSchemaCached(schema) : undefined
-  collectFormatted(error.issues as ZodIssueLike[], [], rawInput, lines, rootSchema)
-  const unique = [...new Set(lines)]
+  collectIssues(error.issues as ZodIssueLike[], [], rawInput, out, rootSchema)
+  return out
+}
+
+/** 把结构化诊断渲染成模型可直接照改的紧凑中文（去重、上限 6 条、带总数；绝不回显完整入参 JSON）。 */
+export function formatSchemaIssues(issues: readonly SchemaIssue[]): string {
+  const seen = new Set<string>()
+  const unique: SchemaIssue[] = []
+  for (const issue of issues) {
+    const key = `${issue.code}|${issue.path}|${issue.message}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push(issue)
+  }
   const head = unique.slice(0, MAX_FORMATTED_ISSUES)
   const suffix = unique.length > MAX_FORMATTED_ISSUES ? `（共 ${unique.length} 处格式错误）` : ''
-  return `参数格式错误：${head.join('；')}${suffix}`
+  return `参数格式错误：${head
+    .map((issue) => `${issue.path}：${issue.message}${issue.suggestion ? `——是否想写 ${issue.suggestion}？` : ''}`)
+    .join('；')}${suffix}`
+}
+
+/** 诊断里是否有写错的 su_ 单元 id（调用方据此决定是否取库拿真实 id 候选）。 */
+export function needsUnitCandidates(issues: readonly SchemaIssue[]): boolean {
+  return issues.some((issue) => isUnitIdFormatIssue(issue))
+}
+
+function isUnitIdFormatIssue(issue: SchemaIssue): boolean {
+  if (issue.code !== 'invalid_format') return false
+  return (
+    issue.message.includes('素材单元 id') ||
+    (typeof issue.actual === 'string' && /^su_/i.test(issue.actual))
+  )
+}
+
+/** 给写错的 su_ 单元 id 补最近似候选（纯函数；候选由调用方从库取或测试注入）。 */
+export function withNearestUnitIds(
+  issues: readonly SchemaIssue[],
+  unitIds: readonly string[],
+): SchemaIssue[] {
+  if (unitIds.length === 0) return [...issues]
+  return issues.map((issue) => {
+    if (issue.suggestion !== undefined || !isUnitIdFormatIssue(issue)) return issue
+    if (typeof issue.actual !== 'string') return issue
+    const nearest = nearestId(unitIds, issue.actual)
+    return nearest && nearest !== issue.actual ? { ...issue, suggestion: nearest } : issue
+  })
+}
+
+/** 将 zod/v4 校验错误整理为模型可直接照改的紧凑中文说明（formatSchemaIssues 的便捷入口）。 */
+export function formatSchemaError(error: z.ZodError, rawInput: unknown, schema?: z.ZodType): string {
+  return formatSchemaIssues(collectSchemaIssues(error, rawInput, schema))
 }
 
 /**

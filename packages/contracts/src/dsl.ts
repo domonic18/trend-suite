@@ -162,6 +162,8 @@ export const dslBlock = z.object({
   attrs: z.record(z.string(), z.string()),
   body: z.string(),
   line: z.number().int().min(1),
+  /** 开块行除指令与属性定义之外的原文：JSON/正文误写在指令行时非空（校验器据此给出可操作诊断）。 */
+  openTail: z.string().optional(),
 })
 export type DslBlock = z.infer<typeof dslBlock>
 

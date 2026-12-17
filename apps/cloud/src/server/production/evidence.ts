@@ -1,5 +1,15 @@
 import 'server-only'
 import type { DynamicStructuredTool } from '@langchain/core/tools'
+import {
+  atr,
+  classifyShape,
+  generateBars,
+  GENERATOR_BARS_MAX,
+  GENERATOR_BARS_MIN,
+  GENERATOR_SEED_MAX,
+  GENERATORS,
+  nearestId,
+} from '@trend-suite/contracts'
 import { z } from 'zod/v4'
 import * as figuresRepo from '@/server/content/textbook/repo'
 import { listConceptRows } from '@/server/content/plans/repo'
@@ -12,7 +22,14 @@ import {
   type SourceUnitRow,
 } from '@/server/pipeline/processing/repo'
 import { promptText } from '@/server/prompts/catalog'
-import { coerceToSchema, createDeferredTool, formatSchemaError } from './schema-errors'
+import {
+  coerceToSchema,
+  collectSchemaIssues,
+  createDeferredTool,
+  formatSchemaIssues,
+  needsUnitCandidates,
+  withNearestUnitIds,
+} from './schema-errors'
 
 /**
  * 生产 agent 的只读证据工具（arch/05 §8 先查再动笔）：图示与正文步动笔前
@@ -29,6 +46,8 @@ export type SectionGuard = {
   cancelled(): Promise<boolean>
   reject(tool: string, reason: string): string
   recordCoercion?(tool: string): void
+  /** 可选：本课程真实素材单元 id 候选（su_ id 写错时给最近似提示）。 */
+  unitIdCandidates?(): Promise<readonly string[]>
 }
 
 const CANCELED = promptText('production.tool.canceled')
@@ -72,7 +91,12 @@ export function evidenceTools(
         const coerced = coerceToSchema(raw, schema)
         if (coerced.coerced) guard.recordCoercion?.(name)
         const parsed = schema.safeParse(coerced.value)
-        if (!parsed.success) return guard.reject(name, formatSchemaError(parsed.error, coerced.value, schema))
+        if (!parsed.success) {
+          const issues = collectSchemaIssues(parsed.error, coerced.value, schema)
+          const unitIds =
+            needsUnitCandidates(issues) && guard.unitIdCandidates ? await guard.unitIdCandidates() : []
+          return guard.reject(name, formatSchemaIssues(withNearestUnitIds(issues, unitIds)))
+        }
         return impl(parsed.data)
       },
     })
@@ -113,10 +137,14 @@ export function evidenceTools(
     async (input) => {
       const row = await findSourceUnitVisibleToCourse(courseId, input.unitId)
       if (!row) {
+        const candidates = guard.unitIdCandidates ? await guard.unitIdCandidates() : []
+        const nearest = nearestId(candidates, input.unitId)
         return JSON.stringify({
           unitId: input.unitId,
           found: false,
-          note: '单元不存在或不属于本课程可见素材——用简报或 search_source_units 里的 id',
+          note: nearest
+            ? `单元不存在或不属于本课程可见素材——是否想写 ${nearest}？用简报或 search_source_units 里的 id`
+            : '单元不存在或不属于本课程可见素材——用简报或 search_source_units 里的 id',
         })
       }
       const offset = Math.min(input.offset, row.text.length)
@@ -218,5 +246,51 @@ export function evidenceTools(
     },
   )
 
-  return [searchSourceUnits, readSourceUnit, listConcepts, listCaseStocks, listFiguresTool, listWidgetsTool, listTradingDays]
+  const previewKline = read(
+    'preview_kline',
+    '按 generator + seed + bars 确定性复算 K 线（只读、可重复）：返回 shape（形态归类）、atr、breakTolerance（noBreakBelow 的容差 = 0.5×atr）与逐根 idx / 收盘 c / 最高 h / 最低 l（下标 0 起）。写 kline-annotator / step-reveal / pattern-quiz / image-juxtaposition 的生成器 K 线前先调它看清走势，再定趋势线锚点 startIdx/endIdx、标注 idx 与步骤窗口——断言按同一份生成器复算结果判定，不要盲填。',
+    z.object({
+      generator: z.enum(GENERATORS).describe('K 线形态'),
+      seed: z
+        .number()
+        .int()
+        .min(0)
+        .max(GENERATOR_SEED_MAX - 1)
+        .describe(`随机种子（整数 0~${GENERATOR_SEED_MAX - 1}）`),
+      bars: z
+        .number()
+        .int()
+        .min(GENERATOR_BARS_MIN)
+        .max(GENERATOR_BARS_MAX)
+        .describe(`K 线根数（${GENERATOR_BARS_MIN}~${GENERATOR_BARS_MAX}）`),
+    }),
+    async (input) => {
+      const bars = generateBars(input.generator, input.seed, input.bars)
+      const range = atr(bars)
+      return JSON.stringify({
+        generator: input.generator,
+        seed: input.seed,
+        bars: input.bars,
+        shape: classifyShape(bars),
+        atr: round4(range),
+        breakTolerance: round4(0.5 * range),
+        series: bars.map((bar, idx) => ({ idx, c: bar.c, h: bar.h, l: bar.l })),
+      })
+    },
+  )
+
+  return [
+    searchSourceUnits,
+    readSourceUnit,
+    listConcepts,
+    listCaseStocks,
+    listFiguresTool,
+    listWidgetsTool,
+    listTradingDays,
+    previewKline,
+  ]
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10_000) / 10_000
 }
