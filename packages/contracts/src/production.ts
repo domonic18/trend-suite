@@ -47,7 +47,7 @@ export const sectionDesign = z.object({
       subject: z.string().min(1).max(120),
     }),
   ).max(8),
-  /** 互动课件计划：每个对应一个学员易错判断。 */
+  /** 互动课件计划：最多 6 项，每个对应一个学员易错判断。 */
   interactives: z.array(
     z.object({
       skill: z.string().min(1).max(120),
