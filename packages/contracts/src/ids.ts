@@ -32,6 +32,7 @@ export const idPrefix = {
   apiToken: 'tok',
   mcpServer: 'mcs',
   revision: 'rev',
+  materialAppend: 'map',
 } as const
 
 export const idShape = {
@@ -64,6 +65,7 @@ export const idShape = {
   apiToken: /^tok_[0-9a-f]{16}$/,
   mcpServer: /^mcs_[0-9a-f]{16}$/,
   revision: /^rev_[0-9a-f]{16}$/,
+  materialAppend: /^map_[0-9a-f]{16}$/,
 } as const
 
 export type IdKind = keyof typeof idShape

@@ -134,6 +134,8 @@ export const AGENT_NOTE_KIND = {
   caseStocksEdited: 'case_stocks_edited',
   /** 质量复核（T12 软门禁）：返工一轮仍不达标、已放行但标记「质量待改」。 */
   sectionQualityFlagged: 'section_quality_flagged',
+  /** 追加素材决策（T9）：A / B / C 执行或重复触发回显的审计留痕。 */
+  materialAppended: 'material_appended',
 } as const
 
 export type AgentNoteKind = (typeof AGENT_NOTE_KIND)[keyof typeof AGENT_NOTE_KIND]
