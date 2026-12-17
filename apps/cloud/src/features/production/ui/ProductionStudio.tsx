@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
 import {
   AGENT_EVENT_KIND,
   type CourseThemeId,
@@ -19,6 +20,12 @@ import { getProductionWorkspace, syncSectionQuotes } from '../api'
 import { getSectionContent, getSectionQuotes } from '@/features/courseware/api'
 import { ProductionWorkspace } from './ProductionWorkspace'
 import { retrySectionMessage } from './productionActions'
+
+/** 追加素材弹窗按需加载：只在点开「追加素材」时进 chunk。 */
+const AppendMaterialDialog = dynamic(
+  () => import('./AppendMaterialDialog').then((m) => m.AppendMaterialDialog),
+  { ssr: false },
+)
 
 /** 看板联动的触发事件：轮次起止与留痕（挂起/恢复等节状态变化都随它们落库）。 */
 const BOARD_EVENT_KINDS = new Set<string>([
@@ -42,9 +49,12 @@ const BOARD_TOOL_PATTERN = /^(write_|submit_review)/
 export function ProductionStudio({
   courseId,
   userName = '教师',
+  onCourseChanged,
 }: {
   courseId: string
   userName?: string
+  /** 重做课程骨架成功后让课程列表重取（课程回到方案阶段原地切换形态）。 */
+  onCourseChanged?: () => void
 }) {
   const [workspace, setWorkspace] = useState<ProductionWorkspaceView | null>(null)
   const [pinned, setPinned] = useState<string | null>(null)
@@ -56,6 +66,7 @@ export function ProductionStudio({
   const [quotesError, setQuotesError] = useState<string | null>(null)
   /** 课程主题色：课件呈现按它着色；选色乐观更新，content 重取后与服务端对齐。 */
   const [theme, setTheme] = useState<CourseThemeId>('classic')
+  const [appendOpen, setAppendOpen] = useState(false)
   const stream = useAgentStream(courseId, 'production')
 
   // 请求序号防乱序覆盖：事件触发的重取与兜底拍可能并发，晚到的旧响应作废。
@@ -192,37 +203,50 @@ export function ProductionStudio({
   }, [courseId, currentId, syncingQuotes])
 
   return (
-    <WorkbenchSplit
-      storageKey="wb.ws.w.production"
-      main={
-        <AgentChat
-          stream={stream}
-          userName={userName}
-          // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
-          draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
-          emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
-        />
-      }
-      rail={
-        <ProductionWorkspace
-          workspace={workspace}
+    <>
+      <WorkbenchSplit
+        storageKey="wb.ws.w.production"
+        main={
+          <AgentChat
+            stream={stream}
+            userName={userName}
+            // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
+            draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
+            emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
+          />
+        }
+        rail={
+          <ProductionWorkspace
+            workspace={workspace}
+            courseId={courseId}
+            current={current}
+            currentId={currentId}
+            content={content}
+            theme={theme}
+            onThemeChanged={setTheme}
+            quotes={quotes}
+            assetNames={assetNames}
+            error={error}
+            onSelectSection={setPinned}
+            onRetry={retry}
+            onSyncQuotes={syncQuotes}
+            onAppend={() => setAppendOpen(true)}
+            onEvaluated={refreshWorkspace}
+            syncingQuotes={syncingQuotes}
+            quotesError={quotesError}
+          />
+        }
+      />
+      {appendOpen ? (
+        <AppendMaterialDialog
+          open={appendOpen}
           courseId={courseId}
-          current={current}
-          currentId={currentId}
-          content={content}
-          theme={theme}
-          onThemeChanged={setTheme}
-          quotes={quotes}
-          assetNames={assetNames}
-          error={error}
-          onSelectSection={setPinned}
-          onRetry={retry}
-          onSyncQuotes={syncQuotes}
-          onEvaluated={refreshWorkspace}
-          syncingQuotes={syncingQuotes}
-          quotesError={quotesError}
+          defaultSectionId={currentId}
+          onClose={() => setAppendOpen(false)}
+          onAppended={() => void refreshWorkspace()}
+          onCourseChanged={onCourseChanged}
         />
-      }
-    />
+      ) : null}
+    </>
   )
 }

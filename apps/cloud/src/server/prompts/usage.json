@@ -42,6 +42,76 @@
   "content-plans.corpus.empty": [
     {
       "file": "src/server/content/plans/drafter.ts",
+      "line": 203
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 230
+    }
+  ],
+  "content-plans.outline.corpus.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 225
+    }
+  ],
+  "content-plans.outline.smart.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 250
+    }
+  ],
+  "content-plans.plan.matchRule.smart": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 188
+    }
+  ],
+  "content-plans.plan.matchRule.strict": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 189
+    }
+  ],
+  "content-plans.plan.selfCheckFeedback": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 606
+    }
+  ],
+  "content-plans.plan.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 186
+    }
+  ],
+  "content-plans.plan.unitsRule.with": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 191
+    }
+  ],
+  "content-plans.plan.unitsRule.without": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 192
+    }
+  ],
+  "content-plans.user.budget.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 258
+    }
+  ],
+  "content-plans.user.budget.plan": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 206
+    }
+  ],
+  "content-plans.user.corpus": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
       "line": 202
     },
     {
@@ -49,83 +119,27 @@
       "line": 229
     }
   ],
-  "content-plans.outline.corpus.system": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 224
-    }
-  ],
-  "content-plans.outline.smart.system": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 249
-    }
-  ],
-  "content-plans.plan.matchRule.smart": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 187
-    }
-  ],
-  "content-plans.plan.matchRule.strict": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 188
-    }
-  ],
-  "content-plans.plan.selfCheckFeedback": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 602
-    }
-  ],
-  "content-plans.plan.system": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 185
-    }
-  ],
-  "content-plans.plan.unitsRule.with": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 190
-    }
-  ],
-  "content-plans.plan.unitsRule.without": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 191
-    }
-  ],
-  "content-plans.user.budget.outline": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 257
-    }
-  ],
-  "content-plans.user.budget.plan": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 205
-    }
-  ],
-  "content-plans.user.corpus": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 201
-    },
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 228
-    }
-  ],
   "content-plans.user.feedback.draft": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 198
+      "line": 199
     }
   ],
   "content-plans.user.feedback.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 228
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 256
+    }
+  ],
+  "content-plans.user.goal": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 197
+    },
     {
       "file": "src/server/content/plans/drafter.ts",
       "line": 227
@@ -135,34 +149,20 @@
       "line": 255
     }
   ],
-  "content-plans.user.goal": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 196
-    },
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 226
-    },
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 254
-    }
-  ],
   "content-plans.user.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 197
+      "line": 198
     }
   ],
   "content-plans.user.units": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 200
+      "line": 201
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 256
+      "line": 257
     }
   ],
   "processing.frames": [

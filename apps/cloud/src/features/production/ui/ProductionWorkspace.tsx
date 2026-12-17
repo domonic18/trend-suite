@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import Link from 'next/link'
+import { Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
   buildOutlineTree,
@@ -96,6 +97,7 @@ export function ProductionWorkspace({
   onSelectSection,
   onRetry,
   onSyncQuotes,
+  onAppend,
   onEvaluated,
   syncingQuotes = false,
   quotesError = null,
@@ -115,6 +117,8 @@ export function ProductionWorkspace({
   onSelectSection: (sectionId: string) => void
   onRetry: (sectionId: string) => void
   onSyncQuotes: () => void
+  /** 打开追加素材弹窗（T9：先看影响面再选处置）。 */
+  onAppend: () => void
   /** 质量复评落库后重取看板（节行 quality 刷新）。 */
   onEvaluated?: (() => void) | undefined
   /** 同步行情进行中（直连拉取，不经 Agent）。 */
@@ -294,6 +298,11 @@ export function ProductionWorkspace({
       <div className="ws-head">
         <div className="ws-title">
           制作工作区
+          <span className="grow" />
+          <Button variant="outline" size="sm" onClick={onAppend}>
+            <Plus className="size-3.5" aria-hidden="true" />
+            追加素材
+          </Button>
         </div>
         <ThemePicker courseId={courseId} theme={theme} onChange={(next) => onThemeChanged?.(next)} />
         <TabsList className="overflow-x-auto">

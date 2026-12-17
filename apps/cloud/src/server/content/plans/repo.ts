@@ -303,6 +303,12 @@ export async function updateConceptAliases(
   )
 }
 
+/** 重批对账前清空旧概念库：依赖边先删（FK 级联之外显式清），概念再整体替换。 */
+export async function clearConcepts(courseId: string, tx: PoolClient): Promise<void> {
+  await tx.query(`DELETE FROM concept_edges WHERE course_id = $1`, [courseId])
+  await tx.query(`DELETE FROM concepts WHERE course_id = $1`, [courseId])
+}
+
 export function listConceptRows(courseId: string): Promise<ConceptRow[]> {
   return query<ConceptRow>(
     `SELECT id, course_id, name, aliases, definition, created_at

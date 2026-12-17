@@ -44,6 +44,8 @@ export const errorCodes = [
   'material_not_processing',
   // material_referenced：素材已产出理解成果（source units），不可直接删除。
   'material_referenced',
+  // material_not_ready：追加素材所选素材未就绪或没有理解要点（A / B 不可执行，只可 C 只入库）。
+  'material_not_ready',
   // 轻量编辑（教师端需求 T17）：触及事实锚 / 数值 / 容器块的结构性改动被保存管线拦下（422）。
   'edit_rejected',
   'internal_error',

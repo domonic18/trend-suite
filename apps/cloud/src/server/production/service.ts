@@ -93,7 +93,7 @@ export async function getProductionWorkspaceInternal(courseId: string): Promise<
  * 没人捡，任务收口后这节永远没人做；再点重试也救不回来。所以互斥放在课程级：
  * 同一课只允许一个制作任务，改节状态必须等它跑完。
  */
-async function assertCourseProductionIdle(courseId: string): Promise<void> {
+export async function assertCourseProductionIdle(courseId: string): Promise<void> {
   const job = await findActiveJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   if (job) {
     throw new HttpError(409, 'production_not_idle', '本课制作任务正在进行中，等本轮结束再操作')
