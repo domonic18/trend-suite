@@ -15,7 +15,11 @@ import { RUBRIC_VERSION, meanOf, passedOf, type QualityScores } from './rubric'
 
 export const QUALITY_TASK = 'rubric_review'
 const QUALITY_BINDING_FALLBACK = 'content.section_agent'
-const QUALITY_MAX_TOKENS = 2_000
+/**
+ * 输出上限与策划起草同档：推理模型的思考与正文共用 max_tokens 预算——2026-12-17
+ * 生产实测 2000 下十节全部约 30s 烧满即 llm_truncated（质量门禁与基线评测双双失效）。
+ */
+const QUALITY_MAX_TOKENS = 16_000
 const QUALITY_TEMPERATURE = 0
 const QUALITY_ATTEMPTS = 2
 

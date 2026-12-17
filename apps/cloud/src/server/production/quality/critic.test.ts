@@ -165,7 +165,8 @@ test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_ru
 
   assert.equal(calls.length, 1)
   assert.ok(calls[0]?.url.startsWith(SECTION_BASE), 'rubric_review 未绑定 → 回落节模型')
-  const body = JSON.parse(calls[0]!.body) as { messages: { role: string; content: string }[] }
+  const body = JSON.parse(calls[0]!.body) as { messages: { role: string; content: string }[]; max_tokens: number }
+  assert.ok(body.max_tokens >= 16_000, '推理模型思考与正文共用预算：输出上限不得回到 2000 档（生产实测必截断）')
   const system = body.messages.find((m) => m.role === 'system')?.content ?? ''
   const user = body.messages.find((m) => m.role === 'user')?.content ?? ''
   assert.ok(system.includes('五维量表'))
