@@ -767,6 +767,37 @@ test('stopAgentRun（队列态）：取消在途任务、落 chat_stopped 留痕
   assert.ok(feed2.events.some((event) => event.kind === 'assistant_message'))
 })
 
+test('stopAgentRun 覆盖制作车道：对话优先、没有在途对话时停制作、两车道都空闲 stopped=false', { skip }, async () => {
+  const { teacher, courseId } = await seedCourse('停止制作课')
+  await ackPlan(teacher, courseId)
+  // 确认即批准：productionRun job 在排队（worker 未认领）；再压一条对话消息，
+  // 对话车道也有在途任务。
+  await sendMessage(teacher, courseId, 'production', { text: '现在做到哪一节了？' })
+
+  // 对话优先：有在途对话时停的是对话回复，制作任务不动。
+  assert.deepEqual(await stopAgentRun(teacher, courseId, 'production'), { stopped: true })
+  const chat = await findJobByCourse({ courseId, kind: JOB_KIND.agentChat })
+  assert.equal(chat?.status, 'canceled', '在途对话被取消')
+  let production = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+  assert.equal(production?.status, 'queued', '制作任务不受影响')
+
+  // 对话车道空闲：停止键转到制作车道——排队中的制作任务直接取消。
+  assert.deepEqual(await stopAgentRun(teacher, courseId, 'production'), { stopped: true })
+  production = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+  assert.equal(production?.status, 'canceled', '制作任务被取消')
+  const stoppedNote = await query<{ payload: { text?: string } }>(
+    `SELECT e.payload FROM agent_events e
+       JOIN agent_threads t ON t.id = e.thread_id
+      WHERE t.course_id = $1 AND e.kind = 'note' AND e.payload->>'noteKind' = 'production_stopped'`,
+    [courseId],
+  )
+  assert.equal(stoppedNote.length, 1, '停止制作留痕落对话流')
+
+  // 两条车道都没有在途任务：不动，如实回报 stopped=false。
+  assert.deepEqual(await stopAgentRun(teacher, courseId, 'production'), { stopped: false })
+  await cancelCourseJobs(courseId)
+})
+
 test('漂移兜底：interrupt 对应卡丢失时，新输入照常 respond 清中断并回复', { skip }, async () => {
   const { teacher, courseId } = await seedCourse('会话课七')
 

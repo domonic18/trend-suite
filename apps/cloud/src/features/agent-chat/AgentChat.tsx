@@ -38,6 +38,7 @@ export function AgentChat({
   draftingLabel = null,
   emptyHint,
   emptyAction = null,
+  stopTitle,
 }: {
   id?: string
   stream: AgentStream
@@ -47,6 +48,8 @@ export function AgentChat({
   emptyHint: string
   /** 空态主行动（如方案页首次打开的「选择素材，开始制作」）；null = 无。 */
   emptyAction?: { label: string; description?: string; onClick: () => void } | null
+  /** 停止键说明：制作台传「停止制作…」，默认是对话回复的「停止本轮回复」。 */
+  stopTitle?: string
 }) {
   const { events, alive, pendingAskId, live, error, degraded, lastSeq, send, answer, stop } =
     stream
@@ -56,6 +59,7 @@ export function AgentChat({
   const [answeringId, setAnsweringId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const stopLabel = stopTitle ?? '停止本轮回复'
 
   const busy = alive || draftingLabel != null
   const silentHint = useSilentHint(live, live !== null)
@@ -103,7 +107,9 @@ export function AgentChat({
     setStopping(true)
     setActionError(null)
     try {
-      await stop()
+      // 服务端两条车道（对话回复 / 制作）都没有在途任务时不动作——按键不能静默。
+      const stopped = await stop()
+      if (!stopped) setActionError('当前没有在跑的任务，无需停止')
     } catch (err) {
       setActionError((err as Error).message)
     } finally {
@@ -353,8 +359,8 @@ export function AgentChat({
               <button
                 type="button"
                 className={styles.stopBtn}
-                title="停止本轮回复"
-                aria-label="停止本轮回复"
+                title={stopLabel}
+                aria-label={stopLabel}
                 onClick={() => void stopRun()}
                 disabled={stopping}
               >

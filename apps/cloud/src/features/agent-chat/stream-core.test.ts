@@ -58,7 +58,7 @@ function apiOf(over: Partial<AgentStreamApi>): AgentStreamApi {
     poll: async () => snapshot(),
     send: async () => ({ event: userEvent(1, 'x') }),
     answer: async () => ({ event: userEvent(1, 'x') }),
-    stop: async () => undefined,
+    stop: async () => ({ stopped: true }),
     ...over,
   }
 }
@@ -206,6 +206,25 @@ test('发送后本地补上事件并补拉一次', async () => {
   const sent = core.getSnapshot().events[0]!
   assert.equal(sent.kind === 'user_message' ? sent.text : null, '在吗')
   assert.ok(pulls >= 2, '发送后补拉一次')
+  core.dispose()
+})
+
+test('停止：带回服务端 stopped 标志（两条车道都没在途任务 → false）并补拉一次', async () => {
+  let pulls = 0
+  const core = createAgentStreamCore({
+    courseId: 'course_1',
+    phase: 'production',
+    api: apiOf({
+      poll: async () => {
+        pulls += 1
+        return snapshot()
+      },
+      stop: async () => ({ stopped: false }),
+    }),
+  })
+  core.start()
+  assert.equal(await core.stopRun(), false)
+  assert.ok(pulls >= 2, '停止后补拉一次')
   core.dispose()
 })
 

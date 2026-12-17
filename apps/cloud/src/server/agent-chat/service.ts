@@ -25,9 +25,17 @@ import * as plansRepo from '@/server/content/plans/repo'
 import {
   resumeProductionInternal,
   retryProductionSectionInternal,
+  stopProductionInternal,
 } from '@/server/production/service'
 import { requireOwnedCourse } from '@/server/content/service'
-import { cancelJob, enqueueJob, findActiveJobByThread, findJobByCourse, requestCancel } from '@/server/pipeline/jobs/repo'
+import {
+  cancelJob,
+  enqueueJob,
+  findActiveJobByCourse,
+  findActiveJobByThread,
+  findJobByCourse,
+  requestCancel,
+} from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { listAssetsByIds } from '@/server/pipeline/repo'
 import { askAnswered, hasOpenRun, latestUnansweredAsk } from './repo'
@@ -436,10 +444,14 @@ export function agentEventsStream(
 }
 
 /**
- * 停止在途的对话回复（arch/08 §3）：对课程的在途 agent_chat job 请求
- * 协作取消——running 的任务由引擎在轮边界安全中止并落 run_ended{stopped}
- * 与 chat_stopped 留痕；还在队列里的任务直接取消并代为落留痕。
- * 没有在途任务时不动（幂等返回 stopped=false）。
+ * 停止在途任务（arch/08 §3、§4.2）：composer 的停止键同时管两条车道。
+ * 对话车道：对课程的在途 agent_chat job 请求协作取消——running 的任务由引擎在
+ * 轮边界安全中止并落 run_ended{stopped} 与 chat_stopped 留痕；还在队列里的任务
+ * 直接取消并代为落留痕。
+ * 制作车道：没有在途对话时转停止制作（工具边界安全中止、被停节回 pending、
+ * 产物保留，停在具体节时补发「如何继续」确认卡）——制作期在跑的是 productionRun
+ * job，没有 agent_chat job，只看对话车道会让停止键静默失效。
+ * 两条车道都没有在途任务时不动（幂等返回 stopped=false，前端据此给说明）。
  */
 export async function stopAgentRun(
   actor: SessionUser,
@@ -448,10 +460,16 @@ export async function stopAgentRun(
 ): Promise<StopAgentRunResponse> {
   await requireOwnedCourse(actor, courseId)
   const thread = await findOpenThread(courseId)
-  if (!thread) return { stopped: false }
   // 任务按线程定位（thread_id 列）：一课一线程，别的阶段的对话就是这一条。
-  const job = await findActiveJobByThread({ threadId: thread.id, kind: JOB_KIND.agentChat })
-  if (!job) return { stopped: false }
+  const job = thread
+    ? await findActiveJobByThread({ threadId: thread.id, kind: JOB_KIND.agentChat })
+    : null
+  if (!job || !thread) {
+    const production = await findActiveJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+    if (!production) return { stopped: false }
+    await stopProductionInternal(courseId)
+    return { stopped: true }
+  }
   if (job.status === 'running') {
     await requestCancel(job.id)
     return { stopped: true }

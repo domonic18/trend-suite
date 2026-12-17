@@ -5,6 +5,7 @@ import type {
   AgentStreamResponse,
   AnswerQuestionResponse,
   SendMessageResponse,
+  StopAgentRunResponse,
 } from '@trend-suite/contracts'
 import { splitSseFrames } from './sse'
 
@@ -56,7 +57,7 @@ export type AgentStreamApi = {
     optionIndex: number,
     note?: string,
   ) => Promise<AnswerQuestionResponse>
-  stop: (courseId: string, phase: AgentPhase) => Promise<unknown>
+  stop: (courseId: string, phase: AgentPhase) => Promise<StopAgentRunResponse>
 }
 
 export type AgentStreamCore = {
@@ -66,7 +67,8 @@ export type AgentStreamCore = {
   dispose: () => void
   send: (text: string) => Promise<void>
   answer: (askId: string, optionIndex: number, note?: string) => Promise<void>
-  stopRun: () => Promise<void>
+  /** 返回服务端是否真的停了东西：false = 两条车道都没有在途任务，UI 据此给说明。 */
+  stopRun: () => Promise<boolean>
 }
 
 export function createAgentStreamCore(input: {
@@ -238,8 +240,9 @@ export function createAgentStreamCore(input: {
       await pull()
     },
     stopRun: async () => {
-      await api.stop(courseId, phase)
+      const data = await api.stop(courseId, phase)
       await pull()
+      return data.stopped
     },
   }
 }
