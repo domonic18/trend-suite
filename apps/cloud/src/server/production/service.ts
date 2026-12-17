@@ -214,6 +214,9 @@ export async function stopProductionInternal(courseId: string): Promise<{
     throw new HttpError(409, 'production_not_running', '当前没有在跑的制作任务，无需停止')
   }
   const point = await stopPointOf(courseId)
+  // 幂等：停止请求已挂在 job 上（composer 连点、停止键与确认卡先后触发）——worker
+  // 在工具边界读到一次就够，不重复落留痕与「如何继续」卡。
+  if (job.status === 'running' && job.cancel_requested) return point
   if (job.status === 'queued') {
     // 还没开跑：直接取消 job，没有任何产物需要保留。
     await cancelJob(job.id)

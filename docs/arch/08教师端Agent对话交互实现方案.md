@@ -113,7 +113,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 | `.../agent/messages/[messageId]/answer` | POST | 校验最新未答 ask → 落 `answer`（唯一索引兜底）→ server 卡执行确定性动作 → 续投 job |
 | `.../agent/[phase]/stream?cursor=` | GET | 增量轮询（降级通道） |
 | `.../agent/[phase]/events?cursor=` | GET | SSE 主通道（鉴权一次 / signature 含 live / Last-Event-ID 续传 / 10min 收口不变；**事件驱动 + 拍兜底**：每拍先登记后快照——封死「快照已读、监听未挂」的窗口，NOTIFY / 进程内叫醒是主唤醒；300ms 忙拍保留作流式节拍器（live 行走独立表不经 insertEvent，NOTIFY 叫不醒它），线程已知空闲兜底 5s、线程未建 2.5s） |
-| `.../agent/[phase]/stop` | POST | 协作取消（工具边界中止，`run_ended{stopped}` + note） |
+| `.../agent/[phase]/stop` | POST | 协作取消，一个入口管两条车道：对话车道优先（在途 chat 轮取消），没有在途对话时转停止制作；两车道都空闲返回 `stopped:false`（工具边界中止，`run_ended{stopped}` + note） |
 | `.../production` | GET | 工作区视图（节状态 + 产物计数 + 进度；数据自 `sections.run_*` 与产物表现算，与事件流不重复造态） |
 
 ## 4. 服务端运行时
@@ -132,7 +132,7 @@ answerQuestionRequest / stopAgentRunResponse   // 形状不变
 - **chat 轮**（`runAgentChat`）：`run_started{chat}` → 多轮循环（中断分流 / 正常输入路径，机制同旧引擎）→ finally 必写 `run_ended`。取消 = 轮边界中止 + `run_ended{stopped}` + note。**教师可见的轮次收口语走 `run_ended.summary`**（停止说明 / 失败人话原因），note 只作审计不进流。**空回复**（模型只有思考、无正文无工具）：教师输入轮（user / answer）同输入重试一次，仍空合成一行 assistant 说明（「本轮模型没有产出回复，可以重发消息再试。」）挂在同轮块上；纯留痕轮（note 唤醒）静默收口——推理型模型对着「请继续对话」常只思考不输出，教师并没在等这条回复。水位已推进，空回复不追轮。
 - **production 轮**（`runProductionRun`）：课程级互斥 → 制作开始处由引擎写课程级总执行计划 `plan(runId=null)`（含全量节，并补齐已完成/挂起节状态）→ 逐节认领 → **每节一个 run_id**：`run_started{production, sectionId}` + 总计划对应项翻 `active` → 节级 agent 循环（不再调 `todo_write`；`streamEvents` v2：思考分片 / 工具起止 / 正文分片进 live 行；收口落 `thinking` / `tool_call` / `assistant_message` 事件）→ `run_ended`（completed / suspended / failed / stopped，summary 携带人话收口语）+ 总计划对应项确定性翻态（done / suspended / pending）——**不逐节补发审阅 ask**，节做完直接认领下一节。
 - **失联恢复**：job 崩溃 → `reclaimStaleJobs` 重投 → 引擎起点为失联 run 补 `run_ended{interrupted}` + note（人话「上一轮中断，已续跑」）→ 新 `run_started`。checkpointer 续跑同一节线程，已成功落库的工具不重做（arch/05 §6 断点续跑双保险不变）。
-- **stop**：协作取消请求 → 工具边界安全中止 → `run_ended{stopped, summary:停止说明}` + note（审计）+ 服务端「如何继续」ask；已落库产物不丢。
+- **stop**：composer 停止键是唯一停止入口，`stopAgentRun` 按车道分流——先看对话车道：在途 chat 轮协作取消（running 轮边界中止并落 `run_ended{stopped}` + `chat_stopped` 留痕 + 停止回执行；queued 直接取消并代为落留痕）；对话车道空闲时转制作车道（制作期在跑的是 productionRun job、没有 agent_chat job，只看对话车道会让停止键静默失效）：`stopProductionInternal` → 协作取消请求 → 工具边界安全中止 → `run_ended{stopped, summary:停止说明}` + note（审计）+ 服务端「如何继续」ask；已落库产物不丢。停止请求已挂在 job 上时幂等（连点不重复留痕与补卡）；两条车道都没有在途任务返回 `{stopped:false}`，前端据此提示「当前没有在跑的任务，无需停止」。
 - **工具调用诊断追踪**：双车道公共运行时 `createIterationFlusher` 在每轮迭代完成 `aiRunId` FIFO 对账、落 `tool_call` 事件后，顺带回调 `observability/trace` 将该工具的脱敏入参与执行回执写入 `agent_tool_traces`（48KB 预算、敏感键与 `Bearer`/base64 递归掩码、30 天留存、失败静默降级不阻断主流程），供运营台 `/ops/runs/[runId]` 与 `agent_events`、`ai_runs` 合并展示。
 
 ### 4.3 起草闭环与工具白名单（沿用）

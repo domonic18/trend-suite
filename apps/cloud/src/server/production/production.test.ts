@@ -33,6 +33,7 @@ import { planItemIdOf } from './plan-board'
 import { MAX_TOOL_REJECTS, SECTION_LLM_MAX_TOKENS } from './limits'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
+import { stopAgentRun } from '@/server/agent-chat/service'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 
 /**
@@ -83,7 +84,13 @@ const OUTLINE_TEXT = ['第一章 什么是趋势', '1. 趋势的定义', '2. 级
 async function seedApprovedCourse(
   name: string,
   outlineText: string = OUTLINE_TEXT,
-): Promise<{ teacherId: string; username: string; courseId: string; sectionIds: string[] }> {
+): Promise<{
+  teacher: Awaited<ReturnType<typeof createAccount>>
+  teacherId: string
+  username: string
+  courseId: string
+  sectionIds: string[]
+}> {
   const username = `laoshi-${randomBytes(4).toString('hex')}`
   const teacher = await createAccount({ username, password: 'correct-horse', role: 'producer' })
   const course = await createCourse(teacher.id, name)
@@ -142,7 +149,13 @@ async function seedApprovedCourse(
   )
 
   const sections = await listSections(course.id)
-  return { teacherId: teacher.id, username, courseId: course.id, sectionIds: sections.map((s) => s.section_id) }
+  return {
+    teacher,
+    teacherId: teacher.id,
+    username,
+    courseId: course.id,
+    sectionIds: sections.map((s) => s.section_id),
+  }
 }
 
 async function assertCourseDone(courseId: string): Promise<void> {
@@ -1211,8 +1224,8 @@ test('过程入对话流（v9 主流形态）：课程级总执行计划（run_i
   )
 })
 
-test('停止动作写线程：production_stopped 留痕带节级停止点，「如何继续」确认卡绑定继续动作', { skip }, async () => {
-  const { courseId } = await seedApprovedCourse('停止留痕课')
+test('composer 停止键停制作：对话车道空闲时转到制作——停止请求挂上 job、留痕带节级停止点、「如何继续」卡绑定继续动作、连点幂等', { skip }, async () => {
+  const { teacher, courseId } = await seedApprovedCourse('停止留痕课')
   mock.delayMs = 250
   let stopPoint = { sectionId: null as string | null, sectionTitle: null as string | null }
   try {
@@ -1220,6 +1233,13 @@ test('停止动作写线程：production_stopped 留痕带节级停止点，「�
     await waitFor(
       async () => (await listSections(courseId)).some((s) => s.run_status === 'running'),
     )
+    // 制作期没有在途对话任务：stopAgentRun（composer 停止键）转到制作车道。
+    assert.deepEqual(await stopAgentRun(teacher, courseId, 'production'), { stopped: true })
+    const mid = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
+    assert.equal(mid?.status, 'running', '停止请求下达后 job 仍在跑')
+    assert.equal(mid?.cancel_requested, true, '停止请求已挂在 job 上')
+    // 连点 / 停止键与确认卡先后触发：停止请求已挂着 → 幂等，不重复留痕与补卡。
+    assert.deepEqual(await stopAgentRun(teacher, courseId, 'production'), { stopped: true })
     stopPoint = await stopProductionInternal(courseId)
     assert.ok(stopPoint.sectionId, '停止点带节')
     await running
@@ -1231,22 +1251,24 @@ test('停止动作写线程：production_stopped 留痕带节级停止点，「�
   // 所以断言「存在带节信息的停止留痕」，不断言它是线程最后一条事件。
   const stopped = await productionNotes(courseId, AGENT_NOTE_KIND.productionStopped)
   assert.ok(stopped[0], '停止留痕已落对话流')
+  assert.equal(stopped.length, 1, '连点不重复留痕')
   assert.equal(stopped[0]?.payload.sectionId, stopPoint.sectionId, '停止留痕带节 id')
   assert.equal(stopped[0]?.payload.sectionTitle, stopPoint.sectionTitle, '停止留痕带节标题')
 
   // 「如何继续」确认卡（arch/08 §4.2）：「继续制作」绑定确定性动作，
   // 由答案处理器执行——不经模型（红线）。
-  const ask = await query<{ payload: Record<string, unknown> }>(
+  const asks = await query<{ payload: Record<string, unknown> }>(
     `SELECT e.payload FROM agent_events e
        JOIN agent_threads t ON t.id = e.thread_id
       WHERE t.course_id = $1 AND e.kind = 'ask' AND e.payload->>'source' = 'server'
         AND e.payload->>'question' LIKE '制作停在%'
-      ORDER BY e.seq DESC LIMIT 1`,
+      ORDER BY e.seq ASC`,
     [courseId],
   )
-  assert.ok(ask[0], '停止后补发「如何继续」确认卡')
-  assert.match(String(ask[0]?.payload.question ?? ''), /制作停在「/)
-  const options = ask[0]?.payload.options as { label: string; action?: string }[]
+  assert.equal(asks.length, 1, '停止后补发「如何继续」确认卡，连点不重复')
+  const ask = asks[0]
+  assert.match(String(ask?.payload.question ?? ''), /制作停在「/)
+  const options = ask?.payload.options as { label: string; action?: string }[]
   assert.equal(options[0]?.action, AGENT_BOUND_ACTION.resumeProduction, '「继续制作」绑定确定性动作')
 
   // 继续留痕也入对话流。

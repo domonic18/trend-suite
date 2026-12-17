@@ -212,6 +212,7 @@ export function ProductionStudio({
             userName={userName}
             // 进度事实由右栏看板与流内活动行承载，心跳只表达「还活着」。
             draftingLabel={inFlight ? 'Agent 正在制作课件…' : null}
+            stopTitle="停止制作：跑完当前工具即停，已落库的产物保留"
             emptyHint="还没有对话——每节的制作事实会自动留在这里；也可以直接吩咐 Agent 停止、继续或重试。"
           />
         }
