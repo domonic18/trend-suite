@@ -6,6 +6,7 @@ import {
   dslQuotas,
   dslTimelineBody,
   directiveAllowedInVersion,
+  nearestId,
   parseJsonLenient,
   resolveClipWindow,
   V2_DIRECTIVES,
@@ -84,10 +85,14 @@ export function validateDsl(ast: DslAst, deps: ValidatorDeps, notes?: string[]):
 
   for (const anchor of ast.anchors) {
     if (anchor.kind === 'unit' && !deps.units.has(anchor.ref)) {
+      const suggestion = nearestId([...deps.units.keys()], anchor.ref)
       issues.push({
         code: 'unit_anchor_unknown',
         line: anchor.line,
-        message: `证据锚 [[unit:${anchor.ref}|…]] 在本课程素材单元中不存在`,
+        message: suggestion
+          ? `证据锚 [[unit:${anchor.ref}|…]] 在本课程素材单元中不存在——是否想写 ${suggestion}？`
+          : `证据锚 [[unit:${anchor.ref}|…]] 在本课程素材单元中不存在`,
+        ...(suggestion ? { suggestion } : {}),
       })
     }
     if (anchor.kind === 'stock' && !deps.stockCodes.has(anchor.ref)) {
@@ -114,10 +119,14 @@ function requireUnit(
   }
   const unit = deps.units.get(unitId)
   if (!unit) {
+    const suggestion = nearestId([...deps.units.keys()], unitId)
     issues.push({
       code: 'unit_ref_unknown',
       line: block.line,
-      message: `unitId=${unitId} 在本课程素材单元中不存在`,
+      message: suggestion
+        ? `unitId=${unitId} 在本课程素材单元中不存在——是否想写 ${suggestion}？`
+        : `unitId=${unitId} 在本课程素材单元中不存在`,
+      ...(suggestion ? { suggestion } : {}),
     })
     return null
   }
@@ -402,7 +411,7 @@ function parseAnnotationBody(
   try {
     parsed = parseJsonLenient(block.body)
   } catch {
-    issues.push({ code: 'body_schema_failed', line: block.line, message: ':::annotation body 不是合法 JSON' })
+    issues.push({ code: 'body_schema_failed', line: block.line, message: jsonBodyError(block, ':::annotation') })
     return null
   }
   const result = dslAnnotationBody.safeParse(parsed)
@@ -423,7 +432,7 @@ function validateJsonBlock(block: DslBlock, issues: DslIssue[]): void {
   try {
     parsed = parseJsonLenient(block.body)
   } catch {
-    issues.push({ code: 'body_schema_failed', line: block.line, message: `:::${block.directive} body 不是合法 JSON` })
+    issues.push({ code: 'body_schema_failed', line: block.line, message: jsonBodyError(block, `:::${block.directive}`) })
     return
   }
   // 与渲染器共用契约里的形状（packages/contracts/src/dsl.ts）——字段名只此一份。
@@ -450,12 +459,36 @@ function checkTextLength(block: DslBlock, issues: DslIssue[]): void {
   const limit = TEXT_LIMITS[block.directive]
   if (limit === undefined) return
   if (block.body.length < 1 || block.body.length > limit) {
+    const emptyHint =
+      block.body.length < 1
+        ? (block.openTail ?? '').trim() !== ''
+          ? '——正文写在了指令行？正文应写在指令行下一行、单独一行的 ::: 之前（指令行只放属性）'
+          : '——正文须写在指令行下一行、单独一行的 ::: 之前'
+        : ''
     issues.push({
       code: 'body_schema_failed',
       line: block.line,
-      message: `:::${block.directive} 正文须 1~${limit} 字（得到 ${block.body.length}）`,
+      message: `:::${block.directive} 正文须 1~${limit} 字（得到 ${block.body.length}）${emptyHint}`,
     })
   }
+}
+
+/** JSON 块 body 解析失败的诊断：空 body + 指令行尾确实带了 JSON → 直接点破写错位置。 */
+function jsonBodyError(block: DslBlock, label: string): string {
+  if (block.body === '') {
+    const tail = (block.openTail ?? '').trim()
+    const jsonStart = tail.search(/[\[{]/)
+    if (jsonStart >= 0) {
+      try {
+        parseJsonLenient(tail.slice(jsonStart))
+        return `${label} body 不是合法 JSON——JSON 写在了指令行；应写在指令行下一行、单独一行的 ::: 之前`
+      } catch {
+        // 指令行尾不是完整 JSON，按空块体处理。
+      }
+    }
+    return `${label} body 不是合法 JSON——块体为空；JSON 写在指令行与单独一行的 ::: 之间`
+  }
+  return `${label} body 不是合法 JSON`
 }
 
 /** 全词匹配：trim + 忽略大小写的完整相等（非子串——防误杀）。 */

@@ -5,6 +5,7 @@ import {
   figureQuotas,
   generatedChapterMax,
   generatedCourseMax,
+  nearestId,
   type DslIssue,
   type FigureKind,
 } from '@trend-suite/contracts'
@@ -218,10 +219,12 @@ export async function persistFigures(input: {
         continue
       }
       if (spec.unitId && !unitById.has(spec.unitId)) {
+        const suggestion = nearestId([...unitById.keys()], spec.unitId)
         issues.push({
           code: 'unit_ref_unknown',
           line: null,
-          message: `svg「${spec.caption}」的 unitId=${spec.unitId} 在本课程素材单元中不存在`,
+          message: `svg「${spec.caption}」的 unitId=${spec.unitId} 在本课程素材单元中不存在${suggestion ? `——是否想写 ${suggestion}？` : ''}`,
+          ...(suggestion ? { suggestion } : {}),
         })
         continue
       }
@@ -302,11 +305,13 @@ async function resolveKeyframe(input: {
 > {
   const unit = input.unitById.get(input.spec.unitId)
   if (!unit) {
+    const suggestion = nearestId([...input.unitById.keys()], input.spec.unitId)
     return {
       issue: {
         code: 'unit_ref_unknown',
         line: null,
-        message: `keyframe「${input.spec.caption}」的 unitId=${input.spec.unitId} 在本课程素材单元中不存在`,
+        message: `keyframe「${input.spec.caption}」的 unitId=${input.spec.unitId} 在本课程素材单元中不存在${suggestion ? `——是否想写 ${suggestion}？` : ''}`,
+        ...(suggestion ? { suggestion } : {}),
       },
     }
   }
