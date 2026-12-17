@@ -280,7 +280,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 251
+      "line": 238
     },
     {
       "file": "src/server/production/resync.ts",
@@ -362,29 +362,29 @@
   "production.tool.canceled": [
     {
       "file": "src/server/production/evidence.ts",
-      "line": 53
+      "line": 56
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 158
+      "line": 225
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 147
+      "line": 189
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 146
+      "line": 188
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 561
+      "line": 633
     }
   ],
   "production.tool.qualityRevise": [
@@ -396,7 +396,7 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 149
+      "line": 191
     }
   ]
 }

@@ -1,7 +1,7 @@
 import 'server-only'
 import { createPatchToolCallsMiddleware } from 'deepagents'
 import { createAgent } from 'langchain'
-import { humanizeSectionFailure } from '@trend-suite/contracts'
+import { teacherToolOutcomeOf } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/content/agents/llm'
 import { queryOne } from '@/server/lib/db'
 import { getCheckpointer, sectionAttemptKey, sectionCheckpointerKey } from '@/server/agent-runtime/checkpoint'
@@ -145,29 +145,16 @@ function argsSummaryOf(name: string, args: Record<string, unknown> | undefined):
 
 /**
  * 工具结果的教师视角收口（ok 与摘要一次算清，落事件与 live 行共用）：入参是
- * 工具返回串或抛出的 Error（ToolMessage 已在 runtime 拆开）。
- * REJECTED/FATAL 的内部码经 humanizeSectionFailure 归一——给模型的精确原因留在
- * 工具返回里，教师只看人话。
+ * 工具返回串或抛出的 Error（ToolMessage 已在 runtime 拆开）。口径在 contracts 的
+ * teacherToolOutcomeOf——REJECTED / FATAL 只回短语（给模型的精确原因留在
+ * agent_tool_traces），SKIPPED 归人话，软评审与成功串剥内部记号；这里只加脱敏与截断。
  */
 function toolOutcomeOf(output: unknown): { ok: boolean; summary: string | null } {
-  if (output instanceof Error)
-    return { ok: false, summary: redactText(clip(humanizeSectionFailure(output.message), 120)) }
-  if (typeof output !== 'string') return { ok: true, summary: null }
-  const trimmed = output.trim()
-  if (/^(REJECTED|FATAL):/.test(trimmed)) {
-    return { ok: false, summary: redactText(clip(humanizeSectionFailure(trimmed), 120)) }
+  const outcome = teacherToolOutcomeOf(output)
+  return {
+    ok: outcome.ok,
+    summary: outcome.summary === null ? null : redactText(clip(outcome.summary, 120)),
   }
-  if (/^REVIEW:/.test(trimmed)) {
-    // 软评审（needs_work / 缺教学设计）：不是失败，工具行照常 ok，摘要给教师看意见。
-    return { ok: true, summary: redactText(clip(humanizeSectionFailure(trimmed.replace(/^REVIEW:\s*/, '')), 120)) }
-  }
-  if (/^ERROR:/.test(trimmed)) {
-    return { ok: false, summary: redactText(clip(trimmed.replace(/^ERROR:\s*/, ''), 120)) }
-  }
-  if (/^CANCELED:/.test(trimmed)) return { ok: true, summary: '收到停止请求，本步未执行' }
-  // 证据工具返回原始 JSON——数据体现在 Agent 的叙述里，不甩给教师。
-  if (/^[\[{]/.test(trimmed)) return { ok: true, summary: null }
-  return { ok: true, summary: trimmed.length > 0 ? redactText(clip(trimmed, 120)) : null }
 }
 
 /**

@@ -96,6 +96,11 @@ export async function executeSection(
           : String(err)
     failureHuman = friendlyModelError(failure)
   }
+  // 拒绝遥测（arch/05 §7）：本节的工具调用数、拒绝分布（工具 + 遥测码）与自纠结果
+  // 打一条结构化日志——验收口径（拒绝率 / 每节拒绝数 / 类型分布 / 挂起数）按它前后对比。
+  console.log(
+    `[production] tool-rejects ${JSON.stringify({ courseId, sectionId, attempt, ...ctx.rejectStats() })}`,
+  )
   // 停止请求优先于一切失败分级：模型已被工具边界拉停，本节按已停处理。
   // cancelSeen 锁存兜住「停止后马上继续」的窗口——revokeCancel 清了请求，
   // 但这一轮确实是被停的，不能误判成评审未放行。
