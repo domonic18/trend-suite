@@ -706,7 +706,8 @@ test('形状不过同样走复检口径：同产物三连拒即挂起，工具�
     assert.ok(runStart[0]?.run_id, '节轮有 run_id')
     const calls = await query<EventRow>(
       `SELECT kind, payload, seq, run_id, ai_run_id FROM agent_events
-        WHERE thread_id = $1 AND run_id = $2 AND kind = $3 AND payload->>'name' = 'write_figure_spec'`,
+        WHERE thread_id = $1 AND run_id = $2 AND kind = $3 AND payload->>'name' = 'write_figure_spec'
+        ORDER BY seq ASC`,
       [threadId, runStart[0]!.run_id, AGENT_EVENT_KIND.toolCall],
     )
     assert.equal(calls.length, MAX_TOOL_REJECTS)
