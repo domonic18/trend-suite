@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DSL_VERSION } from '@trend-suite/contracts'
-import { collectStockRefs, collectUnitRefs, DslSyntaxError, parseDsl } from '../src/dsl-parser'
+import { collectStockRefs, collectUnitRefs, DslSyntaxError, normalizeAnchors, parseDsl } from '../src/dsl-parser'
 
 /**
  * 教材 DSL 解析器（arch/06 §2 语法层）：块/属性/锚/散文合并/语法错——
@@ -84,6 +84,50 @@ test('collectUnitRefs：锚点与块属性去重保序（锚优先）', () => {
 test('collectStockRefs：只收内联个股锚', () => {
   const source = '[[stock:600519|茅台]] 与 [[stock:000858|五粮]]。'
   assert.deepEqual(collectStockRefs(parseDsl(source)), ['600519', '000858'])
+})
+
+test('括号数误写的锚：parseDsl 入口规范成 [[…]]（单括号 / 只缺一侧），段落文本即规范形', () => {
+  const source = [
+    '# 1. 趋势的定义',
+    '',
+    '单括号 [unit:su_a1|原片演示] 与个股 [stock:600519|贵州茅台]；缺右括号 [[unit:su_b2|复盘]，缺左括号 [unit:su_c3|抄底]]。',
+    '',
+    '合法 [[unit:su_d4|不动]]、任务列表 - [ ] 待办 与样式 [重点]{c=blue} 不受影响。',
+  ].join('\n')
+
+  const ast = parseDsl(source)
+
+  assert.deepEqual(
+    ast.anchors.map((a) => [a.kind, a.ref, a.label, a.line]),
+    [
+      ['unit', 'su_a1', '原片演示', 3],
+      ['stock', '600519', '贵州茅台', 3],
+      ['unit', 'su_b2', '复盘', 3],
+      ['unit', 'su_c3', '抄底', 3],
+      ['unit', 'su_d4', '不动', 5],
+    ],
+  )
+  assert.deepEqual(collectUnitRefs(ast), ['su_a1', 'su_b2', 'su_c3', 'su_d4'])
+  const prose = ast.segments[1]
+  assert.equal(prose?.type, 'prose')
+  assert.ok(prose?.type === 'prose' && prose.text.includes('单括号 [[unit:su_a1|原片演示]] 与个股 [[stock:600519|贵州茅台]]'))
+  assert.ok(prose?.type === 'prose' && !/(^|[^\[])\[unit:su_a1\|/.test(prose.text))
+})
+
+test('normalizeAnchors：只改括号数并返回改写处数；合法锚、连续锚、任务列表与样式标记不动', () => {
+  assert.deepEqual(normalizeAnchors('[unit:su_a|甲][stock:600519|乙]'), {
+    markdown: '[[unit:su_a|甲]][[stock:600519|乙]]',
+    fixed: 2,
+  })
+  assert.deepEqual(normalizeAnchors('[[unit:su_a|甲]]'), { markdown: '[[unit:su_a|甲]]', fixed: 0 })
+  assert.deepEqual(normalizeAnchors('- [ ] 待办 与 [重点]{c=blue}'), {
+    markdown: '- [ ] 待办 与 [重点]{c=blue}',
+    fixed: 0,
+  })
+  assert.deepEqual(normalizeAnchors('标签跨行不认 [unit:su_a|甲\n乙]'), {
+    markdown: '标签跨行不认 [unit:su_a|甲\n乙]',
+    fixed: 0,
+  })
 })
 
 test('openTail：保留开块行除指令与属性之外的原文（误把 JSON/正文写在指令行时校验器据此诊断）', () => {

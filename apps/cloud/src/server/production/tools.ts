@@ -18,7 +18,7 @@ import {
   type InteractiveArtifactBrief,
   type SectionDesign,
 } from '@trend-suite/contracts'
-import { parseDsl } from '@trend-suite/dsl'
+import { normalizeAnchors, parseDsl } from '@trend-suite/dsl'
 import { LlmError } from '@/server/content/agents/llm'
 import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
 import { validateDsl } from '@/server/content/textbook/validator'
@@ -591,10 +591,12 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
       if (typeof markdown !== 'string' || markdown.trim() === '') {
         throw new Error('正文复检拒绝：产物缺少 markdown 字段')
       }
-      const { rejected, notes } = await recheckSectionDraft(ctx.courseId, ctx.sectionId, markdown)
+      const { markdown: normalized, fixed } = normalizeAnchors(markdown)
+      const { rejected, notes } = await recheckSectionDraft(ctx.courseId, ctx.sectionId, normalized)
       if (rejected) throw new Error(rejected)
       const noteText = notes.length > 0 ? `（软提醒：${notes.slice(0, 3).join('；')}）` : ''
-      return `正文 ${markdown.length} 字已落库${noteText}`
+      const fixedText = fixed > 0 ? `（已把 ${fixed} 处单括号证据锚规范为 [[unit:id|标签]]——证据锚写双括号）` : ''
+      return `正文 ${normalized.length} 字已落库${fixedText}${noteText}`
     },
   )
 
