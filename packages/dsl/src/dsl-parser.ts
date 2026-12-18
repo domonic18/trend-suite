@@ -11,7 +11,8 @@ import {
  * 教材 DSL 解析器（arch/06 §2 语法权威）：Markdown 子集散文 + `:::` 容器块
  * + `[[unit:id|label]]` / `[[stock:code|label]]` 内联锚 → DslAst。
  * 纯函数、无 server-only——客户端渲染器直接复用（渲染同源，arch/06 §1）。
- * 语法错抛 DslSyntaxError（带行号），语义错由 validator 产 DslIssue。
+ * 语法错抛 DslSyntaxError（带行号），语义错由 validator 产 DslIssue；
+ * 括号数误写的锚（`[unit:…|标签]`）先规范成 `[[…]]` 再解析（normalizeAnchors）。
  */
 
 export class DslSyntaxError extends Error {
@@ -24,11 +25,28 @@ export class DslSyntaxError extends Error {
 }
 
 const ANCHOR_RE = /\[\[(unit|stock):([^\|\]\s]+)\|([^\]]+)\]\]/g
+/** 括号数误写的锚（`[unit:…|标签]` 单括号，或只缺一侧）：id / label 与 ANCHOR_RE 同口径，只差括号数。 */
+const LOOSE_ANCHOR_RE = /\[{1,2}(unit|stock):([^\|\]\s]+)\|([^\]\n]+)\]{1,2}/g
 const OPEN_RE = /^:::\s*([A-Za-z][\w-]*)(.*)$/
 const ATTR_RE = /([\w-]+)=("([^"]*)"|[^\s]+)/g
 
+/**
+ * 把括号数误写的证据锚规范成 `[[…]]`，返回规范后正文与改写处数（已是 `[[…]]` 的原样不动）。
+ * 生产实案（2026-12-17 对照课重跑）：模型整节写成单括号 `[unit:su_…|标签]`，语法不认、
+ * 校验器也不拦——内部 id 原样露给学员，复核快照也漏收这些引用单元。parseDsl 入口与落库前共用。
+ */
+export function normalizeAnchors(source: string): { markdown: string; fixed: number } {
+  let fixed = 0
+  const markdown = source.replace(LOOSE_ANCHOR_RE, (match, kind: string, ref: string, label: string) => {
+    if (match.startsWith('[[') && match.endsWith(']]')) return match
+    fixed += 1
+    return `[[${kind}:${ref}|${label}]]`
+  })
+  return { markdown, fixed }
+}
+
 export function parseDsl(source: string, version: number = DSL_VERSION): DslAst {
-  const lines = source.split('\n')
+  const lines = normalizeAnchors(source).markdown.split('\n')
   const segments: DslSegment[] = []
   const anchors: DslInlineAnchor[] = []
 

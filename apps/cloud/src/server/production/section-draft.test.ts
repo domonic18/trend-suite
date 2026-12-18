@@ -162,6 +162,59 @@ test('非法个股锚被拦：拒绝原因回对话、同对话自纠追平、�
   }
 })
 
+/** 证据锚写成单括号的正文（生产实案 2026-12-17 对照课重跑：模型整节单括号）：其余合规。 */
+const LOOSE_DRAFT = [
+  '# 1. 趋势的定义',
+  '',
+  '趋势是价格运行的方向：高点与低点依次抬升为多头，依次下移为空头。这是本节最核心的概念，讲师在原片 [unit:__UNIT__|原片演示] 中逐笔画出了这条主线，判断依据是高低点序列而不是主观感受。',
+  '',
+  '__MOCK_FIGURE_BLOCKS__',
+  '',
+  ':::sidenote title=趋势',
+  '价格运行方向，由高低点序列刻画。',
+  ':::',
+  '',
+  '实例：[[stock:600519|贵州茅台]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本，讲解见 [unit:__UNIT__|原片对照]。',
+  '',
+  '检查清单：周期是否一致；高低点是否依次抬升；量能是否配合；级别之间是否互相印证，四个问题逐一过。',
+  '',
+  '常见误用：把日内波动当趋势反转，或在两个级别信号冲突时强行入场——级别混看是初学者最常踩的坑，务必先定级别再看方向。',
+].join('\n')
+
+test('单括号证据锚不拒：落库即规范形 [[unit:…]]，工具结果告知模型改写处数', { skip }, async () => {
+  const { courseId, sectionIds } = await seedApprovedCourse('单括号锚课')
+  const sectionId = sectionIds[0] ?? ''
+  const unitId = mockUnitIdFor(courseId)
+
+  // 以前语法不认、校验器也不拦：内部 id 原样露给学员，复核快照漏收这些引用单元。
+  mock.rejectFor = {
+    sectionId,
+    tool: 'write_section_draft',
+    times: 1,
+    product: { markdown: LOOSE_DRAFT.replaceAll('__UNIT__', unitId) },
+  }
+  try {
+    assert.equal(await runWorkerOnce(workerId()), true)
+
+    const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
+    assert.equal(section?.status, 'complete', '单括号锚不是拒绝理由：一次运行完成')
+    assert.equal(section?.run_attempts, 1)
+    const row = await query<{ body: string | null }>(`SELECT body FROM sections WHERE course_id = $1 AND section_id = $2`, [
+      courseId,
+      sectionId,
+    ])
+    const body = String(row[0]?.body ?? '')
+    assert.ok(body.includes(`[[unit:${unitId}|原片演示]]`), '落库的是规范形')
+    assert.ok(!/(^|[^\[])\[unit:/.test(body), '库里不留单括号')
+    assert.ok(
+      mock.calls.some((call) => JSON.stringify(call.body).includes('已把 2 处单括号证据锚规范为')),
+      '工具结果告知模型改写处数',
+    )
+  } finally {
+    mock.rejectFor = null
+  }
+})
+
 test('content 视图：证据单元内联、图示带签名地址、案例股可回溯（验收②服务端半边）', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('正文视图课')
   assert.equal(await runWorkerOnce(workerId()), true)
