@@ -471,9 +471,9 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   const writeReplayWidget = write(
     'write_replay_widget',
     [
-      '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语。规矩：',
+      '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语、preview_case_bars 看判断点前后真实走势。规矩：',
       '- code/window/period 只能取自 list_case_stocks；citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐）。',
-      '- 判断点与正文同一口径：period 跟正文讲的周期一致（正文讲周线就传 "1w"）；选项不直写结论式的标签，revealText 讲「为什么是它」而不只报对错。',
+      '- 判断点与正文同一口径：period 跟正文讲的周期一致（正文讲周线就传 "1w"）；选项不直写结论式的标签，revealText 讲「为什么是它」而不只报对错；判断点题设与 revealText 的行情描述先用 preview_case_bars 核对（周线的 ma60 即 60 周均线），不凭记忆写跨窗口结构断言。',
       '- 每个选项必带 explain（≤120 字，对讲依据、错讲错在哪个判断）；revealText 不越界（只讲本题给定条件下能成立的判断）。',
       '- 前提写全：题干交代持仓状态与成本（空仓 / 持仓与成本）、当前是否已确认、周期与窗口——选项在给定前提下都可执行，题干未给的条件不能当已知；答案唯一：除正确项外每个选项都能被本节判据明确否定，问「是否出现信号」的题不放「继续持有 / 追加买入」这类未被排除的动作。',
       '- ma：题干或正文判据涉及 M60 / 均线斜率时设 true（回放图叠加 MA5/10/60）；已揭示满 60 根 M60 才画得出来——判断点要落在第 60 根之后，且整窗总根数要 >60（1w 一年才 ~50 根，考 M60 得用足够长的窗口或改 1d）。',

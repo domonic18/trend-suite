@@ -254,6 +254,60 @@ export function evidenceTools(
     },
   )
 
+  const previewCaseBars = read(
+    'preview_case_bars',
+    '查看本节案例股的真实 K 线（逐根 i / 日期 d / 收盘 c / 最高 h / 最低 l / 成交量 v / ma60，数值保留 4 位小数）。缺省返回该标的在案例股清单里的周期与整窗；可传 period / from / to 收窄，超出窗口会裁到窗口内；ma60 按整窗收盘算好再截取（不足 60 根为 null，周线的 ma60 即 60 周均线）。写回放课件前核对判断点前后真实走势与 M60 相对位置；判断点题设、正确项与 revealText 的行情描述以此为准。',
+    z.object({
+      code: z.string().regex(/^\d{6}$/).describe('6 位股票代码（list_case_stocks 里的代码）'),
+      period: z.enum(['1d', '1w']).optional().describe('K 线周期，缺省用案例股清单里的周期'),
+      from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('起始日期 YYYY-MM-DD，缺省用窗口起点'),
+      to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('结束日期 YYYY-MM-DD，缺省用窗口终点'),
+    }),
+    async (input) => {
+      const stocks = await quotesRepo.listCaseStocks(courseId, sectionId)
+      const stock = stocks.find((row) => row.code === input.code)
+      if (!stock) {
+        return JSON.stringify({
+          code: input.code,
+          found: false,
+          note:
+            stocks.length > 0
+              ? `本节案例股清单里没有 ${input.code}——可用代码：${stocks.map((row) => row.code).join('、')}`
+              : '本节还没有案例股清单——先调用 write_case_stocks 落库',
+        })
+      }
+      const period = input.period ?? stock.period
+      const from = input.from && input.from > stock.window_start ? input.from : stock.window_start
+      const to = input.to && input.to < stock.window_end ? input.to : stock.window_end
+      if (from > to) {
+        return JSON.stringify({
+          code: stock.code,
+          found: true,
+          period,
+          from,
+          to,
+          bars: [],
+          note: '区间落在案例股窗口之外——from 晚于窗口终点或 to 早于窗口起点',
+        })
+      }
+      const all = await quotesRepo.barsFor(stock.code, period, stock.window_start, stock.window_end)
+      const mas = ma60Series(all.map((row) => row.c))
+      const bars = all
+        .map((row, idx) => ({ row, ma60: mas[idx] ?? null }))
+        .filter(({ row }) => row.d >= from && row.d <= to)
+        .map(({ row, ma60 }, i) => ({
+          i,
+          d: row.d,
+          c: round4(row.c),
+          h: round4(row.h),
+          l: round4(row.l),
+          v: row.v,
+          ma60,
+        }))
+      return JSON.stringify({ code: stock.code, name: stock.name, found: true, period, from, to, bars })
+    },
+  )
+
   const previewKline = read(
     'preview_kline',
     '按 generator + seed + bars 确定性复算 K 线（只读、可重复）：返回 shape（形态归类）、atr、breakTolerance（noBreakBelow 的容差 = 0.5×atr）与逐根 idx / 收盘 c / 最高 h / 最低 l（下标 0 起）。写 kline-annotator / step-reveal / pattern-quiz / image-juxtaposition 的生成器 K 线前先调它看清走势，再定趋势线锚点 startIdx/endIdx、标注 idx 与步骤窗口——断言按同一份生成器复算结果判定，不要盲填。',
@@ -295,8 +349,21 @@ export function evidenceTools(
     listFiguresTool,
     listWidgetsTool,
     listTradingDays,
+    previewCaseBars,
     previewKline,
   ]
+}
+
+/** 最近 60 根收盘的简单移动平均（不足 60 根为 null；周线收盘即 60 周均线）。 */
+export function ma60Series(closes: number[]): (number | null)[] {
+  const out: (number | null)[] = []
+  let sum = 0
+  for (let i = 0; i < closes.length; i++) {
+    sum += closes[i]!
+    if (i >= 60) sum -= closes[i - 60]!
+    out.push(i >= 59 ? round4(sum / 60) : null)
+  }
+  return out
 }
 
 function round4(value: number): number {

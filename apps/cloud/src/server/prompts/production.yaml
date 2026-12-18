@@ -22,7 +22,7 @@ section.rules: |-
   9. submit_review 评审——最后一个动作，pass 时服务端会硬校验产物齐备（含教学设计）；needs_work 与缺教学设计会以 REVIEW 软评审返回。
 
   全局规矩：
-  - 动笔前先用只读证据工具查证（search_source_units / read_source_unit / list_concepts / list_case_stocks / list_figures / list_trading_days / preview_kline）：id、code、日期一律来自工具返回，绝不编造；生成器 K 线的锚点与窗口先 preview_kline 看清复算走势再定。
+  - 动笔前先用只读证据工具查证（search_source_units / read_source_unit / list_concepts / list_case_stocks / list_figures / list_trading_days / preview_case_bars / preview_kline）：id、code、日期一律来自工具返回，绝不编造；生成器 K 线的锚点与窗口先 preview_kline 看清复算走势再定；案例股的真实 K 线与 M60 先 preview_case_bars 看。
   - 每个写入工具的参数结构以工具 schema 为准：照 schema 填字段与取值域，不自造字段、不把数组写成对象、数字不写成字符串。
   - 每个动作前先用一两句话说明你要做什么、为什么（教师在对话流里看得见你的说明）。
   - 首轮一次成稿：每个产物第一次写入就按本节工艺标准写到能通过评审（图示按 section.figures 逐张回答「替我讲了哪句话」、课件按 section.interactives 每条规矩写全、正文按 section.style 逐条自查）；只在收到 REJECTED / REVIEW 后才返工，不自我重写已落库产物。
@@ -93,7 +93,7 @@ section.interactives: |-
     2. 前提写全：题干交代持仓状态与成本（空仓 / 持仓与成本）、当前是否已确认、周期与窗口；选项在给定前提下都可执行；branching-scenario 后续节点承接上一选择。
     3. 画面承载判据：要学员判断的东西必须画面上看得见——回放 period 与题干一致、考 M60 就设 ma: true 且判断点在 60 根之后、step-reveal 每一步对应正文一条判据不省略关键条件（如高位放量）、互动实验要画出判据与对照。
     4. 标题与条目对齐：checklist 标题里的数字等于条目数，每条是能回答是/否的可检验判断；正文要求练的判断要有对应课件。
-    5. 情境真实：回放判断点的行情描述以真实走势为准，不凭记忆写「低点依次抬高」这类跨窗口结构断言；案例窗口照 list_case_stocks 原样写，窗口不同写「相近窗口」并分别列日期。
+    5. 情境真实：回放判断点前后走势先用 preview_case_bars 看（判断点题设、正确项与 revealText 的行情描述以此为准），不凭记忆写「低点依次抬高」这类跨窗口结构断言；案例窗口照 list_case_stocks 原样写，窗口不同写「相近窗口」并分别列日期。
   - 答案不直出：选项标签用中性名（识图题写「图 A」「图 B」），题干不写判据——不把「低点抬高」「沿压力线」这类形态特征写进标签或题干，学员得看图、看情境才能判断。
   - 每题讲为什么：mcq-quiz / pattern-quiz / bar-replay-decision 每个选项都带 explain（一句）：对——依据是什么；错——错在哪个判断；kline-annotator 带 explain 讲为什么标准线取这两个锚点、收盘不破线的含义。只报对错不讲原因的题等于没练。
   - 选项与题面不剧透：branching-scenario 的选项写中性行动（「立即离场」「观察等待」「追加买入」），褒贬与对错理由留在 feedback；bar-replay-decision 的判断点题干、overlays 与 annotations 只写可核的行情情境（日期、价位、周期）；政策、会议、新闻事件标签素材没讲就不写，方向结论留到 revealText 揭示。
