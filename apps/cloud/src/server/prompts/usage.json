@@ -280,7 +280,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 238
+      "line": 240
     },
     {
       "file": "src/server/production/resync.ts",
@@ -321,6 +321,12 @@
     {
       "file": "src/server/production/agent.ts",
       "line": 81
+    }
+  ],
+  "production.section.discipline": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 83
     }
   ],
   "production.section.errorNote": [

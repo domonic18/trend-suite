@@ -49,7 +49,7 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 
 /**
  * 节系统提示词：节上下文 + 工序参考 + 简报 + 三块工艺标准（教材文风 / 图示选用 /
- * 互动课件）+ 全局规矩。提示词文本在 server/prompts/production.yaml（section.*），
+ * 互动课件）+ 思考纪律置尾。提示词文本在 server/prompts/production.yaml（section.*），
  * 这里只做节上下文插值与 lastError / 简报 / 外部 MCP 条件拼装。
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示四路参数）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
@@ -79,6 +79,8 @@ export function sectionPrompt(
     ...(extraMcp ? ['', promptText('production.section.mcpGuidance', { mcpToolList: extraMcp })] : []),
     '',
     promptText('production.section.closing'),
+    '',
+    promptText('production.section.discipline'),
   ].join('\n')
 }
 
