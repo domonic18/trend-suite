@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { useMemo, useState } from 'react'
 import type { WidgetView } from '@trend-suite/contracts'
 import { MiniChart } from '../MiniChart'
-import { pendingDecision, replayPlan, replayVerdict, revealAnnotationFor } from '../widgetView'
+import { pendingDecision, replayPlan, replayVerdict, revealAnnotationFor, type QuizNote } from '../widgetView'
+import { QuizExplains } from './QuizWidgets'
 
 /**
  * 逐根回放（bar-replay-decision，arch/06 §10）：**先判断后揭晓**。
@@ -24,6 +25,7 @@ type AnswerRecord = {
   correct: boolean
   correctLabel: string
   atDate: string
+  notes: QuizNote[]
 }
 
 export function BarReplayWidget({ widget }: { widget: WidgetView }) {
@@ -65,6 +67,7 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
         height={230}
         visibleUpTo={Math.max(1, revealed)}
         maskFrom={Math.max(1, revealed)}
+        {...(spec.ma ? { withMa: true } : {})}
         markers={revealedMarks.map((mark) => ({
           idx: mark.barIdx,
           label: mark.annotation.label,
@@ -129,6 +132,7 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
                       correct: verdict.correct,
                       correctLabel: verdict.correctLabel,
                       atDate: pending.decision.atDate,
+                      notes: verdict.notes,
                     },
                   ])
                   setAnswered((count) => count + 1)
@@ -154,6 +158,7 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
                   {record.atDate} · {record.correct ? '判断正确' : `判断有误（正确答案：${record.correctLabel}）`}
                 </b>
                 <p>{point?.decision.revealText}</p>
+                <QuizExplains notes={record.notes} />
                 {mark ? (
                   <p className="widget-annotation">
                     <Badge className="tag gray">{mark.annotation.kind}</Badge> {mark.annotation.label}

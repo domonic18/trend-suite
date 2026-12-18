@@ -103,6 +103,9 @@ export function KlineAnnotator({ widget }: { widget: WidgetView }) {
           ))}
         </ul>
       ) : null}
+      {(showAnswer || points.length === 2) && spec.explain ? (
+        <p className="widget-conclusion">{spec.explain}</p>
+      ) : null}
     </div>
   )
 }

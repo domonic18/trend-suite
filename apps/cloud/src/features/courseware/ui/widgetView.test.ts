@@ -374,6 +374,33 @@ test('revealAnnotationFor / replayVerdict：揭晓标注与判题', () => {
   assert.equal(replayVerdict(first, '持有').correct, true)
   assert.equal(replayVerdict(first, '减仓').correct, false)
   assert.equal(replayVerdict(first, '减仓').correctLabel, '持有')
+  assert.deepEqual(replayVerdict(first, '持有').notes, [], '旧 spec 无 explain → 空数组')
+})
+
+test('replayVerdict：逐项解释同选择题口径（正确项 ok、选错项 bad、其余中性）', () => {
+  const plan = replayPlan(replaySpec(), REPLAY_BARS)
+  assert.ok(plan)
+  const decision = {
+    ...plan.points[0]!.decision,
+    options: [
+      { label: '持有', explain: '结构未破坏，继续持有' },
+      { label: '减仓', explain: '本节判据没有给出离场信号' },
+    ],
+  }
+  assert.deepEqual(
+    replayVerdict(decision, '减仓').notes.map((note) => [note.label, note.kind]),
+    [
+      ['持有', 'ok'],
+      ['减仓', 'bad'],
+    ],
+  )
+  assert.deepEqual(
+    replayVerdict(decision, '持有').notes.map((note) => [note.label, note.kind]),
+    [
+      ['持有', 'ok'],
+      ['减仓', ''],
+    ],
+  )
 })
 
 test('branchingNodes / pathMatchesOptimal：走的路与最优路一致才算过', () => {

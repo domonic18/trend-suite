@@ -67,6 +67,8 @@ const klineAnnotatorSpec = z
     ...specEnvelope,
     data: generatorData,
     task: text,
+    /** 作答后讲解（增量字段，旧 spec 可缺省）：锚点为什么取这里、收盘不破线的含义。 */
+    explain: z.string().min(1).max(2000).optional(),
     solution: z
       .object({
         trendline: z
@@ -261,6 +263,8 @@ const barReplayDecisionSpec = z
     code: z.string().regex(/^\d{6}$/),
     window: z.object({ from: isoDate, to: isoDate }).strict(),
     period: z.enum(['1d', '1w']).optional(),
+    /** 回放图叠加均线 MA5/10/60（增量字段，旧 spec 可缺省）。 */
+    ma: z.boolean().optional(),
     overlays: z.array(z.object({ atDate: isoDate, label }).strict()).optional(),
     annotations: z
       .array(
@@ -281,7 +285,10 @@ const barReplayDecisionSpec = z
           .object({
             atDate: isoDate,
             question: text,
-            options: z.array(z.object({ label: text }).strict()).min(2).max(4),
+            options: z
+              .array(z.object({ label: text, explain: z.string().min(1).max(120).optional() }).strict())
+              .min(2)
+              .max(4),
             /** 正确选项的文案（options 只有 label，没有 id）。 */
             correct: text,
             revealText: text,

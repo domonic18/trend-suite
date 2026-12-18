@@ -319,12 +319,24 @@ export function revealAnnotationFor(
   return plan.marks.find((mark) => mark.annotation.d > decision.atDate) ?? null
 }
 
-/** 回放判题：correct 是选项文案（spec 里选项只有 label）。 */
+/** 回放判题：correct 是选项文案（spec 里选项只有 label）；notes 逐项解释同选择题口径（旧 spec 无 explain → 空数组）。 */
 export function replayVerdict(
   decision: ReplayDecision,
   selectedLabel: string | null,
-): { correct: boolean; correctLabel: string } {
-  return { correct: selectedLabel === decision.correct, correctLabel: decision.correct }
+): { correct: boolean; correctLabel: string; notes: QuizNote[] } {
+  const notes = decision.options.flatMap((option): QuizNote[] =>
+    option.explain
+      ? [
+          {
+            id: option.label,
+            label: option.label,
+            explain: option.explain,
+            kind: option.label === decision.correct ? 'ok' : option.label === selectedLabel ? 'bad' : '',
+          },
+        ]
+      : [],
+  )
+  return { correct: selectedLabel === decision.correct, correctLabel: decision.correct, notes }
 }
 
 // ---------------------------------------------------------------- 分支情景

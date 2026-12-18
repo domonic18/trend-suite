@@ -224,6 +224,7 @@ export function materializeWidget(draft: unknown): MaterializeResult {
         type: value.type,
         data: { generator: value.data.generator, seed: value.data.seed, bars: value.data.bars },
         task: value.task,
+        ...(value.explain ? { explain: value.explain } : {}),
         solution: {
           trendline: {
             startIdx: value.solution.trendline.startIdx,
@@ -374,6 +375,7 @@ export function materializeWidget(draft: unknown): MaterializeResult {
         code: value.code,
         window: { from: value.window.from, to: value.window.to },
         ...(value.period ? { period: value.period } : {}),
+        ...(value.ma ? { ma: true } : {}),
         ...(value.overlays
           ? { overlays: value.overlays.map((overlay) => ({ atDate: overlay.atDate, label: overlay.label })) }
           : {}),
@@ -387,7 +389,10 @@ export function materializeWidget(draft: unknown): MaterializeResult {
         decisions: value.decisions.map((decision) => ({
           atDate: decision.atDate,
           question: decision.question,
-          options: decision.options.map((option) => ({ label: option.label })),
+          options: decision.options.map((option) => ({
+            label: option.label,
+            ...(option.explain ? { explain: option.explain } : {}),
+          })),
           correct: decision.correct,
           revealText: decision.revealText,
           unitId: decision.unitId,

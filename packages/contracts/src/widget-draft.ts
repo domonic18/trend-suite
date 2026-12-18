@@ -95,6 +95,9 @@ const klineAnnotatorDraft = z
     assertions: assertionsOf('kline-annotator'),
     data: generatorData,
     task: text.describe('学员任务（如：画出这段上升趋势线）'),
+    explain: text.describe(
+      '作答后讲解（1~3 句）：为什么标准线取这两个锚点、区间内收盘不能跌破线的含义、画错会错在哪',
+    ),
     solution: z
       .strictObject({
         trendline: z
@@ -498,6 +501,12 @@ const replayDecisionDraft = z.strictObject({
     .strictObject({ from: isoDate, to: isoDate })
     .describe('案例窗口（YYYY-MM-DD）：只能取自 list_case_stocks'),
   period: z.enum(['1d', '1w']).optional(),
+  ma: z
+    .boolean()
+    .optional()
+    .describe(
+      '回放图叠加均线 MA5/10/60：题干或正文判据涉及 M60 / 均线斜率时设 true。已揭示满 60 根 M60 才画得出来——判断点要落在第 60 根之后，且整窗总根数要 >60（1w 一年才 ~50 根，考 M60 得用足够长的窗口或改 1d）',
+    ),
   overlays: z
     .array(
       z.strictObject({
@@ -525,7 +534,15 @@ const replayDecisionDraft = z.strictObject({
       z.strictObject({
         atDate: isoDate.describe('判断点日期：案例窗内的真实交易日；各判断点日期须严格递增'),
         question: text.describe('判断点题干：作答前可见——只写情境与问题，方向判断留到 revealText'),
-        options: z.array(z.strictObject({ label: text.describe('作答前可见：只写行动，不带方向判断与褒贬') })).min(2).max(4),
+        options: z
+          .array(
+            z.strictObject({
+              label: text.describe('作答前可见：只写行动，不带方向判断与褒贬'),
+              explain: optionExplain,
+            }),
+          )
+          .min(2)
+          .max(4),
         correct: text.describe('正确选项文案：必须与某个 option.label 完全一致'),
         revealText: text.describe('揭晓文案（非空）'),
         unitId: z
