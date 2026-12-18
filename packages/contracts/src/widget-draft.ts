@@ -154,7 +154,7 @@ const patternQuizDraft = z.strictObject({
   ...draftEnvelope,
   assertions: assertionsOf('pattern-quiz'),
   data: generatorData,
-  question: text,
+  question: text.describe('题干只写情境与问题，不写归因结论或判据，不替学员排除干扰项'),
   options: z
     .array(
       z.strictObject({
@@ -176,7 +176,7 @@ const mcqQuizDraft = z.strictObject({
   type: z.literal('mcq-quiz'),
   ...draftEnvelope,
   assertions: assertionsOf('mcq-quiz'),
-  question: text,
+  question: text.describe('题干只写情境与问题，不写归因结论或判据，不替学员排除干扰项'),
   options: z.array(z.strictObject({ id: z.string().min(1).max(40), label, explain: optionExplain })).min(2).max(4),
   answerId: z.string().min(1).max(40),
   conceptRefs: z.array(text).min(1).describe('术语引用：必须与课程概念表（list_concepts）的 name 或别名全词匹配'),
@@ -399,7 +399,9 @@ const branchingScenarioDraft = z
           options: z
             .array(
               z.strictObject({
-                label: text,
+                label: text.describe(
+                  '中性行动描述（如「立即离场」「观察等待」「追加买入」）；不带褒贬与对错暗示——为什么对/错写在 feedback',
+                ),
                 next: z
                   .string()
                   .min(1)
@@ -496,7 +498,14 @@ const replayDecisionDraft = z.strictObject({
     .strictObject({ from: isoDate, to: isoDate })
     .describe('案例窗口（YYYY-MM-DD）：只能取自 list_case_stocks'),
   period: z.enum(['1d', '1w']).optional(),
-  overlays: z.array(z.strictObject({ atDate: isoDate, label })).optional(),
+  overlays: z
+    .array(
+      z.strictObject({
+        atDate: isoDate,
+        label: label.describe('作答前可见：只写情境（价位、事件），不写方向结论'),
+      }),
+    )
+    .optional(),
   annotations: z
     .array(
       z.strictObject({
@@ -507,7 +516,7 @@ const replayDecisionDraft = z.strictObject({
         atMs: z.number().int().min(0).describe('标注毫秒：必须落在该单元 startMs~endMs 内'),
         kind: annotationKind,
         d: isoDate.describe('标注日期：案例窗内的真实交易日（list_trading_days）'),
-        label,
+        label: label.describe('作答前可见：只写情境（价位、事件），不写方向结论'),
       }),
     )
     .min(1),
@@ -515,8 +524,8 @@ const replayDecisionDraft = z.strictObject({
     .array(
       z.strictObject({
         atDate: isoDate.describe('判断点日期：案例窗内的真实交易日；各判断点日期须严格递增'),
-        question: text,
-        options: z.array(z.strictObject({ label: text })).min(2).max(4),
+        question: text.describe('判断点题干：作答前可见——只写情境与问题，方向判断留到 revealText'),
+        options: z.array(z.strictObject({ label: text.describe('作答前可见：只写行动，不带方向判断与褒贬') })).min(2).max(4),
         correct: text.describe('正确选项文案：必须与某个 option.label 完全一致'),
         revealText: text.describe('揭晓文案（非空）'),
         unitId: z

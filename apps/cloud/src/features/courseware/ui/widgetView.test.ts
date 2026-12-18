@@ -20,6 +20,7 @@ import {
   patternVerdict,
   pendingDecision,
   QUIZ_TITLES,
+  quizDisplayOrder,
   replayPlan,
   replayVerdict,
   revealAnnotationFor,
@@ -104,6 +105,53 @@ test('mcqVerdict：旧 spec 没有 explain → notes 为空、标题行回落泛
   assert.equal(partial?.notes.length, 1)
   assert.equal(partial?.notes[0]?.kind, 'ok')
   assert.equal(partial?.explain, '正确答案：价格的方向性运动')
+})
+
+test('quizDisplayOrder：按课件 id 确定性乱序——是原选项的排列、同 seed 稳定、不同 seed 正确项位置分散', () => {
+  const ids = ['a', 'b', 'c', 'd']
+  const first = quizDisplayOrder('wgt_0123456789abcdef', ids)
+  assert.deepEqual(first, quizDisplayOrder('wgt_0123456789abcdef', ids), '同课件多次渲染顺序一致（SSR 水合不漂）')
+  assert.deepEqual([...first].sort(), [...ids].sort(), '是原选项的一个排列，不增不减')
+  const positions = new Set<number>()
+  for (let i = 0; i < 60; i += 1) {
+    const order = quizDisplayOrder(`wgt_${i.toString(16).padStart(16, '0')}`, ids)
+    positions.add(order.indexOf('a'))
+  }
+  assert.ok(positions.size >= 3, `正确项位置应随课件分散（实得 ${[...positions].join(',')}）`)
+  assert.ok(positions.has(0) && !(positions.size === 1 && positions.has(0)), '不能总在首位')
+  assert.deepEqual(quizDisplayOrder('wgt_x', ['only']), ['only'])
+  assert.deepEqual(quizDisplayOrder('wgt_x', []), [])
+})
+
+test('mcqVerdict / patternVerdict：传入呈现顺序时 notes 跟呈现顺序同序', () => {
+  const order = ['c', 'b', 'a']
+  const mcq = mcqVerdict(EXPLAINED_MCQ, 'c', order)
+  assert.deepEqual(
+    mcq?.notes.map((note) => note.label),
+    ['价格的无方向横盘', '价格的方向性运动', '成交量的放大'],
+  )
+  assert.equal(mcq?.notes[0]?.kind, 'bad')
+  assert.equal(mcq?.notes[1]?.kind, 'ok')
+
+  const pattern: WidgetSpec = {
+    type: 'pattern-quiz',
+    specVersion: 1,
+    citations: CITATIONS,
+    assertions: { answerUnique: true, distractorsDistinct: true },
+    data: { generator: 'uptrend', seed: 11, bars: 40 },
+    question: '哪张图是上升趋势？',
+    options: [
+      { id: 'up', label: '图 A', generator: 'uptrend', seed: 11, bars: 40, explain: '高点与低点依次抬升，方向向上' },
+      { id: 'down', label: '图 B', generator: 'downtrend', seed: 22, bars: 40, explain: '高点依次降低，方向向下' },
+    ],
+    answerId: 'up',
+  }
+  const natural = patternVerdict(pattern, 'down')
+  const shuffled = patternVerdict(pattern, 'down', ['down', 'up'])
+  assert.deepEqual(natural?.notes.map((note) => note.label), ['图 A', '图 B'])
+  assert.deepEqual(shuffled?.notes.map((note) => note.label), ['图 B', '图 A'])
+  assert.equal(shuffled?.explain, natural?.explain)
+  assert.equal(shuffled?.correct, false)
 })
 
 test('patternOptionViews：选项 K 线由生成器复算，形态只看 bars', () => {
