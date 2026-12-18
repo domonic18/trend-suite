@@ -156,6 +156,7 @@ export const AGENT_TOOLS = {
   list_figures: { lane: 'section', label: '查看已落库图示', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
   list_widgets: { lane: 'section', label: '查看已落库课件', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
   list_trading_days: { lane: 'section', label: '查交易日', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+  preview_case_bars: { lane: 'section', label: '查案例行情', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
 } as const satisfies Record<string, AgentToolMeta>
 
 export type RegisteredToolName = keyof typeof AGENT_TOOLS

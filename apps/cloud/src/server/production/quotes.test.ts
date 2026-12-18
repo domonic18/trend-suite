@@ -21,6 +21,7 @@ import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
 import { startMockQuotes, type MockQuotes } from '@/server/content/quotes/mock-quotes'
 import { fetchQuotes } from '@/server/content/quotes/client'
 import { recheckCaseStocks, readbackQuotes } from '@/server/content/quotes/service'
+import { evidenceTools } from './evidence'
 
 /**
  * 案例股与行情验收（docs/plan：数值可核），节级 Agent 形态下复验：
@@ -291,6 +292,72 @@ test('验收① 同步落库逐根一致 + 事件锚点归一交易日 + 读回 
   assert.ok(view.declaration.includes('前复权'))
   assert.ok(view.declaration.includes('不构成投资建议'))
   assert.equal(view.stocks.find((s) => s.code === '600519')?.marketStatus, 'ok')
+})
+
+test('preview_case_bars：缺省取案例股周期与整窗、区间裁剪、未知代码 found:false，ma60 不足 60 根为 null', { skip }, async () => {
+  const seeded = await seedApprovedCourse('行情预览课')
+  const sectionId = seeded.sectionIds[0] ?? ''
+  assert.equal(await runWorkerOnce(workerId()), true)
+  await assertCourseDone(seeded.courseId)
+  const guard = { cancelled: async () => false, reject: (_tool: string, reason: string) => `REJECTED: ${reason}` }
+  const tool = evidenceTools(seeded.courseId, sectionId, guard).find((item) => item.name === 'preview_case_bars')
+  assert.ok(tool, '证据工具集含 preview_case_bars')
+
+  type Preview = {
+    code?: string
+    found?: boolean
+    period?: string
+    from?: string
+    to?: string
+    note?: string
+    bars?: { i: number; d: string; c: number; h: number; l: number; v: number; ma60: number | null }[]
+  }
+  const full = JSON.parse(String(await tool.invoke({ code: '600519' }))) as Preview
+  assert.equal(full.found, true)
+  assert.equal(full.period, '1w')
+  assert.equal(full.from, '2023-01-01')
+  assert.equal(full.to, '2023-12-31')
+  assert.equal(full.bars?.length, 13)
+  assert.equal(full.bars?.[0]?.d, '2023-01-06')
+  assert.equal(full.bars?.[0]?.i, 0)
+  assert.ok(full.bars?.every((bar) => bar.ma60 === null), '不足 60 根 ma60 为 null')
+
+  const narrowed = JSON.parse(String(await tool.invoke({ code: '600519', from: '2023-02-01', to: '2023-03-31' }))) as Preview
+  assert.ok(
+    (narrowed.bars?.length ?? 0) > 0 &&
+      narrowed.bars!.every((bar) => bar.d >= '2023-02-01' && bar.d <= '2023-03-31'),
+  )
+  assert.equal(narrowed.bars?.[0]?.i, 0)
+
+  const clamped = JSON.parse(String(await tool.invoke({ code: '600519', from: '2020-01-01', to: '2030-12-31' }))) as Preview
+  assert.equal(clamped.from, '2023-01-01')
+  assert.equal(clamped.to, '2023-12-31')
+  assert.equal(clamped.bars?.length, 13)
+
+  const missing = JSON.parse(String(await tool.invoke({ code: '999999' }))) as Preview
+  assert.equal(missing.found, false)
+  assert.match(missing.note ?? '', /600519/)
+
+  // 种 70 根日线（收盘 10..79）：第 60 根起有 ma60（10..69 均值 39.5），第 70 根均值 49.5。
+  await query(
+    `INSERT INTO section_case_stocks (id, course_id, section_id, code, name, exchange, period, window_start, window_end, events, notes)
+     VALUES ($1, $2, $3, '601988', '中国银行', 'SH', '1d', '2024-01-01', '2024-12-31', '[]'::jsonb, '[]'::jsonb)`,
+    [newId('caseStock'), seeded.courseId, sectionId],
+  )
+  for (let i = 0; i < 70; i++) {
+    const d = new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10)
+    const close = 10 + i
+    await query(
+      `INSERT INTO quote_bars (code, period, trade_date, open, high, low, close, volume, synced_at)
+       VALUES ('601988', '1d', $1::date, $2, $2, $2, $2, 1000, now())`,
+      [d, close],
+    )
+  }
+  const long = JSON.parse(String(await tool.invoke({ code: '601988' }))) as Preview
+  assert.equal(long.bars?.length, 70)
+  assert.equal(long.bars?.[58]?.ma60, null)
+  assert.equal(long.bars?.[59]?.ma60, 39.5)
+  assert.equal(long.bars?.[69]?.ma60, 49.5)
 })
 
 test('partial：窗口尾部缺根 → 读回 partial（有数但不齐）', { skip }, async () => {

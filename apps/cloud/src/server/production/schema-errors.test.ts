@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling'
 import { atr, classifyShape, generateBars } from '@trend-suite/contracts'
 import { z } from 'zod/v4'
-import { evidenceTools } from './evidence'
+import { evidenceTools, ma60Series } from './evidence'
 import { MAX_TOOL_REJECTS } from './limits'
 import { coerceToSchema, collectSchemaIssues, formatSchemaError, formatSchemaIssues, nearestId } from './schema-errors'
 import { buildSectionTools, SectionRunContext } from './tools'
@@ -287,6 +287,31 @@ test('preview_kline：确定性复算 K 线（shape / atr / 0.5×atr 容差 / �
   assert.equal(preview.breakTolerance, Math.round(0.5 * atr(bars) * 10_000) / 10_000)
   assert.equal(String(await tool.invoke({ generator: 'uptrend', seed: 42, bars: 30 })), raw, '同入参必得同结果')
   assert.match(String(await tool.invoke({ generator: 'pie', seed: 1, bars: 30 })), /^REJECTED: /)
+})
+
+test('preview_case_bars：入参形状不过当场 REJECTED（不触库）', async () => {
+  const find = (ctx: SectionRunContext) =>
+    evidenceTools('c1', 'n1', ctx).find((item) => item.name === 'preview_case_bars')
+  assert.ok(find(dbFreeContext()), '证据工具集含 preview_case_bars')
+  assert.match(
+    String(await find(dbFreeContext())!.invoke({ code: '60051' })),
+    /^REJECTED: 参数格式错误：code：股票代码应为 6 位数字/,
+  )
+  assert.match(String(await find(dbFreeContext())!.invoke({ code: '600519', period: '1m' })), /^REJECTED: /)
+  assert.match(
+    String(await find(dbFreeContext())!.invoke({ code: '600519', from: '2023/01/01' })),
+    /^REJECTED: 参数格式错误：from：日期格式应为 YYYY-MM-DD/,
+  )
+})
+
+test('ma60Series：不足 60 根为 null，第 60 根起为最近 60 根收盘均值（周线即 60 周均线）', () => {
+  const ma = ma60Series(Array.from({ length: 61 }, (_, i) => i + 1))
+  assert.equal(ma.length, 61)
+  assert.equal(ma[58], null)
+  assert.equal(ma[59], 30.5)
+  assert.equal(ma[60], 31.5)
+  assert.equal(ma60Series(Array.from({ length: 70 }, () => 10))[69], 10)
+  assert.deepEqual(ma60Series([1, 2, 3]), [null, null, null])
 })
 
 test('证据工具走同一套守卫：形状不过同样是 REJECTED 并计数', async () => {
