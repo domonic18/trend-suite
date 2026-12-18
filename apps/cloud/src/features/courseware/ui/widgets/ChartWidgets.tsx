@@ -94,7 +94,7 @@ export function KlineAnnotator({ widget }: { widget: WidgetView }) {
           ))}
         </ul>
       ) : null}
-      {spec.annotations?.length ? (
+      {(showAnswer || points.length === 2) && spec.annotations?.length ? (
         <ul className="widget-notes">
           {spec.annotations.map((annotation) => (
             <li key={`${annotation.idx}-${annotation.label}`}>

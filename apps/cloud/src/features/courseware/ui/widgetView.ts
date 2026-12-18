@@ -34,17 +34,71 @@ export type Verdict = {
 
 type QuizOption = { id: string; label: string; explain?: string | undefined }
 
+function seedHash(seed: string): number {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+/** mulberry32：确定性 PRNG——同一 seed 同一序列，SSR 与客户端水合一致。 */
+function nextRandom(state: { s: number }): number {
+  state.s = (state.s + 0x6d2b79f5) | 0
+  let t = state.s
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+/**
+ * 选择题 / 识图题的选项呈现顺序：按课件 id 确定性乱序（同课件每次都一样，
+ * 与 spec 的声明顺序无关）——生成实案里正确项总在首位，学员按位置就能蒙对。
+ * 逐项解释按同一顺序展示（判题时传入 order）。
+ */
+export function quizDisplayOrder(seed: string, ids: readonly string[]): string[] {
+  const order = [...ids]
+  const state = { s: seedHash(seed) }
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(nextRandom(state) * (i + 1))
+    const swap = order[i]!
+    order[i] = order[j]!
+    order[j] = swap
+  }
+  return order
+}
+
+function orderedOptions(options: readonly QuizOption[], order?: readonly string[]): readonly QuizOption[] {
+  if (!order || order.length === 0) return options
+  const byId = new Map(options.map((option) => [option.id, option]))
+  const seen = new Set<string>()
+  const ordered: QuizOption[] = []
+  for (const id of order) {
+    const option = byId.get(id)
+    if (option && !seen.has(id)) {
+      ordered.push(option)
+      seen.add(id)
+    }
+  }
+  for (const option of options) {
+    if (!seen.has(option.id)) ordered.push(option)
+  }
+  return ordered
+}
+
 function quizVerdictOf(
   options: readonly QuizOption[],
   answerId: string,
   selectedId: string | null,
   correctText: string,
   wrongText: string,
+  order?: readonly string[],
 ): Verdict | null {
   if (!selectedId) return null
   const answer = options.find((option) => option.id === answerId)
   const correct = selectedId === answerId
-  const notes = options.flatMap((option): QuizNote[] =>
+  const notes = orderedOptions(options, order).flatMap((option): QuizNote[] =>
     option.explain
       ? [
           {
@@ -66,10 +120,14 @@ function quizVerdictOf(
   }
 }
 
-/** mcq-quiz 判题（选项有 id，答案 answerId）。 */
-export function mcqVerdict(spec: WidgetSpec, selectedId: string | null): Verdict | null {
+/** mcq-quiz 判题（选项有 id，答案 answerId）；order 为学员端呈现顺序，逐项解释同序。 */
+export function mcqVerdict(
+  spec: WidgetSpec,
+  selectedId: string | null,
+  order?: readonly string[],
+): Verdict | null {
   if (spec.type !== 'mcq-quiz') return null
-  return quizVerdictOf(spec.options, spec.answerId, selectedId, '答对了', '再看看选项之间的差别')
+  return quizVerdictOf(spec.options, spec.answerId, selectedId, '答对了', '再看看选项之间的差别', order)
 }
 
 export type PatternOptionView = {
@@ -91,10 +149,14 @@ export function patternOptionViews(spec: WidgetSpec): PatternOptionView[] {
   })
 }
 
-/** pattern-quiz 判题（答案项 id）。 */
-export function patternVerdict(spec: WidgetSpec, selectedId: string | null): Verdict | null {
+/** pattern-quiz 判题（答案项 id）；order 为学员端呈现顺序，逐项解释同序。 */
+export function patternVerdict(
+  spec: WidgetSpec,
+  selectedId: string | null,
+  order?: readonly string[],
+): Verdict | null {
   if (spec.type !== 'pattern-quiz') return null
-  return quizVerdictOf(spec.options, spec.answerId, selectedId, '形态识别正确', '这条走势不是题目要的那个形态')
+  return quizVerdictOf(spec.options, spec.answerId, selectedId, '形态识别正确', '这条走势不是题目要的那个形态', order)
 }
 
 export type AnnotatorCheck = {

@@ -9,6 +9,7 @@ import {
   mcqVerdict,
   patternOptionViews,
   patternVerdict,
+  quizDisplayOrder,
   type Verdict,
 } from '../widgetView'
 
@@ -39,17 +40,23 @@ function QuizFeedback({ verdict }: { verdict: Verdict }) {
   )
 }
 
-/** mcq-quiz：概念选择题。 */
+/** mcq-quiz：概念选择题（选项按课件 id 确定性乱序呈现，逐项解释同序）。 */
 export function McqQuiz({ widget }: { widget: WidgetView }) {
   const spec = widget.spec
   const [selected, setSelected] = useState<string | null>(null)
+  const order = useMemo(
+    () => (spec.type === 'mcq-quiz' ? quizDisplayOrder(widget.id, spec.options.map((option) => option.id)) : []),
+    [spec, widget.id],
+  )
   if (spec.type !== 'mcq-quiz') return null
-  const verdict = mcqVerdict(spec, selected)
+  const byId = new Map(spec.options.map((option) => [option.id, option]))
+  const options = order.flatMap((id) => byId.get(id) ?? [])
+  const verdict = mcqVerdict(spec, selected, order)
   return (
     <div className="widget-card">
       <p className="widget-q">{spec.question}</p>
       <div className="widget-options">
-        {spec.options.map((option) => (
+        {options.map((option) => (
           <button
             key={option.id}
             type="button"
@@ -65,13 +72,19 @@ export function McqQuiz({ widget }: { widget: WidgetView }) {
   )
 }
 
-/** pattern-quiz：形态识别（选图）。 */
+/** pattern-quiz：形态识别（选图；选项按课件 id 确定性乱序呈现，逐项解释同序）。 */
 export function PatternQuiz({ widget }: { widget: WidgetView }) {
   const spec = widget.spec
   const [selected, setSelected] = useState<string | null>(null)
-  const options = useMemo(() => (spec.type === 'pattern-quiz' ? patternOptionViews(spec) : []), [spec])
+  const views = useMemo(() => (spec.type === 'pattern-quiz' ? patternOptionViews(spec) : []), [spec])
+  const order = useMemo(
+    () => (spec.type === 'pattern-quiz' ? quizDisplayOrder(widget.id, spec.options.map((option) => option.id)) : []),
+    [spec, widget.id],
+  )
   if (spec.type !== 'pattern-quiz') return null
-  const verdict = patternVerdict(spec, selected)
+  const viewsById = new Map(views.map((view) => [view.id, view]))
+  const options = order.flatMap((id) => viewsById.get(id) ?? [])
+  const verdict = patternVerdict(spec, selected, order)
   return (
     <div className="widget-card">
       <p className="widget-q">{spec.question}</p>
