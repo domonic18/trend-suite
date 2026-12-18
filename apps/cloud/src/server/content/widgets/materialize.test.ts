@@ -197,6 +197,7 @@ test('v4 草稿 ↔ v3 spec 交叉：同一份 fixture 两边都过（字段名�
       ...BASE,
       data: { generator: 'uptrend', seed: 42, bars: 60 },
       task: '在周线图上画出趋势线',
+      explain: '两个锚点取升降节奏的两个有效低点：区间内收盘都在线上方。',
       solution: { trendline: { startIdx: 0, endIdx: 20 } },
       annotations: [{ idx: 5, label: '高点', kind: 'structure' }],
     },
@@ -278,6 +279,7 @@ test('v4 草稿 ↔ v3 spec 交叉：同一份 fixture 两边都过（字段名�
       code: '600519',
       window: { from: '2023-01-01', to: '2023-12-31' },
       period: '1w',
+      ma: true,
       annotations: [
         { unitId: UNIT_ID, atMs: 30000, kind: 'structure', d: '2023-06-02', label: '抬升的高点' },
       ],
@@ -285,7 +287,10 @@ test('v4 草稿 ↔ v3 spec 交叉：同一份 fixture 两边都过（字段名�
         {
           atDate: '2023-05-05',
           question: '趋势是延续还是反转？',
-          options: [{ label: '延续' }, { label: '反转' }],
+          options: [
+            { label: '延续', explain: '重心继续上移，趋势方向被验证' },
+            { label: '反转', explain: '还没有出现反转结构' },
+          ],
           correct: '延续',
           revealText: '后市重心继续上移，趋势被验证。',
           unitId: UNIT_ID,

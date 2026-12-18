@@ -160,7 +160,10 @@ const MOCK_REPLAY_WIDGET = {
     {
       atDate: '2023-05-05',
       question: '这一根周线之后，趋势是延续还是反转？',
-      options: [{ label: '延续' }, { label: '反转' }],
+      options: [
+        { label: '延续', explain: '重心仍在抬升，高点上移未被破坏——沿原方向继续。' },
+        { label: '反转', explain: '当前位置还没有出现高低点序列逆转的信号，判断反转缺少依据。' },
+      ],
       correct: '延续',
       revealText: '后市重心继续上移，趋势方向被验证。',
       unitId: MOCK_UNIT_TOKEN,

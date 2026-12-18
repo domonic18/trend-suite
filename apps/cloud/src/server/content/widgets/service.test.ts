@@ -108,7 +108,10 @@ function replayDraft(unitId: string, overrides: Record<string, unknown> = {}): R
       {
         atDate: '2023-05-05',
         question: '趋势是延续还是反转？',
-        options: [{ label: '延续' }, { label: '反转' }],
+        options: [
+          { label: '延续', explain: '重心继续上移，沿原方向看' },
+          { label: '反转', explain: '尚未出现高低点序列逆转的信号' },
+        ],
         correct: '延续',
         revealText: '后市重心继续上移，趋势被验证。',
         unitId,
@@ -217,7 +220,10 @@ test('回放课件按 (节, code) 覆盖：widgetId 不变、version+1', { skip 
           {
             atDate: '2023-05-05',
             question: '换个问法：趋势是延续还是反转？',
-            options: [{ label: '延续' }, { label: '反转' }],
+            options: [
+              { label: '延续', explain: '重心继续上移，沿原方向看' },
+              { label: '反转', explain: '尚未出现高低点序列逆转的信号' },
+            ],
             correct: '延续',
             revealText: '后市重心继续上移，趋势被验证。',
             unitId,
@@ -284,7 +290,10 @@ test('回放课件的判断点日期不是真实交易日 → 拒绝', { skip },
           {
             atDate: '2023-05-06',
             question: '趋势是延续还是反转？',
-            options: [{ label: '延续' }, { label: '反转' }],
+            options: [
+              { label: '延续', explain: '重心继续上移，沿原方向看' },
+              { label: '反转', explain: '尚未出现高低点序列逆转的信号' },
+            ],
             correct: '延续',
             revealText: '后市重心继续上移，趋势被验证。',
             unitId,

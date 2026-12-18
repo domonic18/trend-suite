@@ -268,6 +268,7 @@ test('kline-annotator：锚点顺序与越界在形状关被拒，合法锚点�
     ...BASE,
     data: { generator: 'uptrend', seed: 42, bars: 60 },
     task: '画出这段上升趋势线',
+    explain: '两个锚点取轨迹下沿的有效低点，收盘不破线。',
   }
   assert.equal(
     widgetDraft.safeParse({ ...base, solution: { trendline: { startIdx: 0, endIdx: 19 } } }).success,

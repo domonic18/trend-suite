@@ -83,6 +83,7 @@ export const KLINE_ANNOTATOR_EXAMPLE_JSON = JSON.stringify({
   citations: ['su_0123456789abcdef'],
   data: { generator: 'uptrend', seed: 42, bars: 60 },
   task: '画出这段上升趋势线（连接两个有效低点并向右延伸）',
+  explain: '两个锚点取轨迹下沿的两个有效低点：区间内每一根收盘都在线上方，说明多头结构未被破坏；画到收盘下方就是换了另一条不成立的线。',
   solution: { trendline: { startIdx: 0, endIdx: 19 } },
   annotations: [{ idx: 19, label: '趋势线终点' }],
 })

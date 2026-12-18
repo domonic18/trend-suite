@@ -6,6 +6,7 @@ import {
   CALC_FORMULAS,
   CALC_FORMULA_META,
   applicableAssertions,
+  widgetSpec,
 } from '@trend-suite/contracts'
 import { buildSectionTools, SectionRunContext } from './tools'
 import type { SectionRow } from './repo'
@@ -165,7 +166,10 @@ const REPLAY_DRAFT = {
     {
       atDate: '2024-01-03',
       question: '这一根之后趋势延续还是反转？',
-      options: [{ label: '延续' }, { label: '反转' }],
+      options: [
+        { label: '延续', explain: '重心继续上移，沿原方向看' },
+        { label: '反转', explain: '尚未出现高低点序列逆转的信号' },
+      ],
       correct: '延续',
       revealText: '趋势延续，重心继续上移。',
       unitId: 'su_0123456789abcdef',
@@ -344,4 +348,74 @@ test('形状关前移：branching optimalPath 断边 / formula 非法值同样�
     ],
   })
   assert.match(badFormula.message, /widgets\[0\]\.formula：取值不合法（formula 只能是工具 schema 里列出的值之一），实际收到 "kelly"/)
+})
+
+test('第四迭代讲为什么：回放选项与 kline-annotator 必带 explain，旧 spec 无 explain/ma 照常解析', () => {
+  const replayNoExplain = {
+    ...REPLAY_DRAFT,
+    decisions: REPLAY_DRAFT.decisions.map((decision) => ({
+      ...decision,
+      options: decision.options.map((option) => ({ label: option.label })),
+    })),
+  }
+  assert.equal(
+    safeParseTool('write_replay_widget', { widgets: [replayNoExplain] }).success,
+    false,
+    '回放选项缺 explain → 第一层就拒',
+  )
+
+  const klineNoExplain = {
+    type: 'kline-annotator',
+    citations: ['su_0123456789abcdef'],
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+    task: '画出这段上升趋势线',
+    solution: { trendline: { startIdx: 0, endIdx: 19 } },
+  }
+  assert.equal(
+    safeParseTool('write_widgets', { widgets: [klineNoExplain] }).success,
+    false,
+    'kline-annotator 缺 explain → 第一层就拒',
+  )
+  assert.equal(
+    safeParseTool('write_widgets', {
+      widgets: [{ ...klineNoExplain, explain: '两个锚点取轨迹下沿的有效低点，收盘不破线。' }],
+    }).success,
+    true,
+    '带 explain 即过',
+  )
+
+  const legacyReplay = widgetSpec.safeParse({
+    type: 'bar-replay-decision',
+    specVersion: 1,
+    citations: ['su_0123456789abcdef'],
+    assertions: {},
+    code: '600519',
+    window: { from: '2023-01-01', to: '2023-12-31' },
+    annotations: [
+      { unitId: 'su_0123456789abcdef', atMs: 30000, kind: 'structure', d: '2023-06-02', label: '抬升的高点' },
+    ],
+    decisions: [
+      {
+        atDate: '2023-05-05',
+        question: '趋势是延续还是反转？',
+        options: [{ label: '延续' }, { label: '反转' }],
+        correct: '延续',
+        revealText: '后市重心继续上移，趋势被验证。',
+        unitId: 'su_0123456789abcdef',
+        atMs: 30000,
+      },
+    ],
+  })
+  assert.equal(legacyReplay.success, true, '旧回放 spec 无 explain / ma 照常解析')
+
+  const legacyKline = widgetSpec.safeParse({
+    type: 'kline-annotator',
+    specVersion: 1,
+    citations: ['su_0123456789abcdef'],
+    assertions: {},
+    data: { generator: 'uptrend', seed: 42, bars: 60 },
+    task: '画出这段上升趋势线',
+    solution: { trendline: { startIdx: 0, endIdx: 19 } },
+  })
+  assert.equal(legacyKline.success, true, '旧 kline-annotator spec 无 explain 照常解析')
 })

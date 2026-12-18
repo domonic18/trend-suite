@@ -10,6 +10,7 @@ import {
   patternOptionViews,
   patternVerdict,
   quizDisplayOrder,
+  type QuizNote,
   type Verdict,
 } from '../widgetView'
 
@@ -18,7 +19,22 @@ import {
  * 学员作答只在本机即时反馈（arch/06 §11 隐私护栏）——不落库、不上报。
  */
 
-/** 选择题 / 识图题的作答反馈：结论行 + 逐项解释（正确项 ✓、选错项 ✕、其余中性）。 */
+/** 逐项解释列表（选择题 / 识图题 / 回放判断点共用：正确项 ✓、选错项 ✕、其余中性）。 */
+export function QuizExplains({ notes }: { notes: QuizNote[] }) {
+  if (notes.length === 0) return null
+  return (
+    <ul className="widget-explains">
+      {notes.map((note) => (
+        <li key={note.id} className={`widget-feedback ${note.kind}`}>
+          {note.kind === 'ok' ? '✓ ' : note.kind === 'bad' ? '✕ ' : ''}
+          <b>{note.label}</b>：{note.explain}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** 选择题 / 识图题的作答反馈：结论行 + 逐项解释。 */
 function QuizFeedback({ verdict }: { verdict: Verdict }) {
   return (
     <>
@@ -26,16 +42,7 @@ function QuizFeedback({ verdict }: { verdict: Verdict }) {
         {verdict.correct ? '✓' : '✕'} {verdict.explain}
         {!verdict.correct && verdict.notes.length === 0 ? `（正确答案：${verdict.answerText}）` : ''}
       </div>
-      {verdict.notes.length > 0 ? (
-        <ul className="widget-explains">
-          {verdict.notes.map((note) => (
-            <li key={note.id} className={`widget-feedback ${note.kind}`}>
-              {note.kind === 'ok' ? '✓ ' : note.kind === 'bad' ? '✕ ' : ''}
-              <b>{note.label}</b>：{note.explain}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <QuizExplains notes={verdict.notes} />
     </>
   )
 }
