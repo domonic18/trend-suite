@@ -124,6 +124,17 @@ test('节提示词带三块工艺标准（教材文风 / 图示选用 / 互动�
   assert.ok(prompt.includes('逐字搬运转写'), '文风规范带反例')
 })
 
+test('思考纪律块置尾：排在收尾句之后、带字数上限，旧中段纪律行不再重复', () => {
+  const prompt = sectionPrompt(SECTION)
+  const closingAt = prompt.indexOf('全部产物落库')
+  const disciplineAt = prompt.indexOf('思考纪律（每轮最优先）')
+  assert.ok(closingAt > 0 && disciplineAt > closingAt, '思考纪律块在收尾句之后')
+  assert.ok(prompt.includes('思考不超过 300 字'), '带字数上限')
+  assert.ok(prompt.trimEnd().endsWith('思考不超过 300 字。'), '以思考纪律块收尾')
+  assert.equal(prompt.split('思考纪律').length - 1, 1, '思考纪律只出现一处（旧中段行已删）')
+  assert.ok(!prompt.includes('再抄一遍只是烧 token'), '旧中段思考纪律行已删')
+})
+
 test('节提示词不再要求节 Agent 调 todo_write（总执行计划由引擎维护）', () => {
   const prompt = sectionPrompt(SECTION)
   assert.ok(!prompt.includes('todo_write'), '节提示词不出现 todo_write')

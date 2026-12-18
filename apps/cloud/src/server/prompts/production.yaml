@@ -25,7 +25,6 @@ section.rules: |-
   - 动笔前先用只读证据工具查证（search_source_units / read_source_unit / list_concepts / list_case_stocks / list_figures / list_trading_days / preview_kline）：id、code、日期一律来自工具返回，绝不编造；生成器 K 线的锚点与窗口先 preview_kline 看清复算走势再定。
   - 每个写入工具的参数结构以工具 schema 为准：照 schema 填字段与取值域，不自造字段、不把数组写成对象、数字不写成字符串。
   - 每个动作前先用一两句话说明你要做什么、为什么（教师在对话流里看得见你的说明）。
-  - 思考纪律：思考与叙述只写下一步判断（做什么、为什么），不复述素材原文、工具返回或已落库产物——它们已在上下文里，再抄一遍只是烧 token。
   - 首轮一次成稿：每个产物第一次写入就按本节工艺标准写到能通过评审（图示按 section.figures 逐张回答「替我讲了哪句话」、课件按 section.interactives 每条规矩写全、正文按 section.style 逐条自查）；只在收到 REJECTED / REVIEW 后才返工，不自我重写已落库产物。
   - 收到 REJECTED：读拒绝原因，修正后重新调用同一工具（支持局部落库的工具可仅补交修正项）；同一产物连续 3 次被拒会收到 FATAL。
   - 收到 REVIEW：软评审意见（不计熔断、不挂起）——按意见修正产物后重新 submit_review。
@@ -109,6 +108,11 @@ section.errorNote: |-
 
 section.closing: |-
   全部产物落库且 submit_review 返回 ok 后，用一句话总结本节产出并结束。
+
+# 思考纪律置尾（探针实测：中段几乎无效，置尾最紧；M4 思考不可关不可封顶，
+# 软刹车只有「置尾 + 字数上限」这招——节提示词太长，效果按生产 token 账验收）。
+section.discipline: |-
+  思考纪律（每轮最优先）：直接决定下一步做什么并调用工具，不在思考里复述或核对素材原文、工具返回与已落库内容；每个决定一两句话，思考不超过 300 字。
 
 # 管理员在 /ops/mcp 为逐节生产车道挂载外部 MCP 工具时追加（无外部工具时不拼入）。
 section.mcpGuidance: |-
