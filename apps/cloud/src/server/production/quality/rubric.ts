@@ -7,6 +7,9 @@ import type { QualityDimension } from '@trend-suite/contracts'
  */
 
 /**
+ * v7：快照说明与量表评审纪律补接地口径——案例股窗口内的行情事实（判断点日期、K 线结构、
+ * 高低点）以行情数据为准、不按「未见于素材」计（v6 实案：4 处回放判断点日期被报「未见于素材」），
+ * 正文标注「本节操作化定义」的判据不按编造计（与素材口径冲突仍照报）；
  * v6：快照说明补课件呈现口径——选择题 / 识图题选项由学员端按课件 id 确定性乱序呈现
  * （逐项解释同序，不按声明位置判「答案在首位」类泄露），kline-annotator 的 annotations
  * 在学员画线完成或看标准答案后才显示（v5 实案：对照课 16 道选择题正确项全在首位
@@ -17,7 +20,7 @@ import type { QualityDimension } from '@trend-suite/contracts'
  * 量表补接地评判纪律（年份照素材、限定词不升级、实盘案例冲突要标注）与互动「不泄露答案、错项有解释」；
  * v3：system 加思考纪律（推理模型思考与正文共用输出上限，不约束就烧满截断）；v2：量表定稿。
  */
-export const RUBRIC_VERSION = 6
+export const RUBRIC_VERSION = 7
 export const QUALITY_MIN_DIMENSION = 3
 export const QUALITY_MIN_MEAN = 3.5
 
