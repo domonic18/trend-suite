@@ -296,6 +296,10 @@
 
 .ogen-top b {
   font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ogen-back {
@@ -319,6 +323,7 @@
   margin-left: auto;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 5px;
   padding: 4px;
   border: 1px solid var(--p-line);
@@ -331,6 +336,7 @@
   padding: 3px 11px;
   border-radius: 999px;
   color: var(--p-faint);
+  white-space: nowrap;
 }
 
 .ogen-steps span.on {
