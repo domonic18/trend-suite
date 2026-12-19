@@ -139,6 +139,7 @@
 .doc-wrap .doc-top {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 9px 16px;
   border-bottom: 1px solid var(--p-line);
@@ -539,6 +540,15 @@
   font-size: 11px;
   line-height: 1.7;
   color: var(--p-mut);
+}
+
+/* 手机档侧注不浮动：全宽落在段落间（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (max-width: 767.98px) {
+  .doc-note {
+    float: none;
+    width: auto;
+    margin: 2px 0 10px;
+  }
 }
 
 .doc-note b {
@@ -1026,6 +1036,14 @@
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+}
+
+/* 手机档宽表横滚（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (max-width: 767.98px) {
+  .widget-table {
+    display: block;
+    overflow-x: auto;
+  }
 }
 
 .widget-table th,

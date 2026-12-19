@@ -202,7 +202,7 @@ export function OpsModelsPanel({ canWrite }: { canWrite: boolean }) {
       <Tabs defaultValue="entries">
         {/* 子页签内容宽、左对齐（flex-none 抵掉基类 flex-1 拉伸）——
             通栏底线保留，对齐原型 .ops-tabs 形态。 */}
-        <TabsList>
+        <TabsList className="overflow-x-auto">
           <TabsTrigger value="entries" className="flex-none">模型条目</TabsTrigger>
           <TabsTrigger value="bindings" className="flex-none">任务模型</TabsTrigger>
           <TabsTrigger value="asr" className="flex-none">ASR 渠道</TabsTrigger>
