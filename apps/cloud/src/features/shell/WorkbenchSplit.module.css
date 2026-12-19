@@ -40,3 +40,17 @@
 .collapse:focus-visible {
   color: var(--p-mut);
 }
+
+/* 触屏（无 hover）常显收起钮图标；手机档放大展开钮热区（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (hover: none) and (pointer: coarse), (max-width: 767.98px) {
+  .collapse {
+    color: var(--p-mut);
+  }
+}
+
+@media (max-width: 767.98px) {
+  .expand {
+    width: 36px;
+    height: 36px;
+  }
+}

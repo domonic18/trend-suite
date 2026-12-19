@@ -10,3 +10,7 @@ export const NARROW_QUERY = '(max-width: 1280px)'
 /** 手机档：壳层侧栏收抽屉、主区窄 padding、hover 操作面常显。
  *  767.98 与 Tailwind `md:`（min-width:768px）严格互补，无 1px 缝隙。 */
 export const PHONE_QUERY = '(max-width: 767.98px)'
+
+/** 触屏输入形态（无 hover + 粗指针）：对话 composer 的 Enter 语义按它切
+ *  （触屏 Enter=换行、按钮发送）；CSS 侧 hover 操作面的并集常显条件同此串。 */
+export const TOUCH_INPUT_QUERY = '(hover: none) and (pointer: coarse)'

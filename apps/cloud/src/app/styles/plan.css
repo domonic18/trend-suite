@@ -231,6 +231,20 @@
   opacity: 1;
 }
 
+/* 触屏（无 hover）与桌面窄窗并集常显（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (hover: none) and (pointer: coarse), (max-width: 767.98px) {
+  .olcard .acts {
+    opacity: 1;
+  }
+}
+
+/* 手机档操作钮（shadcn Button）保底 32px 触控高度（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (max-width: 767.98px) {
+  .olcard .acts [data-slot='button'] {
+    min-height: 32px;
+  }
+}
+
 .olcard .acts .btn {
   width: 20px;
   height: 20px;

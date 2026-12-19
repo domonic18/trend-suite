@@ -1342,6 +1342,13 @@
   opacity: 1;
 }
 
+/* 触屏（无 hover）与桌面窄窗并集常显：角标提示不依赖悬停；保持 pointer-events:none 不吞点选（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (hover: none) and (pointer: coarse), (max-width: 767.98px) {
+  .doc-seg.editable .ed-badge {
+    opacity: 1;
+  }
+}
+
 /* 段落编辑框：工具条 + 等宽源码 + 实时预览 */
 .doc-editor {
   border: 1px solid var(--p-pri);
