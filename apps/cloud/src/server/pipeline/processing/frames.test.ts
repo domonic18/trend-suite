@@ -4,7 +4,8 @@ import { rename } from 'node:fs/promises'
 import { mkdtempSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { moveFile, parseFrameStats, parseSceneTimes, passesQualityGate } from './frames'
+import { moveFile } from '@/server/lib/move-file'
+import { parseFrameStats, parseSceneTimes, passesQualityGate } from './frames'
 
 const STATS_SAMPLE = `frame:0    pts:0       pts_time:0
 lavfi.signalstats.YAVG=110.5

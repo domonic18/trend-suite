@@ -203,13 +203,13 @@ export async function getFrames(
   }
 }
 
-/** 取一张帧图：签名已验，落盘路径交给路由层流式回给浏览器。 */
+/** 取一张帧图：签名已验，对象键交给路由层经媒体存储读出。 */
 export async function findFrameFile(input: {
   assetId: string
   frameId: string
-}): Promise<{ path: string } | null> {
+}): Promise<{ key: string } | null> {
   const frame = await procRepo.findFrame({ assetId: input.assetId, frameId: input.frameId })
-  return frame ? { path: frame.path } : null
+  return frame ? { key: frame.path } : null
 }
 
 /** 管理台预览签发 HLS 播放地址：素材还没转码出 playlist 即 404。 */

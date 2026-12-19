@@ -1,6 +1,4 @@
 import 'server-only'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   AGENT_NOTE_KIND,
   DSL_VERSION,
@@ -20,7 +18,7 @@ import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
 import { recordSystemEvent } from '@/server/agent-runtime/repo'
 import { newId } from '@/server/lib/ids'
 import { badRequest, conflict, notFound, payloadTooLarge, unprocessableMedia } from '@/server/lib/http'
-import { getMediaStore } from '@/server/pipeline/store'
+import { figureKeyOf, getMediaStore } from '@/server/pipeline/store'
 import { assertSectionEditable, commitBody, toRevisionView } from './body-commit'
 import { findRevisionById, listRevisions } from './revisions-repo'
 import * as repo from './repo'
@@ -254,10 +252,8 @@ export async function uploadFigureImage(
   const id = newId('figure')
   const base = (name.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '').trim() || '上传图片'
   const caption = await uniqueCaption(courseId, sectionId, 'uploaded', base.slice(0, CAPTION_MAX))
-  const dir = getMediaStore().figuresDir(id)
-  const file = join(dir, `upload.${ext}`)
-  await mkdir(dir, { recursive: true })
-  await writeFile(file, Buffer.from(bytes))
+  const key = figureKeyOf(id, `upload.${ext}`)
+  await getMediaStore().putBytes(key, Buffer.from(bytes))
 
   await repo.upsertFigure({
     id,
@@ -272,7 +268,7 @@ export async function uploadFigureImage(
     params: null,
     prompt: null,
     imageModelId: null,
-    path: file,
+    path: key,
     frameId: null,
     svg: null,
   })

@@ -17,7 +17,3 @@ export function assetWorkDir(assetId: string): string {
   return join(workRoot(), assetId)
 }
 
-/** 关键帧目录：<root>/<assetId>/keyframes。 */
-export function framesDir(assetId: string): string {
-  return join(assetWorkDir(assetId), 'keyframes')
-}

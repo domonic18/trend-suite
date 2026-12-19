@@ -1,5 +1,4 @@
 import 'server-only'
-import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   figureQuotas,
@@ -13,7 +12,8 @@ import type { FetchLike } from '@/server/content/agents/llm'
 import { runImageGeneration } from '@/server/content/agents/image'
 import { LlmError } from '@/server/content/agents/llm'
 import { newId } from '@/server/lib/ids'
-import { getMediaStore } from '@/server/pipeline/store'
+import { figureKeyOf, frameKeyOf, getMediaStore, sourceKeyOf } from '@/server/pipeline/store'
+import { assetWorkDir } from '@/server/pipeline/processing/paths'
 import { extractFrameAt } from '@/server/pipeline/processing/frames'
 import * as procRepo from '@/server/pipeline/processing/repo'
 import { renderDiagram } from './diagram-renderer'
@@ -258,11 +258,8 @@ export async function persistFigures(input: {
         refId: figureId,
         ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
       })
-      const store = getMediaStore()
-      const dir = store.figuresDir(figureId)
-      await mkdir(dir, { recursive: true })
-      const file = join(dir, 'gen.jpg')
-      await writeFile(file, Buffer.from(run.base64, 'base64'))
+      const key = figureKeyOf(figureId, 'gen.jpg')
+      await getMediaStore().putBytes(key, Buffer.from(run.base64, 'base64'))
       await repo.upsertFigure({
         id: figureId,
         courseId: input.courseId,
@@ -276,7 +273,7 @@ export async function persistFigures(input: {
         params: null,
         prompt: spec.prompt.slice(0, 2000),
         imageModelId: run.modelId,
-        path: file,
+        path: key,
         frameId: null,
         svg: null,
       })
@@ -367,9 +364,8 @@ async function resolveKeyframe(input: {
     // 帧轨道无落点帧：ffmpeg 补抽单帧（源文件走媒体存储解析；源不可读 → 阻塞）。
     try {
       const store = getMediaStore()
-      const sourcePath = await store.sourcePath(unit.asset_id)
-      const dir = store.framesDir(unit.asset_id)
-      const output = join(dir, `${atMs}.jpg`)
+      const sourcePath = await store.materialize(sourceKeyOf(unit.asset_id))
+      const output = join(assetWorkDir(unit.asset_id), `frame-${atMs}.jpg`)
       const extracted = await extractFrameAt({ sourcePath, atMs, output })
       if (!extracted) {
         return {
@@ -380,9 +376,11 @@ async function resolveKeyframe(input: {
           },
         }
       }
+      const key = frameKeyOf(unit.asset_id, atMs)
+      await store.putFile(key, extracted.path)
       await procRepo.upsertFrames({
         assetId: unit.asset_id,
-        frames: [{ atMs, path: extracted.path, width: null, height: null }],
+        frames: [{ atMs, path: key, width: null, height: null }],
       })
       const inserted = await procRepo.listFrames(unit.asset_id)
       const match = inserted.find((f) => f.at_ms === atMs)

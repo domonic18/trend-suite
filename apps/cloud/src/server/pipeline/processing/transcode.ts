@@ -3,9 +3,8 @@ import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runFfmpeg } from './ffmpeg'
 import { assetWorkDir } from './paths'
-import { moveFile } from './frames'
 import * as repo from './repo'
-import { getMediaStore } from '../store'
+import { getMediaStore, hlsKeyOf, hlsPrefixOf, type MediaStore } from '../store'
 import { ProcessingError, type ProcessingContext } from './runner'
 
 /**
@@ -16,10 +15,10 @@ import { ProcessingError, type ProcessingContext } from './runner'
 
 export async function transcodeStage(ctx: ProcessingContext): Promise<string> {
   const store = getMediaStore()
-  const hlsRef = store.hlsRef(ctx.assetId)
+  const hlsRef = hlsKeyOf(ctx.assetId)
 
   const existing = await repo.findAssetHlsPath(ctx.assetId)
-  if (existing && (await hlsReady(store.hlsDir(ctx.assetId)))) return existing
+  if (existing && (await hlsReady(store, ctx.assetId))) return existing
 
   await ctx.onProgress?.({ step: 'transcode', progress: 76, message: '转码 HLS' })
   const workDir = join(assetWorkDir(ctx.assetId), 'hls')
@@ -64,10 +63,9 @@ export async function transcodeStage(ctx: ProcessingContext): Promise<string> {
 
   await verifyHls(workDir)
 
-  const targetDir = store.hlsDir(ctx.assetId)
-  await mkdir(targetDir, { recursive: true })
+  const prefix = hlsPrefixOf(ctx.assetId)
   for (const name of await readdir(workDir)) {
-    await moveFile(join(workDir, name), join(targetDir, name))
+    await store.putFile(`${prefix}/${name}`, join(workDir, name))
   }
   await rm(workDir, { recursive: true, force: true })
 
@@ -110,10 +108,10 @@ export async function verifyHls(dir: string): Promise<void> {
   }
 }
 
-async function hlsReady(dir: string): Promise<boolean> {
+async function hlsReady(store: MediaStore, assetId: string): Promise<boolean> {
   try {
-    const names = await readdir(dir)
-    return names.includes('index.m3u8') && names.some((n) => n.endsWith('.ts'))
+    const keys = await store.listPrefix(hlsPrefixOf(assetId))
+    return keys.some((k) => k.endsWith('/index.m3u8')) && keys.some((k) => k.endsWith('.ts'))
   } catch {
     return false
   }

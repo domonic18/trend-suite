@@ -6,13 +6,14 @@ import type { MediaProbe, MediaStore, UploadTarget } from './types'
  * COS 骨架（arch/05 §3.2 定案生产走对象存储）。
  *
  * 2026-11 决定：桶与凭据到位前只留骨架——接口、配置项与装配点就位，
- * 真正启用还差四件事，逐条写在这里，避免后人重踩：
+ * 真正启用还差这些事，逐条写在这里，避免后人重踩：
  *   1. 预签名直传：按 SigV4 生成 PUT 预签名 URL（浏览器直传 COS，字节不进应用）；
- *   2. 桶 CORS：允许工作台域名 PUT；
- *   3. probe 取样：把对象下载到管线临时区（/data）再跑 ffprobe；
- *   4. 清理：半成品对象与临时文件都要删。
+ *   2. 上传收尾：直传后的对象校验（字节数/摘要）、probe 取样（下载到 /data 再 ffprobe）、落库；
+ *   3. 桶 CORS：允许工作台域名 PUT、站点域名 GET；
+ *   4. 物化与清理：materialize 下载到管线临时区、产物上传后删临时文件，半成品对象也要删；
+ *   5. 读签名：getBytes / 直连播放的预签名 GET（只签 `isSignableKey` 白名单，sources 源文件永不签）。
  *
- * 在此之前任何调用都抛「未启用」，由路由层映射成 503（arch/05 §3.8）。
+ * 在此之前任何调用都抛「未启用」，由 errorResponse 映射成 503（arch/05 §3.8）。
  */
 export class CosMediaStore implements MediaStore {
   readonly kind = 'cos' as const
@@ -63,32 +64,8 @@ export class CosMediaStore implements MediaStore {
     throw new CosNotReadyError()
   }
 
-  async sourcePath(_assetId: string): Promise<string> {
-    throw new CosNotReadyError()
-  }
-
   async commit(_assetId: string): Promise<void> {
     throw new CosNotReadyError()
-  }
-
-  sourceRef(assetId: string): string {
-    return `sources/${assetId}/source`
-  }
-
-  framesDir(_assetId: string): string {
-    throw new CosNotReadyError()
-  }
-
-  hlsDir(_assetId: string): string {
-    throw new CosNotReadyError()
-  }
-
-  figuresDir(_figureId: string): string {
-    throw new CosNotReadyError()
-  }
-
-  hlsRef(assetId: string): string {
-    return `hls/${assetId}/index.m3u8`
   }
 
   async probe(_assetId: string): Promise<MediaProbe> {
@@ -104,6 +81,30 @@ export class CosMediaStore implements MediaStore {
   }
 
   async removeFrames(_assetId: string): Promise<void> {
+    throw new CosNotReadyError()
+  }
+
+  async materialize(_key: string): Promise<string> {
+    throw new CosNotReadyError()
+  }
+
+  async getBytes(_key: string): Promise<Uint8Array | null> {
+    throw new CosNotReadyError()
+  }
+
+  async putBytes(_key: string, _bytes: Uint8Array): Promise<void> {
+    throw new CosNotReadyError()
+  }
+
+  async putFile(_key: string, _localPath: string): Promise<void> {
+    throw new CosNotReadyError()
+  }
+
+  async listPrefix(_prefix: string): Promise<string[]> {
+    throw new CosNotReadyError()
+  }
+
+  async removePrefix(_prefix: string): Promise<void> {
     throw new CosNotReadyError()
   }
 }

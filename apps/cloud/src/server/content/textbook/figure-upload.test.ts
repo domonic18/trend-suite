@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
@@ -9,6 +8,7 @@ import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import * as productionRepo from '@/server/production/repo'
 import { HttpError } from '@/server/lib/http'
+import { getMediaStore } from '@/server/pipeline/store'
 import { GET as serveFigure } from '@/app/api/v1/media/figures/[figureId]/route'
 import { sniffImageExt, uploadFigureImage } from './edit-service'
 import * as repo from './repo'
@@ -64,7 +64,8 @@ test('uploadFigureImage：三种魔数通过、文件落盘、同名加后缀、
   assert.match(png.figure.url ?? '', new RegExp(`^/v1/media/figures/${png.figure.id}\\?exp=\\d+&sig=`))
   const row = (await repo.listFigures(courseId, '1-1'))[0]!
   assert.ok(row.path?.endsWith('/upload.png'))
-  assert.deepEqual(new Uint8Array(await readFile(row.path!)), PNG)
+  assert.ok(row.path?.startsWith('figures/'), 'path 列存对象键')
+  assert.deepEqual(await getMediaStore().getBytes(row.path!), PNG)
 
   // 扩展名写 .png 但字节是 JPEG：按魔数落 .jpg；同名 → -2 后缀
   const sneaky = await uploadFigureImage(actor, courseId, '1-1', JPEG, '截图.png')

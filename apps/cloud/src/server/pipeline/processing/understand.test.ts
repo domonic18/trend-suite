@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -118,6 +118,7 @@ after(async () => {
 })
 
 const mediaRoot = mkdtempSync(join(tmpdir(), 'understand-media-'))
+process.env.MEDIA_LOCAL_DIR = mediaRoot
 
 async function seedAsset(name: string): Promise<{ courseId: string; assetId: string }> {
   const username = `lijie-${randomBytes(4).toString('hex')}`
@@ -145,11 +146,12 @@ async function seedAsset(name: string): Promise<{ courseId: string; assetId: str
   }
   // 采样帧：真实小文件（VLM 输入按 base64 原样进 mock，不校验内容）
   for (const atMs of [1500, 6500]) {
-    const path = join(mediaRoot, `${assetId}-${atMs}.jpg`)
-    writeFileSync(path, Buffer.from(`frame-${atMs}-${randomBytes(8).toString('hex')}`))
+    const key = `sources/${assetId}/frames/${atMs}.jpg`
+    mkdirSync(join(mediaRoot, 'sources', assetId, 'frames'), { recursive: true })
+    writeFileSync(join(mediaRoot, key), Buffer.from(`frame-${atMs}-${randomBytes(8).toString('hex')}`))
     await query(
       `INSERT INTO media_frames (id, asset_id, at_ms, path) VALUES ($1, $2, $3, $4)`,
-      [newId('mediaFrame'), assetId, atMs, path],
+      [newId('mediaFrame'), assetId, atMs, key],
     )
   }
   return { courseId: course.id, assetId }
@@ -161,7 +163,6 @@ function ctxOf(assetId: string, courseId: string): ProcessingContext {
     courseId,
     sourcePath: join(mediaRoot, 'unused.mp4'),
     durationS: 12,
-    framesDir: join(mediaRoot, 'frames', assetId),
   }
 }
 

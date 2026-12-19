@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { getMediaStore } from '@/server/pipeline/store'
 import { verifyFigureSignature } from '@/server/content/textbook/figure-url'
 import { findFigureById } from '@/server/content/textbook/repo'
 import { errorResponse, json } from '@/server/lib/http'
@@ -36,7 +36,10 @@ export async function GET(
     if (!figure || !figure.path || !contentType) {
       return json({ error: { code: 'not_found', message: '图示不存在' } }, 404)
     }
-    const bytes = await readFile(figure.path)
+    const bytes = await getMediaStore().getBytes(figure.path)
+    if (!bytes) {
+      return json({ error: { code: 'not_found', message: '图示不存在' } }, 404)
+    }
     return new Response(new Uint8Array(bytes), {
       headers: {
         'content-type': contentType,

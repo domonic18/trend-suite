@@ -4,6 +4,7 @@ import { getEnv } from '@/env'
 import { resolveAsrChannel } from '@/server/models/service'
 import { transcribeFile, AsrError } from '../asr/client'
 import { splitLongSegments, toGlobalSegments } from '../asr/parse'
+import { getMediaStore, frameKeyOf } from '../store'
 import { cutChunk, detectSilence, extractAudio, planAudioChunks } from './audio'
 import { extractFrames } from './frames'
 import { transcodeStage } from './transcode'
@@ -33,8 +34,6 @@ export type ProcessingContext = {
   /** 素材原片的可读路径。 */
   sourcePath: string
   durationS: number
-  /** 关键帧落盘目录（持久位）。 */
-  framesDir: string
   /** 阶段边界检查取消。 */
   shouldCancel?: (() => boolean | Promise<boolean>) | undefined
   /** 阶段内回报进度。 */
@@ -104,14 +103,18 @@ export async function framesStage(ctx: ProcessingContext): Promise<void> {
   const frames = await extractFrames({
     assetId: ctx.assetId,
     sourcePath: ctx.sourcePath,
-    framesDir: ctx.framesDir,
     shouldCancel: ctx.shouldCancel,
   })
+  const store = getMediaStore()
+  for (const frame of frames) {
+    await store.putFile(frameKeyOf(ctx.assetId, frame.atMs), frame.path)
+    await rm(frame.path, { force: true })
+  }
   await repo.upsertFrames({
     assetId: ctx.assetId,
     frames: frames.map((f) => ({
       atMs: f.atMs,
-      path: f.path,
+      path: frameKeyOf(ctx.assetId, f.atMs),
       width: f.width,
       height: f.height,
     })),

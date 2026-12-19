@@ -1,8 +1,8 @@
 import 'server-only'
-import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
 import { LlmError, runLlmJson } from '@/server/content/agents/llm'
 import { promptText } from '@/server/prompts/catalog'
+import { getMediaStore } from '../store'
 import * as repo from './repo'
 import type { ProcessingContext } from './runner'
 
@@ -156,9 +156,11 @@ async function understandChunk(
 ): Promise<void> {
   const sampled = sampleFrames(frames, group.startMs, group.endMs, FRAMES_PER_CHUNK)
   const images = []
+  const store = getMediaStore()
   for (const frame of sampled) {
-    const bytes = await readFile(frame.path)
-    images.push({ mediaType: 'image/jpeg' as const, base64: bytes.toString('base64') })
+    const bytes = await store.getBytes(frame.path)
+    if (!bytes) throw new Error(`关键帧对象缺失：${frame.path}`)
+    images.push({ mediaType: 'image/jpeg' as const, base64: Buffer.from(bytes).toString('base64') })
   }
 
   const transcript = group.segments

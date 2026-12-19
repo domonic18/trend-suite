@@ -1,7 +1,8 @@
 import 'server-only'
-import { copyFile, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { getEnv } from '@/env'
+import { moveFile } from '@/server/lib/move-file'
 import { runFfmpeg } from './ffmpeg'
 import { assetWorkDir } from './paths'
 import { probeImageSize } from './probe-image'
@@ -27,7 +28,7 @@ const DEDUP_GAP_MS = 3_000
 export type ExtractedFrame = {
   /** 帧在片中的时间（毫秒）。 */
   atMs: number
-  /** 落盘绝对路径。 */
+  /** 工作区内的本地文件路径（frames 阶段再发布到媒体存储）。 */
   path: string
   width: number | null
   height: number | null
@@ -40,15 +41,14 @@ type Candidate = { stat: FrameStats; file: string }
 export async function extractFrames(input: {
   assetId: string
   sourcePath: string
-  /** 关键帧落盘目录（媒体存储的持久位）。 */
-  framesDir: string
   shouldCancel?: (() => boolean | Promise<boolean>) | undefined
 }): Promise<ExtractedFrame[]> {
   const env = getEnv()
   const workDir = assetWorkDir(input.assetId)
   const sampleDir = join(workDir, 'sample')
+  const framesDir = join(workDir, 'frames')
   await mkdir(sampleDir, { recursive: true })
-  await mkdir(input.framesDir, { recursive: true })
+  await mkdir(framesDir, { recursive: true })
 
   const statsPath = join(workDir, 'frame-stats.txt')
   const scenesPath = join(workDir, 'scene-times.txt')
@@ -126,7 +126,7 @@ export async function extractFrames(input: {
 
   const frames: ExtractedFrame[] = []
   for (const candidate of kept) {
-    const target = join(input.framesDir, `${candidate.stat.atMs}.jpg`)
+    const target = join(framesDir, `${candidate.stat.atMs}.jpg`)
     await moveFile(candidate.file, target)
     frames.push({ atMs: candidate.stat.atMs, path: target, width: null, height: null })
   }
@@ -139,21 +139,6 @@ export async function extractFrames(input: {
     width: size?.width ?? null,
     height: size?.height ?? null,
   }))
-}
-
-/**
- * 工作区 → 持久帧目录的移动：生产容器里两者分属不同挂载卷
- * （/data/pipeline 与 /media/sources），rename 跨卷抛 EXDEV，回退复制+删源。
- */
-export async function moveFile(from: string, to: string): Promise<void> {
-  await rm(to, { force: true })
-  try {
-    await rename(from, to)
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
-    await copyFile(from, to)
-    await rm(from, { force: true })
-  }
 }
 
 export function passesQualityGate(stat: { luma: number; contrast: number }): boolean {

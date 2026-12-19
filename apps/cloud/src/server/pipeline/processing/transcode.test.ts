@@ -12,7 +12,6 @@ import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { runFfmpeg } from './ffmpeg'
 import { transcodeStage, verifyHls } from './transcode'
-import { getMediaStore } from '../store'
 import type { ProcessingContext } from './runner'
 
 /**
@@ -37,7 +36,6 @@ function ctxOf(assetId: string, courseId: string, sourcePath: string): Processin
     courseId,
     sourcePath,
     durationS: 5,
-    framesDir: join(mediaRoot, 'sources', assetId, 'frames'),
   }
 }
 
@@ -81,12 +79,10 @@ async function seedAsset(name: string): Promise<{ courseId: string; assetId: str
 test('转码：5s 合成素材 → ENDLIST playlist + 非空分片 + hls_path 落库', { skip: skip || ffmpegMissing }, async () => {
   await resetTestDatabase()
   const { courseId, assetId, sourcePath } = await seedAsset('转码课')
-  const store = getMediaStore()
-
   const hlsRef = await transcodeStage(ctxOf(assetId, courseId, sourcePath))
   assert.equal(hlsRef, `hls/${assetId}/index.m3u8`)
 
-  const dir = store.hlsDir(assetId)
+  const dir = join(mediaRoot, 'hls', assetId)
   const names = readdirSync(dir)
   assert.ok(names.includes('index.m3u8'))
   const segments = names.filter((n) => n.endsWith('.ts'))
@@ -103,13 +99,12 @@ test('转码：5s 合成素材 → ENDLIST playlist + 非空分片 + hls_path �
 
 test('转码幂等：hls 已在盘则跳过重转（直接返回既有引用）', { skip: skip || ffmpegMissing }, async () => {
   const { courseId, assetId, sourcePath } = await seedAsset('转码幂等课')
-  const store = getMediaStore()
   const first = await transcodeStage(ctxOf(assetId, courseId, sourcePath))
-  const playlistBefore = readFileSync(join(store.hlsDir(assetId), 'index.m3u8'), 'utf8')
+  const playlistBefore = readFileSync(join(join(mediaRoot, 'hls', assetId), 'index.m3u8'), 'utf8')
 
   const second = await transcodeStage(ctxOf(assetId, courseId, sourcePath))
   assert.equal(second, first)
-  assert.equal(readFileSync(join(store.hlsDir(assetId), 'index.m3u8'), 'utf8'), playlistBefore)
+  assert.equal(readFileSync(join(join(mediaRoot, 'hls', assetId), 'index.m3u8'), 'utf8'), playlistBefore)
 })
 
 test('verifyHls：空目录 / 缺 ENDLIST / 空分片都是 retryable ProcessingError', { skip: skip }, async () => {
