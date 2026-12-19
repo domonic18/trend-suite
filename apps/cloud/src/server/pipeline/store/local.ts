@@ -1,17 +1,21 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, rename, rm } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { moveFile } from '@/server/lib/move-file'
 import { badRequest, payloadTooLarge } from '@/server/lib/http'
 import { probeMedia } from '../probe'
+import { assertSafeKey, hlsPrefixOf, sourceKeyOf, sourcesPrefixOf, framesPrefixOf } from './keys'
 import type { MediaProbe, MediaStore, UploadTarget } from './types'
 
 /**
  * 本地文件系统实现（arch/05 §3.2）：开发与测试用，接口与 COS 一致。
- * 布局：<root>/staging/<assetId>/upload → 校验通过后 rename 到 <root>/sources/<assetId>/source。
+ * 对象键即相对路径：key `sources/<assetId>/source` 落 `<root>/sources/<assetId>/source`。
+ * 上传暂存位 `<root>/staging/<assetId>/upload` 是本地实现独有的过程目录，校验通过后
+ * rename 到正式位 `sources/<assetId>/source`。
  */
 export class LocalMediaStore implements MediaStore {
   readonly kind = 'local' as const
@@ -22,8 +26,14 @@ export class LocalMediaStore implements MediaStore {
     return join(this.root, 'staging', assetId, 'upload')
   }
 
-  private sourcePathOf(assetId: string): string {
-    return join(this.root, 'sources', assetId, 'source')
+  private keyPath(key: string): string {
+    assertSafeKey(key)
+    const root = resolve(this.root)
+    const target = resolve(root, key)
+    if (target !== root && !target.startsWith(root + sep)) {
+      throw new Error(`非法对象键：${key}`)
+    }
+    return target
   }
 
   uploadTarget(input: {
@@ -93,43 +103,19 @@ export class LocalMediaStore implements MediaStore {
     return { byteSize: bytes, sha256: digest }
   }
 
-  async sourcePath(assetId: string): Promise<string> {
-    const staged = this.stagingPath(assetId)
-    if (await exists(staged)) return staged
-    return this.sourcePathOf(assetId)
-  }
-
   async commit(assetId: string): Promise<void> {
     const staged = this.stagingPath(assetId)
-    const target = this.sourcePathOf(assetId)
+    const target = this.keyPath(sourceKeyOf(assetId))
     await mkdir(dirname(target), { recursive: true })
     await rm(target, { force: true })
     await rename(staged, target)
     await rm(dirname(staged), { recursive: true, force: true })
   }
 
-  sourceRef(assetId: string): string {
-    return `sources/${assetId}/source`
-  }
-
-  framesDir(assetId: string): string {
-    return join(this.root, 'sources', assetId, 'frames')
-  }
-
-  hlsDir(assetId: string): string {
-    return join(this.root, 'hls', assetId)
-  }
-
-  hlsRef(assetId: string): string {
-    return `hls/${assetId}/index.m3u8`
-  }
-
-  figuresDir(figureId: string): string {
-    return join(this.root, 'figures', figureId)
-  }
-
   async probe(assetId: string): Promise<MediaProbe> {
-    return probeMedia(await this.sourcePath(assetId))
+    const staged = this.stagingPath(assetId)
+    const committed = this.keyPath(sourceKeyOf(assetId))
+    return probeMedia((await exists(staged)) ? staged : committed)
   }
 
   async discard(assetId: string): Promise<void> {
@@ -138,13 +124,64 @@ export class LocalMediaStore implements MediaStore {
 
   async remove(assetId: string): Promise<void> {
     await this.discard(assetId)
-    await rm(join(this.root, 'sources', assetId), { recursive: true, force: true })
-    await rm(join(this.root, 'hls', assetId), { recursive: true, force: true })
+    await this.removePrefix(sourcesPrefixOf(assetId))
+    await this.removePrefix(hlsPrefixOf(assetId))
   }
 
   /** 只删关键帧目录：原片（sources/<id>/source）与 HLS 不动。 */
   async removeFrames(assetId: string): Promise<void> {
-    await rm(join(this.root, 'sources', assetId, 'frames'), { recursive: true, force: true })
+    await this.removePrefix(framesPrefixOf(assetId))
+  }
+
+  async materialize(key: string): Promise<string> {
+    return this.keyPath(key)
+  }
+
+  async getBytes(key: string): Promise<Uint8Array | null> {
+    try {
+      return new Uint8Array(await readFile(this.keyPath(key)))
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw err
+    }
+  }
+
+  async putBytes(key: string, bytes: Uint8Array): Promise<void> {
+    const target = this.keyPath(key)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, bytes)
+  }
+
+  async putFile(key: string, localPath: string): Promise<void> {
+    const target = this.keyPath(key)
+    await mkdir(dirname(target), { recursive: true })
+    await moveFile(localPath, target)
+  }
+
+  async listPrefix(prefix: string): Promise<string[]> {
+    assertSafeKey(prefix)
+    const keys: string[] = []
+    const walk = async (abs: string, rel: string): Promise<void> => {
+      let entries
+      try {
+        entries = await readdir(abs, { withFileTypes: true })
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
+        throw err
+      }
+      for (const entry of entries) {
+        const childRel = rel === '' ? entry.name : `${rel}/${entry.name}`
+        if (entry.isDirectory()) await walk(join(abs, entry.name), childRel)
+        else keys.push(`${prefix}/${childRel}`)
+      }
+    }
+    await walk(this.keyPath(prefix), '')
+    return keys.sort()
+  }
+
+  async removePrefix(prefix: string): Promise<void> {
+    assertSafeKey(prefix)
+    await rm(this.keyPath(prefix), { recursive: true, force: true })
   }
 }
 

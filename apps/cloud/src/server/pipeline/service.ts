@@ -16,7 +16,7 @@ import * as repo from './repo'
 import { assetViewOf, assetViewsOf } from './asset-view'
 import { cancelJob, findJobByAsset, listLatestJobs } from './jobs/repo'
 import { JOB_KIND } from './jobs/kinds'
-import { getMediaStore } from './store'
+import { getMediaStore, sourceKeyOf } from './store'
 import {
   signUploadToken,
   uploadSha256HeaderName,
@@ -179,7 +179,7 @@ export async function receiveUpload(
     durationS: probe.durationS,
     videoOk: probe.videoOk,
     audioOk: probe.audioOk,
-    sourcePath: store.sourceRef(row.id),
+    sourcePath: sourceKeyOf(row.id),
   })
   return assetViewOf(updated)
 }

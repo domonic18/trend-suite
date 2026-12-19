@@ -25,6 +25,7 @@ export function getMediaStore(): MediaStore {
   return cached
 }
 
+export * from './keys'
 export { CosMediaStore } from './cos'
 export { LocalMediaStore } from './local'
 export type { MediaProbe, MediaStore, UploadTarget } from './types'

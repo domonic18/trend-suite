@@ -1,7 +1,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -86,18 +86,19 @@ async function seedReadyAsset(name: string): Promise<{
   await query(
     `INSERT INTO media_assets (id, course_id, original_name, source_path, status, duration_s)
      VALUES ($1, $2, 'seed.mp4', $3, 'ready', 12)`,
-    [assetId, course.id, join(mediaRoot, `${assetId}.mp4`)],
+    [assetId, course.id, `sources/${assetId}/source`],
   )
   await query(
     `INSERT INTO transcript_segments (id, asset_id, seq, start_ms, end_ms, text, chunk_index)
      VALUES ($1, $2, 0, 0, 4000, '开场：什么是趋势', 0)`,
     [newId('transcriptSegment'), assetId],
   )
-  const framePath = join(mediaRoot, `${assetId}-1500.jpg`)
-  writeFileSync(framePath, Buffer.from(`frame-${randomBytes(8).toString('hex')}`))
+  const frameKey = `sources/${assetId}/frames/1500.jpg`
+  mkdirSync(join(mediaRoot, 'sources', assetId, 'frames'), { recursive: true })
+  writeFileSync(join(mediaRoot, frameKey), Buffer.from(`frame-${randomBytes(8).toString('hex')}`))
   await query(
     `INSERT INTO media_frames (id, asset_id, at_ms, path) VALUES ($1, $2, 1500, $3)`,
-    [newId('mediaFrame'), assetId, framePath],
+    [newId('mediaFrame'), assetId, frameKey],
   )
   return {
     user: {

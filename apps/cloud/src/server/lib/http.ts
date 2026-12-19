@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { ErrorCode, FirstIssue } from '@trend-suite/contracts'
+import { CosNotReadyError } from '@/server/pipeline/store/cos'
 
 /** 领域错误 → HTTP 映射的唯一出口（路由层只做映射，不写业务分支）。 */
 export class HttpError extends Error {
@@ -63,6 +64,9 @@ export function errorResponse(err: unknown): Response {
     }
     if (err.firstIssue) error.firstIssue = err.firstIssue
     return json({ error }, err.status)
+  }
+  if (err instanceof CosNotReadyError) {
+    return json({ error: { code: 'internal_error', message: '媒体存储未启用：COS 尚未接入' } }, 503)
   }
   if (err instanceof z.ZodError) {
     // 走到这里的 ZodError 基本都是「响应体不符合契约」——请求入参的校验失败

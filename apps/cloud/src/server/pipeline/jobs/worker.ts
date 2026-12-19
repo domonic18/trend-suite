@@ -1,7 +1,7 @@
 import 'server-only'
 import { hostname } from 'node:os'
 import type { MediaStage } from '@trend-suite/contracts'
-import { getMediaStore } from '../store'
+import { getMediaStore, sourceKeyOf } from '../store'
 import { findAssetById } from '../repo'
 import {
   ProcessingCancelledError,
@@ -150,8 +150,7 @@ async function runIngestJob(job: PipelineJobRow): Promise<void> {
     }
 
     const durationS = asset.duration_s === null ? 0 : Number(asset.duration_s)
-    const sourcePath = await getMediaStore().sourcePath(asset.id)
-    const framesDir = getMediaStore().framesDir(asset.id)
+    const sourcePath = await getMediaStore().materialize(sourceKeyOf(asset.id))
 
     await procRepo.setAssetStatus({ assetId: asset.id, status: 'processing' })
 
@@ -160,7 +159,6 @@ async function runIngestJob(job: PipelineJobRow): Promise<void> {
       courseId: asset.course_id,
       sourcePath,
       durationS,
-      framesDir,
       shouldCancel: async () => jobs.isCancelRequested(job.id),
       onProgress: async (input) => {
         await jobs.updateJobProgress({
@@ -272,9 +270,8 @@ async function runStageJob(job: PipelineJobRow, stage: MediaStage): Promise<void
     const ctx: ProcessingContext = {
       assetId: asset.id,
       courseId: asset.course_id,
-      sourcePath: await store.sourcePath(asset.id),
+      sourcePath: await store.materialize(sourceKeyOf(asset.id)),
       durationS: Number(asset.duration_s ?? 0),
-      framesDir: store.framesDir(asset.id),
       shouldCancel: async () => jobs.isCancelRequested(job.id),
       onProgress: async (input) => {
         lastMessage = input.message ?? null
