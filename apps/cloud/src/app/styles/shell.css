@@ -266,7 +266,7 @@ dialog {
   border: none;
   border-radius: var(--r-panel);
   padding: 0;
-  width: 440px;
+  width: min(440px, calc(100vw - 32px));
   box-shadow: 0 24px 64px rgba(16, 24, 40, 0.28);
 }
 
@@ -739,7 +739,8 @@ dialog::backdrop {
 }
 
 .ops-crumb [aria-current] {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   color: var(--p-ink);
   font-weight: 550;
 }
@@ -775,6 +776,8 @@ dialog::backdrop {
      单列大纲页（.ogen）与窄屏堆叠（.plan-split--narrow）高于视口时在此容器内滚动，
      防止内容溢出固定高的 .ops-main 带动整页滚动、把左侧栏截断在半屏。 */
   height: calc(100vh - var(--shell-header-h));
+  /* dvh：移动端动态工具栏收起/展开时不遮挡（不支持的浏览器自动忽略此行） */
+  height: calc(100dvh - var(--shell-header-h));
   overflow-y: auto;
 }
 
@@ -837,4 +840,63 @@ dialog::backdrop {
 /* 列表页页头贴顶间距（课程列表 / 素材库同值，替代内联 style）。 */
 .page-head--top {
   margin-top: 26px;
+}
+
+/* ---------------- 手机档（<768px）：与 lib/breakpoints.ts PHONE_QUERY 互指 ----------------
+   侧栏收成抽屉（ConsoleShell 的 Sheet 复用侧栏内容），主区窄 padding；
+   768–1280 平板档维持 224px 侧栏现状。 */
+.ops-nav-toggle {
+  display: none;
+}
+
+/* 抽屉与桌面侧栏同宽；SheetContent 默认 w-max 会随内容缩窄 */
+.ops-sb-drawer {
+  width: min(224px, calc(100vw - 3rem));
+}
+
+@media (max-width: 767.98px) {
+  .ops-app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ops-sb {
+    display: none;
+  }
+
+  .ops-nav-toggle {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    margin-left: -8px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--p-mut);
+    cursor: pointer;
+  }
+
+  .ops-top {
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .ops-crumb .sep {
+    margin: 0 6px 0 4px;
+  }
+
+  .ops-corner {
+    gap: 4px;
+  }
+
+  .ops-ava {
+    width: 38px;
+    height: 38px;
+    font-size: 15px;
+  }
+
+  .ops-main {
+    padding: 14px 14px 32px;
+  }
 }
