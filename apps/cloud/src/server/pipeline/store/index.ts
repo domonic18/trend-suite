@@ -27,5 +27,6 @@ export function getMediaStore(): MediaStore {
 
 export * from './keys'
 export { CosMediaStore } from './cos'
+export { CosNotReadyError } from './errors'
 export { LocalMediaStore } from './local'
 export type { MediaProbe, MediaStore, UploadTarget } from './types'

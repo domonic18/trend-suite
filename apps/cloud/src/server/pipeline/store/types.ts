@@ -51,6 +51,17 @@ export interface MediaStore {
   /** 媒体流与时长校验。 */
   probe(assetId: string): Promise<MediaProbe>
 
+  /**
+   * 直传收尾（COS 模式：对象已由预签名 PUT 直写正式键）：校验对象字节数与摘要、
+   * 跑 probe 后返回结果；校验不过删对象并抛 400。本地模式上传由 receiveUpload
+   * 同步完成，这里仅作防御性实现。
+   */
+  finalizeUpload(input: {
+    assetId: string
+    expectedBytes: number
+    expectedSha256?: string | undefined
+  }): Promise<{ byteSize: number; sha256: string; probe: MediaProbe }>
+
   /** 清掉半成品暂存字节（上传中断、字节数不符）：不动正式位，素材行留着可重试。 */
   discard(assetId: string): Promise<void>
 
@@ -62,6 +73,9 @@ export interface MediaStore {
 
   /** 把对象键变成本地可读路径（ffmpeg / ffprobe / ASR 用）：本地模式直接给落盘路径，COS 下载到临时区。 */
   materialize(key: string): Promise<string>
+
+  /** 释放 materialize 下载的本地副本（本地模式 no-op：落盘即正式位）。 */
+  releaseMaterialized(key: string): Promise<void>
 
   /** 读对象字节（图示、关键帧、HLS playlist 与分片）：对象不存在返回 null。 */
   getBytes(key: string): Promise<Uint8Array | null>

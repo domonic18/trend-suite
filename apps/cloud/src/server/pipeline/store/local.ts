@@ -1,12 +1,13 @@
 import 'server-only'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { moveFile } from '@/server/lib/move-file'
 import { badRequest, payloadTooLarge } from '@/server/lib/http'
+import { sha256File } from '@/server/lib/hash-file'
 import { probeMedia } from '../probe'
 import { assertSafeKey, hlsPrefixOf, sourceKeyOf, sourcesPrefixOf, framesPrefixOf } from './keys'
 import type { MediaProbe, MediaStore, UploadTarget } from './types'
@@ -118,6 +119,28 @@ export class LocalMediaStore implements MediaStore {
     return probeMedia((await exists(staged)) ? staged : committed)
   }
 
+  async finalizeUpload(input: {
+    assetId: string
+    expectedBytes: number
+    expectedSha256?: string | undefined
+  }): Promise<{ byteSize: number; sha256: string; probe: MediaProbe }> {
+    const path = this.keyPath(sourceKeyOf(input.assetId))
+    const info = await stat(path).catch(() => null)
+    if (!info) throw badRequest('上传尚未完成，请重试')
+    if (info.size !== input.expectedBytes) {
+      await this.remove(input.assetId)
+      throw badRequest(
+        `上传字节数与声明不符（声明 ${input.expectedBytes}，实到 ${info.size}），请重试`,
+      )
+    }
+    const digest = await sha256File(path)
+    if (input.expectedSha256 && input.expectedSha256 !== digest) {
+      await this.remove(input.assetId)
+      throw badRequest('文件摘要与声明不符，已丢弃半成品')
+    }
+    return { byteSize: info.size, sha256: digest, probe: await probeMedia(path) }
+  }
+
   async discard(assetId: string): Promise<void> {
     await rm(join(this.root, 'staging', assetId), { recursive: true, force: true })
   }
@@ -136,6 +159,8 @@ export class LocalMediaStore implements MediaStore {
   async materialize(key: string): Promise<string> {
     return this.keyPath(key)
   }
+
+  async releaseMaterialized(_key: string): Promise<void> {}
 
   async getBytes(key: string): Promise<Uint8Array | null> {
     try {

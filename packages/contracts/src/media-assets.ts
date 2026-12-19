@@ -76,6 +76,8 @@ export const mediaUploadTarget = z.object({
   method: z.literal('PUT'),
   url: z.string(),
   headers: z.record(z.string()),
+  /** 对象存储直传：PUT 成功后 POST 此地址做收尾校验并取回素材视图；缺省时 PUT 响应体即素材视图（本地模式）。 */
+  completeUrl: z.string().optional(),
   expiresAt: z.string(),
 })
 
