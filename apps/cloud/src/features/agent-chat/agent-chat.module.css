@@ -575,6 +575,11 @@ legend.askBadgeLive {
   /* 表格超宽时外横滚（Streamdown 默认已带，保底） */
   overflow-x: auto;
 }
+.markdown pre {
+  /* 长代码行横滚不撑破气泡（Streamdown 的 Tailwind 类未进本仓构建，这里兜底） */
+  max-width: 100%;
+  overflow-x: auto;
+}
 .markdown img {
   display: none; /* 图片由 ChatMarkdown 的 img 覆盖降级为 alt 文本，兜底隐藏 */
 }
@@ -642,6 +647,15 @@ legend.askBadgeLive {
 .stopBtn:disabled {
   opacity: 0.5;
   cursor: wait;
+}
+
+/* 手机档发送/停止钮放大到 40px 触控热区（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
+@media (max-width: 767.98px) {
+  .sendBtn,
+  .stopBtn {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 /* ---------------------------------------------------------------- 回到底部 */

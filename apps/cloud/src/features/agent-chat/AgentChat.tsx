@@ -3,6 +3,8 @@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { useMemo, useRef, useState } from 'react'
 import { agentLimits, type AgentEventView } from '@trend-suite/contracts'
+import { TOUCH_INPUT_QUERY } from '@/lib/breakpoints'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { ChatMarkdown } from './ChatMarkdown'
 import { PlanList } from './PlanList'
 import { QuestionCard } from './QuestionCard'
@@ -60,6 +62,8 @@ export function AgentChat({
   const [actionError, setActionError] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const stopLabel = stopTitle ?? '停止本轮回复'
+  // 触屏（无 hover + 粗指针）：Enter=换行、发送只走按钮——软键盘没有可靠的 Shift 组合键。
+  const touchInput = useMediaQuery(TOUCH_INPUT_QUERY) ?? false
 
   const busy = alive || draftingLabel != null
   const silentHint = useSilentHint(live, live !== null)
@@ -336,7 +340,11 @@ export function AgentChat({
             maxLength={agentLimits.userText}
             rows={1}
             className={styles.composerInput}
-            placeholder="与 Agent 对话：给目标与目录、改方案、问进度…（Enter 发送，Shift+Enter 换行）"
+            placeholder={
+              touchInput
+                ? '与 Agent 对话…（Enter 换行，点右侧按钮发送）'
+                : '与 Agent 对话：给目标与目录、改方案、问进度…（Enter 发送，Shift+Enter 换行）'
+            }
             onChange={(event) => {
               setText(event.target.value)
               autoGrow()
@@ -344,6 +352,7 @@ export function AgentChat({
             onKeyDown={(event) => {
               if (
                 event.key === 'Enter' &&
+                !touchInput &&
                 !event.shiftKey &&
                 !event.nativeEvent.isComposing &&
                 event.nativeEvent.keyCode !== 229
