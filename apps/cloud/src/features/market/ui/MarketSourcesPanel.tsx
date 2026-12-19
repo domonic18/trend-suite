@@ -171,7 +171,7 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
             }}
           >
             <h4 className="mb-3 text-[14.5px] font-bold">{form.id ? '编辑行情源' : '新增行情源'}</h4>
-            <div className="grid gap-x-4 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
+            <div className="grid gap-x-4 [grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))]">
               <div className="mb-3.5 grid gap-1.5">
                 <Label>名称</Label>
                 <Input
