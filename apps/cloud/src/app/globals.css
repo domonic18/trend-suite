@@ -107,6 +107,9 @@
   body {
     margin: 0;
     padding: 0;
+    /* 手机档守护： rogue 超宽元素不得引发整页横滚。clip 不产生滚动容器，
+       sticky（侧栏/顶栏）不受影响；元素自身仍可带 overflow-x:auto 横滚。 */
+    overflow-x: clip;
   }
 
   body {

@@ -2,12 +2,13 @@ import { LoginForm } from '@/features/accounts/ui/LoginForm'
 
 export const metadata = { title: '登录' }
 
-/** 登录页：品牌侧栏（恒深色装饰面）+ 登录表单。不挂 data-wb-theme，天然浅色。 */
+/** 登录页：品牌侧栏（恒深色装饰面）+ 登录表单。不挂 data-wb-theme，天然浅色。
+ *  手机档（<md）侧栏隐藏、表单单列居中。 */
 export default function LoginPage() {
   return (
-    <main className="grid min-h-screen grid-cols-[1.1fr_0.9fr]">
+    <main className="grid min-h-dvh grid-cols-1 md:grid-cols-[1.1fr_0.9fr]">
       <aside
-        className="flex flex-col px-[52px] py-[56px] text-[#dbe7fb]"
+        className="flex flex-col px-[52px] py-[56px] text-[#dbe7fb] max-md:hidden"
         style={{
           background: `radial-gradient(circle at 18% 18%, rgba(37, 99, 235, 0.22), transparent 42%),
     radial-gradient(circle at 82% 76%, rgba(15, 157, 118, 0.12), transparent 38%),
@@ -33,7 +34,7 @@ export default function LoginPage() {
           </li>
         </ul>
       </aside>
-      <section className="flex flex-col justify-center bg-soft px-[56px] py-12">
+      <section className="flex flex-col justify-center bg-soft px-5 py-12 md:px-[56px]">
         <LoginForm />
       </section>
     </main>

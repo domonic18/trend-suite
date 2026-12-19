@@ -1,10 +1,12 @@
 'use client'
 
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { Fragment, type ReactNode } from 'react'
+import { usePathname, useRouter } from 'next/navigation'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Menu } from 'lucide-react'
 import { routes } from '@/lib/routes'
 import { useSession } from '@/features/accounts/SessionProvider'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { BuildInfo } from './BuildInfo'
 import { ThemeIconButton, UserMenu, useWorkbenchTheme } from './ThemeToggle'
 
@@ -82,31 +84,54 @@ export function ConsoleShell({
   children: ReactNode
 }) {
   const router = useRouter()
+  const pathname = usePathname()
   const session = useSession()
   const { theme, toggle } = useWorkbenchTheme()
   const user = session.user
+  // 手机档侧栏收成抽屉（断点在 shell.css，与 PHONE_QUERY 互指）；路由变化自动收起
+  const [navOpen, setNavOpen] = useState(false)
+  useEffect(() => setNavOpen(false), [pathname])
+
+  const sidebarContent = (
+    <>
+      <div className="ops-brand">
+        <span className="mk">趋</span>
+        <span>
+          <b>趋势课程</b>
+          <small>{areaLabel}</small>
+        </span>
+      </div>
+      <nav className="ops-menu">
+        {nav}
+        {navExtra}
+      </nav>
+      <footer className="ops-sb-foot">
+        {sidebarExtra}
+        <BuildInfo />
+      </footer>
+    </>
+  )
 
   return (
     <div className={chatCenter ? 'ops-app chat-center' : 'ops-app'}>
-      <aside className="ops-sb">
-        <div className="ops-brand">
-          <span className="mk">趋</span>
-          <span>
-            <b>趋势课程</b>
-            <small>{areaLabel}</small>
-          </span>
-        </div>
-        <nav className="ops-menu">
-          {nav}
-          {navExtra}
-        </nav>
-        <footer className="ops-sb-foot">
-          {sidebarExtra}
-          <BuildInfo />
-        </footer>
-      </aside>
+      <aside className="ops-sb">{sidebarContent}</aside>
+      <Sheet open={navOpen} onOpenChange={setNavOpen}>
+        <SheetContent side="left" className="ops-sb-drawer">
+          <SheetTitle className="sr-only">导航</SheetTitle>
+          {sidebarContent}
+        </SheetContent>
+      </Sheet>
       <div className={chatCenter ? 'wb-col' : undefined}>
         <header className="ops-top">
+          <button
+            type="button"
+            className="ops-nav-toggle"
+            aria-label="打开导航"
+            aria-expanded={navOpen}
+            onClick={() => setNavOpen(true)}
+          >
+            <Menu className="size-5" aria-hidden="true" />
+          </button>
           {crumb}
           <div className="ops-corner">
             {topExtra}

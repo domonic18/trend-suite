@@ -1,8 +1,9 @@
 'use client'
 
 import { routes } from '@/lib/routes'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
+import { PHONE_QUERY } from '@/lib/breakpoints'
 import { ApiError } from '@/features/lib/http'
 import { login } from '../api'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -16,6 +17,13 @@ export function LoginForm() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const usernameRef = useRef<HTMLInputElement>(null)
+
+  // 桌面自动聚焦用户名；手机档不聚焦——一进页就弹软键盘会挡住半屏表单。
+  // 用 effect 而非 autoFocus prop：autoFocus 在挂载 commit 即生效，先于断点判断。
+  useEffect(() => {
+    if (!window.matchMedia(PHONE_QUERY).matches) usernameRef.current?.focus()
+  }, [])
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -51,12 +59,12 @@ export function LoginForm() {
       <div className="mb-3.5 grid gap-1.5">
         <Label htmlFor="username">用户名</Label>
         <Input
+          ref={usernameRef}
           id="username"
           name="username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           autoComplete="username"
-          autoFocus
           required
         />
       </div>
