@@ -73,6 +73,11 @@ test('LocalMediaStore：putBytes/getBytes/putFile/listPrefix/removePrefix', asyn
 
   await store.removePrefix('figures/f1')
   assert.equal(await store.getBytes('figures/f1/gen.jpg'), null)
+  assert.equal(
+    store.signedReadUrl('hls/ast_1/index.m3u8', new Date()),
+    null,
+    'local 模式不出签，调用方走应用代理',
+  )
 })
 
 test('LocalMediaStore：键穿越被拒（不越出根目录）', async () => {

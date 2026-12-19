@@ -36,7 +36,15 @@ export async function GET(
     if (!figure || !figure.path || !contentType) {
       return json({ error: { code: 'not_found', message: '图示不存在' } }, 404)
     }
-    const bytes = await getMediaStore().getBytes(figure.path)
+    const store = getMediaStore()
+    const direct = store.signedReadUrl(figure.path, new Date(Number(url.searchParams.get('exp'))))
+    if (direct) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: direct, 'cache-control': 'private, no-store' },
+      })
+    }
+    const bytes = await store.getBytes(figure.path)
     if (!bytes) {
       return json({ error: { code: 'not_found', message: '图示不存在' } }, 404)
     }

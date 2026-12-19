@@ -11,7 +11,7 @@ import { sha256File } from '@/server/lib/hash-file'
 import { workRoot } from '../processing/paths'
 import { probeMedia } from '../probe'
 import { CosNotReadyError } from './errors'
-import { assertSafeKey, framesPrefixOf, hlsPrefixOf, sourcesPrefixOf, sourceKeyOf } from './keys'
+import { assertSafeKey, framesPrefixOf, hlsPrefixOf, isSignableKey, sourcesPrefixOf, sourceKeyOf } from './keys'
 import { presignUrl, signedHeaders, type SigV4Credentials } from './sigv4'
 import type { MediaProbe, MediaStore, UploadTarget } from './types'
 
@@ -129,6 +129,27 @@ export class CosMediaStore implements MediaStore {
       credentials: this.credentials,
     })
     return { method: 'PUT', url, headers: {}, expiresAt: input.expiresAt.toISOString() }
+  }
+
+  /** 读直连（arch/05 §3.2）：分片 / 图示 / 关键帧的预签名 GET，走公网端点；白名单外的键拒签。 */
+  signedReadUrl(key: string, expiresAt: Date): string | null {
+    const safeKey = assertSafeKey(key)
+    if (!isSignableKey(safeKey)) {
+      throw new Error(`对象键不在读签名白名单内：${safeKey}`)
+    }
+    const expiresIn = Math.max(
+      60,
+      Math.min(7 * 24 * 3600, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
+    )
+    const baseUrl = this.origin(this.config.publicEndpoint)
+    return presignUrl({
+      method: 'GET',
+      baseUrl,
+      host: new URL(baseUrl).host,
+      path: `/${safeKey}`,
+      expiresSeconds: expiresIn,
+      credentials: this.credentials,
+    })
   }
 
   /** COS 模式浏览器直传预签名地址；本路由不接收字节（service 层先行拒绝）。 */

@@ -77,6 +77,13 @@ export interface MediaStore {
   /** 释放 materialize 下载的本地副本（本地模式 no-op：落盘即正式位）。 */
   releaseMaterialized(key: string): Promise<void>
 
+  /**
+   * 读直连签名（arch/05 §3.2）：返回对象键的预签名 GET 地址，浏览器 302 直连对象存储
+   * 取字节；local 模式返回 null（调用方走 getBytes 代理）。COS 模式只签
+   * `isSignableKey` 白名单内的键（源视频永不出签）。
+   */
+  signedReadUrl(key: string, expiresAt: Date): string | null
+
   /** 读对象字节（图示、关键帧、HLS playlist 与分片）：对象不存在返回 null。 */
   getBytes(key: string): Promise<Uint8Array | null>
 
