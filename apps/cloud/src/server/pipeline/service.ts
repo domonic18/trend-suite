@@ -129,6 +129,9 @@ export async function receiveUpload(
   if (!body) throw badRequest('上传内容为空')
 
   const store = getMediaStore()
+  if (store.kind === 'cos') {
+    throw badRequest('COS 模式下字节走预签名直传，上传完成后调用上传确认接口')
+  }
   const declaredSha = req.headers.get(uploadSha256HeaderName()) ?? undefined
 
   let received: { byteSize: number; sha256: string }
@@ -185,6 +188,61 @@ export async function receiveUpload(
 }
 
 /**
+ * 直传确认（COS 模式）：预签名 PUT 成功后由浏览器调用。
+ * 收尾校验（对象字节数 / 摘要 / 媒体流与时长）通过才落「已上传」；不过删对象删行。
+ */
+export async function completeUpload(
+  user: SessionUser,
+  assetId: string,
+): Promise<MediaAssetView> {
+  const row = await repo.findAssetById(assetId)
+  if (!row) throw notFound('素材不存在')
+  await assertAssetAccess(user, row)
+
+  const store = getMediaStore()
+  if (store.kind === 'local') {
+    throw badRequest('当前为本地存储模式，上传 PUT 成功即已入库，无需确认')
+  }
+  const expectedByteSize = row.expected_byte_size === null ? null : Number(row.expected_byte_size)
+  if (expectedByteSize === null) throw badRequest('素材缺少字节数声明')
+
+  let result
+  try {
+    result = await store.finalizeUpload({
+      assetId: row.id,
+      expectedBytes: expectedByteSize,
+      expectedSha256: row.expected_sha256 ?? undefined,
+    })
+  } catch (err) {
+    if (err instanceof ProbeUnavailableError) {
+      throw new HttpError(503, 'internal_error', '媒体校验不可用：服务端缺少 ffprobe')
+    }
+    if (err instanceof HttpError && err.status === 400) {
+      // 字节数/摘要与声明不符：对象已被存储实现删除，素材行一并清掉不留残骸。
+      await repo.deleteAsset(row.id)
+    }
+    throw err
+  }
+
+  const reason = probeReason(result.probe, getEnv().PIPELINE_MAX_SOURCE_SECONDS)
+  if (reason) {
+    await store.remove(row.id)
+    await repo.deleteAsset(row.id)
+    throw unprocessableMedia(reason)
+  }
+
+  const updated = await repo.markUploaded(row.id, {
+    byteSize: result.byteSize,
+    sha256: result.sha256,
+    durationS: result.probe.durationS,
+    videoOk: result.probe.videoOk,
+    audioOk: result.probe.audioOk,
+    sourcePath: sourceKeyOf(row.id),
+  })
+  return assetViewOf(updated)
+}
+
+/**
  * 删除素材（教师端需求 T20）：行、段落、关键帧、任务与已落盘字节一并清理。
  * 正在加工的先停；已产出理解成果的不可删——课程内容可能引用它，避免悬空。
  */
@@ -234,12 +292,23 @@ function probeReason(
 
 function uploadTargetFor(row: repo.MediaAssetRow, expiresAt: Date): MediaUploadTarget {
   const byteSize = row.expected_byte_size === null ? 0 : Number(row.expected_byte_size)
-  const target = getMediaStore().uploadTarget({
+  const store = getMediaStore()
+  const target = store.uploadTarget({
     assetId: row.id,
     byteSize,
     sha256: row.expected_sha256 ?? undefined,
     expiresAt,
   })
+  if (store.kind === 'cos') {
+    // 浏览器直传 COS：头不带应用凭据（COS 不认也无处验），PUT 成功后走确认接口收尾。
+    return {
+      method: 'PUT',
+      url: target.url,
+      headers: { ...target.headers },
+      completeUrl: `/v1/admin/content/media-assets/${row.id}/upload/complete`,
+      expiresAt: expiresAt.toISOString(),
+    }
+  }
   const headers: Record<string, string> = {
     ...target.headers,
     [uploadTokenHeaderName()]: signUploadToken({

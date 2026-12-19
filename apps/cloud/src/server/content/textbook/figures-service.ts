@@ -364,9 +364,15 @@ async function resolveKeyframe(input: {
     // 帧轨道无落点帧：ffmpeg 补抽单帧（源文件走媒体存储解析；源不可读 → 阻塞）。
     try {
       const store = getMediaStore()
-      const sourcePath = await store.materialize(sourceKeyOf(unit.asset_id))
+      const sourceKey = sourceKeyOf(unit.asset_id)
+      const sourcePath = await store.materialize(sourceKey)
       const output = join(assetWorkDir(unit.asset_id), `frame-${atMs}.jpg`)
-      const extracted = await extractFrameAt({ sourcePath, atMs, output })
+      let extracted
+      try {
+        extracted = await extractFrameAt({ sourcePath, atMs, output })
+      } finally {
+        await store.releaseMaterialized(sourceKey)
+      }
       if (!extracted) {
         return {
           issue: {

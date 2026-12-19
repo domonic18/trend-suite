@@ -156,6 +156,15 @@ export function uploadToTarget(input: {
     }
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
+        // 对象存储直传：PUT 成功只是字节落桶，还要 POST 确认接口校验并落「已上传」。
+        if (input.target.completeUrl) {
+          void apiRequest<unknown>(input.target.completeUrl, { method: 'POST' })
+            .then((data) => resolve(mediaAssetView.parse(data)))
+            .catch((err: unknown) =>
+              reject(err instanceof ApiError ? err : new ApiError('上传确认失败，请重试', 0)),
+            )
+          return
+        }
         try {
           resolve(mediaAssetView.parse(JSON.parse(xhr.responseText)))
         } catch {

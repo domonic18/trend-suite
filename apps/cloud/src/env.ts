@@ -19,6 +19,8 @@ const envSchema = z.object({
   FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
   // 转码/抽帧的临时工作区（容器内 /data，本地 workspace/pipeline）。
   PIPELINE_WORK_DIR: z.string().min(1).optional(),
+  // 加工工作区剩余磁盘守卫：低于此值拒接新任务（非 local 环境生效，默认 3GiB）。
+  PIPELINE_MIN_FREE_BYTES: z.coerce.number().int().nonnegative().default(3 * 1024 ** 3),
   PIPELINE_FFMPEG_TIMEOUT_MS: z.coerce.number().int().positive().default(900_000),
   // ASR 分块时长：MiniMax 单条上限 500 秒，留 20 秒余量。
   PIPELINE_CHUNK_SECONDS: z.coerce.number().int().positive().max(480).default(480),
@@ -29,10 +31,13 @@ const envSchema = z.object({
   // 凭据加密密钥（家族同款 ai-invest 命名；base64url 编码的 32 字节）：
   // 模型条目密钥用它 AES-GCM 封装（arch/07 §9），一经使用不可更换。
   CREDENTIAL_ENCRYPTION_KEY: z.string().min(1).optional(),
-  // COS 骨架：桶与凭据到位前不启用。
+  // 对象存储 COS（arch/05 §3.2）：服务端读写走内网端点，预签名走浏览器可达的公网端点。
+  // COS_PUBLIC_ENDPOINT 缺省按 region 推导 https://cos.<region>.myqcloud.com。
   COS_BUCKET: z.string().min(1).optional(),
   COS_REGION: z.string().min(1).optional(),
   COS_ENDPOINT: z.string().min(1).optional(),
+  /** 浏览器可达的公网端点（预签名地址用）；缺省按 region 推导。 */
+  COS_PUBLIC_ENDPOINT: z.string().url().optional(),
   COS_SECRET_ID: z.string().min(1).optional(),
   COS_SECRET_KEY: z.string().min(1).optional(),
   // 行情源基址（arch/06 §5）：默认腾讯前复权端点，测试注入 mock 源时改写。

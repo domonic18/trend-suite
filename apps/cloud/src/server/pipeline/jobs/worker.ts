@@ -1,7 +1,10 @@
 import 'server-only'
 import { hostname } from 'node:os'
+import { mkdir, rm, statfs } from 'node:fs/promises'
+import { getEnv } from '@/env'
 import type { MediaStage } from '@trend-suite/contracts'
 import { getMediaStore, sourceKeyOf } from '../store'
+import { assetWorkDir, workRoot } from '../processing/paths'
 import { findAssetById } from '../repo'
 import {
   ProcessingCancelledError,
@@ -110,6 +113,31 @@ async function runClaimed(job: PipelineJobRow, id: string): Promise<void> {
   } finally {
     clearInterval(timer)
     currentJobId = null
+    // 资产类任务收尾：释放物化下载的本地副本 + 清加工工作区（失败/取消也不留零碎）。
+    if (job.asset_id && (job.kind === JOB_KIND.ingest || job.kind === JOB_KIND.mediaStage)) {
+      await cleanupAssetRuntime(job.asset_id).catch(() => undefined)
+    }
+  }
+}
+
+/** 释放物化副本并清该素材工作目录（/data 只留在制峰值，arch/05 §3.2）。 */
+async function cleanupAssetRuntime(assetId: string): Promise<void> {
+  await getMediaStore().releaseMaterialized(sourceKeyOf(assetId))
+  await rm(assetWorkDir(assetId), { recursive: true, force: true })
+}
+
+/** 加工工作区剩余空间守卫：低于阈值拒跑本轮（retryable，等空间恢复自动续跑）。 */
+async function assertEnoughDisk(): Promise<void> {
+  const env = getEnv()
+  if (env.APP_ENV === 'local') return
+  await mkdir(workRoot(), { recursive: true })
+  const stats = await statfs(workRoot())
+  const free = Number(stats.bavail) * Number(stats.bsize)
+  if (free < env.PIPELINE_MIN_FREE_BYTES) {
+    throw new ProcessingError(
+      `加工工作区剩余空间不足（剩 ${Math.floor(free / 1024 / 1024)}MB，需 ${Math.floor(env.PIPELINE_MIN_FREE_BYTES / 1024 / 1024)}MB），稍后自动重试`,
+      { retryable: true, code: 'insufficient_disk' },
+    )
   }
 }
 
@@ -150,6 +178,7 @@ async function runIngestJob(job: PipelineJobRow): Promise<void> {
     }
 
     const durationS = asset.duration_s === null ? 0 : Number(asset.duration_s)
+    await assertEnoughDisk()
     const sourcePath = await getMediaStore().materialize(sourceKeyOf(asset.id))
 
     await procRepo.setAssetStatus({ assetId: asset.id, status: 'processing' })
@@ -267,6 +296,7 @@ async function runStageJob(job: PipelineJobRow, stage: MediaStage): Promise<void
 
     const store = getMediaStore()
     let lastMessage: string | null = null
+    await assertEnoughDisk()
     const ctx: ProcessingContext = {
       assetId: asset.id,
       courseId: asset.course_id,
@@ -360,6 +390,8 @@ async function syncAssetCounts(assetId: string): Promise<void> {
 export async function startWorker(): Promise<void> {
   const id = workerId()
   console.log(`[worker] 启动 ${id}（停滞阈值 ${STALL_TIMEOUT_MS}ms）`)
+  // 启动清扫：上次进程留下的工作区残留（物化下载 / 半成品转码 / 图示补帧）一律清掉。
+  await rm(workRoot(), { recursive: true, force: true }).catch(() => undefined)
   await reclaimAndSync().catch(() => 0)
   let lastReclaim = Date.now()
   const watchdog = setInterval(() => {
