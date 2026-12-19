@@ -162,6 +162,10 @@ export class LocalMediaStore implements MediaStore {
 
   async releaseMaterialized(_key: string): Promise<void> {}
 
+  signedReadUrl(_key: string, _expiresAt: Date): string | null {
+    return null
+  }
+
   async getBytes(key: string): Promise<Uint8Array | null> {
     try {
       return new Uint8Array(await readFile(this.keyPath(key)))

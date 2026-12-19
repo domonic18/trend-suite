@@ -217,6 +217,38 @@ test('uploadTarget：预签名 PUT 直写 sources/<assetId>/source，有效期�
   }
 })
 
+test('signedReadUrl：可签键出公网预签名 GET（有效期按时长夹取），源文件与多段键拒签', async () => {
+  const { store, close } = await setup()
+  try {
+    const expiresAt = new Date(Date.now() + 1800_000)
+    for (const key of ['hls/ast_1/seg_00000.ts', 'figures/fig_1/gen.jpg', frameKeyOf('ast_1', 1500)]) {
+      const url = store.signedReadUrl(key, expiresAt)
+      assert.ok(url, `${key} 应出签`)
+      const parsed = new URL(url)
+      assert.equal(parsed.origin, 'https://cos.example.com', '走公网端点')
+      assert.equal(decodeURIComponent(parsed.pathname), `/${key}`)
+      assert.equal(parsed.searchParams.get('X-Amz-SignedHeaders'), 'host')
+      assert.match(parsed.searchParams.get('X-Amz-Signature') ?? '', /^[0-9a-f]{64}$/)
+      const expires = Number(parsed.searchParams.get('X-Amz-Expires'))
+      assert.ok(expires <= 1800 && expires >= 1790, `有效期约 30 分钟，实得 ${expires}`)
+    }
+    const past = new URL(
+      store.signedReadUrl('hls/ast_1/seg_00001.ts', new Date(Date.now() - 1000)) ?? '',
+    )
+    assert.equal(past.searchParams.get('X-Amz-Expires'), '60', '已过期按 60s 下限夹取')
+    const farFuture = new URL(
+      store.signedReadUrl('hls/ast_1/seg_00001.ts', new Date(Date.now() + 30 * 24 * 3600_000)) ?? '',
+    )
+    assert.equal(farFuture.searchParams.get('X-Amz-Expires'), String(7 * 24 * 3600))
+
+    assert.throws(() => store.signedReadUrl(sourceKeyOf('ast_1'), expiresAt), /白名单/)
+    assert.throws(() => store.signedReadUrl('hls/ast_1/sub/a.ts', expiresAt), /白名单/)
+    assert.throws(() => store.signedReadUrl('../escape', expiresAt), /非法对象键/)
+  } finally {
+    await close()
+  }
+})
+
 test('putBytes/getBytes/putFile：往返读写与不存在返回 null', async () => {
   const { store, close } = await setup()
   try {

@@ -6,8 +6,8 @@ import { HttpError } from '@/server/lib/http'
 /**
  * HLS 短时签名地址（arch/05 §3.3）：播放器直接取 playlist 与分片，带不上
  * Authorization 头——签发一次覆盖 `hls/<assetId>` 整个前缀（playlist + 全部分片），
- * 分片请求复用 playlist 的 exp/sig（本模块 rewritePlaylist 负责把查询串补写进
- * 每个分片行，hls.js 解析相对地址时会丢掉 base 的 query）。
+ * 分片请求复用 playlist 的 exp/sig（本模块 rewritePlaylistUris 负责重写每个分片行：
+ * local 模式补查询串，COS 模式换成各自的预签名 GET 地址）。
  *
  * 签名域用字面量 'hls' 作 scope：与帧签名（assetId+frameId）域不同，且不存在
  * 任何对 `sources/` 前缀签名的通道——源文件只走服务端管线内部读取。
@@ -44,18 +44,20 @@ export function verifyHlsSignature(input: {
 }
 
 /**
- * 把 playlist 里的分片行补上签名查询串（hls.js 按相对地址解析时会丢 base 的 query）。
- * 只改非注释、非空行；EXT-X-MAP 等带引号 URI 的行由调用方保证本管线不产生（单码流无 init 段）。
+ * 把 playlist 里的分片行按映射函数重写 URI：local 模式补签名查询串（hls.js 按
+ * 相对地址解析时会丢 base 的 query）；COS 模式映射为该分片各自的预签名 GET 地址，
+ * 播放器直连对象存储拉分片、字节不经应用。
+ * 只改非注释、非空行；带查询串的行与 EXT-X-MAP 式带引号 URI 由调用方保证不产生
+ * （本管线单码流无 init 段）。
  */
-export function rewritePlaylist(playlist: string, exp: string, sig: string): string {
-  const suffix = `?exp=${exp}&sig=${sig}`
+export function rewritePlaylistUris(playlist: string, mapUri: (uri: string) => string): string {
   return playlist
     .split('\n')
     .map((line) => {
       const trimmed = line.trim()
       if (trimmed === '' || trimmed.startsWith('#')) return line
       if (trimmed.includes('?')) return line
-      return `${trimmed}${suffix}`
+      return mapUri(trimmed)
     })
     .join('\n')
 }
