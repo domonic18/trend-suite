@@ -61,8 +61,10 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          /* 观感锚定现值：rounded-xl=--r-panel(14px)、现阴影、宽 440px */
-          "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-0 rounded-xl border border-line bg-bg p-0 shadow-[0_24px_64px_rgba(16,24,40,0.28)] duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-[440px]",
+          /* 观感锚定现值：rounded-xl=--r-panel(14px)、现阴影、宽 440px。
+             max-h + overflow-y 是兜底：radix 模态锁 body 滚动，超屏弹窗
+             （选素材封面墙等）不内部滚动在手机上就是死胡同（真机走查实案） */
+          "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-0 overflow-y-auto rounded-xl border border-line bg-bg p-0 shadow-[0_24px_64px_rgba(16,24,40,0.28)] duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-[440px]",
           className
         )}
         {...props}
