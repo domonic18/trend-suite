@@ -1,6 +1,8 @@
 'use client'
 
 import { routes } from '@/lib/routes'
+import { TOUCH_INPUT_QUERY } from '@/lib/breakpoints'
+import { useMediaQuery } from '@/lib/use-media-query'
 import { useEffect, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import type { MediaAssetView, MediaFrameView } from '@trend-suite/contracts'
@@ -95,6 +97,9 @@ function AssetCard({
   const ready = planningReadyOf(asset)
   const points = understandingCountOf(asset)
   const [preview, setPreview] = useState(false)
+  /** 触屏没有真悬停：点选卡片会先触发 mouseenter，开着预览等于点一下就开始
+   *  HLS 静默推流（30 分钟视频走流量）——触屏档不开内联预览，点按只勾选。 */
+  const touchInput = useMediaQuery(TOUCH_INPUT_QUERY) ?? false
 
   return (
     <div
@@ -114,7 +119,9 @@ function AssetCard({
             }
           : undefined
       }
-      onMouseEnter={() => setPreview(true)}
+      onMouseEnter={() => {
+        if (!touchInput) setPreview(true)
+      }}
       onMouseLeave={() => setPreview(false)}
     >
       <div className="asset-poster">
