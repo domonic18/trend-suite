@@ -112,6 +112,15 @@
     overflow-x: clip;
   }
 
+  /* 弹窗基类（ui/dialog.tsx）max-h 用 100dvh，iOS<16.4 不认 dvh 会整条丢弃、
+     退回手机超屏死胡同——这里回退 vh。进 base 层：调用方自带的
+     max-h-[85vh] utility 在更后的 utilities 层，仍能压过本条。 */
+  @supports not (height: 100dvh) {
+    [data-slot="dialog-content"] {
+      max-height: calc(100vh - 2rem);
+    }
+  }
+
   body {
     font-family: var(--p-font-sans);
     color: var(--p-ink);
