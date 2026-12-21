@@ -91,5 +91,11 @@ function WidgetBody({ widget, figures }: { widget: WidgetView; figures: Readonly
       return <BarReplayWidget widget={widget} />
     case 'interactive-artifact':
       return <ArtifactWidget widget={widget} />
+    default: {
+      // 穷尽守卫：新增 widgetType 漏登记渲染器在这里编译期报错；
+      // 运行时走到这只剩存量脏数据——兜底一句人话，不白屏。
+      const _exhaustive: never = widget.type
+      return <span className="text-[12px] text-mut">暂不支持该互动类型</span>
+    }
   }
 }

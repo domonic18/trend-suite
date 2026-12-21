@@ -8,8 +8,8 @@ import { newId } from '@/server/lib/ids'
 
 /**
  * 通道单测（SP4 落产面）：主失败 → 冷却 → 备顶上（两条 ai_run）；
- * 预算触线 → 调用前硬停。AI_TOKEN_BUDGET_DAILY 在模块加载前注入，
- * channel.ts 的模块级常量在 import 时读取——本文件用动态 import。
+ * 预算触线 → 调用前硬停。AI_TOKEN_BUDGET_DAILY 在首个 getEnv() 调用前注入
+ * （env 缓存一次），channel 侧在 assertProducerBudget 调用时读取——动态 import 保持。
  */
 
 const url = testDatabaseUrl()

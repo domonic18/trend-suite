@@ -1,6 +1,7 @@
 import 'server-only'
 import type pg from 'pg'
 import type { SessionUser, UsageQueryParams, UsageReportResponse } from '@trend-suite/contracts'
+import { getEnv } from '@/env'
 import { withTransaction } from '@/server/lib/db'
 import { TASK_SLOTS } from '@/server/models/service'
 
@@ -409,8 +410,8 @@ export async function getUsageReport(
       filtersOf(client, filterScope),
       itemsOf(client, scope, pageNum, pageSize),
     ])
-    const budget = Number(process.env.AI_TOKEN_BUDGET_DAILY ?? 0)
-    summary.dailyBudgetTokens = Number.isFinite(budget) && budget > 0 ? budget : null
+    const budget = getEnv().AI_TOKEN_BUDGET_DAILY
+    summary.dailyBudgetTokens = budget > 0 ? budget : null
     summary.todayUsedTokens = await todayUsageOf(client)
     return {
       from: range.from,

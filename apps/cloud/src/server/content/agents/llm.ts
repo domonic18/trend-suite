@@ -1,5 +1,6 @@
 import 'server-only'
 import { z } from 'zod'
+import { getEnv } from '@/env'
 import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
@@ -19,9 +20,11 @@ import { anthropicCached, createAnthropicStreamParser, createOpenaiStreamParser,
  * 推理型模型单次要吐 1 万～3 万 token，思考与正文共用 max_tokens 预算；
  * 上游吞吐波动很大（实测 79～266 tok/s），120s 会把健康的长输出砍成
  * llm_timeout——生产上因此白跑五轮。默认给到 300s，部署侧可用
- * LLM_TIMEOUT_MS 覆盖（毫秒）。
+ * LLM_TIMEOUT_MS 覆盖（毫秒，env.ts schema 集中校验）。
  */
-const LLM_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 300_000)
+function llmTimeoutMs(): number {
+  return getEnv().LLM_TIMEOUT_MS
+}
 const SUMMARY_MAX_BYTES = 8 * 1024
 
 export type LlmPurpose = 'llm' | 'vlm' | 'image'
@@ -237,7 +240,7 @@ async function callOpenai(
       method: 'POST',
       headers: req.headers,
       body: JSON.stringify(req.body),
-      signal: AbortSignal.timeout(input.timeoutMs ?? LLM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(input.timeoutMs ?? llmTimeoutMs()),
     })
   } catch (err) {
     if ((err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
@@ -304,7 +307,7 @@ async function callAnthropic(
       method: 'POST',
       headers: req.headers,
       body: JSON.stringify(req.body),
-      signal: AbortSignal.timeout(input.timeoutMs ?? LLM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(input.timeoutMs ?? llmTimeoutMs()),
     })
   } catch (err) {
     if ((err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
@@ -393,7 +396,7 @@ async function streamText(
   const timer = setTimeout(() => {
     timedOut = true
     controller.abort()
-  }, input.timeoutMs ?? LLM_TIMEOUT_MS)
+  }, input.timeoutMs ?? llmTimeoutMs())
   const raw: RawCompletion = {
     text: '',
     tokensIn: null,

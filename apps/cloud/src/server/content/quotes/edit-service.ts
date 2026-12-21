@@ -293,7 +293,9 @@ export async function editCaseStock(
       warnings,
     }
   } catch (err) {
-    await repo.replaceCaseStocks(courseId, sectionId, stocks.map(toInput)).catch(() => undefined)
+    await repo
+      .replaceCaseStocks(courseId, sectionId, stocks.map(toInput))
+      .catch((err) => console.error('[quotes] 回滚案例股池失败（股池可能停留半更新态）', err))
     throw err
   }
 }
@@ -382,7 +384,9 @@ export async function revertKlineRevision(
     })
     return { content: result.content, revision: result.revision }
   } catch (err) {
-    await repo.replaceCaseStocks(courseId, sectionId, stocks.map(toInput)).catch(() => undefined)
+    await repo
+      .replaceCaseStocks(courseId, sectionId, stocks.map(toInput))
+      .catch((err) => console.error('[quotes] 回滚案例股池失败（股池可能停留半更新态）', err))
     throw err
   }
 }
