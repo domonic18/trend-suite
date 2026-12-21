@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
-import { LlmError } from '@/server/content/agents/llm'
+import { LlmError } from '@/server/llm/errors'
 import {
   QualityCriticError,
   collectSpecUnitRefs,

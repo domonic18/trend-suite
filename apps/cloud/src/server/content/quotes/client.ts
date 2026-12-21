@@ -1,5 +1,5 @@
 import 'server-only'
-import type { FetchLike } from '@/server/content/agents/llm'
+import type { FetchLike } from '@/server/llm/gateway'
 import { getEnv } from '@/env'
 import type { KlineBar, MarketPeriod } from '@trend-suite/contracts'
 import { findDefaultQuotesSource } from './sources/repo'

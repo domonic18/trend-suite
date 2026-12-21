@@ -11,6 +11,7 @@ import { buildSkeleton, parseOutline } from '@/server/content/plans/outline'
 import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
+import { workerHandlers } from '@/server/worker-handlers'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { listSections } from './repo'
 import { startMockLlm, mockUnitIdFor, type MockLlm } from './mock-llm'
@@ -112,7 +113,7 @@ async function seedApprovedCourse(name: string): Promise<{ courseId: string; sec
 
 test('课件落库：回放课件与其余课件都入库，断言证明记录齐全，整节完成', { skip }, async () => {
   const { courseId, sectionId } = await seedApprovedCourse('课件引擎课')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
 
   const widgets = await widgetsRepo.listWidgets(courseId, sectionId)
   assert.equal(widgets.length, 5, '1 份回放 + 3 份其余课件 + 1 份互动实验')
@@ -156,7 +157,7 @@ test('断言不成立 → 服务端拒绝回对话：一次拒绝自纠，判不
     },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
 
     const sections = await listSections(courseId)
     const section = sections.find((s) => s.section_id === sectionId)
@@ -201,7 +202,7 @@ test('断言连拒三次 → FATAL 整节挂起：失败项在原因里可见、
     },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
 
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_status, 'suspended', '三连拒挂起，绝不静默丢弃')
@@ -226,7 +227,7 @@ test('回放行情不可用 → SKIPPED 降级（不产回放课件、不算失�
   quotesMock.failAll = true
   await query(`DELETE FROM quote_bars`)
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   } finally {
     quotesMock.failAll = false
   }

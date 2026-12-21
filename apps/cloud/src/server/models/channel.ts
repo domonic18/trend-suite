@@ -12,7 +12,6 @@ import { BaseChatModel, type BaseChatModelCallOptions, type BaseChatModelParams 
 import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager'
 import type { ChatGeneration, ChatResult } from '@langchain/core/outputs'
 import { ChatGenerationChunk } from '@langchain/core/outputs'
-import { queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
 import {
@@ -24,24 +23,11 @@ import {
 } from './repo'
 import { normalizeBaseUrl } from './service'
 import { toOpenAiTool, type WireToolDef } from './openai-tool'
-import {
-  LlmError,
-  failRun,
-  finishRun,
-  startRun,
-  type FetchLike,
-  type LlmChannel,
-  type LlmPurpose,
-} from '@/server/content/agents/llm'
-import {
-  anthropicCached,
-  createAnthropicStreamParser,
-  createOpenaiStreamParser,
-  openaiCached,
-  openaiReasoning,
-  type OpenaiUsage,
-  type StreamDelta,
-} from './stream-parse'
+import { LlmError, type LlmChannel, type LlmPurpose } from '@/server/llm/errors'
+import { assertProducerBudget, failRun, finishRun, startRun } from '@/server/llm/ledger'
+import type { FetchLike } from '@/server/llm/gateway'
+import { adapterOf, resolveLlmProtocol } from '@/server/llm/protocol'
+import type { StreamDelta } from '@/server/llm/stream-parse'
 
 /**
  * Agent 线的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住
@@ -59,8 +45,6 @@ const CALL_TEMPERATURE = 0.2
 export const DEFAULT_MAX_TOKENS = 4096
 /** 可重试失败后的条目冷却：主模型连续失败时备模型顶上（arch/07 §9）。 */
 const COOLDOWN_MS = 60_000
-/** 预算硬停（arch/05 §14）：生产端当日 token 总量上限，0/未配置 = 不限。 */
-const DAILY_TOKEN_BUDGET = Number(process.env.AI_TOKEN_BUDGET_DAILY ?? 0)
 
 export type TrendChatModelFields = {
   /** 任务键（绑定解析 + ai_runs.task_key 记账）。 */
@@ -105,7 +89,7 @@ export async function resolveTaskCandidates(
       modelId: row.id,
       model: row.model,
       provider: row.provider,
-      protocol: row.protocol === 'anthropic' ? 'anthropic' : 'openai',
+      protocol: resolveLlmProtocol(row.protocol),
       baseUrl: normalizeBaseUrl(row.base_url),
       apiKey,
     }
@@ -129,21 +113,6 @@ async function pickModels(ids: (string | null)[]): Promise<ModelRow[]> {
 async function pickDefault(purpose: LlmPurpose): Promise<ModelRow[]> {
   const row = await findDefaultModel(purpose)
   return row ? [row] : []
-}
-
-// ---------------------------------------------------------------- 预算硬停
-
-export async function assertProducerBudget(): Promise<void> {
-  if (!Number.isFinite(DAILY_TOKEN_BUDGET) || DAILY_TOKEN_BUDGET <= 0) return
-  const row = await queryOne<{ total: string }>(
-    `SELECT COALESCE(SUM(COALESCE(e.tokens_in, 0) + COALESCE(e.tokens_out, 0)), 0) AS total
-     FROM ai_usage_events e
-     JOIN ai_runs r ON r.id = e.run_id
-     WHERE r.source = 'producer' AND r.created_at >= date_trunc('day', now())`,
-  )
-  if (Number(row?.total ?? 0) >= DAILY_TOKEN_BUDGET) {
-    throw new LlmError('生产端当日 token 预算已触线', { retryable: false, code: 'budget_exhausted' })
-  }
 }
 
 // ---------------------------------------------------------------- 双协议 wire
@@ -576,28 +545,18 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     /** 记账是否已收口：finally 兜底要靠它区分「已记完成/失败」与「消费方中途停了」。 */
     let closed = false
     try {
-      const anthropic = channel.protocol === 'anthropic'
-      const parser = anthropic ? createAnthropicStreamParser() : createOpenaiStreamParser()
-      const url = anthropic
-        ? `${channel.baseUrl}/v1/messages`
-        : `${channel.baseUrl}/chat/completions`
-      const body = anthropic
-        ? this.buildAnthropicBody(channel, messages, options, true)
-        : this.buildOpenaiBody(channel, messages, options, true)
+      const adapter = adapterOf(channel.protocol)
+      const parser = adapter.createStreamParser()
+      const url = adapter.endpoint(channel.baseUrl)
+      const body =
+        channel.protocol === 'anthropic'
+          ? this.buildAnthropicBody(channel, messages, options, true)
+          : this.buildOpenaiBody(channel, messages, options, true)
       let res: Response
       try {
         res = await this.fetchImpl(url, {
           method: 'POST',
-          headers: anthropic
-            ? {
-                'x-api-key': channel.apiKey,
-                'anthropic-version': '2023-06-01',
-                'content-type': 'application/json',
-              }
-            : {
-                authorization: `Bearer ${channel.apiKey}`,
-                'content-type': 'application/json',
-              },
+          headers: { ...adapter.headers(channel.apiKey), 'content-type': 'application/json' },
           body: JSON.stringify(body),
           signal: requestSignal(this.timeoutMs, options.signal),
         })
@@ -791,14 +750,12 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     options: TrendCallOptions,
   ): Promise<WireCompletion> {
     const body = this.buildOpenaiBody(channel, messages, options)
+    const adapter = adapterOf(channel.protocol)
     let res: Response
     try {
-      res = await this.fetchImpl(`${channel.baseUrl}/chat/completions`, {
+      res = await this.fetchImpl(adapter.endpoint(channel.baseUrl), {
         method: 'POST',
-        headers: {
-          authorization: `Bearer ${channel.apiKey}`,
-          'content-type': 'application/json',
-        },
+        headers: { ...adapter.headers(channel.apiKey), 'content-type': 'application/json' },
         body: JSON.stringify(body),
         signal: requestSignal(this.timeoutMs, options.signal),
       })
@@ -817,7 +774,6 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
           tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[]
         }
       }[]
-      usage?: OpenaiUsage
     }>(text)
     const message = payload.choices?.[0]?.message
     const content = typeof message?.content === 'string' ? message.content : ''
@@ -853,10 +809,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
       text: content,
       reasoning,
       toolCalls,
-      tokensIn: payload.usage?.prompt_tokens ?? null,
-      tokensOut: payload.usage?.completion_tokens ?? null,
-      tokensCached: openaiCached(payload.usage),
-      tokensReasoning: openaiReasoning(payload.usage),
+      ...adapter.parseUsage(payload),
     }
   }
 
@@ -866,15 +819,12 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
     options: TrendCallOptions,
   ): Promise<WireCompletion> {
     const body = this.buildAnthropicBody(channel, messages, options)
+    const adapter = adapterOf(channel.protocol)
     let res: Response
     try {
-      res = await this.fetchImpl(`${channel.baseUrl}/v1/messages`, {
+      res = await this.fetchImpl(adapter.endpoint(channel.baseUrl), {
         method: 'POST',
-        headers: {
-          'x-api-key': channel.apiKey,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
+        headers: { ...adapter.headers(channel.apiKey), 'content-type': 'application/json' },
         body: JSON.stringify(body),
         signal: requestSignal(this.timeoutMs, options.signal),
       })
@@ -927,10 +877,7 @@ export class TrendChatModel extends BaseChatModel<TrendCallOptions> {
       text: content,
       reasoning: thinkingParts.length > 0 ? thinkingParts.join('\n') : null,
       toolCalls,
-      tokensIn: payload.usage?.input_tokens ?? null,
-      tokensOut: payload.usage?.output_tokens ?? null,
-      tokensCached: anthropicCached(payload.usage),
-      tokensReasoning: null,
+      ...adapter.parseUsage(payload),
     }
   }
 }

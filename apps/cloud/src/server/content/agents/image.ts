@@ -3,13 +3,9 @@ import { minimaxImageUrl } from '@/server/models/endpoints'
 import { extractImagePayload } from '@/server/models/image-payload'
 import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
-import {
-  failRun,
-  LlmError,
-  resolveTaskChannel,
-  startRun,
-  type FetchLike,
-} from './llm'
+import { LlmError } from '@/server/llm/errors'
+import { failRun, startRun } from '@/server/llm/ledger'
+import { resolveTaskChannel, type FetchLike } from '@/server/llm/gateway'
 
 /**
  * 文生图通道（arch/07 §9 图像生成端点行）：解析 purpose='image' 绑定 →

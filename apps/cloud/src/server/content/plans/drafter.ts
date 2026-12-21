@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   AGENT_NOTE_KIND,
   buildOutlineFromSections,
+  draftFailureShortText,
   stripOutlineNumbering,
   type CourseOutlineView,
   type OutlineNode,
@@ -18,7 +19,8 @@ import * as jobs from '@/server/pipeline/jobs/repo'
 import type { PipelineJobRow } from '@/server/pipeline/jobs/repo'
 import { listAssetsByCourse } from '@/server/pipeline/repo'
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
-import { runLlmJson, LlmError } from '../agents/llm'
+import { LlmError } from '@/server/llm/errors'
+import { runLlmJson } from '@/server/llm/gateway'
 import { recordSystemEvent } from '@/server/agent-runtime/repo'
 import {
   buildSkeleton,
@@ -43,7 +45,15 @@ import { checkPlanDraft, formatCheckIssues } from './selfcheck'
 import * as repo from './repo'
 import type { PlanLesson } from './tweak'
 import { promptText } from '@/server/prompts/catalog'
-import { recoverAfterDraftFailure } from '@/server/production/append/recovery'
+
+/**
+ * 起草入口的可注入依赖：起草失败善后（挂起重做骨架决策的回灌）属生产域逻辑，
+ * 由 composition root（src/server/worker-handlers.ts）注入——content 不反向
+ * 依赖 production；缺省 no-op（没有挂起决策时 recover 本就返回 false）。
+ */
+export type DraftDeps = {
+  recoverAfterDraftFailure?: (courseId: string, reason: string) => Promise<boolean>
+}
 
 /**
  * 方案起草 worker 入口（arch/05 §5 阶段三）：join 课程目标 + 人工目录 + 就绪素材
@@ -102,28 +112,6 @@ const draftOutputSchema = z.object({
     )
     .default([]),
 })
-
-/** 失败原因码 → 教师看得懂的一句话（对齐前端 draftFailure 的归因口径）。 */
-function describeDraftFailure(code: string, message: string): string {
-  switch (code) {
-    case 'llm_timeout':
-      return '模型响应超时（上游忙或推理耗时过长）'
-    case 'llm_upstream':
-      return '上游模型服务返回错误'
-    case 'llm_truncated':
-      return '模型输出被截断，内容不完整'
-    case 'llm_bad_json':
-      return '模型输出不是合法 JSON'
-    case 'llm_schema':
-      return '模型输出不符合约定结构'
-    case 'material_not_understood':
-      return '所选素材还没有理解结果'
-    case 'plan_self_check_failed':
-      return '规划自检连续未通过，已转人工'
-    default:
-      return message || code
-  }
-}
 
 /** Agent 代拟目录的结构（章=1 / 节=2）。 */
 const outlineDraftSchema = z.object({
@@ -331,7 +319,8 @@ type DraftAttempt = {
 }
 
 /** worker 分派入口：跑一个 curriculum_draft 任务。 */
-export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
+export async function runCurriculumDraft(job: PipelineJobRow, deps: DraftDeps = {}): Promise<void> {
+  const recover = deps.recoverAfterDraftFailure ?? (async () => false)
   const courseId = job.course_id
   if (!courseId) {
     await jobs.failJob({ jobId: job.id, code: 'course_not_found', message: '任务未挂课程', retryable: false })
@@ -351,7 +340,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         message: '课程目标缺失，无法起草',
         retryable: false,
       })
-      await recoverAfterDraftFailure(courseId, '课程目标缺失，无法起草').catch(() => undefined)
+      await recover(courseId, '课程目标缺失，无法起草').catch(() => undefined)
       return
     }
     const goal = inputRow.goal
@@ -393,7 +382,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         message: '所选素材还没有理解结果，无法智能规划；请到素材页点「重跑理解」后再试',
         retryable: false,
       })
-      await recoverAfterDraftFailure(courseId, '所选素材还没有理解结果，无法智能规划').catch(() => undefined)
+      await recover(courseId, '所选素材还没有理解结果，无法智能规划').catch(() => undefined)
       return
     }
 
@@ -600,7 +589,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
             .join('；')}`,
           retryable: false,
         })
-        await recoverAfterDraftFailure(courseId, '规划自检连续未通过，已转人工').catch(() => undefined)
+        await recover(courseId, '规划自检连续未通过，已转人工').catch(() => undefined)
         return
       }
       feedback = promptText('content-plans.plan.selfCheckFeedback', { issues: formatCheckIssues(issues) })
@@ -613,7 +602,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         message: 'Agent 未能拟出课程目录，请补充课程目标或素材后重新提交',
         retryable: false,
       })
-      await recoverAfterDraftFailure(courseId, 'Agent 未能拟出课程目录').catch(() => undefined)
+      await recover(courseId, 'Agent 未能拟出课程目录').catch(() => undefined)
       return
     }
 
@@ -679,10 +668,10 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
   } catch (err) {
     const retryable = err instanceof LlmError ? err.retryable : false
     const code = err instanceof LlmError ? err.code : 'draft_failed'
-    const reason = describeDraftFailure(code, (err as Error).message)
+    const reason = draftFailureShortText(code, (err as Error).message)
     const outcome = await jobs.failJob({ jobId: job.id, code, message: (err as Error).message, retryable })
     if (outcome === 'failed') {
-      await recoverAfterDraftFailure(courseId, reason).catch(() => undefined)
+      await recover(courseId, reason).catch(() => undefined)
       await recordSystemEvent(
         courseId,
         'plan',

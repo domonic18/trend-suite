@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "eslint": "^9.0.0",
-    "turbo": "^2.3.0",
-    "typescript-eslint": "^8.0.0"
+    "turbo": "^2.11.17",
+    "typescript-eslint": "^8.76.0"
   }
 }

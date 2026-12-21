@@ -1,10 +1,12 @@
 /**
- * 起草失败的归因（纯函数）：同一句「起草失败」下面可能是完全不同的事，
- * 教师该做什么也不同——上游配额用尽要去联系运营，参数/内容问题才该改目标或目录重提。
+ * 起草失败的归因与短句（arch/08 §4.3）：同一句「起草失败」下面可能是完全
+ * 不同的事，教师该做什么也不同。两套文案并存是刻意的——服务端短句进
+ * agent_events 与 run_ended 摘要（记录口径），浏览器归因带行动指引与
+ * retryable（横幅口径）；码表只在契约维护一份，两侧不各自认码。
  *
- * 生成阶段没有模型轮次（arch/08 §4.3）：失败呈现只看起草 job 的 errorCode /
- * errorMessage；retryable 决定横幅给不给「重新起草」按钮——重试就是再入队
- * 一次起草（不经模型对话），配额与素材理解缺失重试也没用。
+ * 生成阶段没有模型轮次：失败呈现只看起草 job 的 errorCode / errorMessage；
+ * retryable 决定横幅给不给「重新起草」按钮——重试就是再入队一次起草
+ * （不经模型对话），配额与素材理解缺失重试也没用。
  */
 
 export type DraftFailure = {
@@ -12,6 +14,28 @@ export type DraftFailure = {
   text: string
   /** true = 给「重新起草」按钮（再入队一次可能就好了）；false = 重试也没用。 */
   retryable: boolean
+}
+
+/** 失败原因码 → 服务端短句（agent_events / run_ended 摘要用，不带行动指引）。 */
+export function draftFailureShortText(code: string, message: string): string {
+  switch (code) {
+    case 'llm_timeout':
+      return '模型响应超时（上游忙或推理耗时过长）'
+    case 'llm_upstream':
+      return '上游模型服务返回错误'
+    case 'llm_truncated':
+      return '模型输出被截断，内容不完整'
+    case 'llm_bad_json':
+      return '模型输出不是合法 JSON'
+    case 'llm_schema':
+      return '模型输出不符合约定结构'
+    case 'material_not_understood':
+      return '所选素材还没有理解结果'
+    case 'plan_self_check_failed':
+      return '规划自检连续未通过，已转人工'
+    default:
+      return message || code
+  }
 }
 
 /** 素材理解缺失是素材页的事：重试解决不了，也不该由这里代劳。 */

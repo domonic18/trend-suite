@@ -8,6 +8,7 @@
  * 裸 node 进程不解析该条件会直接抛「不能从客户端组件导入」。
  */
 import { startWorker } from '@/server/pipeline/jobs/worker'
+import { workerHandlers } from '@/server/worker-handlers'
 
 const role = process.env.APP_ROLE ?? 'web'
 if (role !== 'worker') {
@@ -15,4 +16,4 @@ if (role !== 'worker') {
   process.exit(1)
 }
 
-await startWorker()
+await startWorker(workerHandlers)

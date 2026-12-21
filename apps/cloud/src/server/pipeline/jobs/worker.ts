@@ -18,27 +18,21 @@ import { understandStage } from '../processing/understand'
 import * as procRepo from '../processing/repo'
 import { setStageState } from '../stage-repo'
 import * as jobs from './repo'
-import { DEFAULT_STALL_TIMEOUT_MS, isStalled } from './stall'
-import { runCurriculumDraft } from '@/server/content/plans/drafter'
-import { runProductionRun } from '@/server/production/runner'
-import { runAgentChat } from '@/server/agent-chat/engine'
 import { JOB_KIND } from './kinds'
+import { DEFAULT_STALL_TIMEOUT_MS, isStalled } from './stall'
+import type { JobHandler, JobHandlers } from './handlers'
 import type { PipelineJobRow } from './repo'
 
 /**
- * 加工 worker（arch/02 §4）：认领任务 → 按 kind 分派 → 回写状态。
+ * 加工 worker（arch/02 §4）：认领任务 → 按 kind 查注册表分派 → 回写状态。
  * 与 Web 进程同一个镜像，靠 APP_ROLE=worker 区分（arch/02 §7）。
- * asset 任务（ingest）走媒体管线；course 任务（curriculum_draft）走方案起草。
+ * 分派表由 composition root（src/server/worker-handlers.ts）注入——pipeline
+ * 是最底层业务域，不 import content / production / agent-chat 的实现。
  */
 
 const POLL_INTERVAL_MS = 2_000
 const HEARTBEAT_INTERVAL_MS = 10_000
 const RECLAIM_INTERVAL_MS = 30_000
-// 测试钩子（验收③杀进程续跑）：注入缩小的心跳超时，避免等真实 120 秒。
-const RECLAIM_STALE_SECS = Number(process.env.WORKER_RECLAIM_STALE_SECS ?? 120)
-// 停滞自愈阈值：这么久没有一次成功的数据库往返就判定 worker 卡死，进程退出，
-// 由容器 restart 策略拉起来重新认领（2026-11-20 预发实锤的卡死形态就是认领查询挂住）。
-const STALL_TIMEOUT_MS = Number(process.env.WORKER_STALL_TIMEOUT_MS ?? DEFAULT_STALL_TIMEOUT_MS)
 const STALL_CHECK_INTERVAL_MS = 15_000
 
 /** 最近一次成功数据库往返的时刻：认领查询成功或心跳写成功都会刷新。 */
@@ -55,26 +49,26 @@ export function workerId(): string {
 }
 
 /** 认领并跑一个任务。返回 true 表示确实处理了一个任务。 */
-export async function runWorkerOnce(id = workerId()): Promise<boolean> {
+export async function runWorkerOnce(handlers: JobHandlers, id = workerId()): Promise<boolean> {
   const job = await jobs.claimJob(id, { excludeKinds: [JOB_KIND.agentChat] })
   markAlive()
   if (!job) return false
-  await runClaimed(job, id)
+  await runClaimed(job, id, handlers)
   return true
 }
 
 /** 对话车道：只认领 agent_chat。对话回合轻量（一次模型往返），与生产长任务并行——
  *  教师制作中提问不再排在整轮制作后面（单槽串行会把它压到 20–40 分钟后）。 */
-export async function runChatOnce(id = workerId()): Promise<boolean> {
+export async function runChatOnce(handlers: JobHandlers, id = workerId()): Promise<boolean> {
   const job = await jobs.claimJob(id, { kinds: [JOB_KIND.agentChat] })
   markAlive()
   if (!job) return false
-  await runClaimed(job, id)
+  await runClaimed(job, id, handlers)
   return true
 }
 
-/** 心跳定时 + 按 kind 分派（两条车道共用）。 */
-async function runClaimed(job: PipelineJobRow, id: string): Promise<void> {
+/** 心跳定时 + 查注册表分派（两条车道共用）。未注册的 kind（直改库的脏行）按未知类型判失败。 */
+async function runClaimed(job: PipelineJobRow, id: string, handlers: JobHandlers): Promise<void> {
   currentJobId = job.id
   const timer = setInterval(() => {
     void jobs
@@ -84,31 +78,16 @@ async function runClaimed(job: PipelineJobRow, id: string): Promise<void> {
   }, HEARTBEAT_INTERVAL_MS)
 
   try {
-    switch (job.kind) {
-      case JOB_KIND.ingest:
-        await runIngestJob(job)
-        break
-      case JOB_KIND.mediaStage:
-        await runStageJob(job, (job.stage ?? 'transcript') as MediaStage)
-        break
-      case JOB_KIND.curriculumDraft:
-        await runCurriculumDraft(job)
-        break
-      case JOB_KIND.productionRun:
-        await runProductionRun(job)
-        break
-      case JOB_KIND.agentChat:
-        // 会话任务：引擎按「有待处理输入的线程」解析并排空，失败落成 err event
-        // 后按成功收口（不重试）；跨线程待处理输入由引擎收口后自行入队续跑。
-        await runAgentChat(job)
-        break
-      default:
-        await jobs.failJob({
-          jobId: job.id,
-          code: 'job_kind_unknown',
-          message: `未知任务类型：${job.kind}`,
-          retryable: false,
-        })
+    const handler = (handlers as Record<string, JobHandler | undefined>)[job.kind]
+    if (handler) {
+      await handler(job)
+    } else {
+      await jobs.failJob({
+        jobId: job.id,
+        code: 'job_kind_unknown',
+        message: `未知任务类型：${job.kind}`,
+        retryable: false,
+      })
     }
   } finally {
     clearInterval(timer)
@@ -141,8 +120,9 @@ async function assertEnoughDisk(): Promise<void> {
   }
 }
 
-/** 素材加工（迭代 2 链路，原逻辑不变）。 */
-async function runIngestJob(job: PipelineJobRow): Promise<void> {
+/** 素材加工（迭代 2 链路，原逻辑不变）。ingest / mediaStage 的实现留在 pipeline 本域，
+ *  经 composition root 注册进分派表。 */
+export async function runIngestJob(job: PipelineJobRow): Promise<void> {
   const assetId = job.asset_id
   if (!assetId) {
     await jobs.failJob({ jobId: job.id, code: 'asset_not_found', message: '素材不存在', retryable: false })
@@ -265,7 +245,7 @@ async function runIngestJob(job: PipelineJobRow): Promise<void> {
  * 产出不全落「部分完成」并带上原因——教师一眼看得出哪一段没跑完。
  * 失败不影响素材整体就绪态：另外两段的产物照旧可用。
  */
-async function runStageJob(job: PipelineJobRow, stage: MediaStage): Promise<void> {
+export async function runStageJob(job: PipelineJobRow, stage: MediaStage): Promise<void> {
   const assetId = job.asset_id
   let lastStep: string | null = null
   if (!assetId) {
@@ -387,17 +367,24 @@ async function syncAssetCounts(assetId: string): Promise<void> {
 }
 
 /** worker 主循环：空转时按固定间隔轮询；每 30s 回收心跳丢失的任务。 */
-export async function startWorker(): Promise<void> {
+export async function startWorker(handlers: JobHandlers): Promise<void> {
   const id = workerId()
-  console.log(`[worker] 启动 ${id}（停滞阈值 ${STALL_TIMEOUT_MS}ms）`)
+  // 停滞自愈阈值：这么久没有一次成功的数据库往返就判定 worker 卡死，进程退出，
+  // 由容器 restart 策略拉起来重新认领（2026-11-20 预发实锤的卡死形态就是认领查询挂住）。
+  const stallTimeoutMs = getEnv().WORKER_STALL_TIMEOUT_MS ?? DEFAULT_STALL_TIMEOUT_MS
+  console.log(`[worker] 启动 ${id}（停滞阈值 ${stallTimeoutMs}ms）`)
   // 启动清扫：上次进程留下的工作区残留（物化下载 / 半成品转码 / 图示补帧）一律清掉。
-  await rm(workRoot(), { recursive: true, force: true }).catch(() => undefined)
-  await reclaimAndSync().catch(() => 0)
+  await rm(workRoot(), { recursive: true, force: true }).catch((err) => {
+    console.error('[worker] 启动清扫工作区失败（不影响任务认领）', err)
+  })
+  await reclaimAndSync().catch((err) => {
+    console.error('[worker] 启动清扫回收僵尸任务失败', err)
+  })
   let lastReclaim = Date.now()
   const watchdog = setInterval(() => {
-    if (!isStalled({ lastAliveAt, now: Date.now(), timeoutMs: STALL_TIMEOUT_MS })) return
+    if (!isStalled({ lastAliveAt, now: Date.now(), timeoutMs: stallTimeoutMs })) return
     console.error(
-      `[worker] ${STALL_TIMEOUT_MS}ms 内没有成功的数据库往返（当前任务 ${currentJobId ?? '无'}），` +
+      `[worker] ${stallTimeoutMs}ms 内没有成功的数据库往返（当前任务 ${currentJobId ?? '无'}），` +
         '判定卡死，退出进程交由容器重启策略恢复',
     )
     process.exit(1)
@@ -409,7 +396,7 @@ export async function startWorker(): Promise<void> {
     for (;;) {
       let handled = false
       try {
-        handled = await runChatOnce(id)
+        handled = await runChatOnce(handlers, id)
       } catch (err) {
         console.error('[worker] 对话任务处理异常', err)
       }
@@ -419,13 +406,15 @@ export async function startWorker(): Promise<void> {
   for (;;) {
     let handled = false
     try {
-      handled = await runWorkerOnce(id)
+      handled = await runWorkerOnce(handlers, id)
     } catch (err) {
       console.error('[worker] 任务处理异常', err)
     }
     if (Date.now() - lastReclaim >= RECLAIM_INTERVAL_MS) {
       lastReclaim = Date.now()
-      await reclaimAndSync().catch(() => 0)
+      await reclaimAndSync().catch((err) => {
+        console.error('[worker] 周期回收僵尸任务失败', err)
+      })
     }
     if (!handled) await delay(POLL_INTERVAL_MS)
   }
@@ -433,7 +422,8 @@ export async function startWorker(): Promise<void> {
 
 /** 回收僵尸任务并同步素材状态：回收成 failed 的素材标失败，回队列的标待重试。课程级任务无素材状态可同步。 */
 async function reclaimAndSync(): Promise<void> {
-  const reclaimed = await jobs.reclaimStaleJobs(5, RECLAIM_STALE_SECS)
+  // WORKER_RECLAIM_STALE_SECS 是测试钩子（验收③杀进程续跑）：注入缩小心跳超时，避免等真实 120 秒。
+  const reclaimed = await jobs.reclaimStaleJobs(5, getEnv().WORKER_RECLAIM_STALE_SECS)
   markAlive()
   for (const row of reclaimed) {
     if (!row.asset_id) continue

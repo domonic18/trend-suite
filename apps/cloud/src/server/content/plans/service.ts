@@ -13,6 +13,7 @@ import {
   conceptEdgeRecordView,
   conceptView,
   conceptsResponse,
+  MAX_SECTION_ATTEMPTS,
   normalizeOutlineNodes,
   parseOutlineText,
   planJobView,
@@ -35,12 +36,11 @@ import {
 } from '@/server/pipeline/processing/repo'
 import { enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
-import { MAX_SECTION_ATTEMPTS } from '@/server/production/limits'
 import {
   findPendingRebuildDecision,
   markDecisionAppliedTx,
   reconcileSectionsTx,
-} from '@/server/production/append/repo'
+} from './sections-repo'
 import {
   parseOutline,
   parseStoredOutline,

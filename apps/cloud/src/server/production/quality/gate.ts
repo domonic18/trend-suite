@@ -1,6 +1,6 @@
 import 'server-only'
 import { QUALITY_DIMENSION_LABEL, type SectionQuality } from '@trend-suite/contracts'
-import type { FetchLike } from '@/server/content/agents/llm'
+import type { FetchLike } from '@/server/llm/gateway'
 import { promptText } from '@/server/prompts/catalog'
 import * as repo from '../repo'
 import { judgeSectionQuality } from './service'

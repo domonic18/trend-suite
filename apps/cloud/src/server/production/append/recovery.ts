@@ -1,6 +1,7 @@
 import 'server-only'
 import { withTransaction } from '@/server/lib/db'
 import { findOpenThread, setThreadPhase } from '@/server/agent-runtime/repo'
+import { findPendingRebuildDecision } from '@/server/content/plans/sections-repo'
 import * as repo from './repo'
 
 /**
@@ -9,7 +10,7 @@ import * as repo from './repo'
  * 没有挂起决策时是空操作（普通起草失败不碰任何东西）。
  */
 export async function recoverAfterDraftFailure(courseId: string, reason: string): Promise<boolean> {
-  const pending = await repo.findPendingRebuildDecision(courseId)
+  const pending = await findPendingRebuildDecision(courseId)
   if (!pending) return false
   await withTransaction(async (tx) => {
     await repo.markDecisionFailedTx(tx, pending.id, reason)

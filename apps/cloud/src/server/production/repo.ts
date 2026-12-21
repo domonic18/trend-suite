@@ -4,37 +4,18 @@ import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import type { ProductionSectionCounts, SectionDesign, SectionQuality, SectionQualityRecord } from '@trend-suite/contracts'
 import { sectionDesign, sectionQuality, sectionQualityRecord } from '@trend-suite/contracts'
+import { SECTION_COLUMNS, type SectionRow } from '@/server/content/repo'
 
 /**
  * 节级生产的数据访问（arch/03 §2.2 sections）。
  * 不变量：sections.status pending → complete，对外只认 complete（绝不部分落库）；
  * 运行态在 run_* 列（pending / running / suspended / complete），挂起不混入对外 status。
  * production_tasks（旧九步逐步行）停写保留——溯源历史仍可查。
+ * 节行形状与单节读取（SectionRow / SECTION_COLUMNS / findSection）的真相源在
+ * content/repo（正文提交也要读节行）；此处 re-export 保既有导入。
  */
 
-export type SectionRow = {
-  id: string
-  course_id: string
-  section_id: string
-  title: string
-  sort_order: number
-  status: 'pending' | 'complete'
-  run_status: 'pending' | 'running' | 'suspended' | 'complete' | null
-  run_attempts: number
-  run_last_error: string | null
-  run_heartbeat_at: Date | null
-  placeholder: Record<string, unknown>
-  body_status: 'none' | 'draft' | 'rejected'
-  /** 节级 Agent 的教学设计（T12 / arch/05 §7.1）；null = 还没写。 */
-  design: Record<string, unknown> | null
-  /** 质量复核记录 { result, error }（contracts sectionQualityRecord 的 jsonb 形态）。 */
-  quality: Record<string, unknown> | null
-  created_at: Date
-  updated_at: Date
-}
-
-const SECTION_COLUMNS =
-  'id, course_id, section_id, title, sort_order, status, run_status, run_attempts, run_last_error, run_heartbeat_at, placeholder, body_status, design, quality, created_at, updated_at'
+export { SECTION_COLUMNS, findSection, type SectionRow } from '@/server/content/repo'
 
 /**
  * 批准方案时播种：只保证 sections 行（运行态默认 pending）。
@@ -62,13 +43,6 @@ export function listSections(courseId: string): Promise<SectionRow[]> {
   return query<SectionRow>(
     `SELECT ${SECTION_COLUMNS} FROM sections WHERE course_id = $1 ORDER BY sort_order ASC`,
     [courseId],
-  )
-}
-
-export function findSection(courseId: string, sectionId: string): Promise<SectionRow | null> {
-  return queryOne<SectionRow>(
-    `SELECT ${SECTION_COLUMNS} FROM sections WHERE course_id = $1 AND section_id = $2`,
-    [courseId, sectionId],
   )
 }
 

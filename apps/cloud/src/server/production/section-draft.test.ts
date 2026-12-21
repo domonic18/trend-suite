@@ -12,6 +12,7 @@ import { buildSkeleton, parseOutline } from '@/server/content/plans/outline'
 import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
+import { workerHandlers } from '@/server/worker-handlers'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { getSectionContent } from '@/server/content/textbook/section-content'
 import * as textbookRepo from '@/server/content/textbook/repo'
@@ -141,7 +142,7 @@ test('非法个股锚被拦：拒绝原因回对话、同对话自纠追平、�
     product: { markdown: BAD_DRAFT.replaceAll('__UNIT__', unitId) },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
 
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.status, 'complete', '自纠成功后整节 complete')
@@ -194,7 +195,7 @@ test('单括号证据锚不拒：落库即规范形 [[unit:…]]，工具结果�
     product: { markdown: LOOSE_DRAFT.replaceAll('__UNIT__', unitId) },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
 
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.status, 'complete', '单括号锚不是拒绝理由：一次运行完成')
@@ -217,7 +218,7 @@ test('单括号证据锚不拒：落库即规范形 [[unit:…]]，工具结果�
 
 test('content 视图：证据单元内联、图示带签名地址、案例股可回溯（验收②服务端半边）', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('正文视图课')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   const teacher = { id: 'x', username: 'x', role: 'admin' } as never
   const { content } = await getSectionContent(teacher, courseId, sectionIds[0] ?? '')
   const unitId = mockUnitIdFor(courseId)

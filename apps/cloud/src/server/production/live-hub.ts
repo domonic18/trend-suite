@@ -137,11 +137,13 @@ export class SectionLiveHub {
     await this.flush()
   }
 
-  /** 强制写一次（迭代持久化前后用：让前端先看到最新分段）。 */
+  /** 强制写一次（迭代持久化前后用：让前端先看到最新分段）。
+      写失败回置 dirty——收口的最后一拍被吞的话，尾部内容就静默丢了
+      （心跳只刷 updated_at，不保证补写内容）。 */
   async flush(): Promise<void> {
     if (!this.dirty) return
     this.dirty = false
-    await this.write()
+    if (!(await this.write())) this.dirty = true
   }
 
   /** 心跳写：内容没变也写（只刷 updated_at）；没有活动节时不写。 */
@@ -151,8 +153,8 @@ export class SectionLiveHub {
     await this.write()
   }
 
-  private async write(): Promise<void> {
-    if (!this.threadId || this.segments.size === 0) return
+  private async write(): Promise<boolean> {
+    if (!this.threadId || this.segments.size === 0) return true
     this.lastFlush = Date.now()
     const parts = [...this.segments.values()]
     const state: LiveTurnState = {
@@ -169,8 +171,11 @@ export class SectionLiveHub {
     try {
       // 契约上限裁剪在 writeLiveTurn 的 normalize 里做（单一执行点）。
       await writeLiveTurn(productionLiveKey(this.threadId), state)
-    } catch {
-      // 写失败不拖垮生产：下一拍会再写。
+      return true
+    } catch (err) {
+      // 写失败不拖垮生产，但必须留痕：flush 侧回置 dirty 待下一拍重试。
+      console.error('[live-hub] live 行写入失败（已回置 dirty，下一拍重试）', err)
+      return false
     }
   }
 }

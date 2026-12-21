@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { formatDateTime } from './format'
 
 /**
  * 连通性测试三态徽章（模型条目 / 行情源共用）：
@@ -12,7 +13,7 @@ export const TestStatusBadge = memo(function TestStatusBadge(props: {
   error: string | null
   testedAt?: string | null
 }) {
-  const tested = props.testedAt ? `测试于 ${props.testedAt.slice(0, 16).replace('T', ' ')}` : undefined
+  const tested = props.testedAt ? `测试于 ${formatDateTime(props.testedAt)}` : undefined
   if (props.testing) return <span className="text-xs text-mut">测试中…</span>
   if (props.result === 'ok') {
     return (

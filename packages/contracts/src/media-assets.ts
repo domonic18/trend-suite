@@ -152,6 +152,13 @@ export type DeleteMaterialResponse = z.infer<typeof deleteMaterialResponse>
 export type MediaStage = z.infer<typeof mediaStage>
 export type MediaStageStatus = z.infer<typeof mediaStageStatus>
 export type MediaAssetStageView = z.infer<typeof mediaAssetStageView>
+
+/** 段的中文名：服务端提示语与前端标签共用一份（唯一来源，两侧 re-export）。 */
+export const STAGE_LABELS: Record<MediaStage, string> = {
+  transcript: '逐字稿',
+  frames: '关键帧',
+  understanding: '视频理解',
+}
 export type RerunMediaStageRequest = z.infer<typeof rerunMediaStageRequest>
 export type RerunMediaStageResponse = z.infer<typeof rerunMediaStageResponse>
 export type DeleteMediaStageResponse = z.infer<typeof deleteMediaStageResponse>

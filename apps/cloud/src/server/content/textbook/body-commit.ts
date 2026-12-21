@@ -10,7 +10,7 @@ import {
   type WidgetType,
 } from '@trend-suite/contracts'
 import { DslSyntaxError, diffStructure, parseDsl, structuralProfileOfAst } from '@trend-suite/dsl'
-import { findSection, type SectionRow } from '@/server/production/repo'
+import { findSection, type SectionRow } from '@/server/content/repo'
 import { withTransaction } from '@/server/lib/db'
 import { badRequest, conflict, HttpError, notFound } from '@/server/lib/http'
 import * as widgetsRepo from '@/server/content/widgets/repo'

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   MATERIAL_APPEND_DISPOSITION_LABEL,
   type ApplyMaterialAppendResponse,
@@ -21,6 +21,8 @@ import {
 } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ApiError } from '@/features/lib/http'
+import { formatMinuteSecond } from '@/features/lib/format'
+import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { listAssets } from '@/features/pipeline/api'
 import { planningReadyOf, understandingCountOf } from '@/features/pipeline/ui/processing'
 import { applyMaterialAppend, getMaterialAppendPreview } from '../api'
@@ -52,10 +54,7 @@ const DECISION_STATE_LABEL: Record<MaterialAppendDecisionState, string> = {
   failed: '未生效',
 }
 
-function durationBadge(seconds: number): string {
-  const total = Math.round(seconds)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
+const durationBadge = formatMinuteSecond
 
 function decisionWhen(iso: string): string {
   const date = new Date(iso)
@@ -108,11 +107,11 @@ export function AppendMaterialDialog({
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [result, setResult] = useState<ApplyMaterialAppendResponse | null>(null)
-  const requestSeq = useRef(0)
+  const requestSeq = useRequestSeq()
 
   useEffect(() => {
     if (!open) return
-    const seq = ++requestSeq.current
+    const seq = requestSeq.next()
     setStep('pick')
     setPicked(null)
     setPreview(null)
@@ -124,20 +123,20 @@ export function AppendMaterialDialog({
     setAssetsLoading(true)
     void listAssets()
       .then((items) => {
-        if (seq === requestSeq.current) setAssets(items)
+        if (requestSeq.isLatest(seq)) setAssets(items)
       })
       .catch((err: unknown) => {
-        if (seq === requestSeq.current) {
+        if (requestSeq.isLatest(seq)) {
           setAssetsError(err instanceof ApiError ? err.message : '素材列表加载失败')
         }
       })
       .finally(() => {
-        if (seq === requestSeq.current) setAssetsLoading(false)
+        if (requestSeq.isLatest(seq)) setAssetsLoading(false)
       })
-  }, [open])
+  }, [open, requestSeq])
 
   function choose(asset: MediaAssetView) {
-    const seq = ++requestSeq.current
+    const seq = requestSeq.next()
     setPicked(asset)
     setStep('decide')
     setPreview(null)
@@ -146,7 +145,7 @@ export function AppendMaterialDialog({
     setPreviewLoading(true)
     void getMaterialAppendPreview(courseId, asset.id)
       .then((value) => {
-        if (seq !== requestSeq.current) return
+        if (!requestSeq.isLatest(seq)) return
         setPreview(value)
         const firstAffected = value.sections.find((section) => section.affected)?.sectionId
         const defaultOk =
@@ -156,16 +155,16 @@ export function AppendMaterialDialog({
         setDisposition(value.productionIdle && value.unitCount > 0 ? 'patch_section' : 'store_only')
       })
       .catch((err: unknown) => {
-        if (seq !== requestSeq.current) return
+        if (!requestSeq.isLatest(seq)) return
         setPreviewError(err instanceof ApiError ? err.message : '影响面加载失败')
       })
       .finally(() => {
-        if (seq === requestSeq.current) setPreviewLoading(false)
+        if (requestSeq.isLatest(seq)) setPreviewLoading(false)
       })
   }
 
   function backToPick() {
-    requestSeq.current += 1
+    requestSeq.invalidate()
     setStep('pick')
     setPicked(null)
     setPreview(null)

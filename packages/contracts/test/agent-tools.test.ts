@@ -51,6 +51,7 @@ test('SECTION_TOOL_LABELS 金样：节级车道工序名（不含已移出节级
     list_widgets: '查看已落库课件',
     list_trading_days: '查交易日',
     preview_case_bars: '查案例行情',
+    preview_kline: '预演 K 线走势',
   })
 })
 
@@ -84,6 +85,7 @@ test('AGENT_TOOL_OPS 金样：操作类别与收敛前两张表一致', () => {
     list_widgets: 'read',
     list_trading_days: 'read',
     preview_case_bars: 'read',
+    preview_kline: 'read',
   })
 })
 
@@ -139,6 +141,7 @@ test('AGENT_TOOL_UI_HINTS 金样：长工序定向提示逐字不变，短工序
     list_widgets: null,
     list_trading_days: null,
     preview_case_bars: null,
+    preview_kline: null,
   })
 })
 

@@ -8,7 +8,8 @@ import {
   type InteractiveArtifactBrief,
   type WidgetIssue,
 } from '@trend-suite/contracts'
-import { LLM_ERROR, LlmError, runLlmTextStream, type FetchLike, type LlmErrorCode } from '@/server/content/agents/llm'
+import { LLM_ERROR, LlmError, type LlmErrorCode } from '@/server/llm/errors'
+import { runLlmTextStream, type FetchLike } from '@/server/llm/gateway'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import { checkArtifactScriptSyntax } from '@/server/content/widgets/artifact-syntax'
 import type { WidgetAssertionDeps } from '@/server/content/widgets/assertions'
@@ -63,8 +64,9 @@ export type ArtifactGenerationResult = {
   persisted: number
 }
 
-/** 创意槽位不可用的教师口径（run_ended 收口摘要用）：内部码不进教师可见面。 */
-const UNAVAILABLE_REASON: Record<string, string> = {
+/** 创意槽位不可用的教师口径（run_ended 收口摘要用）：内部码不进教师可见面。
+ *  键是 contracts LLM_ERROR 的码 + 熔断码 breaker_open——写错码名是编译错误。 */
+const UNAVAILABLE_REASON: Partial<Record<LlmErrorCode, string>> & { breaker_open: string } = {
   breaker_open: '同课程连续多节生成失败，本节起自动跳过互动实验',
   llm_timeout: '创意模型响应超时',
   llm_thinking_overflow: '创意模型陷入长时间思考、未产出正文',
@@ -74,7 +76,7 @@ const UNAVAILABLE_REASON: Record<string, string> = {
   llm_internal: '创意调用异常',
 }
 export function artifactUnavailableReason(code: string): string {
-  return UNAVAILABLE_REASON[code] ?? '创意模型暂不可用'
+  return (UNAVAILABLE_REASON as Record<string, string>)[code] ?? '创意模型暂不可用'
 }
 
 /**

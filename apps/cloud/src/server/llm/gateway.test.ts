@@ -7,7 +7,8 @@ import { query } from '@/server/lib/db'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
-import { LLM_ERROR, LlmError, runLlmJson, runLlmText } from './llm'
+import { LLM_ERROR, LlmError } from './errors'
+import { runLlmJson, runLlmText } from './gateway'
 
 /**
  * LLM 通道用例：openai / anthropic 双协议报文、max_tokens 截断、ai_runs 记账。

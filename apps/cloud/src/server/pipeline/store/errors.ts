@@ -1,9 +1,5 @@
-import 'server-only'
-
-/** COS 模式走预签名直传时误入服务端字节接收路径抛出的错误：errorResponse 映射 503（arch/05 §3.8）。 */
-export class CosNotReadyError extends Error {
-  constructor() {
-    super('COS 直传尚未接入')
-    this.name = 'CosNotReadyError'
-  }
-}
+/**
+ * 定义已下沉 lib/errors（http 层映射 503 时要识别它，lib 不能反向依赖 pipeline）。
+ * 此处 re-export 保既有导入（store/cos.ts、local.test.ts）不变。
+ */
+export { CosNotReadyError } from '@/server/lib/errors'

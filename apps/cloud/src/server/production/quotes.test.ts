@@ -12,6 +12,7 @@ import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
+import { workerHandlers } from '@/server/worker-handlers'
 import { cancelJob, enqueueJob, findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { HttpError } from '@/server/lib/http'
@@ -247,7 +248,7 @@ test('复检结构性违例：窗口倒置 / 事件落窗外 / 数量越界 / �
 
 test('验收① 同步落库逐根一致 + 事件锚点归一交易日 + 读回 ok', { skip }, async () => {
   const seeded = await seedApprovedCourse('行情验收一课')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
 
   const stocks = await query<{ code: string; period: string; window_start: string; window_end: string; notes: unknown }>(
@@ -297,7 +298,7 @@ test('验收① 同步落库逐根一致 + 事件锚点归一交易日 + 读回 
 test('preview_case_bars：缺省取案例股周期与整窗、区间裁剪、未知代码 found:false，ma60 不足 60 根为 null', { skip }, async () => {
   const seeded = await seedApprovedCourse('行情预览课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
   const guard = { cancelled: async () => false, reject: (_tool: string, reason: string) => `REJECTED: ${reason}` }
   const tool = evidenceTools(seeded.courseId, sectionId, guard).find((item) => item.name === 'preview_case_bars')
@@ -362,7 +363,7 @@ test('preview_case_bars：缺省取案例股周期与整窗、区间裁剪、未
 
 test('partial：窗口尾部缺根 → 读回 partial（有数但不齐）', { skip }, async () => {
   const seeded = await seedApprovedCourse('partial课')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
   await query(`DELETE FROM quote_bars WHERE code = '600519' AND trade_date > '2023-11-24'`)
   const readback = await readbackQuotes(seeded.courseId, seeded.sectionIds[0] ?? '')
@@ -390,7 +391,7 @@ test('验收② 源挂掉重跑：占位不编造、节照常完成；源恢复�
   ]
   try {
     quotesMock.failAll = true
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   } finally {
     quotesMock.failAll = false
     mock.overrides = []
@@ -433,7 +434,7 @@ test('验收② 源挂掉重跑：占位不编造、节照常完成；源恢复�
 
 test('课程级互斥：本课还有制作任务排队时，节重试 409 production_not_idle', { skip }, async () => {
   const seeded = await seedApprovedCourse('重试互斥课')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
   // 互斥在课程级：runner 的待产节是一次性快照，运行中把节翻回 pending 没人捡，
   // 任务收口后这节永远没人做——所以本课还有制作任务排队/在跑时不动节状态。
@@ -453,7 +454,7 @@ test('课程级互斥：本课还有制作任务排队时，节重试 409 produc
 test('缓存语义：源再挂时直连同步 → 逐股 unavailable，已采集的真实缓存保留', { skip }, async () => {
   const seeded = await seedApprovedCourse('缓存语义课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
 
   quotesMock.failAll = true
@@ -480,7 +481,7 @@ test('缓存语义：源再挂时直连同步 → 逐股 unavailable，已采集
 test('直连同步行情：不经 Agent 直接补数，逐股结果与行情视图一致，对话流留痕', { skip }, async () => {
   const seeded = await seedApprovedCourse('直连同步课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
 
   // 模拟「缓存空、K 线图没数」：清掉 bars，直连拉取要把它补回来。
@@ -509,7 +510,7 @@ test('直连同步行情：不经 Agent 直接补数，逐股结果与行情视�
 test('直连同步行情：源不可用逐股明示 unavailable，不编造数值', { skip }, async () => {
   const seeded = await seedApprovedCourse('直连断源课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
 
   quotesMock.failAll = true
@@ -526,7 +527,7 @@ test('直连同步行情：源不可用逐股明示 unavailable，不编造数�
 test('直连同步行情：本节没有案例股 → 409，不静默成功', { skip }, async () => {
   const seeded = await seedApprovedCourse('直连无案例股课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
   await query(`DELETE FROM section_case_stocks WHERE course_id = $1 AND section_id = $2`, [
     seeded.courseId,
@@ -542,7 +543,7 @@ test('直连同步行情：本节没有案例股 → 409，不静默成功', { s
 test('直连同步行情：operator 只读不可写（403）', { skip }, async () => {
   const seeded = await seedApprovedCourse('直连权限课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
   const operator = { id: 'usr_0000000000000001', username: 'op', role: 'operator' } as never
   await assert.rejects(
@@ -554,7 +555,7 @@ test('直连同步行情：operator 只读不可写（403）', { skip }, async (
 test('直连同步行情：制作任务在跑时也能取数（读侧补数不改节状态）', { skip }, async () => {
   const seeded = await seedApprovedCourse('直连并发课')
   const sectionId = seeded.sectionIds[0] ?? ''
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(seeded.courseId)
   await query(`DELETE FROM quote_bars WHERE code IN ('600519', '000001')`)
 

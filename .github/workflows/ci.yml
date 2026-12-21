@@ -74,9 +74,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: apps/cloud/deploy/Dockerfile
           failure-threshold: error
@@ -113,13 +113,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.x
           cache: pnpm
@@ -136,13 +136,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -177,13 +177,13 @@ jobs:
       DATABASE_URL: postgres://trend_suite:trend_suite@127.0.0.1:5432/trend_suite
       TEST_DATABASE_URL: postgres://trend_suite:trend_suite@127.0.0.1:5432/trend_suite_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -201,7 +201,7 @@ jobs:
       # apt 下载曾间歇性拖到 17 分钟吃光 job 预算：deb 包走 actions/cache，
       # 命中即本地安装（ffmpeg + ffprobe 同源同版），未命中才下载并回存。
       - name: Cache ffmpeg debs / 缓存 ffmpeg 安装包
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/apt-debs
           key: apt-ffmpeg-${{ runner.os }}-ubuntu-latest
@@ -250,13 +250,13 @@ jobs:
           --health-cmd "pg_isready -U trend_suite -d trend_suite"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -317,16 +317,16 @@ jobs:
           --health-cmd "pg_isready -U trend_suite -d trend_suite"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 需要 origin/main 的完整迁移集作基准，浅克隆取不到
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 9.15.9
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -412,7 +412,7 @@ jobs:
     # skip_lint / skip_test 是步骤级开关，lint/test job 本身恒成功，不会级联跳过 build
     needs: [dockerfile-lint, lint, check, test, db-migration-guard, db-incremental-guard]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 常驻 buildx 构建器：不用 setup-buildx-action（临时 builder 无镜像源配置，
       # Docker Hub 直连拉不到 node:22-alpine，且缓存不持久）
@@ -568,7 +568,7 @@ jobs:
       DEPLOY_ENV: prod
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preconditions / 前置校验
         env:

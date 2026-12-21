@@ -42,239 +42,239 @@
   "content-plans.corpus.empty": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 203
+      "line": 191
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 230
+      "line": 218
     }
   ],
   "content-plans.outline.corpus.system": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 225
+      "line": 213
     }
   ],
   "content-plans.outline.smart.system": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 250
+      "line": 238
     }
   ],
   "content-plans.plan.matchRule.smart": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 188
+      "line": 176
     }
   ],
   "content-plans.plan.matchRule.strict": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 189
+      "line": 177
     }
   ],
   "content-plans.plan.selfCheckFeedback": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 606
+      "line": 595
     }
   ],
   "content-plans.plan.system": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 186
+      "line": 174
     }
   ],
   "content-plans.plan.unitsRule.with": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 191
+      "line": 179
     }
   ],
   "content-plans.plan.unitsRule.without": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 192
+      "line": 180
     }
   ],
   "content-plans.user.budget.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 258
+      "line": 246
     }
   ],
   "content-plans.user.budget.plan": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 206
+      "line": 194
     }
   ],
   "content-plans.user.corpus": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 202
+      "line": 190
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 229
+      "line": 217
     }
   ],
   "content-plans.user.feedback.draft": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 199
+      "line": 187
     }
   ],
   "content-plans.user.feedback.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 228
+      "line": 216
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 256
+      "line": 244
     }
   ],
   "content-plans.user.goal": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 197
+      "line": 185
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 227
+      "line": 215
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 255
+      "line": 243
     }
   ],
   "content-plans.user.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 198
+      "line": 186
     }
   ],
   "content-plans.user.units": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 201
+      "line": 189
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 257
+      "line": 245
     }
   ],
   "processing.frames": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 171
+      "line": 172
     }
   ],
   "processing.noFrames": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 172
+      "line": 173
     }
   ],
   "processing.system": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 186
+      "line": 187
     }
   ],
   "processing.user": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 173
+      "line": 174
     }
   ],
   "production.artifact.condenseHint": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 231
+      "line": 233
     },
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 243
+      "line": 245
     }
   ],
   "production.artifact.modelError": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 237
+      "line": 239
     }
   ],
   "production.artifact.noHtml": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 250
+      "line": 252
     }
   ],
   "production.artifact.retryUser": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 186
+      "line": 188
     }
   ],
   "production.artifact.sizeCompact": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 92
+      "line": 94
     }
   ],
   "production.artifact.sizeMedium": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 93
+      "line": 95
     }
   ],
   "production.artifact.sizeTall": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 94
+      "line": 96
     }
   ],
   "production.artifact.stockHeader": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 125
+      "line": 127
     }
   ],
   "production.artifact.stockLine": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 117
+      "line": 119
     }
   ],
   "production.artifact.stockNone": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 114
+      "line": 116
     }
   ],
   "production.artifact.system": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 97
+      "line": 99
     }
   ],
   "production.artifact.thinkingOverflowFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 230
+      "line": 232
     }
   ],
   "production.artifact.truncatedFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 236
+      "line": 238
     }
   ],
   "production.artifact.user": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 179
+      "line": 181
     }
   ],
   "production.kickoff": [
@@ -314,7 +314,7 @@
   "production.section.brief": [
     {
       "file": "src/server/production/brief.ts",
-      "line": 204
+      "line": 193
     }
   ],
   "production.section.closing": [

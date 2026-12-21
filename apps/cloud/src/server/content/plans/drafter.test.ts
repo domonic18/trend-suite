@@ -8,6 +8,7 @@ import { createAccount } from '@/server/accounts/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { insertAsset } from '@/server/pipeline/repo'
 import { runWorkerOnce } from '@/server/pipeline/jobs/worker'
+import { workerHandlers } from '@/server/worker-handlers'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { AGENT_EVENT_KIND } from '@trend-suite/contracts'
 import { ensureOpenThread, insertEvent, listEventsFrom } from '@/server/agent-runtime/repo'
@@ -130,7 +131,7 @@ test('worker 认领课程任务并回写草案四件套，目录外章节与重�
 
   const restore = stubFetch()
   try {
-    const handled = await runWorkerOnce('test-worker')
+    const handled = await runWorkerOnce(workerHandlers, 'test-worker')
     assert.equal(handled, true)
   } finally {
     restore()
@@ -240,7 +241,7 @@ test('起草完成回灌对话流并唤醒 Agent：事件落线程，agent_chat 
 
   const restore = stubFetch()
   try {
-    const handled = await runWorkerOnce('test-worker')
+    const handled = await runWorkerOnce(workerHandlers, 'test-worker')
     assert.equal(handled, true)
   } finally {
     restore()
@@ -366,7 +367,7 @@ test('沿用人工目录：匹配度由出处推导、课时标题取教师原�
       headers: { 'content-type': 'application/json' },
     })) as typeof fetch
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
 
     const jobs = await query<{ status: string; error_code: string | null }>(
       'SELECT status, error_code FROM pipeline_jobs WHERE id = $1',
@@ -406,7 +407,7 @@ test('沿用人工目录：匹配度由出处推导、课时标题取教师原�
     const approved = await approvePlan(teacher, course.id)
     assert.equal(approved.status, 'approved')
     // 批准会排生产任务：跑掉它，别把队列留给后面的用例
-    await runWorkerOnce('test-worker')
+    await runWorkerOnce(workerHandlers, 'test-worker')
   } finally {
     globalThis.fetch = original
   }
@@ -461,7 +462,7 @@ test('模型漏写 matchScore：不算结构错误，草案照常落库（缺省
       headers: { 'content-type': 'application/json' },
     })) as typeof fetch
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     globalThis.fetch = original
   }
@@ -597,7 +598,7 @@ test('智能规划：自检不通过自动重规划，第二版通过才落库',
     course.unitIds[0],
   )
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     restore()
   }
@@ -662,7 +663,7 @@ test('智能规划：连续 3 次自检不通过转人工，坏方案一行都�
     course.unitIds[0],
   )
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     restore()
   }
@@ -786,7 +787,7 @@ test('智能规划：目录按要点重排、教师原文保留，出处绑进�
 
   const restore = stubSmartFetch()
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     restore()
   }
@@ -906,7 +907,7 @@ test('智能规划：课时数超出素材推导的上限时裁掉并留痕', { 
   })
 
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     globalThis.fetch = original
   }
@@ -961,7 +962,7 @@ test('智能规划：所选素材没有理解结果时任务明确失败，让�
 
   const restore = stubSmartFetch()
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     restore()
   }
@@ -1021,7 +1022,7 @@ test('教师留空目录时 Agent 代拟一版目录先验并回写，随后按�
 
   const restore = stubFetchWithOutlineDraft()
   try {
-    const handled = await runWorkerOnce('test-worker')
+    const handled = await runWorkerOnce(workerHandlers, 'test-worker')
     assert.equal(handled, true)
   } finally {
     restore()
@@ -1104,7 +1105,7 @@ test('目录代拟被 max_tokens 截断：任务回到队列可重试，失败�
       { status: 200, headers: { 'content-type': 'application/json' } },
     )) as typeof fetch
   try {
-    assert.equal(await runWorkerOnce('test-worker'), true)
+    assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
   } finally {
     globalThis.fetch = original
   }

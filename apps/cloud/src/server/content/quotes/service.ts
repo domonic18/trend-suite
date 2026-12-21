@@ -8,7 +8,7 @@ import {
   type SectionQuotesView,
   type StockQuotesView,
 } from '@trend-suite/contracts'
-import type { FetchLike } from '@/server/content/agents/llm'
+import type { FetchLike } from '@/server/llm/gateway'
 import { fetchQuotes, MarketSourceError } from './client'
 import * as repo from './repo'
 import type { CaseStockRow } from './repo'

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { classifyDraftFailure } from './draftFailure'
+import { classifyDraftFailure } from '../src/draft-failure'
 
 /**
  * 起草失败归因（呈现层）：同一句「起草失败」下面可能是完全不同的事，
