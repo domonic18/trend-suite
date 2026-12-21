@@ -16,11 +16,17 @@ updates:
       # zod 4 受 langchain peer 约束且契约层按 v3 写；
       # react-resizable-panels v4 依赖 React 19.3 实验性 Activity 导出（react-server 入口没有），
       # 见 components/ui/resizable.tsx 注释——v2 为刻意锁定。
+      # eslint 10 大版本待人工排期验证规则集迁移；
+      # @types/node 须跟随运行时 Node 22（.nvmrc / CI / Dockerfile 同一 LTS），不跨代跳到 26。
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
       - dependency-name: 'zod'
         update-types: ['version-update:semver-major']
       - dependency-name: 'react-resizable-panels'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'eslint'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
