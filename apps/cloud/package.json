@@ -49,7 +49,7 @@
     "radix-ui": "^1.8.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-resizable-panels": "^2.1.9",
+    "react-resizable-panels": "^4.27.5",
     "server-only": "^0.0.1",
     "streamdown": "^2.7.1",
     "tailwind-merge": "^3.7.1",
