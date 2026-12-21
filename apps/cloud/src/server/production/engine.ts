@@ -9,7 +9,7 @@ import {
   type AgentRunOutcome,
 } from '@trend-suite/contracts'
 import { newId } from '@/server/lib/ids'
-import { LlmError } from '@/server/content/agents/llm'
+import { LlmError } from '@/server/llm/gateway'
 import { insertEvent, recordSystemEvent } from '@/server/agent-runtime/repo'
 import { MAX_SECTION_ATTEMPTS } from './limits'
 import { runSectionAgent } from './agent'

@@ -33,7 +33,7 @@ import {
   type FetchLike,
   type LlmChannel,
   type LlmPurpose,
-} from '@/server/content/agents/llm'
+} from '@/server/llm/gateway'
 import {
   anthropicCached,
   createAnthropicStreamParser,
@@ -42,7 +42,7 @@ import {
   openaiReasoning,
   type OpenaiUsage,
   type StreamDelta,
-} from './stream-parse'
+} from '@/server/llm/stream-parse'
 
 /**
  * Agent 线的模型通道（arch/07 §9 主备切换，SP4 落产）：BaseChatModel 子类包住

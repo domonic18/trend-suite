@@ -6,7 +6,7 @@ import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
 import { findBinding, findDefaultModel, findModelById, type ModelRow } from '@/server/models/repo'
 import { normalizeBaseUrl } from '@/server/models/service'
-import { anthropicCached, createAnthropicStreamParser, createOpenaiStreamParser, openaiCached, openaiReasoning, type OpenaiUsage, type StreamDelta } from '@/server/models/stream-parse'
+import { anthropicCached, createAnthropicStreamParser, createOpenaiStreamParser, openaiCached, openaiReasoning, type OpenaiUsage, type StreamDelta } from './stream-parse'
 
 /**
  * 课程生产 LLM 通道（arch/07 §9/§10）：按任务键解析绑定 → openai/anthropic

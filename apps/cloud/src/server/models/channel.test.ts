@@ -21,7 +21,7 @@ process.env.MEDIA_STORAGE = 'local'
 process.env.AI_TOKEN_BUDGET_DAILY = '500'
 
 const { TrendChatModel, resolveTaskCandidates, assertProducerBudget } = await import('./channel')
-const { LlmError } = await import('@/server/content/agents/llm')
+const { LlmError } = await import('@/server/llm/gateway')
 const { createModelEntry, updateTaskBinding } = await import('@/server/models/service')
 const { AIMessage, HumanMessage, SystemMessage } = await import('@langchain/core/messages')
 type ChatGenerationChunk = import('@langchain/core/outputs').ChatGenerationChunk

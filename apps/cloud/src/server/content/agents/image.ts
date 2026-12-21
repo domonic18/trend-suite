@@ -9,7 +9,7 @@ import {
   resolveTaskChannel,
   startRun,
   type FetchLike,
-} from './llm'
+} from '@/server/llm/gateway'
 
 /**
  * 文生图通道（arch/07 §9 图像生成端点行）：解析 purpose='image' 绑定 →
