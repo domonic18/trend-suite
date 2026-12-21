@@ -53,12 +53,6 @@ const EXEMPTIONS: Exemption[] = [
   },
   {
     from: 'lib',
-    to: 'pipeline',
-    file: 'http.ts',
-    reason: 'CosNotReadyError 定义在 pipeline/store/errors——repo 层重构移入 lib/errors.ts 后删除本豁免',
-  },
-  {
-    from: 'lib',
     to: 'accounts',
     file: 'auth.ts',
     reason: '会话鉴权要查账号服务：auth 与账号本是一体，accounts 只依赖 lib，不成环',

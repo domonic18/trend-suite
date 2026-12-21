@@ -1,5 +1,4 @@
 import 'server-only'
-import type pg from 'pg'
 import {
   AGENT_EVENT_KIND,
   type AgentRunLane,
@@ -14,6 +13,16 @@ import {
 } from '@trend-suite/contracts'
 import { withTransaction } from '@/server/lib/db'
 import { badRequest, forbidden, notFound } from '@/server/lib/http'
+import {
+  findAiRunMetaRows,
+  listRunAggRows,
+  listRunCourseOptions,
+  listRunEvents,
+  listRunToolTraces,
+  type EventDetailRow,
+  type RunAggRow,
+  type TraceRow,
+} from './runs-repo'
 
 /**
  * Agent 运行过程可视化诊断查询（运营台需求 §7）：
@@ -22,6 +31,7 @@ import { badRequest, forbidden, notFound } from '@/server/lib/http'
  * - 详情页合并 `agent_events` + `agent_tool_traces`（按 call_id 补齐脱敏入参与回执）
  *   + `ai_runs`（按 ai_run_id 注入模型与 Token 拆解）；
  * - `producer` 强制仅见本人课程的运行记录（跨课详情 403）。
+ * SQL 与行类型在 runs-repo.ts；本文件管游标语义、视图组装与权限判断。
  */
 
 const OUTCOME_LABELS: Record<string, string> = {
@@ -54,30 +64,6 @@ function laneFromFields(
   if (sectionId) return 'section'
   if ((runKind ?? threadPhase) === 'plan') return 'plan_chat'
   return 'prod_chat'
-}
-
-type RunAggRow = pg.QueryResultRow & {
-  run_id: string
-  thread_id: string
-  course_id: string
-  course_title: string
-  lane: AgentRunLane
-  section_id: string | null
-  section_title: string | null
-  status: AgentRunStatus
-  outcome: string | null
-  summary: string | null
-  first_seq: string
-  started_at: Date
-  ended_at: Date | null
-  step_count: number
-  tool_call_count: number
-  error_count: number
-  model_call_count: number
-  tokens_in: string
-  tokens_out: string
-  tokens_cached: string
-  tokens_reasoning: string
 }
 
 function summaryFromAgg(row: RunAggRow): AgentRunSummaryView {
@@ -122,171 +108,19 @@ export async function listAgentRuns(
   }
 
   return withTransaction(async (client) => {
-    const baseConds: string[] = ['e.run_id IS NOT NULL']
-    const values: unknown[] = []
-    const addParam = (val: unknown): string => {
-      values.push(val)
-      return `$${values.length}`
-    }
+    const rows = await listRunAggRows(client, { actor, params, cursorSeq, limit: limit + 1 })
+    const courseRows = await listRunCourseOptions(client, actor)
 
-    if (actor.role === 'producer') {
-      baseConds.push(`c.owner_id = ${addParam(actor.id)}`)
-    }
-    if (params.courseId) {
-      baseConds.push(`t.course_id = ${addParam(params.courseId)}`)
-    }
-
-    const outerConds: string[] = []
-    if (params.lane) {
-      outerConds.push(`e.lane = ${addParam(params.lane)}`)
-    }
-    if (params.status) {
-      outerConds.push(`e.status = ${addParam(params.status)}`)
-    }
-    if (cursorSeq !== null) {
-      outerConds.push(`e.first_seq < ${addParam(cursorSeq)}::bigint`)
-    }
-
-    const limitParam = addParam(limit + 1)
-    const outerWhere = outerConds.length > 0 ? `WHERE ${outerConds.join(' AND ')}` : ''
-
-    const listSql = `
-      WITH run_agg AS (
-        SELECT
-          e.run_id,
-          MIN(e.thread_id) AS thread_id,
-          MIN(e.seq) AS first_seq,
-          MIN(e.created_at) AS started_at,
-          MAX(e.created_at) FILTER (WHERE e.kind = 'run_ended') AS ended_at,
-          MAX(e.payload->>'runKind') FILTER (WHERE e.kind = 'run_started') AS run_kind,
-          MAX(e.payload->>'sectionId') FILTER (WHERE e.kind = 'run_started') AS section_id,
-          MAX(e.payload->>'sectionTitle') FILTER (WHERE e.kind = 'run_started') AS section_title,
-          (ARRAY_AGG(e.payload->>'outcome' ORDER BY e.seq DESC) FILTER (WHERE e.kind = 'run_ended'))[1] AS outcome,
-          (ARRAY_AGG(e.payload->>'summary' ORDER BY e.seq DESC) FILTER (WHERE e.kind = 'run_ended'))[1] AS summary,
-          COUNT(*)::int AS step_count,
-          COUNT(*) FILTER (WHERE e.kind = 'tool_call')::int AS tool_call_count,
-          COUNT(*) FILTER (
-            WHERE (e.kind = 'tool_call' AND (e.payload->>'ok') = 'false')
-               OR (e.kind = 'note' AND (e.payload->>'level') = 'err')
-               OR (e.kind = 'run_ended' AND (e.payload->>'outcome') IN ('failed', 'interrupted'))
-          )::int AS error_count,
-          ARRAY_AGG(DISTINCT e.ai_run_id) FILTER (WHERE e.ai_run_id IS NOT NULL) AS ai_run_ids
-        FROM agent_events e
-        JOIN agent_threads t ON t.id = e.thread_id
-        JOIN courses c ON c.id = t.course_id
-        WHERE ${baseConds.join(' AND ')}
-        GROUP BY e.run_id
-      ),
-      enriched AS (
-        SELECT
-          r.*,
-          t.course_id,
-          c.title AS course_title,
-          CASE
-            WHEN r.section_id IS NOT NULL THEN 'section'
-            WHEN COALESCE(r.run_kind, t.phase) = 'plan' THEN 'plan_chat'
-            ELSE 'prod_chat'
-          END AS lane,
-          CASE
-            WHEN r.outcome IS NULL THEN 'running'
-            WHEN r.outcome = 'completed' THEN 'done'
-            WHEN r.outcome = 'suspended' THEN 'waiting'
-            WHEN r.outcome = 'stopped' THEN 'stopped'
-            ELSE 'failed'
-          END AS status
-        FROM run_agg r
-        JOIN agent_threads t ON t.id = r.thread_id
-        JOIN courses c ON c.id = t.course_id
-      )
-      SELECT
-        e.run_id, e.thread_id, e.course_id, e.course_title, e.lane,
-        e.section_id, e.section_title, e.status, e.outcome, e.summary,
-        e.first_seq::text AS first_seq, e.started_at, e.ended_at,
-        e.step_count, e.tool_call_count, e.error_count,
-        COALESCE(a.model_call_count, 0)::int AS model_call_count,
-        COALESCE(a.tokens_in, 0) AS tokens_in,
-        COALESCE(a.tokens_out, 0) AS tokens_out,
-        COALESCE(a.tokens_cached, 0) AS tokens_cached,
-        COALESCE(a.tokens_reasoning, 0) AS tokens_reasoning
-      FROM enriched e
-      LEFT JOIN LATERAL (
-        SELECT
-          COUNT(*)::int AS model_call_count,
-          COALESCE(SUM(COALESCE(ar.tokens_in, 0)), 0) AS tokens_in,
-          COALESCE(SUM(COALESCE(ar.tokens_out, 0)), 0) AS tokens_out,
-          COALESCE(SUM(COALESCE(ar.tokens_cached, 0)), 0) AS tokens_cached,
-          COALESCE(SUM(COALESCE(ar.tokens_reasoning, 0)), 0) AS tokens_reasoning
-        FROM ai_runs ar
-        WHERE e.ai_run_ids IS NOT NULL AND ar.id = ANY(e.ai_run_ids)
-      ) a ON true
-      ${outerWhere}
-      ORDER BY e.first_seq DESC
-      LIMIT ${limitParam}`
-
-    // 课程下拉候选只受角色约束，不随当前 courseId/lane/status 筛选收缩。
-    const courseValues: unknown[] = []
-    const courseOwnerFilter =
-      actor.role === 'producer' ? `AND c.owner_id = $${courseValues.push(actor.id)}` : ''
-    const coursesSql = `
-      SELECT DISTINCT c.id AS course_id, c.title AS course_title
-      FROM agent_events e
-      JOIN agent_threads t ON t.id = e.thread_id
-      JOIN courses c ON c.id = t.course_id
-      WHERE e.run_id IS NOT NULL ${courseOwnerFilter}
-      ORDER BY c.title ASC`
-
-    const listRes = await client.query<RunAggRow>(listSql, values)
-    const coursesRes = await client.query<{ course_id: string; course_title: string }>(
-      coursesSql,
-      courseValues,
-    )
-
-    const hasMore = listRes.rows.length > limit
-    const slice = hasMore ? listRes.rows.slice(0, limit) : listRes.rows
+    const hasMore = rows.length > limit
+    const slice = hasMore ? rows.slice(0, limit) : rows
     const nextCursor = hasMore ? (slice[slice.length - 1]?.first_seq ?? null) : null
 
     return {
       items: slice.map(summaryFromAgg),
       nextCursor,
-      courses: coursesRes.rows.map((r) => ({ courseId: r.course_id, courseTitle: r.course_title })),
+      courses: courseRows.map((r) => ({ courseId: r.course_id, courseTitle: r.course_title })),
     }
   })
-}
-
-type EventDetailRow = pg.QueryResultRow & {
-  seq: string
-  thread_id: string
-  kind: string
-  payload: Record<string, unknown>
-  ai_run_id: string | null
-  created_at: Date
-  course_id: string
-  course_title: string
-  course_owner_id: string
-  thread_phase: string
-}
-
-type TraceRow = pg.QueryResultRow & {
-  call_id: string
-  args: Record<string, unknown>
-  result: string | null
-  ok: boolean
-  latency_ms: number | null
-  truncated: boolean
-  ai_run_id: string | null
-}
-
-type AiRunMetaRow = pg.QueryResultRow & {
-  id: string
-  model: string | null
-  provider: string | null
-  task_key: string
-  status: string
-  tokens_in: number | null
-  tokens_out: number | null
-  tokens_cached: number | null
-  tokens_reasoning: number | null
-  latency_ms: number | null
 }
 
 function stepFromEvent(
@@ -545,30 +379,14 @@ export async function getAgentRunTrace(
   runId: string,
 ): Promise<AgentRunTraceResponse> {
   return withTransaction(async (client) => {
-    const { rows: events } = await client.query<EventDetailRow>(
-      `SELECT
-         e.seq::text AS seq, e.thread_id, e.kind, e.payload, e.ai_run_id, e.created_at,
-         t.course_id, c.title AS course_title, c.owner_id AS course_owner_id, t.phase AS thread_phase
-       FROM agent_events e
-       JOIN agent_threads t ON t.id = e.thread_id
-       JOIN courses c ON c.id = t.course_id
-       WHERE e.run_id = $1
-       ORDER BY e.seq ASC`,
-      [runId],
-    )
+    const events = await listRunEvents(client, runId)
     const first = events[0]
     if (!first) throw notFound('找不到该次 Agent 运行记录')
     if (actor.role === 'producer' && first.course_owner_id !== actor.id) {
       throw forbidden('无权查看他人课程的运行记录')
     }
 
-    const { rows: traces } = await client.query<TraceRow>(
-      `SELECT call_id, args, result, ok, latency_ms, truncated, ai_run_id
-       FROM agent_tool_traces
-       WHERE run_id = $1
-       ORDER BY created_at ASC`,
-      [runId],
-    )
+    const traces = await listRunToolTraces(client, runId)
     const traceByCall = new Map<string, TraceRow>()
     for (const tr of traces) traceByCall.set(tr.call_id, tr)
 
@@ -582,13 +400,7 @@ export async function getAgentRunTrace(
 
     const aiRunMap = new Map<string, AgentTraceModelMetaView>()
     if (aiRunIds.size > 0) {
-      const { rows: aiRows } = await client.query<AiRunMetaRow>(
-        `SELECT id, model, provider, task_key, status,
-                tokens_in, tokens_out, tokens_cached, tokens_reasoning, latency_ms
-         FROM ai_runs
-         WHERE id = ANY($1::text[])`,
-        [[...aiRunIds]],
-      )
+      const aiRows = await findAiRunMetaRows(client, [...aiRunIds])
       for (const r of aiRows) {
         aiRunMap.set(r.id, {
           aiRunId: r.id,
