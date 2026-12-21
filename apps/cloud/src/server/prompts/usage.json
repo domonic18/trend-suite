@@ -42,6 +42,76 @@
   "content-plans.corpus.empty": [
     {
       "file": "src/server/content/plans/drafter.ts",
+      "line": 183
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 210
+    }
+  ],
+  "content-plans.outline.corpus.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 205
+    }
+  ],
+  "content-plans.outline.smart.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 230
+    }
+  ],
+  "content-plans.plan.matchRule.smart": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 168
+    }
+  ],
+  "content-plans.plan.matchRule.strict": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 169
+    }
+  ],
+  "content-plans.plan.selfCheckFeedback": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 586
+    }
+  ],
+  "content-plans.plan.system": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 166
+    }
+  ],
+  "content-plans.plan.unitsRule.with": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 171
+    }
+  ],
+  "content-plans.plan.unitsRule.without": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 172
+    }
+  ],
+  "content-plans.user.budget.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 238
+    }
+  ],
+  "content-plans.user.budget.plan": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 186
+    }
+  ],
+  "content-plans.user.corpus": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
       "line": 182
     },
     {
@@ -49,83 +119,27 @@
       "line": 209
     }
   ],
-  "content-plans.outline.corpus.system": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 204
-    }
-  ],
-  "content-plans.outline.smart.system": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 229
-    }
-  ],
-  "content-plans.plan.matchRule.smart": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 167
-    }
-  ],
-  "content-plans.plan.matchRule.strict": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 168
-    }
-  ],
-  "content-plans.plan.selfCheckFeedback": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 585
-    }
-  ],
-  "content-plans.plan.system": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 165
-    }
-  ],
-  "content-plans.plan.unitsRule.with": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 170
-    }
-  ],
-  "content-plans.plan.unitsRule.without": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 171
-    }
-  ],
-  "content-plans.user.budget.outline": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 237
-    }
-  ],
-  "content-plans.user.budget.plan": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 185
-    }
-  ],
-  "content-plans.user.corpus": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 181
-    },
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 208
-    }
-  ],
   "content-plans.user.feedback.draft": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 178
+      "line": 179
     }
   ],
   "content-plans.user.feedback.outline": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 208
+    },
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 236
+    }
+  ],
+  "content-plans.user.goal": [
+    {
+      "file": "src/server/content/plans/drafter.ts",
+      "line": 177
+    },
     {
       "file": "src/server/content/plans/drafter.ts",
       "line": 207
@@ -135,146 +149,132 @@
       "line": 235
     }
   ],
-  "content-plans.user.goal": [
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 176
-    },
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 206
-    },
-    {
-      "file": "src/server/content/plans/drafter.ts",
-      "line": 234
-    }
-  ],
   "content-plans.user.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 177
+      "line": 178
     }
   ],
   "content-plans.user.units": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 180
+      "line": 181
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 236
+      "line": 237
     }
   ],
   "processing.frames": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 171
+      "line": 172
     }
   ],
   "processing.noFrames": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 172
+      "line": 173
     }
   ],
   "processing.system": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 186
+      "line": 187
     }
   ],
   "processing.user": [
     {
       "file": "src/server/pipeline/processing/understand.ts",
-      "line": 173
+      "line": 174
     }
   ],
   "production.artifact.condenseHint": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 232
+      "line": 233
     },
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 244
+      "line": 245
     }
   ],
   "production.artifact.modelError": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 238
+      "line": 239
     }
   ],
   "production.artifact.noHtml": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 251
+      "line": 252
     }
   ],
   "production.artifact.retryUser": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 187
+      "line": 188
     }
   ],
   "production.artifact.sizeCompact": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 93
+      "line": 94
     }
   ],
   "production.artifact.sizeMedium": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 94
+      "line": 95
     }
   ],
   "production.artifact.sizeTall": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 95
+      "line": 96
     }
   ],
   "production.artifact.stockHeader": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 126
+      "line": 127
     }
   ],
   "production.artifact.stockLine": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 118
+      "line": 119
     }
   ],
   "production.artifact.stockNone": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 115
+      "line": 116
     }
   ],
   "production.artifact.system": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 98
+      "line": 99
     }
   ],
   "production.artifact.thinkingOverflowFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 231
+      "line": 232
     }
   ],
   "production.artifact.truncatedFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 237
+      "line": 238
     }
   ],
   "production.artifact.user": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 180
+      "line": 181
     }
   ],
   "production.kickoff": [

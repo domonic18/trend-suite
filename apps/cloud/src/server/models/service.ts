@@ -5,6 +5,7 @@ import {
   type ModelPurpose,
   type ModelProtocol,
   type ModelTestResultView,
+  PROTOCOLS_BY_PURPOSE,
   type TaskBindingView,
   type UpdateModelEntryRequest,
   type UpdateTaskBindingRequest,
@@ -43,14 +44,6 @@ export const TASK_SLOTS: ReadonlyArray<{
 
 /** ASR 单条音频时长上限：MiniMax 专有转写接口超过即 400（不截断）。 */
 export const ASR_MAX_AUDIO_SECONDS = 500
-
-const PROTOCOL_BY_PURPOSE: Record<ModelPurpose, readonly ModelProtocol[]> = {
-  llm: ['openai', 'anthropic'],
-  vlm: ['openai', 'anthropic'],
-  asr: ['minimax', 'openai'],
-  embedding: ['openai'],
-  image: ['openai'],
-}
 
 function toView(row: repo.ModelRow): ModelEntryView {
   const plain = openSecret(row.api_key_enc)
@@ -97,7 +90,7 @@ export function normalizeBaseUrl(raw: string): string {
 
 function assertProtocol(purposes: ModelPurpose[], protocol: ModelProtocol): void {
   // 多用途条目：协议必须在每个所选用途的允许集内（取交集判断）
-  const missing = purposes.filter((p) => !PROTOCOL_BY_PURPOSE[p].includes(protocol))
+  const missing = purposes.filter((p) => !PROTOCOLS_BY_PURPOSE[p].includes(protocol))
   if (missing.length > 0) {
     throw badRequest(`${missing.join('/')} 用途不支持 ${protocol} 协议`)
   }

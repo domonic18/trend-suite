@@ -1,6 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
-import { LlmError, runLlmJson } from '@/server/content/agents/llm'
+import { LlmError } from '@/server/llm/errors'
+import { runLlmJson } from '@/server/llm/gateway'
 import { promptText } from '@/server/prompts/catalog'
 import { getMediaStore } from '../store'
 import * as repo from './repo'

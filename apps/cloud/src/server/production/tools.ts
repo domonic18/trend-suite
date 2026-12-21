@@ -19,7 +19,7 @@ import {
   type SectionDesign,
 } from '@trend-suite/contracts'
 import { normalizeAnchors, parseDsl } from '@trend-suite/dsl'
-import { LlmError } from '@/server/content/agents/llm'
+import { LlmError } from '@/server/llm/errors'
 import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
 import { validateDsl } from '@/server/content/textbook/validator'
 import { loadValidatorDeps } from '@/server/content/textbook/validator-deps'

@@ -1,7 +1,7 @@
 import 'server-only'
 import { z } from 'zod'
 import { QUALITY_DIMENSIONS, type SectionQuality } from '@trend-suite/contracts'
-import { type FetchLike, resolveTaskChannel, runLlmText } from '@/server/content/agents/llm'
+import { type FetchLike, resolveTaskChannel, runLlmText } from '@/server/llm/gateway'
 import { promptText } from '@/server/prompts/catalog'
 import { RUBRIC_VERSION, meanOf, passedOf, type QualityScores } from './rubric'
 

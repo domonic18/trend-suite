@@ -8,7 +8,8 @@ import {
   type InteractiveArtifactBrief,
   type WidgetIssue,
 } from '@trend-suite/contracts'
-import { LLM_ERROR, LlmError, runLlmTextStream, type FetchLike, type LlmErrorCode } from '@/server/content/agents/llm'
+import { LLM_ERROR, LlmError, type LlmErrorCode } from '@/server/llm/errors'
+import { runLlmTextStream, type FetchLike } from '@/server/llm/gateway'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import { checkArtifactScriptSyntax } from '@/server/content/widgets/artifact-syntax'
 import type { WidgetAssertionDeps } from '@/server/content/widgets/assertions'

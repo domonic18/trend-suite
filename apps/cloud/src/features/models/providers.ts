@@ -1,4 +1,5 @@
 import type { ModelProtocol, ModelPurpose } from '@trend-suite/contracts'
+import { PROTOCOLS_BY_PURPOSE } from '@trend-suite/contracts'
 
 /**
  * 厂商预置（arch/07 §9）：只收录国内常用厂商的**中国大陆**公开文档端点。
@@ -117,16 +118,7 @@ export const PROTOCOL_LABELS: Record<ModelProtocol, string> = {
   minimax: 'MiniMax 专有',
 }
 
-/** 用途允许的协议（与服务端一致，服务端还会再挡一次）。 */
-const PROTOCOLS_BY_PURPOSE: Record<ModelPurpose, ModelProtocol[]> = {
-  llm: ['openai', 'anthropic'],
-  vlm: ['openai', 'anthropic'],
-  asr: ['minimax', 'openai'],
-  embedding: ['openai'],
-  image: ['openai'],
-}
-
-/** 多用途条目的协议交集：用途全允许才可选。 */
+/** 多用途条目的协议交集：用途全允许才可选（允许集与服务端同引 contracts）。 */
 export function allowedProtocols(purposes: ModelPurpose[]): ModelProtocol[] {
   const sets = purposes.map((p) => PROTOCOLS_BY_PURPOSE[p])
   return (Object.keys(PROTOCOL_LABELS) as ModelProtocol[]).filter((protocol) =>
