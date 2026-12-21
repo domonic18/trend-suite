@@ -1,21 +1,16 @@
 import 'server-only'
 import {
   createMcpServerRequest,
-  mcpTestResultView,
-  mcpToolDescriptor,
   testMcpServerRequest,
   updateMcpServerRequest,
   type CreateMcpServerRequest,
   type McpAuthKind,
-  type McpLane,
   type McpServerView,
   type McpTestResultView,
-  type McpToolDescriptor,
   type McpTransport,
   type TestMcpServerRequest,
   type UpdateMcpServerRequest,
 } from '@trend-suite/contracts'
-import { query, queryOne } from '@/server/lib/db'
 import {
   KeySealUnavailableError,
   maskSecret,
@@ -26,85 +21,26 @@ import { newId } from '@/server/lib/ids'
 import { badRequest, conflict, firstIssueOf, HttpError, notFound } from '@/server/lib/http'
 import { validateMcpUrl } from './url'
 import { clearMcpSessionCache, discoverMcpTools } from './client'
+import {
+  deleteMcpServerRow,
+  findMcpServerRow,
+  findMcpServerSecret,
+  insertMcpServerRow,
+  listMcpServerRows,
+  parseLanesColumn,
+  setMcpServerLastTest,
+  setMcpServerToolsWithTest,
+  toServerView,
+  updateMcpServerRow,
+} from './servers-repo'
 
-export type McpServerRow = {
-  id: string
-  name: string
-  transport: string
-  url: string
-  auth_kind: string
-  auth_secret: string | null
-  auth_hint: string | null
-  lanes: string[]
-  enabled: boolean
-  tools: unknown
-  tools_refreshed_at: Date | null
-  last_test: unknown
-  revision: number
-  created_by: string | null
-  created_at: Date
-  updated_at: Date
-}
+/**
+ * MCP 服务注册表的 service 层：请求校验（zod / URL）、令牌加密、
+ * 错误语义与连接测试编排。落库动作与列解析在 servers-repo.ts。
+ * mount.ts 等消费方经本文件 re-export 取行级读口，保持既有导入不变。
+ */
 
-const SERVER_COLUMNS = [
-  'id',
-  'name',
-  'transport',
-  'url',
-  'auth_kind',
-  'auth_secret',
-  'auth_hint',
-  'lanes',
-  'enabled',
-  'tools',
-  'tools_refreshed_at',
-  'last_test',
-  'revision',
-  'created_by',
-  'created_at',
-  'updated_at',
-].join(', ')
-
-function parseToolsColumn(raw: unknown): McpToolDescriptor[] {
-  if (!Array.isArray(raw)) return []
-  const out: McpToolDescriptor[] = []
-  for (const item of raw) {
-    const parsed = mcpToolDescriptor.safeParse(item)
-    if (parsed.success) out.push(parsed.data)
-  }
-  return out
-}
-
-function parseLastTestColumn(raw: unknown): McpTestResultView | null {
-  if (!raw || typeof raw !== 'object') return null
-  const parsed = mcpTestResultView.safeParse(raw)
-  return parsed.success ? parsed.data : null
-}
-
-function parseLanesColumn(raw: string[]): McpLane[] {
-  const valid = raw.filter((l): l is McpLane => l === 'chat' || l === 'section')
-  return valid.length > 0 ? valid : ['chat', 'section']
-}
-
-function toServerView(row: McpServerRow): McpServerView {
-  return {
-    id: row.id,
-    name: row.name,
-    transport: row.transport === 'sse' ? 'sse' : 'streamable_http',
-    url: row.url,
-    authKind: row.auth_kind === 'bearer' ? 'bearer' : 'none',
-    authHint: row.auth_hint,
-    hasSecret: Boolean(row.auth_secret),
-    lanes: parseLanesColumn(row.lanes),
-    enabled: row.enabled,
-    tools: parseToolsColumn(row.tools),
-    toolsRefreshedAt: row.tools_refreshed_at ? row.tools_refreshed_at.toISOString() : null,
-    lastTest: parseLastTestColumn(row.last_test),
-    revision: row.revision,
-    createdAt: row.created_at.toISOString(),
-    updatedAt: row.updated_at.toISOString(),
-  }
-}
+export { listEnabledMcpServerRows, type McpServerRow } from './servers-repo'
 
 function sealOrThrow(plain: string): string {
   try {
@@ -118,28 +54,8 @@ function sealOrThrow(plain: string): string {
 }
 
 export async function listMcpServers(): Promise<McpServerView[]> {
-  const rows = await query<McpServerRow>(
-    `SELECT ${SERVER_COLUMNS} FROM mcp_servers ORDER BY created_at DESC`,
-  )
+  const rows = await listMcpServerRows()
   return rows.map(toServerView)
-}
-
-export async function listEnabledMcpServerRows(lane?: McpLane): Promise<McpServerRow[]> {
-  if (lane) {
-    return query<McpServerRow>(
-      `SELECT ${SERVER_COLUMNS}
-       FROM mcp_servers
-       WHERE enabled = true AND $1 = ANY(lanes)
-       ORDER BY created_at ASC`,
-      [lane],
-    )
-  }
-  return query<McpServerRow>(
-    `SELECT ${SERVER_COLUMNS}
-     FROM mcp_servers
-     WHERE enabled = true
-     ORDER BY created_at ASC`,
-  )
 }
 
 export async function createMcpServer(
@@ -170,26 +86,18 @@ export async function createMcpServer(
     authHint = maskSecret(trimmedSecret)
   }
 
-  const id = newId('mcpServer')
-  const row = await queryOne<McpServerRow>(
-    `INSERT INTO mcp_servers
-       (id, name, transport, url, auth_kind, auth_secret, auth_hint, lanes, enabled, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text[], $9, $10)
-     RETURNING ${SERVER_COLUMNS}`,
-    [
-      id,
-      data.name,
-      data.transport,
-      urlCheck.normalized,
-      data.authKind,
-      authSecret,
-      authHint,
-      data.lanes,
-      data.enabled,
-      actorId,
-    ],
-  )
-  if (!row) throw new Error('创建 MCP 服务失败')
+  const row = await insertMcpServerRow({
+    id: newId('mcpServer'),
+    name: data.name,
+    transport: data.transport,
+    url: urlCheck.normalized,
+    authKind: data.authKind,
+    authSecret,
+    authHint,
+    lanes: data.lanes,
+    enabled: data.enabled,
+    createdBy: actorId,
+  })
   return toServerView(row)
 }
 
@@ -203,10 +111,7 @@ export async function updateMcpServer(
   }
   const patch = parsed.data
 
-  const existing = await queryOne<McpServerRow>(
-    `SELECT ${SERVER_COLUMNS} FROM mcp_servers WHERE id = $1`,
-    [id],
-  )
+  const existing = await findMcpServerRow(id)
   if (!existing) throw notFound('MCP 服务不存在')
   if (existing.revision !== patch.revision) {
     throw conflict('该 MCP 服务配置已被他人修改，请刷新后重试')
@@ -244,33 +149,16 @@ export async function updateMcpServer(
     }
   }
 
-  const updated = await queryOne<McpServerRow>(
-    `UPDATE mcp_servers
-     SET name = $1,
-         transport = $2,
-         url = $3,
-         auth_kind = $4,
-         auth_secret = $5,
-         auth_hint = $6,
-         lanes = $7::text[],
-         enabled = $8,
-         revision = revision + 1,
-         updated_at = now()
-     WHERE id = $9 AND revision = $10
-     RETURNING ${SERVER_COLUMNS}`,
-    [
-      nextName,
-      nextTransport,
-      urlCheck.normalized,
-      nextAuthKind,
-      nextAuthSecret,
-      nextAuthHint,
-      nextLanes,
-      nextEnabled,
-      id,
-      patch.revision,
-    ],
-  )
+  const updated = await updateMcpServerRow(id, patch.revision, {
+    name: nextName,
+    transport: nextTransport,
+    url: urlCheck.normalized,
+    authKind: nextAuthKind,
+    authSecret: nextAuthSecret,
+    authHint: nextAuthHint,
+    lanes: nextLanes,
+    enabled: nextEnabled,
+  })
   if (!updated) {
     throw conflict('该 MCP 服务配置已被他人修改，请刷新后重试')
   }
@@ -279,11 +167,7 @@ export async function updateMcpServer(
 }
 
 export async function deleteMcpServer(id: string): Promise<void> {
-  const deleted = await queryOne<{ id: string }>(
-    `DELETE FROM mcp_servers WHERE id = $1 RETURNING id`,
-    [id],
-  )
-  if (!deleted) throw notFound('MCP 服务不存在')
+  if (!(await deleteMcpServerRow(id))) throw notFound('MCP 服务不存在')
   clearMcpSessionCache(id)
 }
 
@@ -310,10 +194,7 @@ export async function testMcpServerConnection(
     if (provided.length > 0) {
       authToken = provided
     } else if (data.serverId) {
-      const saved = await queryOne<{ auth_secret: string | null }>(
-        `SELECT auth_secret FROM mcp_servers WHERE id = $1`,
-        [data.serverId],
-      )
+      const saved = await findMcpServerSecret(data.serverId)
       if (!saved) throw notFound('MCP 服务不存在')
       authToken = openSecret(saved.auth_secret)
       if (!authToken) {
@@ -358,10 +239,7 @@ export async function testMcpServerConnection(
 }
 
 export async function refreshMcpServerTools(id: string): Promise<McpServerView> {
-  const existing = await queryOne<McpServerRow>(
-    `SELECT ${SERVER_COLUMNS} FROM mcp_servers WHERE id = $1`,
-    [id],
-  )
+  const existing = await findMcpServerRow(id)
   if (!existing) throw notFound('MCP 服务不存在')
 
   const transport: McpTransport = existing.transport === 'sse' ? 'sse' : 'streamable_http'
@@ -376,10 +254,7 @@ export async function refreshMcpServerTools(id: string): Promise<McpServerView> 
         latencyMs: 0,
         error: '无法解密已保存的 Bearer 令牌，请检查 CREDENTIAL_ENCRYPTION_KEY 或重新保存令牌',
       }
-      const row = await queryOne<McpServerRow>(
-        `UPDATE mcp_servers SET last_test = $1::jsonb, updated_at = now() WHERE id = $2 RETURNING ${SERVER_COLUMNS}`,
-        [JSON.stringify(failedTest), id],
-      )
+      const row = await setMcpServerLastTest(id, failedTest)
       return toServerView(row ?? existing)
     }
   }
@@ -403,16 +278,7 @@ export async function refreshMcpServerTools(id: string): Promise<McpServerView> 
       ...(discovery.serverName !== undefined ? { serverName: discovery.serverName } : {}),
       ...(discovery.serverVersion !== undefined ? { serverVersion: discovery.serverVersion } : {}),
     }
-    const updated = await queryOne<McpServerRow>(
-      `UPDATE mcp_servers
-       SET tools = $1::jsonb,
-           tools_refreshed_at = now(),
-           last_test = $2::jsonb,
-           updated_at = now()
-       WHERE id = $3
-       RETURNING ${SERVER_COLUMNS}`,
-      [JSON.stringify(discovery.tools), JSON.stringify(testRecord), id],
-    )
+    const updated = await setMcpServerToolsWithTest(id, discovery.tools, testRecord)
     return toServerView(updated ?? existing)
   } catch (err) {
     const testRecord: McpTestResultView = {
@@ -421,14 +287,7 @@ export async function refreshMcpServerTools(id: string): Promise<McpServerView> 
       latencyMs: Date.now() - started,
       error: err instanceof Error ? err.message : String(err),
     }
-    const updated = await queryOne<McpServerRow>(
-      `UPDATE mcp_servers
-       SET last_test = $1::jsonb,
-           updated_at = now()
-       WHERE id = $2
-       RETURNING ${SERVER_COLUMNS}`,
-      [JSON.stringify(testRecord), id],
-    )
+    const updated = await setMcpServerLastTest(id, testRecord)
     return toServerView(updated ?? existing)
   }
 }
