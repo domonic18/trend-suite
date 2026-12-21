@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { ErrorCode, FirstIssue } from '@trend-suite/contracts'
-import { CosNotReadyError } from '@/server/pipeline/store/errors'
+import { CosNotReadyError } from '@/server/lib/errors'
 
 /** 领域错误 → HTTP 映射的唯一出口（路由层只做映射，不写业务分支）。 */
 export class HttpError extends Error {
