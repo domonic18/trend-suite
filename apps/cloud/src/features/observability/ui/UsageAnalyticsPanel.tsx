@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
   ArrowUpRight,
@@ -15,9 +15,10 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import {
+  USAGE_SOURCE_LABELS,
+  shanghaiToday,
+  shiftDay,
   usageSources,
-  type UsageBreakdownRowView,
-  type UsageDailyBucketView,
   type UsageReportResponse,
 } from '@trend-suite/contracts'
 import { Badge } from '@/components/ui/badge'
@@ -27,16 +28,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { routes } from '@/lib/routes'
+import { formatCompact, formatMs, formatNum, formatPct, formatTime } from '@/features/lib/format'
+import { useRequestSeq } from '@/features/lib/useRequestSeq'
+import { BreakdownCard } from './usage/BreakdownCard'
+import { DailyStackedChart } from './usage/DailyStackedChart'
 import { downloadUsageCsv, fetchUsageReport, type UsageQuery } from '../api'
 
 const ALL = '__all__'
 const PAGE_SIZE = 25
-
-const SOURCE_LABELS: Record<(typeof usageSources)[number], string> = {
-  producer: '教师生产',
-  cloud: '云端任务',
-  student_qa: '学员问答',
-}
 
 const STATUS_LABELS: Record<'succeeded' | 'failed' | 'running', string> = {
   succeeded: '成功',
@@ -63,273 +62,9 @@ const QUICK_RANGES = [
   { days: 90, label: '近 90 天' },
 ] as const
 
-function pad(n: number): string {
-  return String(n).padStart(2, '0')
-}
-
-function shanghaiToday(): string {
-  const d = new Date(Date.now() + 8 * 60 * 60 * 1000)
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
-}
-
-function shiftDay(day: string, delta: number): string {
-  const [y, m, d] = day.split('-').map(Number)
-  const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1))
-  date.setUTCDate(date.getUTCDate() + delta)
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-}
-
 function defaultRange(days = 30): { from: string; to: string } {
   const to = shanghaiToday()
   return { from: shiftDay(to, -(days - 1)), to }
-}
-
-function formatNum(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '—'
-  return value.toLocaleString('en-US')
-}
-
-function formatCompact(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 10_000) return `${Math.round(value / 1_000)}K`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`
-  return String(value)
-}
-
-function formatMs(ms: number | null | undefined): string {
-  if (ms === null || ms === undefined) return '—'
-  if (ms >= 10_000) return `${(ms / 1000).toFixed(1)}s`
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`
-  return `${ms}ms`
-}
-
-function formatPct(part: number, total: number): string {
-  if (total <= 0) return '0%'
-  const pct = (part / total) * 100
-  return pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`
-}
-
-const TIME_FMT = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-})
-
-function formatTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return TIME_FMT.format(date)
-}
-
-function DailyStackedChart({ daily }: { daily: UsageDailyBucketView[] }) {
-  const [hovered, setHovered] = useState<UsageDailyBucketView | null>(null)
-
-  const maxTokens = useMemo(
-    () => daily.reduce((max, item) => Math.max(max, item.tokensIn + item.tokensOut), 0),
-    [daily],
-  )
-  const totalTokens = useMemo(
-    () => daily.reduce((sum, item) => sum + item.tokensIn + item.tokensOut, 0),
-    [daily],
-  )
-
-  const tickStep = daily.length <= 10 ? 1 : daily.length <= 35 ? 5 : 14
-
-  return (
-    <section className="obs-card" aria-label="每日 Token 消耗趋势">
-      <div className="obs-card-head">
-        <div className="obs-card-title">
-          <h3>每日 Token 消耗趋势</h3>
-          <small>按 Asia/Shanghai 自然日统计（共 {daily.length} 天）</small>
-        </div>
-        <div className="obs-legend" aria-hidden="true">
-          <span className="obs-legend-item">
-            <i className="obs-swatch is-in" />
-            输入 Token
-          </span>
-          <span className="obs-legend-item">
-            <i className="obs-swatch is-out" />
-            输出 Token
-          </span>
-        </div>
-      </div>
-
-      <div className="obs-chart-inspect" aria-live="polite">
-        {hovered ? (
-          <>
-            <strong className="obs-mono">{hovered.date}</strong>
-            <span>调用 {formatNum(hovered.calls)} 次</span>
-            {hovered.failedCalls > 0 ? (
-              <span className="obs-err-text">失败 {formatNum(hovered.failedCalls)}</span>
-            ) : null}
-            <span>总计 {formatNum(hovered.tokensIn + hovered.tokensOut)}</span>
-            <span>输入 {formatNum(hovered.tokensIn)}</span>
-            <span>输出 {formatNum(hovered.tokensOut)}</span>
-            {hovered.tokensCached > 0 ? <span>缓存命中 {formatNum(hovered.tokensCached)}</span> : null}
-            {hovered.tokensReasoning > 0 ? <span>思考 {formatNum(hovered.tokensReasoning)}</span> : null}
-          </>
-        ) : (
-          <span className="obs-inspect-hint">悬停或聚焦柱体查看单日精确拆解</span>
-        )}
-      </div>
-
-      {totalTokens === 0 ? (
-        <div className="obs-chart-empty">所选区间内暂无 Token 消耗记录</div>
-      ) : (
-        <div className="obs-chart-wrap" onMouseLeave={() => setHovered(null)}>
-          <div className="obs-chart-yaxis" aria-hidden="true">
-            <span>{formatCompact(maxTokens)}</span>
-            <span>{formatCompact(Math.round(maxTokens / 2))}</span>
-            <span>0</span>
-          </div>
-          <div className="obs-chart-main">
-            <div className="obs-chart-grid" aria-hidden="true">
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className="obs-chart-bars" role="list">
-              {daily.map((day) => {
-                const dayTotal = day.tokensIn + day.tokensOut
-                const inPct = maxTokens > 0 ? (day.tokensIn / maxTokens) * 100 : 0
-                const outPct = maxTokens > 0 ? (day.tokensOut / maxTokens) * 100 : 0
-                const isActive = hovered?.date === day.date
-                return (
-                  <button
-                    key={day.date}
-                    type="button"
-                    role="listitem"
-                    className={isActive ? 'obs-bar-col is-active' : 'obs-bar-col'}
-                    aria-label={`${day.date}：调用 ${day.calls} 次，输入 ${day.tokensIn}，输出 ${day.tokensOut}`}
-                    onMouseEnter={() => setHovered(day)}
-                    onFocus={() => setHovered(day)}
-                  >
-                    <span className="obs-bar-stack">
-                      {dayTotal > 0 ? (
-                        <>
-                          {day.tokensOut > 0 ? (
-                            <span
-                              className="obs-bar-seg is-out"
-                              style={{ height: `${Math.max(outPct, 1.5)}%` }}
-                            />
-                          ) : null}
-                          {day.tokensIn > 0 ? (
-                            <span
-                              className="obs-bar-seg is-in"
-                              style={{ height: `${Math.max(inPct, 1.5)}%` }}
-                            />
-                          ) : null}
-                        </>
-                      ) : null}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-            <div className="obs-chart-xaxis" aria-hidden="true">
-              {daily.map((day, idx) => {
-                const show = idx === 0 || idx === daily.length - 1 || idx % tickStep === 0
-                return (
-                  <span key={day.date} className={show ? 'obs-xlabel' : 'obs-xlabel is-hidden'}>
-                    {show ? day.date.slice(5) : ''}
-                  </span>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-    </section>
-  )
-}
-
-function BreakdownCard({
-  title,
-  emptyText,
-  rows,
-  activeKey,
-  onSelect,
-}: {
-  title: string
-  emptyText: string
-  rows: UsageBreakdownRowView[]
-  activeKey?: string | undefined
-  onSelect?: (key: string) => void
-}) {
-  const sumTokens = rows.reduce((sum, row) => sum + row.totalTokens, 0)
-  const maxTokens = rows.reduce((max, row) => Math.max(max, row.totalTokens), 0)
-
-  return (
-    <section className="obs-card">
-      <div className="obs-card-head">
-        <div className="obs-card-title">
-          <h3>{title}</h3>
-          <small>{rows.length} 项</small>
-        </div>
-      </div>
-
-      {rows.length === 0 ? (
-        <div className="obs-inline-empty">{emptyText}</div>
-      ) : (
-        <ul className="obs-breakdown-list">
-          {rows.map((row) => {
-            const widthPct = maxTokens > 0 ? (row.totalTokens / maxTokens) * 100 : 0
-            const share = sumTokens > 0 ? formatPct(row.totalTokens, sumTokens) : '0%'
-            const isSelected = activeKey === row.key
-            const content = (
-              <>
-                <div className="obs-breakdown-top">
-                  <span className="obs-breakdown-name">
-                    <strong>{row.label}</strong>
-                    {row.label !== row.key ? <code>{row.key}</code> : null}
-                  </span>
-                  <span className="obs-breakdown-val">
-                    <b>{formatNum(row.totalTokens)}</b>
-                    <small>{share}</small>
-                  </span>
-                </div>
-                <div className="obs-bar-track" aria-hidden="true">
-                  <div className="obs-bar-fill" style={{ width: `${Math.max(widthPct, row.totalTokens > 0 ? 2 : 0)}%` }} />
-                </div>
-                <div className="obs-breakdown-meta">
-                  <span>调用 {formatNum(row.calls)} 次</span>
-                  {row.failedCalls > 0 ? (
-                    <span className="obs-err-text">
-                      失败 {formatNum(row.failedCalls)}（{formatPct(row.failedCalls, row.calls)}）
-                    </span>
-                  ) : null}
-                  <span>输入 {formatCompact(row.tokensIn)} / 输出 {formatCompact(row.tokensOut)}</span>
-                  {row.tokensCached > 0 ? <span>缓存 {formatCompact(row.tokensCached)}</span> : null}
-                  {row.avgLatencyMs !== null ? <span>均耗时 {formatMs(row.avgLatencyMs)}</span> : null}
-                </div>
-              </>
-            )
-
-            return (
-              <li key={row.key}>
-                {onSelect ? (
-                  <button
-                    type="button"
-                    className={isSelected ? 'obs-breakdown-row is-clickable is-selected' : 'obs-breakdown-row is-clickable'}
-                    aria-pressed={isSelected}
-                    onClick={() => onSelect(row.key)}
-                  >
-                    {content}
-                  </button>
-                ) : (
-                  <div className="obs-breakdown-row">{content}</div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </section>
-  )
 }
 
 export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boolean }) {
@@ -346,26 +81,26 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
-  const requestSeq = useRef(0)
+  const requestSeq = useRequestSeq()
 
   const load = useCallback(async (q: UsageQuery) => {
-    const seq = ++requestSeq.current
+    const seq = requestSeq.next()
     setError(null)
     setRefreshing(true)
     try {
       const data = await fetchUsageReport(q)
-      if (seq !== requestSeq.current) return
+      if (!requestSeq.isLatest(seq)) return
       setReport(data)
     } catch (err) {
-      if (seq !== requestSeq.current) return
+      if (!requestSeq.isLatest(seq)) return
       setError(err instanceof Error ? err.message : '加载运行统计失败')
     } finally {
-      if (seq === requestSeq.current) {
+      if (requestSeq.isLatest(seq)) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [])
+  }, [requestSeq])
 
   useEffect(() => {
     void load(query)
@@ -585,7 +320,7 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
             <SelectItem value={ALL}>全部来源</SelectItem>
             {usageSources.map((source) => (
               <SelectItem key={source} value={source}>
-                {SOURCE_LABELS[source]}
+                {USAGE_SOURCE_LABELS[source]}
               </SelectItem>
             ))}
           </SelectContent>
@@ -893,10 +628,10 @@ export function UsageAnalyticsPanel({ isProducer = false }: { isProducer?: boole
                         <TableCell>
                           <div className="obs-cell-stack">
                             <span className="obs-cell-main">
-                              {item.courseTitle ?? SOURCE_LABELS[item.source]}
+                              {item.courseTitle ?? USAGE_SOURCE_LABELS[item.source]}
                             </span>
                             <small className="obs-cell-sub">
-                              {SOURCE_LABELS[item.source]}
+                              {USAGE_SOURCE_LABELS[item.source]}
                               {item.actorName ? ` · ${item.actorName}` : ''}
                             </small>
                           </div>

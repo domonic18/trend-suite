@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -29,11 +29,16 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { POLL_MS } from '@/lib/polling'
 import { routes } from '@/lib/routes'
 import { fetchToolCatalog } from '@/features/agent-tools/api'
 import { ToolContract } from '@/features/agent-tools/ui/ToolContract'
+import { formatNum, formatTime } from '@/features/lib/format'
+import { useCopy } from '@/features/lib/useCopy'
+import { usePolling } from '@/features/lib/usePolling'
+import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { downloadAgentRunJsonl, fetchAgentRunTrace } from '../api'
-import { formatRunDuration, formatRunTime, RUN_LANE_LABELS, RUN_STATUS_LABELS } from './RunsListPanel'
+import { formatRunDuration, RUN_LANE_LABELS, RUN_STATUS_LABELS } from './RunsListPanel'
 
 type StepFilter = 'all' | 'thinking' | 'model' | 'tool' | 'question' | 'error'
 
@@ -51,11 +56,6 @@ const STEP_STATUS_LABELS: Record<AgentTraceStepView['status'], string> = {
   err: '异常',
   running: '运行中',
   info: '信息',
-}
-
-function formatNum(value: number | null | undefined): string {
-  if (value === null || value === undefined) return '—'
-  return value.toLocaleString('en-US')
 }
 
 function formatStepClock(iso: string): string {
@@ -125,19 +125,19 @@ export function RunTraceViewer({ runId }: { runId: string }) {
   const [filter, setFilter] = useState<StepFilter>('all')
   const [search, setSearch] = useState('')
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const requestSeq = useRef(0)
+  const { copied: copiedKey, copy: handleCopy } = useCopy()
+  const requestSeq = useRequestSeq()
 
   const load = useCallback(
     async (silent = false) => {
-      const seq = ++requestSeq.current
+      const seq = requestSeq.next()
       if (!silent) {
         setError(null)
         setRefreshing(true)
       }
       try {
         const data = await fetchAgentRunTrace(runId)
-        if (seq !== requestSeq.current) return
+        if (!requestSeq.isLatest(seq)) return
         setTrace(data)
         setSelectedSeq((prev) =>
           prev !== null && data.steps.some((s) => s.seq === prev)
@@ -145,16 +145,16 @@ export function RunTraceViewer({ runId }: { runId: string }) {
             : (data.steps[0]?.seq ?? null),
         )
       } catch (err) {
-        if (seq !== requestSeq.current) return
+        if (!requestSeq.isLatest(seq)) return
         setError(err instanceof Error ? err.message : '加载运行详情失败')
       } finally {
-        if (seq === requestSeq.current) {
+        if (requestSeq.isLatest(seq)) {
           setLoading(false)
           setRefreshing(false)
         }
       }
     },
-    [runId],
+    [requestSeq, runId],
   )
 
   useEffect(() => {
@@ -182,13 +182,8 @@ export function RunTraceViewer({ runId }: { runId: string }) {
   }, [])
 
   const isLive = trace?.run.status === 'running' || trace?.run.status === 'waiting'
-  useEffect(() => {
-    if (!isLive) return
-    const timer = window.setInterval(() => {
-      void load(true)
-    }, 3000)
-    return () => window.clearInterval(timer)
-  }, [isLive, load])
+  // live 轮询走 usePolling：切后台自动暂停（与其他面板同一口径），回前台立即对齐一次。
+  usePolling(isLive ? () => load(true) : () => undefined, isLive ? POLL_MS.active : POLL_MS.idle)
 
   const counts = useMemo(() => {
     const steps = trace?.steps ?? []
@@ -220,16 +215,6 @@ export function RunTraceViewer({ runId }: { runId: string }) {
     if (filteredSteps.length === 0) return null
     return filteredSteps.find((s) => s.seq === selectedSeq) ?? filteredSteps[0] ?? null
   }, [filteredSteps, selectedSeq])
-
-  const handleCopy = useCallback(async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopiedKey(key)
-      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500)
-    } catch {
-      // 剪贴板权限受限时静默忽略
-    }
-  }, [])
 
   const handleDownload = useCallback(async () => {
     setExporting(true)
@@ -343,7 +328,7 @@ export function RunTraceViewer({ runId }: { runId: string }) {
         <div className="obs-trace-stats">
           <div className="obs-trace-stat">
             <span>开始时间</span>
-            <strong className="obs-mono">{formatRunTime(run.startedAt)}</strong>
+            <strong className="obs-mono">{formatTime(run.startedAt)}</strong>
           </div>
           <div className="obs-trace-stat">
             <span>总耗时</span>
@@ -490,7 +475,7 @@ export function RunTraceViewer({ runId }: { runId: string }) {
                     </div>
                     <p className="obs-inspector-sub obs-mono">
                       <span>#{activeStep.seq}</span>
-                      <span>{formatRunTime(activeStep.time)}</span>
+                      <span>{formatTime(activeStep.time)}</span>
                       {activeStep.durationMs !== null ? (
                         <span>
                           <Clock className="inline size-3" aria-hidden="true" />{' '}

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useCopy } from '@/features/lib/useCopy'
 import { fetchPromptCatalog } from '../api'
 
 const ALL_LAYERS = '__all__'
@@ -21,21 +22,11 @@ function firstPreviewLine(body: string): string {
 }
 
 function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useEffect(() => {
-    return () => {
-      if (timer.current) clearTimeout(timer.current)
-    }
-  }, [])
+  const { copied: copiedKey, copy } = useCopy(1600)
+  const copied = copiedKey === 'copy'
 
   const onCopy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true)
-      if (timer.current) clearTimeout(timer.current)
-      timer.current = setTimeout(() => setCopied(false), 1600)
-    })
+    void copy('copy', text)
   }
 
   return (

@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -26,6 +26,8 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { routes } from '@/lib/routes'
+import { formatNum, formatTime } from '@/features/lib/format'
+import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { fetchAgentRuns } from '../api'
 
 const ALL = '__all__'
@@ -52,24 +54,6 @@ export function formatRunDuration(ms: number | null): string {
   const min = Math.floor(ms / 60_000)
   const sec = Math.round((ms % 60_000) / 1000)
   return `${min}m ${sec}s`
-}
-
-export function formatRunTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).format(date)
-}
-
-function formatNum(value: number): string {
-  return value.toLocaleString('en-US')
 }
 
 function parseLane(raw: string | null): AgentRunLane | undefined {
@@ -106,10 +90,10 @@ export function RunsListPanel({ isProducer = false }: { isProducer?: boolean }) 
   const [refreshing, setRefreshing] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const requestSeq = useRef(0)
+  const requestSeq = useRequestSeq()
 
   const load = useCallback(async (activeFilters: Filters, cursor?: string) => {
-    const seq = ++requestSeq.current
+    const seq = requestSeq.next()
     setError(null)
     if (cursor) setLoadingMore(true)
     else setRefreshing(true)
@@ -121,21 +105,21 @@ export function RunsListPanel({ isProducer = false }: { isProducer?: boolean }) 
         cursor,
         limit: PAGE_LIMIT,
       })
-      if (seq !== requestSeq.current) return
+      if (!requestSeq.isLatest(seq)) return
       setItems((prev) => (cursor ? [...prev, ...res.items] : res.items))
       setCourses(res.courses)
       setNextCursor(res.nextCursor)
     } catch (err) {
-      if (seq !== requestSeq.current) return
+      if (!requestSeq.isLatest(seq)) return
       setError(err instanceof Error ? err.message : '加载运行记录失败')
     } finally {
-      if (seq === requestSeq.current) {
+      if (requestSeq.isLatest(seq)) {
         setLoading(false)
         setRefreshing(false)
         setLoadingMore(false)
       }
     }
-  }, [])
+  }, [requestSeq])
 
   useEffect(() => {
     void load(filters)
@@ -296,7 +280,7 @@ export function RunsListPanel({ isProducer = false }: { isProducer?: boolean }) 
                         <span className="obs-run-section">{run.sectionTitle}</span>
                       ) : null}
                     </div>
-                    <span className="obs-run-time obs-mono">{formatRunTime(run.startedAt)}</span>
+                    <span className="obs-run-time obs-mono">{formatTime(run.startedAt)}</span>
                   </div>
 
                   {run.summary ? <p className="obs-run-summary">{run.summary}</p> : null}

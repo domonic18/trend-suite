@@ -6,6 +6,7 @@ import {
   type AgentPlanItemState,
   type AgentToolOp,
 } from '@trend-suite/contracts'
+import { formatDurationHuman } from '@/features/lib/format'
 
 /**
  * 渲染前折叠（arch/08 v9 §6）：transcript 单源——界面 = fold(events) ⊕ live。
@@ -333,14 +334,8 @@ function formatThought(durationMs: number): string {
   return durationMs > 0 ? `思考 ${Math.max(1, Math.round(durationMs / 1000))} 秒` : '思考'
 }
 
-/** 时长的人话（聚合活动行的合计耗时列）。 */
-export function formatDuration(ms: number): string {
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 60) return `${seconds} 秒`
-  const minutes = Math.floor(seconds / 60)
-  const rest = String(seconds % 60).padStart(2, '0')
-  return `${minutes} 分 ${rest} 秒`
-}
+/** 时长的人话（聚合活动行的合计耗时列）；实现委托 features/lib/format。 */
+export const formatDuration = formatDurationHuman
 
 /** answer 事件回指：askId → 教师所选（锁定确认卡 + 已选附言）。 */
 export function answersOf(events: AgentEventView[]): Map<string, { optionIndex: number; label: string; note: string | null }> {
