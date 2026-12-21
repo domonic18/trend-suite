@@ -7,6 +7,7 @@ import {
 } from '@trend-suite/contracts'
 import { findCourseById } from '@/server/content/repo'
 import { findApprovedPlan, findCoursePlanInput, listConceptRows } from '@/server/content/plans/repo'
+import { boundUnitIdsOf } from '@/server/content/plans/sections-repo'
 import { unitFactsOf } from '@/server/content/plans/planning'
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
 import { promptText } from '@/server/prompts/catalog'
@@ -56,22 +57,10 @@ const BRIEF_CONCEPT_MAX = 15
 const BRIEF_GLOSSARY_MAX = 20
 
 /**
- * 本节绑定的证据单元 id：骨架节点（id == section_id）的 sourceUnitIds；节点无绑定 →
- * 本章课时（sectionId 指向本章）的 sourceUnitIds 并集；都没有 → 空。
+ * 本节绑定的证据单元 id——真相源在 content/plans/sections-repo（骨架与课时都是
+ * 方案域数据，简报与重批对账共用这一份解读）；此处 re-export 保既有导入。
  */
-export function boundUnitIdsOf(
-  skeleton: { nodes: { id: string; parentId: string | null; sourceUnitIds: string[] }[] },
-  lessons: { sectionId: string | null; sourceUnitIds: string[] }[],
-  sectionId: string,
-): string[] {
-  const node = skeleton.nodes.find((item) => item.id === sectionId)
-  if (node && node.sourceUnitIds.length > 0) return [...node.sourceUnitIds]
-  const chapterId = node?.parentId ?? null
-  const ids = lessons
-    .filter((lesson) => lesson.sectionId === sectionId || (chapterId !== null && lesson.sectionId === chapterId))
-    .flatMap((lesson) => lesson.sourceUnitIds)
-  return [...new Set(ids)]
-}
+export { boundUnitIdsOf }
 
 /** 相关概念：名称或别名出现在本节单元要点 / 摘录里的；没有绑定单元时给课程概念表前 N 条。 */
 export function relatedConceptsOf(

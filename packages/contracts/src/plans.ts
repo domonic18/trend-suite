@@ -342,3 +342,10 @@ export type TweakPlanRequest = z.infer<typeof tweakPlanRequest>
 export type ConceptView = z.infer<typeof conceptView>
 export type ConceptEdgeRecordView = z.infer<typeof conceptEdgeRecordView>
 export type ConceptsResponse = z.infer<typeof conceptsResponse>
+
+/**
+ * 节运行尝试上限（重批对账与模型对话清理的共用车道常数）：一节的 Agent 运行
+ * 因可重试错误失败时同 job 内重跑的次数上限。content（重批预算回灌）与
+ * production（节运行熔断）同引一份——两边各写一个数字就会漂移。
+ */
+export const MAX_SECTION_ATTEMPTS = 3

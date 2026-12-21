@@ -7,7 +7,7 @@ import {
   type MediaStageStatus,
   type SessionUser,
 } from '@trend-suite/contracts'
-import { findPlansReferencingUnits } from '@/server/content/plans/repo'
+import { findPlansReferencingUnits } from './repo'
 import { assertAssetAccess } from './access'
 import { conflict, HttpError, notFound } from '@/server/lib/http'
 import { findActiveJobByAsset, enqueueJob } from './jobs/repo'

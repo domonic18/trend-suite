@@ -8,7 +8,7 @@ import {
   type TranscriptResponse,
 } from '@trend-suite/contracts'
 import { assertAssetAccess } from '../access'
-import { teachingPointsOf } from '@/server/content/plans/planning'
+import { teachingPointsOf } from './unit-facts'
 import { HttpError, conflict, notFound } from '@/server/lib/http'
 import type { HlsPlaybackResponse } from '@trend-suite/contracts'
 import * as jobRepo from '../jobs/repo'

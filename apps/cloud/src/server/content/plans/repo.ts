@@ -93,34 +93,6 @@ export function findPlanById(id: string): Promise<CoursePlanRow | null> {
   return queryOne<CoursePlanRow>(`SELECT ${PLAN_COLUMNS} FROM course_plans WHERE id = $1`, [id])
 }
 
-/**
- * 哪些方案引用了这些证据单元。
- *
- * 引用落在两处：骨架节点的 sourceUnitIds 与分节计划的课时 sourceUnitIds。
- * 删掉被引用的理解单元会让方案里的出处悬空——所以删前先问一句。
- *
- * 不按课程过滤：素材可以被多门课选用，别家的方案引用了这些单元同样要挡住删除。
- */
-export async function findPlansReferencingUnits(input: {
-  unitIds: string[]
-}): Promise<{ planId: string; version: number }[]> {
-  if (input.unitIds.length === 0) return []
-  const rows = await query<{ id: string; version: number }>(
-    `SELECT id, version FROM course_plans
-      WHERE (
-        EXISTS (
-          SELECT 1 FROM jsonb_array_elements(COALESCE(skeleton->'nodes', '[]'::jsonb)) AS node
-           WHERE (node->'sourceUnitIds') ?| $1::text[])
-        OR EXISTS (
-          SELECT 1 FROM jsonb_array_elements(COALESCE(section_plan->'lessons', '[]'::jsonb)) AS lesson
-           WHERE (lesson->'sourceUnitIds') ?| $1::text[])
-      )
-      ORDER BY version DESC`,
-    [input.unitIds],
-  )
-  return rows.map((row) => ({ planId: row.id, version: row.version }))
-}
-
 export function nextPlanVersion(courseId: string): Promise<number> {
   return queryOne<{ version: number }>(
     `SELECT COALESCE(MAX(version), 0) + 1 AS version FROM course_plans WHERE course_id = $1`,
