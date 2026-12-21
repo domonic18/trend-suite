@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: hadolint/hadolint-action@v3.5.0
         with:
@@ -113,7 +113,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:
@@ -136,7 +136,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:
@@ -177,7 +177,7 @@ jobs:
       DATABASE_URL: postgres://trend_suite:trend_suite@127.0.0.1:5432/trend_suite
       TEST_DATABASE_URL: postgres://trend_suite:trend_suite@127.0.0.1:5432/trend_suite_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:
@@ -250,7 +250,7 @@ jobs:
           --health-cmd "pg_isready -U trend_suite -d trend_suite"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
         with:
@@ -317,7 +317,7 @@ jobs:
           --health-cmd "pg_isready -U trend_suite -d trend_suite"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # 需要 origin/main 的完整迁移集作基准，浅克隆取不到
           fetch-depth: 0
@@ -412,7 +412,7 @@ jobs:
     # skip_lint / skip_test 是步骤级开关，lint/test job 本身恒成功，不会级联跳过 build
     needs: [dockerfile-lint, lint, check, test, db-migration-guard, db-incremental-guard]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 常驻 buildx 构建器：不用 setup-buildx-action（临时 builder 无镜像源配置，
       # Docker Hub 直连拉不到 node:22-alpine，且缓存不持久）
@@ -568,7 +568,7 @@ jobs:
       DEPLOY_ENV: prod
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Preconditions / 前置校验
         env:
