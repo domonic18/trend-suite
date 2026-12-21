@@ -6,7 +6,7 @@
 # 依赖用 pnpm 装（仓库锁定 pnpm@9.15.9）——workspace:* 依赖 npm 无法解析。
 # tsx 放在 dependencies（cloud/package.json）：migrate CLI（db/migrations 的
 # SQL 执行入口 scripts/db/migrate.ts 经 tsx 直跑）与契约包（TS 直出）运行期都要用它。
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 ENV CI=true
@@ -40,7 +40,7 @@ ENV NEXT_PUBLIC_BUILD_REF=${BUILD_REF} \
 RUN pnpm --filter @trend-suite/cloud build
 
 # 运行期依赖单独一版：只装生产依赖，镜像里不留 tsc。
-FROM node:22-alpine AS prod-deps
+FROM node:26-alpine AS prod-deps
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
 ENV CI=true
@@ -53,7 +53,7 @@ COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/dsl/package.json packages/dsl/package.json
 RUN pnpm install --frozen-lockfile --prod --filter @trend-suite/cloud...
 
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 ENV NODE_ENV=production
 # 构建标识随镜像走：CI 注入 commit 与构建时间，/health 展示
 ARG GIT_SHA=dev
