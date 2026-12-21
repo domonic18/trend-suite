@@ -1,18 +1,13 @@
-import type { MediaAssetStageView, MediaAssetView, MediaStage } from '@trend-suite/contracts'
+import { STAGE_LABELS, type MediaAssetStageView, type MediaAssetView, type MediaStage } from '@trend-suite/contracts'
 
 /**
  * 素材三段的前端口径（教师端需求 T4b）。
  *
  * 纯函数：段名、段态的视觉口径、产出条数的说法都在这里，
- * 组件只渲染。
+ * 组件只渲染。段名单一来源在 contracts（与服务端提示语同一份），此处 re-export。
  */
 
-/** 段名：逐字稿 / 关键帧 / 视频理解。 */
-export const STAGE_LABELS: Record<MediaStage, string> = {
-  transcript: '逐字稿',
-  frames: '关键帧',
-  understanding: '视频理解',
-}
+export { STAGE_LABELS }
 
 /** 三段的固定顺序：先转写，再抽帧，最后理解（依赖关系即顺序）。 */
 export const STAGE_ORDER: MediaStage[] = ['transcript', 'frames', 'understanding']

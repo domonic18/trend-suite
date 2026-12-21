@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   AGENT_NOTE_KIND,
   buildOutlineFromSections,
+  draftFailureShortText,
   stripOutlineNumbering,
   type CourseOutlineView,
   type OutlineNode,
@@ -102,28 +103,6 @@ const draftOutputSchema = z.object({
     )
     .default([]),
 })
-
-/** 失败原因码 → 教师看得懂的一句话（对齐前端 draftFailure 的归因口径）。 */
-function describeDraftFailure(code: string, message: string): string {
-  switch (code) {
-    case 'llm_timeout':
-      return '模型响应超时（上游忙或推理耗时过长）'
-    case 'llm_upstream':
-      return '上游模型服务返回错误'
-    case 'llm_truncated':
-      return '模型输出被截断，内容不完整'
-    case 'llm_bad_json':
-      return '模型输出不是合法 JSON'
-    case 'llm_schema':
-      return '模型输出不符合约定结构'
-    case 'material_not_understood':
-      return '所选素材还没有理解结果'
-    case 'plan_self_check_failed':
-      return '规划自检连续未通过，已转人工'
-    default:
-      return message || code
-  }
-}
 
 /** Agent 代拟目录的结构（章=1 / 节=2）。 */
 const outlineDraftSchema = z.object({
@@ -679,7 +658,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
   } catch (err) {
     const retryable = err instanceof LlmError ? err.retryable : false
     const code = err instanceof LlmError ? err.code : 'draft_failed'
-    const reason = describeDraftFailure(code, (err as Error).message)
+    const reason = draftFailureShortText(code, (err as Error).message)
     const outcome = await jobs.failJob({ jobId: job.id, code, message: (err as Error).message, retryable })
     if (outcome === 'failed') {
       await recoverAfterDraftFailure(courseId, reason).catch(() => undefined)

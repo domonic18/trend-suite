@@ -1,6 +1,13 @@
 import 'server-only'
 import type pg from 'pg'
-import type { SessionUser, UsageQueryParams, UsageReportResponse } from '@trend-suite/contracts'
+import {
+  USAGE_SOURCE_LABELS,
+  shanghaiToday,
+  shiftDay,
+  type SessionUser,
+  type UsageQueryParams,
+  type UsageReportResponse,
+} from '@trend-suite/contracts'
 import { getEnv } from '@/env'
 import { withTransaction } from '@/server/lib/db'
 import { TASK_SLOTS } from '@/server/models/service'
@@ -16,28 +23,7 @@ import { TASK_SLOTS } from '@/server/models/service'
  *   3. producer 强制只看本人课程的调用（fail-closed：无课程归属的行也不给看）。
  */
 
-const SOURCE_LABELS: Record<string, string> = {
-  cloud: '云端任务',
-  producer: '教师生产',
-  student_qa: '学员问答',
-}
-
-function pad(n: number): string {
-  return String(n).padStart(2, '0')
-}
-
-/** Asia/Shanghai 的「今天」（UTC+8 无夏令时，固定偏移即可）。 */
-export function shanghaiToday(now = new Date()): string {
-  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000)
-  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`
-}
-
-function shiftDay(day: string, delta: number): string {
-  const [y, m, d] = day.split('-').map(Number)
-  const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1))
-  date.setUTCDate(date.getUTCDate() + delta)
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-}
+export { shanghaiToday }
 
 export function resolveRange(params: UsageQueryParams): { from: string; to: string } {
   const to = params.to ?? shanghaiToday()
@@ -420,7 +406,7 @@ export async function getUsageReport(
       daily,
       byModel: byModel.map((row) => breakdownOf(row, row.key)),
       byTask: byTask.map((row) => breakdownOf(row, taskLabel(row.key))),
-      bySource: bySource.map((row) => breakdownOf(row, SOURCE_LABELS[row.key] ?? row.key)),
+      bySource: bySource.map((row) => breakdownOf(row, USAGE_SOURCE_LABELS[row.key as keyof typeof USAGE_SOURCE_LABELS] ?? row.key)),
       byCourse,
       filters,
       items: page.items,
@@ -452,7 +438,7 @@ export async function getUsageCsv(actor: SessionUser, params: UsageQueryParams):
       const row = itemOf(raw)
       return [
         row.createdAt,
-        SOURCE_LABELS[row.source] ?? row.source,
+        USAGE_SOURCE_LABELS[row.source] ?? row.source,
         taskLabel(row.taskKey),
         row.courseTitle ?? '',
         row.actorName ?? '',

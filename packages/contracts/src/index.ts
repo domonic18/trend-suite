@@ -36,5 +36,7 @@ export * from './quality'
 export * from './design-draft'
 export * from './material-append'
 export * from './nearest'
+export * from './llm-errors'
+export * from './draft-failure'
 
 export const healthResponse = z.object({ ok: z.literal(true) })
