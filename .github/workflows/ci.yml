@@ -201,7 +201,7 @@ jobs:
       # apt 下载曾间歇性拖到 17 分钟吃光 job 预算：deb 包走 actions/cache，
       # 命中即本地安装（ffmpeg + ffprobe 同源同版），未命中才下载并回存。
       - name: Cache ffmpeg debs / 缓存 ffmpeg 安装包
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/apt-debs
           key: apt-ffmpeg-${{ runner.os }}-ubuntu-latest
