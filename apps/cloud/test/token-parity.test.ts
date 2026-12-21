@@ -27,9 +27,7 @@ const light = tokensOf(baseCss, ':root')
 const dark = tokensOf(darkCss, ":root[data-wb-theme='dark']")
 
 /** 豁免清单：浅色专用（深色沿用浅色值即可）——写字段与理由。 */
-const DARK_EXEMPT = new Set<string>([
-  '--p-bg', '--p-line', // 深色族有覆写，此行只是防误报的占位说明，实际都覆写了
-])
+const DARK_EXEMPT = new Set<string>([])
 
 test('浅色族语义色 token 在深色族都有覆写（或显式豁免）', () => {
   const missing: string[] = []

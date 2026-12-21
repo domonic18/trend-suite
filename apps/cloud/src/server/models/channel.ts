@@ -12,6 +12,7 @@ import { BaseChatModel, type BaseChatModelCallOptions, type BaseChatModelParams 
 import type { CallbackManagerForLLMRun } from '@langchain/core/callbacks/manager'
 import type { ChatGeneration, ChatResult } from '@langchain/core/outputs'
 import { ChatGenerationChunk } from '@langchain/core/outputs'
+import { getEnv } from '@/env'
 import { queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { openSecret } from '@/server/lib/crypto'
@@ -59,8 +60,6 @@ const CALL_TEMPERATURE = 0.2
 export const DEFAULT_MAX_TOKENS = 4096
 /** 可重试失败后的条目冷却：主模型连续失败时备模型顶上（arch/07 §9）。 */
 const COOLDOWN_MS = 60_000
-/** 预算硬停（arch/05 §14）：生产端当日 token 总量上限，0/未配置 = 不限。 */
-const DAILY_TOKEN_BUDGET = Number(process.env.AI_TOKEN_BUDGET_DAILY ?? 0)
 
 export type TrendChatModelFields = {
   /** 任务键（绑定解析 + ai_runs.task_key 记账）。 */
@@ -134,14 +133,16 @@ async function pickDefault(purpose: LlmPurpose): Promise<ModelRow[]> {
 // ---------------------------------------------------------------- 预算硬停
 
 export async function assertProducerBudget(): Promise<void> {
-  if (!Number.isFinite(DAILY_TOKEN_BUDGET) || DAILY_TOKEN_BUDGET <= 0) return
+  // 预算硬停（arch/05 §14）：生产端当日 token 总量上限，0/未配置 = 不限。
+  const budget = getEnv().AI_TOKEN_BUDGET_DAILY
+  if (budget <= 0) return
   const row = await queryOne<{ total: string }>(
     `SELECT COALESCE(SUM(COALESCE(e.tokens_in, 0) + COALESCE(e.tokens_out, 0)), 0) AS total
      FROM ai_usage_events e
      JOIN ai_runs r ON r.id = e.run_id
      WHERE r.source = 'producer' AND r.created_at >= date_trunc('day', now())`,
   )
-  if (Number(row?.total ?? 0) >= DAILY_TOKEN_BUDGET) {
+  if (Number(row?.total ?? 0) >= budget) {
     throw new LlmError('生产端当日 token 预算已触线', { retryable: false, code: 'budget_exhausted' })
   }
 }

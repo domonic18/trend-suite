@@ -34,11 +34,6 @@ import type { PipelineJobRow } from './repo'
 const POLL_INTERVAL_MS = 2_000
 const HEARTBEAT_INTERVAL_MS = 10_000
 const RECLAIM_INTERVAL_MS = 30_000
-// 测试钩子（验收③杀进程续跑）：注入缩小的心跳超时，避免等真实 120 秒。
-const RECLAIM_STALE_SECS = Number(process.env.WORKER_RECLAIM_STALE_SECS ?? 120)
-// 停滞自愈阈值：这么久没有一次成功的数据库往返就判定 worker 卡死，进程退出，
-// 由容器 restart 策略拉起来重新认领（2026-11-20 预发实锤的卡死形态就是认领查询挂住）。
-const STALL_TIMEOUT_MS = Number(process.env.WORKER_STALL_TIMEOUT_MS ?? DEFAULT_STALL_TIMEOUT_MS)
 const STALL_CHECK_INTERVAL_MS = 15_000
 
 /** 最近一次成功数据库往返的时刻：认领查询成功或心跳写成功都会刷新。 */
@@ -389,15 +384,22 @@ async function syncAssetCounts(assetId: string): Promise<void> {
 /** worker 主循环：空转时按固定间隔轮询；每 30s 回收心跳丢失的任务。 */
 export async function startWorker(): Promise<void> {
   const id = workerId()
-  console.log(`[worker] 启动 ${id}（停滞阈值 ${STALL_TIMEOUT_MS}ms）`)
+  // 停滞自愈阈值：这么久没有一次成功的数据库往返就判定 worker 卡死，进程退出，
+  // 由容器 restart 策略拉起来重新认领（2026-11-20 预发实锤的卡死形态就是认领查询挂住）。
+  const stallTimeoutMs = getEnv().WORKER_STALL_TIMEOUT_MS ?? DEFAULT_STALL_TIMEOUT_MS
+  console.log(`[worker] 启动 ${id}（停滞阈值 ${stallTimeoutMs}ms）`)
   // 启动清扫：上次进程留下的工作区残留（物化下载 / 半成品转码 / 图示补帧）一律清掉。
-  await rm(workRoot(), { recursive: true, force: true }).catch(() => undefined)
-  await reclaimAndSync().catch(() => 0)
+  await rm(workRoot(), { recursive: true, force: true }).catch((err) => {
+    console.error('[worker] 启动清扫工作区失败（不影响任务认领）', err)
+  })
+  await reclaimAndSync().catch((err) => {
+    console.error('[worker] 启动清扫回收僵尸任务失败', err)
+  })
   let lastReclaim = Date.now()
   const watchdog = setInterval(() => {
-    if (!isStalled({ lastAliveAt, now: Date.now(), timeoutMs: STALL_TIMEOUT_MS })) return
+    if (!isStalled({ lastAliveAt, now: Date.now(), timeoutMs: stallTimeoutMs })) return
     console.error(
-      `[worker] ${STALL_TIMEOUT_MS}ms 内没有成功的数据库往返（当前任务 ${currentJobId ?? '无'}），` +
+      `[worker] ${stallTimeoutMs}ms 内没有成功的数据库往返（当前任务 ${currentJobId ?? '无'}），` +
         '判定卡死，退出进程交由容器重启策略恢复',
     )
     process.exit(1)
@@ -425,7 +427,9 @@ export async function startWorker(): Promise<void> {
     }
     if (Date.now() - lastReclaim >= RECLAIM_INTERVAL_MS) {
       lastReclaim = Date.now()
-      await reclaimAndSync().catch(() => 0)
+      await reclaimAndSync().catch((err) => {
+        console.error('[worker] 周期回收僵尸任务失败', err)
+      })
     }
     if (!handled) await delay(POLL_INTERVAL_MS)
   }
@@ -433,7 +437,8 @@ export async function startWorker(): Promise<void> {
 
 /** 回收僵尸任务并同步素材状态：回收成 failed 的素材标失败，回队列的标待重试。课程级任务无素材状态可同步。 */
 async function reclaimAndSync(): Promise<void> {
-  const reclaimed = await jobs.reclaimStaleJobs(5, RECLAIM_STALE_SECS)
+  // WORKER_RECLAIM_STALE_SECS 是测试钩子（验收③杀进程续跑）：注入缩小心跳超时，避免等真实 120 秒。
+  const reclaimed = await jobs.reclaimStaleJobs(5, getEnv().WORKER_RECLAIM_STALE_SECS)
   markAlive()
   for (const row of reclaimed) {
     if (!row.asset_id) continue

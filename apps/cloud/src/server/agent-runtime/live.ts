@@ -206,12 +206,13 @@ export class LiveTurnPublisher {
     await this.flush()
   }
 
-  /** 强制写一次（轮次收口前用：让前端看到最后一段）。 */
+  /** 强制写一次（轮次收口前用：让前端看到最后一段）。
+      写失败回置 dirty——收口的最后一拍被吞的话，尾部内容就静默丢了。 */
   async flush(): Promise<void> {
     if (!this.dirty || this.closed) return
     this.dirty = false
     this.lastFlush = Date.now()
-    await this.write()
+    if (!(await this.write())) this.dirty = true
   }
 
   /** 心跳写：内容没变也写（只刷 updated_at）。 */
@@ -221,11 +222,14 @@ export class LiveTurnPublisher {
     await this.write()
   }
 
-  private async write(): Promise<void> {
+  private async write(): Promise<boolean> {
     try {
       await writeLiveTurn(this.threadId, this.state)
-    } catch {
-      // 写失败不拖垮本轮：下一拍会再写（live 只是呈现，不参与业务判定）。
+      return true
+    } catch (err) {
+      // 写失败不拖垮本轮，但必须留痕：flush 侧回置 dirty 待下一拍重试。
+      console.error('[live] live 行写入失败（已回置 dirty，下一拍重试）', err)
+      return false
     }
   }
 

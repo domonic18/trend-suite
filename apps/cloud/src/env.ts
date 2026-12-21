@@ -44,7 +44,21 @@ const envSchema = z.object({
   MARKET_QUOTES_BASE_URL: z.string().url().default('https://web.ifzq.gtimg.cn'),
   // 对外 /v1/mcp 服务端按 API 令牌每分钟限流（arch/02 §15）。
   RATE_LIMIT_MCP_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  // 模型调用非流式超时（毫秒）：推理型模型单次要吐 1–3 万 token，默认 300s。
+  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
+  // 预算硬停（arch/05 §14）：生产端当日 token 总量上限，0/未配置 = 不限。
+  AI_TOKEN_BUDGET_DAILY: z.coerce.number().int().nonnegative().default(0),
+  // worker 僵尸任务回收阈值（秒）；验收测试可注入缩小值。
+  WORKER_RECLAIM_STALE_SECS: z.coerce.number().int().positive().default(120),
+  // worker 停滞自愈阈值（毫秒）：未配置时用 stall.ts 的 DEFAULT_STALL_TIMEOUT_MS。
+  WORKER_STALL_TIMEOUT_MS: z.coerce.number().int().positive().optional(),
 })
+
+/** 集中校验的正当例外（保持直读，勿收编）：
+ *  - `src/worker.ts` 的 APP_ROLE：进程自举在 getEnv 之前，且 getEnv 会强制校验 DATABASE_URL；
+ *  - `/health` 与 BuildInfo 的 APP_ / NEXT_PUBLIC_ 前缀变量：构建期注入；
+ *  - `content/quotes/client.ts` 的 MARKET_QUOTES_BASE_URL：直读用于探测「显式设置」
+ *    （getEnv 解析后默认值与显式值不可区分），探测后仍走 getEnv 兜底。 */
 
 export type AppEnv = z.infer<typeof envSchema>
 

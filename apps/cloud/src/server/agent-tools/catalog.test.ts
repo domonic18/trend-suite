@@ -15,6 +15,16 @@ test('listToolCatalog 覆盖 AGENT_TOOLS 全部内置工具并产出合法 JSON 
     assert.equal(item.inputSchema.type, 'object', `${name} inputSchema 应为 object`)
   }
 
+  // 反向守卫：catalog 的 builtin 全部必须在 contracts AGENT_TOOLS 登记——漏登记时
+  // label/uiHint 静默回落到内部工具名，会漏进教师可见面（AGENTS 纪律 7）。
+  for (const item of catalog.items) {
+    if (item.source !== 'builtin') continue
+    assert.ok(
+      (Object.keys(AGENT_TOOLS) as string[]).includes(item.name),
+      `内置工具未登记进 AGENT_TOOLS：${item.name}（教师可见面会漏内部名）`,
+    )
+  }
+
   assert.equal(byName.get('ask_question')?.lane, 'shared')
   // 节级 Agent 不再自拟待办清单（课程级总计划由引擎维护）：todo_write 只在方案对话车道
   assert.equal(byName.get('todo_write')?.lane, 'chat_plan')
