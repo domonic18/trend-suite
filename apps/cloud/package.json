@@ -2,6 +2,8 @@
   "name": "@trend-suite/cloud",
   "version": "0.3.0",
   "private": true,
+  "description": "云端服务：Next.js App Router 门户/管理台/教师工作台 + 全部 /v1 API + 生产 Agent + 媒体管线",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -53,7 +55,7 @@
     "tailwind-merge": "^3.7.1",
     "tsx": "^4.0.0",
     "yaml": "^2.9.1",
-    "zod": "^3.23.0"
+    "zod": "^3.25.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1",

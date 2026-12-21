@@ -2,6 +2,8 @@
   "name": "@trend-suite/dsl",
   "version": "0.3.0",
   "private": true,
+  "description": "教材 DSL 解析器：纯函数，云端服务端与浏览器渲染同源复用",
+  "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {

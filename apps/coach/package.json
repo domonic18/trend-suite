@@ -2,6 +2,8 @@
   "name": "@trend-suite/coach",
   "version": "0.3.0",
   "private": true,
+  "description": "学员端 DSH 插件（host/client/shared 三分，推理上云、插件零密钥）",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=22"
