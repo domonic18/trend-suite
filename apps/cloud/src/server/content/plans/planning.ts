@@ -1,5 +1,9 @@
 import 'server-only'
 import type { SourceUnitRow } from '@/server/pipeline/processing/repo'
+import { teachingPointsOf } from '@/server/pipeline/processing/unit-facts'
+
+/** 单元事实解读的真相源在 pipeline/processing/unit-facts（理解阶段写、全域读）；此处 re-export 保既有导入。 */
+export { teachingPointsOf, unitFactsOf } from '@/server/pipeline/processing/unit-facts'
 
 /**
  * 智能规划的输入与规模推导（迭代 8）。
@@ -35,26 +39,6 @@ export type PlanningUnit = {
 
 /** 课时规模区间：给 Agent 的硬边界（超界即判规划不合格）。 */
 export type LessonBudget = { min: number; max: number; target: number }
-
-/** 教学要点：来自 source_units.extra.teachingPoints（迭代 6 理解阶段）。 */
-export function teachingPointsOf(extra: unknown): string[] {
-  return unitFactsOf(extra).teachingPoints
-}
-
-/** 理解阶段写进 source_units.extra 的单元事实：教学要点 / 图表类型 / 关键帧 id（类型不合的键按缺省处理）。 */
-export function unitFactsOf(extra: unknown): { teachingPoints: string[]; chartType: string | null; frameIds: string[] } {
-  if (!extra || typeof extra !== 'object') return { teachingPoints: [], chartType: null, frameIds: [] }
-  const record = extra as { teachingPoints?: unknown; chartType?: unknown; frameIds?: unknown }
-  const raw = record.teachingPoints
-  const points = Array.isArray(raw)
-    ? raw.filter((point): point is string => typeof point === 'string' && point.trim().length > 0).map((point) => point.trim())
-    : []
-  return {
-    teachingPoints: points,
-    chartType: typeof record.chartType === 'string' ? record.chartType : null,
-    frameIds: Array.isArray(record.frameIds) ? record.frameIds.filter((id): id is string => typeof id === 'string') : [],
-  }
-}
 
 /** 证据单元 → 规划输入单元（按素材名标注出处；没有要点的不进规划输入）。 */
 export function buildPlanningUnits(

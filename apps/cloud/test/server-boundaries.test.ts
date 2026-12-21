@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { test } from 'node:test'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+
+/**
+ * server 域边界守卫（arch/02 §2 模块表；AGENTS §3.1）：
+ *
+ * - 方向矩阵 lib ← pipeline ← content ← production——核心域只许引左边的核心域；
+ * - 共享基础设施域（llm / prompts / models / agent-runtime / observability）只许
+ *   引 lib 与彼此，所有域都可以引它们；
+ * - 聚合/编排域（agent-chat / agent-tools / mcp）在矩阵之上，可引全部核心域、
+ *   共享域与彼此（工具目录、MCP 工具面、对话编排天生横跨全域）。
+ *
+ * 例外以豁免表表述 { from, to, file, reason }，且断言**违规集 == 豁免集**：
+ * 新增越界边直接红（要么改结构、要么写清理由进豁免表），豁免失效（对应边被
+ * 解掉）也红——豁免表永远与真实依赖一一对应，不积陈账。
+ *
+ * src/server 根文件（worker-handlers.ts，composition root）整文件豁免：
+ * 组装点天生要看见全部域。测试文件不扫（测试可跨域取材）。
+ */
+
+const root = process.cwd() // node --test 从 apps/cloud 起
+const SERVER_ROOT = join(root, 'src/server')
+const FEATURES_ROOT = join(root, 'src/features')
+
+/** 核心方向矩阵：左边可以被右边引用。 */
+const ORDER = ['lib', 'pipeline', 'content', 'production']
+/** 共享基础设施域：只引 lib 与彼此，所有域都可引。 */
+const SHARED = ['llm', 'prompts', 'models', 'agent-runtime', 'observability']
+/** 聚合/编排域：矩阵之上，可引核心域 + 共享域 + 彼此。 */
+const AGGREGATORS = ['agent-chat', 'agent-tools', 'mcp']
+/** 矩阵外域的合法引用（叶服务域等）。 */
+const EXTRA_ALLOW: Record<string, string[]> = {
+  accounts: ['lib'],
+}
+
+type Exemption = { from: string; to: string; file: string; reason: string }
+
+/** 豁免表：每条越界边写清文件与理由；边的粒度到文件，新文件不能搭便车。 */
+const EXEMPTIONS: Exemption[] = [
+  {
+    from: 'pipeline',
+    to: 'content',
+    file: 'access.ts',
+    reason: '课程属主授权口径的唯一实现在 content/service.ts——复制权限逻辑比留这条边危险',
+  },
+  {
+    from: 'pipeline',
+    to: 'content',
+    file: 'service.ts',
+    reason: '同 access.ts：授权与课程读取口径不复制第二份',
+  },
+  {
+    from: 'lib',
+    to: 'pipeline',
+    file: 'http.ts',
+    reason: 'CosNotReadyError 定义在 pipeline/store/errors——repo 层重构移入 lib/errors.ts 后删除本豁免',
+  },
+  {
+    from: 'lib',
+    to: 'accounts',
+    file: 'auth.ts',
+    reason: '会话鉴权要查账号服务：auth 与账号本是一体，accounts 只依赖 lib，不成环',
+  },
+  {
+    from: 'agent-runtime',
+    to: 'pipeline',
+    file: 'repo.ts',
+    reason: '留痕即唤醒：写事件后入队 agent_chat——运行时的唤醒出口就是 pipeline 的任务队列',
+  },
+  {
+    from: 'production',
+    to: 'mcp',
+    file: 'agent.ts',
+    reason: '节 Agent 挂载 MCP 工具（mcp/mount 是挂载协议真相源）；mcp → production 属聚合域合法向，双向是既有形态',
+  },
+]
+
+function allowedTargets(domain: string): Set<string> {
+  const targets = new Set<string>()
+  const rank = ORDER.indexOf(domain)
+  if (rank >= 0) {
+    for (let i = 0; i < rank; i += 1) targets.add(ORDER[i]!)
+    for (const shared of SHARED) targets.add(shared)
+  }
+  if (SHARED.includes(domain)) {
+    targets.add('lib')
+    for (const shared of SHARED) targets.add(shared)
+  }
+  if (AGGREGATORS.includes(domain)) {
+    for (const core of ORDER) targets.add(core)
+    for (const shared of SHARED) targets.add(shared)
+    for (const agg of AGGREGATORS) targets.add(agg)
+  }
+  for (const target of EXTRA_ALLOW[domain] ?? []) targets.add(target)
+  return targets
+}
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name)
+    if (statSync(full).isDirectory()) walk(full, out)
+    else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) out.push(full)
+  }
+  return out
+}
+
+function importSpecs(text: string): string[] {
+  return [
+    ...[...text.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((match) => match[1]!),
+    ...[...text.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g)].map((match) => match[1]!),
+    ...[...text.matchAll(/\bimport\s+['"]([^'"]+)['"]/g)].map((match) => match[1]!),
+  ]
+}
+
+/** import 说明符 → 目标域（server 根文件为 '<root>'）；不出 server 的引用返回 null。 */
+function resolveDomain(spec: string, file: string): string | null {
+  let target: string | null = null
+  if (spec.startsWith('@/server/')) target = spec.slice('@/server/'.length)
+  else if (spec === '@/server') target = ''
+  else if (spec.startsWith('.')) {
+    const resolved = resolve(dirname(file), spec)
+    const rel = relative(SERVER_ROOT, resolved)
+    if (!rel.startsWith('..') && !rel.startsWith(sep)) target = rel
+  }
+  if (target === null) return null
+  return target.includes(sep) ? target.split(sep)[0]! : target.length > 0 ? target : '<root>'
+}
+
+test('server 域间依赖符合方向矩阵，越界边与豁免表一一对应', () => {
+  const violations: string[] = []
+  const usedExemptions = new Set<Exemption>()
+  for (const file of walk(SERVER_ROOT)) {
+    const relPath = relative(SERVER_ROOT, file)
+    const from = relPath.includes(sep) ? relPath.split(sep)[0]! : '<root>'
+    if (from === '<root>') continue // composition root 整文件豁免
+    const text = readFileSync(file, 'utf8')
+    for (const spec of importSpecs(text)) {
+      const to = resolveDomain(spec, file)
+      if (!to || to === from) continue
+      if (allowedTargets(from).has(to)) continue
+      const domainRel = relPath.slice(from.length + 1)
+      const exemption = EXEMPTIONS.find(
+        (item) => item.from === from && item.to === to && item.file === domainRel,
+      )
+      if (exemption) usedExemptions.add(exemption)
+      else violations.push(`${relPath} → ${to}（${spec}）`)
+    }
+  }
+  assert.deepEqual(violations, [], `越界依赖（改结构，或在豁免表写清理由）：\n${violations.join('\n')}`)
+  const stale = EXEMPTIONS.filter((item) => !usedExemptions.has(item))
+  assert.deepEqual(
+    stale.map((item) => `${item.from}/${item.file} → ${item.to}`),
+    [],
+    '豁免已失效（对应依赖被解掉），从表里删除',
+  )
+})
+
+test('features 不引 server（浏览器切片与服务端真相的边界，AGENTS §3.1）', () => {
+  const violations: string[] = []
+  for (const file of walk(FEATURES_ROOT)) {
+    const relPath = relative(root, file)
+    for (const spec of importSpecs(readFileSync(file, 'utf8'))) {
+      const to = resolveDomain(spec, file)
+      if (to !== null) violations.push(`${relPath}（${spec}）`)
+    }
+  }
+  assert.deepEqual(violations, [], `features 不得 import server（共享纯逻辑下沉 packages/）：\n${violations.join('\n')}`)
+})

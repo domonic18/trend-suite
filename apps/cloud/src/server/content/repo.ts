@@ -150,3 +150,39 @@ export function listCourseSummaries(ownerId: string | null): Promise<CourseSumma
     [ownerId],
   )
 }
+
+// ---------------------------------------------------------------- sections（节行读取，arch/03 §2.2）
+
+export type SectionRow = {
+  id: string
+  course_id: string
+  section_id: string
+  title: string
+  sort_order: number
+  status: 'pending' | 'complete'
+  run_status: 'pending' | 'running' | 'suspended' | 'complete' | null
+  run_attempts: number
+  run_last_error: string | null
+  run_heartbeat_at: Date | null
+  placeholder: Record<string, unknown>
+  body_status: 'none' | 'draft' | 'rejected'
+  /** 节级 Agent 的教学设计（T12 / arch/05 §7.1）；null = 还没写。 */
+  design: Record<string, unknown> | null
+  /** 质量复核记录 { result, error }（contracts sectionQualityRecord 的 jsonb 形态）。 */
+  quality: Record<string, unknown> | null
+  created_at: Date
+  updated_at: Date
+}
+
+const SECTION_COLUMNS =
+  'id, course_id, section_id, title, sort_order, status, run_status, run_attempts, run_last_error, run_heartbeat_at, placeholder, body_status, design, quality, created_at, updated_at'
+
+export { SECTION_COLUMNS }
+
+/** 单节读取：content（正文提交）与 production（运行态）共用的一份节行真相。 */
+export function findSection(courseId: string, sectionId: string): Promise<SectionRow | null> {
+  return queryOne<SectionRow>(
+    `SELECT ${SECTION_COLUMNS} FROM sections WHERE course_id = $1 AND section_id = $2`,
+    [courseId, sectionId],
+  )
+}

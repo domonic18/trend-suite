@@ -7,7 +7,8 @@ import 'server-only'
  * 工具拒绝：一个产物工具在单次节运行内被复检拒绝的上限——超限即挂起（不产出无账本的重试调用）。
  */
 export const MAX_SECTIONS_PARALLEL = 3
-export const MAX_SECTION_ATTEMPTS = 3
+/** 尝试上限的真相源在 contracts（content 重批对账同引）；此处 re-export 保既有导入。 */
+export { MAX_SECTION_ATTEMPTS } from '@trend-suite/contracts'
 export const MAX_TOOL_REJECTS = 3
 
 /**

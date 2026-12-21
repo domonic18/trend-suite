@@ -57,6 +57,36 @@ const COLUMNS = [
   'updated_at',
 ].join(', ')
 
+/**
+ * 哪些方案引用了这些证据单元。
+ *
+ * 引用落在两处：骨架节点的 sourceUnitIds 与分节计划的课时 sourceUnitIds。
+ * 删掉被引用的理解单元会让方案里的出处悬空——所以删前先问一句。
+ *
+ * 不按课程过滤：素材可以被多门课选用，别家的方案引用了这些单元同样要挡住删除。
+ * 方案表（course_plans）归 content 域管，但这条守卫只服务素材重跑/删除
+ * （stages 的 assertUnderstandingNotReferenced），留在 pipeline 免去反向依赖。
+ */
+export async function findPlansReferencingUnits(input: {
+  unitIds: string[]
+}): Promise<{ planId: string; version: number }[]> {
+  if (input.unitIds.length === 0) return []
+  const rows = await query<{ id: string; version: number }>(
+    `SELECT id, version FROM course_plans
+      WHERE (
+        EXISTS (
+          SELECT 1 FROM jsonb_array_elements(COALESCE(skeleton->'nodes', '[]'::jsonb)) AS node
+           WHERE (node->'sourceUnitIds') ?| $1::text[])
+        OR EXISTS (
+          SELECT 1 FROM jsonb_array_elements(COALESCE(section_plan->'lessons', '[]'::jsonb)) AS lesson
+           WHERE (lesson->'sourceUnitIds') ?| $1::text[])
+      )
+      ORDER BY version DESC`,
+    [input.unitIds],
+  )
+  return rows.map((row) => ({ planId: row.id, version: row.version }))
+}
+
 /** 一批课程的标题：素材卡要标出归属课程（跨课程全局视角）。 */
 export async function listCourseTitles(courseIds: string[]): Promise<Map<string, string>> {
   const map = new Map<string, string>()
