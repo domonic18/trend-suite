@@ -10,6 +10,18 @@ updates:
     groups:
       minor-and-patch:
         update-types: ['minor', 'patch']
+    ignore:
+      # 大版本跨代升级刻意人工排期（2026-12-21 首波周检裁决）：
+      # typescript 7 原生编译器待生态适配（typescript-eslint）；
+      # zod 4 受 langchain peer 约束且契约层按 v3 写；
+      # react-resizable-panels v4 依赖 React 19.3 实验性 Activity 导出（react-server 入口没有），
+      # 见 components/ui/resizable.tsx 注释——v2 为刻意锁定。
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'zod'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'react-resizable-panels'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -18,3 +30,7 @@ updates:
     directory: /apps/cloud/deploy
     schedule:
       interval: weekly
+    ignore:
+      # 基础镜像大版本升级须一次性统一 .nvmrc / CI / Dockerfile 到同一 LTS（拒绝 22→26 直跳）。
+      - dependency-name: 'node'
+        update-types: ['version-update:semver-major']
