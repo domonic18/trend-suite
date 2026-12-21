@@ -10,6 +10,7 @@ import {
   type UsageQueryParams,
   type UsageReportResponse,
 } from '@trend-suite/contracts'
+import { saveBlob } from '@/features/lib/download'
 import { getToken } from '@/features/accounts/session'
 import { apiRequest } from '@/features/lib/http'
 
@@ -69,12 +70,7 @@ export async function downloadUsageCsv(query: UsageQuery): Promise<void> {
   })
   if (!res.ok) throw new Error(`导出失败（${res.status}）`)
   const blob = await res.blob()
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `usage-${query.from ?? '30d'}-${query.to ?? 'today'}.csv`
-  anchor.click()
-  URL.revokeObjectURL(url)
+  saveBlob(blob, `usage-${query.from ?? '30d'}-${query.to ?? 'today'}.csv`)
 }
 
 export async function fetchAgentRuns(query: AgentRunsQuery): Promise<AgentRunListResponse> {
@@ -96,11 +92,6 @@ export async function downloadAgentRunJsonl(runId: string): Promise<void> {
   })
   if (!res.ok) throw new Error(`导出日志失败（${res.status}）`)
   const blob = await res.blob()
-  const url = URL.createObjectURL(blob)
   const safeName = runId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `run-${safeName}.jsonl`
-  anchor.click()
-  URL.revokeObjectURL(url)
+  saveBlob(blob, `run-${safeName}.jsonl`)
 }

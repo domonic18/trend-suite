@@ -1,6 +1,7 @@
 import 'server-only'
 import {
   mediaStages,
+  STAGE_LABELS,
   type MediaAssetStageView,
   type MediaStage,
   type MediaStageStatus,
@@ -26,12 +27,7 @@ import { getMediaStore } from './store'
  * - 理解结果被方案引用时不可清空——课程内容会悬空（沿用 T20 的引用处置口径）。
  */
 
-/** 段的中文名：提示语与前端标签共用一份。 */
-export const STAGE_LABELS: Record<MediaStage, string> = {
-  transcript: '逐字稿',
-  frames: '关键帧',
-  understanding: '视频理解',
-}
+export { STAGE_LABELS }
 
 export type StageStat = { count: number; updatedAt: Date | null }
 

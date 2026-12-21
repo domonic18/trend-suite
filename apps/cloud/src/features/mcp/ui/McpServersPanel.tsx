@@ -8,6 +8,7 @@ import type {
   McpTestResultView,
   McpTransport,
 } from '@trend-suite/contracts'
+import { formatDateTime } from '@/features/lib/format'
 import { CheckCircle2, Plug, Plus, RefreshCw, Trash2, XCircle } from 'lucide-react'
 import { ApiError } from '@/features/lib/http'
 import { TestStatusBadge } from '@/features/lib/TestStatusBadge'
@@ -114,7 +115,7 @@ function formFromServer(server: McpServerView): ServerFormState {
 
 function formatTime(iso: string | null): string {
   if (!iso) return '尚未刷新'
-  return iso.slice(0, 16).replace('T', ' ')
+  return formatDateTime(iso)
 }
 
 export function McpServersPanel({ canWrite }: { canWrite: boolean }) {

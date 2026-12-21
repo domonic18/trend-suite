@@ -3,8 +3,13 @@
 import { Alert, AlertDescription } from '@/components/ui/alert'
 
 import { useState } from 'react'
-import type { PlanJobView, PlanReviewView, PlanView, TweakPlanRequest } from '@trend-suite/contracts'
-import { classifyDraftFailure } from './draftFailure'
+import {
+  classifyDraftFailure,
+  type PlanJobView,
+  type PlanReviewView,
+  type PlanView,
+  type TweakPlanRequest,
+} from '@trend-suite/contracts'
 import { WORKSPACE_TABS, EmptyPanel, type WorkspaceTabKey } from '@/features/courseware/ui/workspaceTabs'
 import { OutlineSkeleton } from './OutlineSkeleton'
 import { OutlineTree } from './OutlineTree'

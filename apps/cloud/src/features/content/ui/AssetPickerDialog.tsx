@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import type { MediaAssetView, MediaFrameView } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
+import { formatMinuteSecond } from '@/features/lib/format'
 import { getFrames, listAssets } from '@/features/pipeline/api'
 import { getHlsPlayback } from '@/features/courseware/api'
 import { planningReadyOf, understandingCountOf } from '@/features/pipeline/ui/processing'
@@ -32,10 +33,7 @@ import {
  * draft_plan 带参触发起草（目标缺失时它会向教师要）。
  */
 
-function durationBadge(seconds: number): string {
-  const total = Math.round(seconds)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
+const durationBadge = formatMinuteSecond
 
 /** 悬停预览：现签播放地址 + hls.js 静默内联播放；拿不到地址就留在封面。 */
 function PreviewVideo({ assetId }: { assetId: string }) {

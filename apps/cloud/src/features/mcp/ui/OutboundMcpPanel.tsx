@@ -7,6 +7,8 @@ import type {
   ApiTokenScope,
   ApiTokenView,
 } from '@trend-suite/contracts'
+import { formatDateTime } from '@/features/lib/format'
+import { useCopy } from '@/features/lib/useCopy'
 import { Check, Copy, KeyRound, Plus, ShieldAlert, Trash2 } from 'lucide-react'
 import { ApiError } from '@/features/lib/http'
 import { createApiToken, listApiTokens, revokeApiToken } from '../api'
@@ -58,9 +60,9 @@ const EMPTY_TOKEN_FORM: CreateTokenForm = {
   expiresInDays: 'never',
 }
 
-function formatDateTime(iso: string | null, emptyText: string): string {
+function formatTokenDateTime(iso: string | null, emptyText: string): string {
   if (!iso) return emptyText
-  return iso.slice(0, 16).replace('T', ' ')
+  return formatDateTime(iso)
 }
 
 function tokenStatusMeta(token: ApiTokenView): { label: string; variant: 'secondary' | 'outline' | 'destructive' } {
@@ -103,15 +105,6 @@ function buildClientSnippet(endpointUrl: string, target: SnippetTarget, tokenPla
   )
 }
 
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    return false
-  }
-}
-
 export function OutboundMcpPanel({ canWrite }: { canWrite: boolean }) {
   const [data, setData] = useState<ApiTokenListResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -119,7 +112,6 @@ export function OutboundMcpPanel({ canWrite }: { canWrite: boolean }) {
   const [notice, setNotice] = useState<string | null>(null)
   const [origin, setOrigin] = useState('')
   const [snippetTarget, setSnippetTarget] = useState<SnippetTarget>('claude')
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [form, setForm] = useState<CreateTokenForm>(EMPTY_TOKEN_FORM)
   const [formError, setFormError] = useState<string | null>(null)
@@ -163,16 +155,11 @@ export function OutboundMcpPanel({ canWrite }: { canWrite: boolean }) {
     [data],
   )
 
+  const { copied: copiedKey, copy } = useCopy(1800)
+
   async function handleCopy(key: string, value: string) {
-    const ok = await copyText(value)
-    if (!ok) {
-      setError('复制到剪贴板失败，请手动选中复制')
-      return
-    }
-    setCopiedKey(key)
-    window.setTimeout(() => {
-      setCopiedKey((curr) => (curr === key ? null : curr))
-    }, 1800)
+    const ok = await copy(key, value)
+    if (!ok) setError('复制到剪贴板失败，请手动选中复制')
   }
 
   async function submitCreate(event: React.FormEvent) {
@@ -393,9 +380,9 @@ export function OutboundMcpPanel({ canWrite }: { canWrite: boolean }) {
                   <div className="row-meta">
                     <code>{token.prefix}…</code>
                     <span>签发人：{token.ownerName}</span>
-                    <span>创建于 {formatDateTime(token.createdAt, '—')}</span>
-                    <span>最近使用：{formatDateTime(token.lastUsedAt, '尚未使用')}</span>
-                    <span>有效期：{formatDateTime(token.expiresAt, '永不过期')}</span>
+                    <span>创建于 {formatTokenDateTime(token.createdAt, '—')}</span>
+                    <span>最近使用：{formatTokenDateTime(token.lastUsedAt, '尚未使用')}</span>
+                    <span>有效期：{formatTokenDateTime(token.expiresAt, '永不过期')}</span>
                   </div>
                   {token.description ? (
                     <p className="mt-1.5 mb-0 text-xs text-mut">{token.description}</p>

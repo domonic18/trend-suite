@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  classifyDraftFailure,
   countOutlineLevels,
   type MediaAssetView,
   type PlanResponse,
@@ -18,7 +19,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { classifyDraftFailure } from './draftFailure'
 import { draftStepLabel } from './draftStep'
 import { takeDraftNotice } from './draftNotice'
 import { useCourses } from './CoursesProvider'

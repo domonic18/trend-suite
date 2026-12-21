@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import {
   AGENT_EVENT_KIND,
@@ -11,6 +11,7 @@ import {
 } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
 import { usePolling } from '@/features/lib/usePolling'
+import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { POLL_MS } from '@/lib/polling'
 import { listAssets } from '@/features/pipeline/api'
 import { AgentChat } from '@/features/agent-chat/AgentChat'
@@ -70,19 +71,19 @@ export function ProductionStudio({
   const stream = useAgentStream(courseId, 'production')
 
   // 请求序号防乱序覆盖：事件触发的重取与兜底拍可能并发，晚到的旧响应作废。
-  const requestSeq = useRef(0)
+  const requestSeq = useRequestSeq()
   const refreshWorkspace = useCallback(async () => {
-    const seq = ++requestSeq.current
+    const seq = requestSeq.next()
     try {
       const next = await getProductionWorkspace(courseId)
-      if (seq !== requestSeq.current) return
+      if (!requestSeq.isLatest(seq)) return
       setWorkspace(next)
       setError(null)
     } catch (err) {
-      if (seq !== requestSeq.current) return
+      if (!requestSeq.isLatest(seq)) return
       setError(err instanceof ApiError ? err.message : '制作台加载失败')
     }
-  }, [courseId])
+  }, [courseId, requestSeq])
 
   useEffect(() => {
     void refreshWorkspace()

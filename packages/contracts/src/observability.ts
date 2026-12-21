@@ -8,6 +8,30 @@ import { z } from 'zod'
 
 export const usageSources = ['cloud', 'producer', 'student_qa'] as const
 
+/** 调用来源的教师口径标签（服务端 CSV 聚合与浏览器筛选项共用一份）。 */
+export const USAGE_SOURCE_LABELS: Record<(typeof usageSources)[number], string> = {
+  cloud: '云端任务',
+  producer: '教师生产',
+  student_qa: '学员问答',
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/** Asia/Shanghai 的「今天」（UTC+8 无夏令时，固定偏移即可）。 */
+export function shanghaiToday(now = new Date()): string {
+  const shifted = new Date(now.getTime() + 8 * 60 * 60 * 1000)
+  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`
+}
+
+export function shiftDay(day: string, delta: number): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1))
+  date.setUTCDate(date.getUTCDate() + delta)
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
+}
+
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/
 
 /** 省略 from/to 时服务端默认近 30 天（Asia/Shanghai 自然日，含首尾）。 */
