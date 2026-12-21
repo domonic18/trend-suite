@@ -10,7 +10,7 @@ import {
 } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/llm/gateway'
 import { runImageGeneration } from '@/server/content/agents/image'
-import { LlmError } from '@/server/llm/gateway'
+import { LlmError } from '@/server/llm/errors'
 import { newId } from '@/server/lib/ids'
 import { figureKeyOf, frameKeyOf, getMediaStore, sourceKeyOf } from '@/server/pipeline/store'
 import { assetWorkDir } from '@/server/pipeline/processing/paths'

@@ -19,7 +19,8 @@ import * as jobs from '@/server/pipeline/jobs/repo'
 import type { PipelineJobRow } from '@/server/pipeline/jobs/repo'
 import { listAssetsByCourse } from '@/server/pipeline/repo'
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
-import { runLlmJson, LlmError } from '@/server/llm/gateway'
+import { LlmError } from '@/server/llm/errors'
+import { runLlmJson } from '@/server/llm/gateway'
 import { recordSystemEvent } from '@/server/agent-runtime/repo'
 import {
   buildSkeleton,

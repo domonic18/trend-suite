@@ -16,7 +16,7 @@ import { TASK_SLOTS } from '@/server/models/service'
  * 运行统计（运营台需求 §6）：`ai_runs` / `ai_usage_events` 账本的只读聚合。
  * 口径钉死三条——
  *   1. 自然日一律 Asia/Shanghai 切分（空日补零）；「当日预算消耗」例外，
- *      与预算硬停（channel.ts assertProducerBudget 的 date_trunc）同一口径，
+ *      与预算硬停（llm/ledger.ts assertProducerBudget 的 date_trunc）同一口径，
  *      否则进度条与真实拦截点对不上。
  *   2. tokens_cached / tokens_reasoning 是 tokens_in / tokens_out 的细分，
  *      只做拆解展示，totalTokens 不重复计入。

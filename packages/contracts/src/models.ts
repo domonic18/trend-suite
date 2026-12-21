@@ -20,6 +20,15 @@ export const modelStatus = z.enum(modelStatuses)
 export const modelProtocols = ['openai', 'anthropic', 'minimax'] as const
 export const modelProtocol = z.enum(modelProtocols)
 
+/** 用途允许的协议：服务端准入与运营台协议选择共用一份（两处各写一份就会漂移）。 */
+export const PROTOCOLS_BY_PURPOSE: Record<(typeof modelPurposes)[number], readonly ModelProtocol[]> = {
+  llm: ['openai', 'anthropic'],
+  vlm: ['openai', 'anthropic'],
+  asr: ['minimax', 'openai'],
+  embedding: ['openai'],
+  image: ['openai'],
+}
+
 export const modelEntryView = z.object({
   id: z.string().regex(idShape.model),
   name: z.string(),
