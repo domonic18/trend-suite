@@ -1,7 +1,9 @@
 {
   "name": "trend-suite",
-  "private": true,
   "version": "0.3.0",
+  "private": true,
+  "description": "趋势教学内容生产套件：云端服务 + 学员端插件 + 跨端契约包（monorepo）",
+  "license": "MIT",
   "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=22"

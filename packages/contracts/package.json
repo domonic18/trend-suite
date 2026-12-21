@@ -2,6 +2,8 @@
   "name": "@trend-suite/contracts",
   "version": "0.3.0",
   "private": true,
+  "description": "跨端契约单一真相源：zod schema、枚举词表与两端共用的纯映射函数",
+  "license": "MIT",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {

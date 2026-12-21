@@ -1,0 +1,17 @@
+# 编辑器基线（对齐仓内既有风格：2 空格缩进 / LF / UTF-8 / 文件尾换行）
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 2
+trim_trailing_whitespace = true
+
+[*.md]
+# Markdown 行尾双空格是换行语义，不裁
+trim_trailing_whitespace = false
+
+[*.{ms,mjs,cjs,json,yml,yaml}]
+indent_size = 2
