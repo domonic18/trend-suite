@@ -14,6 +14,7 @@ import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { rerunUnderstand } from '../processing/service'
 import { runWorkerOnce } from './worker'
+import { workerHandlers } from '@/server/worker-handlers'
 
 /**
  * 重跑理解任务（迭代 8）：存量素材没有理解结果时，教师端点「重跑理解」
@@ -134,7 +135,7 @@ test('重跑理解：入队 media_stage(understanding)，worker 跑完理解阶�
   assert.equal(queued[0]?.stage, 'understanding')
   assert.equal(queued[0]?.status, 'queued')
 
-  assert.equal(await runWorkerOnce('test-worker'), true)
+  assert.equal(await runWorkerOnce(workerHandlers, 'test-worker'), true)
 
   const done = await query<{ status: string; error_code: string | null }>(
     'SELECT status, error_code FROM pipeline_jobs WHERE id = $1',

@@ -18,6 +18,7 @@ import { buildSkeleton, parseOutline } from '@/server/content/plans/outline'
 import { glossaryOf, validateConceptMap } from '@/server/content/plans/concepts'
 import * as plansRepo from '@/server/content/plans/repo'
 import { runWorkerOnce, workerId } from '@/server/pipeline/jobs/worker'
+import { workerHandlers } from '@/server/worker-handlers'
 import { findJobByCourse } from '@/server/pipeline/jobs/repo'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { HttpError } from '@/server/lib/http'
@@ -212,7 +213,7 @@ test('验收① 批准即起跑：只播种 sections 行，一次 Agent 运行�
   const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(job?.status, 'queued')
 
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 
   // 工作区视图（admin 可读）：节状态、产物计数、总体百分比——右栏看板的数据源。
@@ -247,7 +248,7 @@ test('验收① 批准即起跑：只播种 sections 行，一次 Agent 运行�
 test('输出预算统一按节下发：出站 max_tokens 是节级预算，不是通道默认', { skip }, async () => {
   const { courseId } = await seedApprovedCourse('预算一课')
   const before = mock.calls.length
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 
   // 只看节 Agent 的出站调用（带工具）：submit_review 里的质量复核员是独立的 runLlmText
@@ -290,7 +291,7 @@ test('验收② 工具拒绝自纠：坏产物 REJECTED 回对话，同对话修
     },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
 
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
@@ -315,7 +316,7 @@ test('软评审不计熔断：评审 needs_work 以 REVIEW 回对话，模型修
   const sectionId = sectionIds[0] ?? ''
   mock.needsWorkFor = sectionId
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1, '软评审在对话内消化：一次运行完成，不烧外层重试')
@@ -388,7 +389,7 @@ test('孤儿图软评审：正文没引用落库图示 → REVIEW 提醒一次 �
   const sectionId = sectionIds[0] ?? ''
   mock.overrides = [{ courseId, tool: 'write_section_draft', product: { markdown: FIGURELESS_DRAFT } }]
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1, '软评审在对话内消化：一次运行完成，不烧外层重试')
@@ -422,7 +423,7 @@ test('质量门禁：首评不达标 REVIEW 返工 → 复评达标放行——�
   const sectionId = sectionIds[0] ?? ''
   mock.qualityReplies = [QUALITY_FAIL]
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1, '返工在对话内消化：一次运行完成，不烧外层重试')
@@ -452,7 +453,7 @@ test('质量门禁：返工后仍不达标 → 放行并标记「质量待改」
   const sectionId = sectionIds[0] ?? ''
   mock.qualityReplies = [QUALITY_FAIL, QUALITY_FAIL]
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1, '标记不是失败：不烧外层重试')
@@ -489,7 +490,7 @@ test('质量门禁：复核员出错 → 跳过复核照常完成，error 留痕
   const { courseId } = await seedApprovedCourse('质量复核员出错课', '第一章 什么是趋势\n1. 趋势的定义')
   mock.qualityReplies = ['不是 JSON', '{"scores":']
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = (await listSections(courseId))[0]!
     assert.equal(section.run_attempts, 1)
@@ -513,7 +514,7 @@ test('互动实验：创意产出两坏 → 工具 REJECTED 回对话自纠 → 
   const bad = `<style>.lab{color:var(--p-ink)}</style><div class="lab">实验</div><script>fetch("https://example.invalid")</script>`
   mock.artifactReplies = [bad, bad]
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1, '拒绝在对话内消化，不烧外层重试')
@@ -578,7 +579,7 @@ test('互动实验降级不再静默：创意模型不可用 → 节照常完成
   const sectionId = sectionIds[0] ?? ''
   mock.artifactStatus = 500
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1, '降级不烧外层重试')
@@ -608,7 +609,7 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
   mock.rejectFor = { sectionId: suspendedId, tool: 'write_case_stocks', times: MAX_TOOL_REJECTS }
   const teacher = { id: teacherId, username, role: 'producer' } as never
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     const workspace = await getProductionWorkspace(teacher, courseId)
     const suspended = workspace.sections.find((s) => s.sectionId === suspendedId)
     const other = workspace.sections.find((s) => s.sectionId === sectionIds[1])
@@ -666,7 +667,7 @@ test('验收③ 三连拒挂起：原因可见、他节不受影响；重试后�
   assert.equal(retried?.run_status, 'pending', '重试把挂起节放回待产')
   assert.equal(retried?.run_attempts, 0, '重试清零尝试计数')
   assert.equal(retried?.run_last_error, null, '重试清空失败原因')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 
   // 重试新轮写入第 2 条总计划（前端原位替换），立即补齐已完成节 done，重试节 active→done。
@@ -702,7 +703,7 @@ test('形状不过同样走复检口径：同产物三连拒即挂起，工具�
     product: { figures: { wrong: [{ kind: 'generated', caption: '扉页装饰', prompt: 'p' }] } },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_status, 'suspended', '形状三连拒挂起，不空转到墙钟')
     assert.match(section?.run_last_error ?? '', /write_figure_spec 连续 3 次复检拒绝：参数格式错误：figures：应为 JSON 数组/)
@@ -752,7 +753,7 @@ test('形状不过同样走复检口径：同产物三连拒即挂起，工具�
     mock.rejectFor = null
     // 收尾：挂起节重试追平，课程回到全完成态（后续用例假定前序课程都已跑完）。
     await retryProductionSectionInternal(courseId, sectionId).catch(() => undefined)
-    await runWorkerOnce(workerId())
+    await runWorkerOnce(workerHandlers, workerId())
   }
   await assertCourseDone(courseId)
 })
@@ -778,7 +779,7 @@ test('MiniMax {"item":[...]} 协议变形自动无损归一化：一次通过不
     },
   }
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     await assertCourseDone(courseId)
     const section = await listSections(courseId).then((rows) => rows.find((s) => s.section_id === sectionId))
     assert.equal(section?.run_attempts, 1)
@@ -801,7 +802,7 @@ test('ai_run 对账只认本轮：历史轮留下的孤儿行不被新轮冒领'
              now() - interval '10 minutes')`,
     [orphanId, section.id],
   )
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 
   const claimed = await query<{ id: string }>(`SELECT id FROM agent_events WHERE ai_run_id = $1`, [orphanId])
@@ -819,7 +820,7 @@ test('可重试错误按节自动重试：attempts 上限内回 pending 立即�
   const deadId = sectionIds[0] ?? ''
   mock.failSection = deadId
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
     const rows = await listSections(courseId)
     const dead = rows.find((s) => s.section_id === deadId)
     const other = rows.find((s) => s.section_id === sectionIds[1])
@@ -841,7 +842,7 @@ test('可重试错误按节自动重试：attempts 上限内回 pending 立即�
     mock.failSection = null
   }
   await retryProductionSectionInternal(courseId, deadId)
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 })
 
@@ -852,7 +853,7 @@ test('LLM 侧失败的重试换新对话：对账清单当首条消息，已落�
   mock.failSection = flakyId
   mock.failSectionAt = 3
   try {
-    assert.equal(await runWorkerOnce(workerId()), true)
+    assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   } finally {
     mock.failSection = null
     mock.failSectionAt = null
@@ -895,7 +896,7 @@ test('验收④ 两课并行：双 job 各自完整跑完互不污染', { skip }
   const a = await seedApprovedCourse('并行课一')
   const b = await seedApprovedCourse('并行课二')
 
-  const handled = await Promise.all([runWorkerOnce(`${workerId()}-a`), runWorkerOnce(`${workerId()}-b`)])
+  const handled = await Promise.all([runWorkerOnce(workerHandlers, `${workerId()}-a`), runWorkerOnce(workerHandlers, `${workerId()}-b`)])
   assert.deepEqual(handled, [true, true])
   await assertCourseDone(a.courseId)
   await assertCourseDone(b.courseId)
@@ -939,7 +940,7 @@ test('节动作门禁：重试只认挂起节——内部动作不经模型', { 
     (err: unknown) =>
       err instanceof HttpError && err.status === 409 && err.code === 'production_not_idle',
   )
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 
   // 节不在挂起态：重试 409（完成节没有「审阅/重做」动作——节做完不问审阅）。
@@ -966,7 +967,7 @@ test('停止制作：工具边界中止、被停节回 pending、成果保留、
   const { courseId } = await seedApprovedCourse('停止课')
   mock.delayMs = 250
   try {
-    const running = runWorkerOnce(workerId())
+    const running = runWorkerOnce(workerHandlers, workerId())
     await waitFor(
       async () => (await listSections(courseId)).some((s) => s.run_status === 'running'),
     )
@@ -1016,7 +1017,7 @@ test('停止制作：工具边界中止、被停节回 pending、成果保留、
   assert.equal(job2?.status, 'queued', '继续制作重新入队')
   assert.notEqual(job2?.id, job?.id, '终态 job 不复活，新建一行')
 
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 
   const after = await listSections(courseId)
@@ -1052,7 +1053,7 @@ test('停止与继续：排队中可停止（尚未开跑）、继续可再次�
       err instanceof HttpError && err.status === 409 && err.code === 'production_already_running',
   )
   // 消费入队的 job，避免占住队列影响后续用例。
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   // 全部跑完后 job 终态：再停止被挡（没有在跑的制作任务可停）。
   await assert.rejects(
     () => stopProductionInternal(courseId),
@@ -1065,7 +1066,7 @@ test('继续制作：worker 还在工具边界收尾时继续——撤销停止�
   const { courseId } = await seedApprovedCourse('继续一课')
   mock.delayMs = 250
   try {
-    const running = runWorkerOnce(workerId())
+    const running = runWorkerOnce(workerHandlers, workerId())
     await waitFor(
       async () => (await listSections(courseId)).some((s) => s.run_status === 'running'),
     )
@@ -1089,13 +1090,13 @@ test('继续制作：worker 还在工具边界收尾时继续——撤销停止�
   } finally {
     mock.delayMs = 0
   }
-  await runWorkerOnce(workerId())
+  await runWorkerOnce(workerHandlers, workerId())
   await assertCourseDone(courseId)
 })
 
 test('过程入对话流（v9 主流形态）：课程级总执行计划（run_id=null）+ 节轮活动行→run_ended，零节级 todo_write 与审阅卡', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('事件课')
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
 
   const threadId = await openProductionThread(courseId)
   const rows = await query<EventRow>(
@@ -1229,7 +1230,7 @@ test('composer 停止键停制作：对话车道空闲时转到制作——停�
   mock.delayMs = 250
   let stopPoint = { sectionId: null as string | null, sectionTitle: null as string | null }
   try {
-    const running = runWorkerOnce(workerId())
+    const running = runWorkerOnce(workerHandlers, workerId())
     await waitFor(
       async () => (await listSections(courseId)).some((s) => s.run_status === 'running'),
     )
@@ -1276,7 +1277,7 @@ test('composer 停止键停制作：对话车道空闲时转到制作——停�
   const resumed = await productionNotes(courseId, AGENT_NOTE_KIND.productionResumed)
   assert.ok(resumed[0], '继续动作留痕')
   // 消费续跑 job，避免占住队列。
-  assert.equal(await runWorkerOnce(workerId()), true)
+  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   await assertCourseDone(courseId)
 })
 

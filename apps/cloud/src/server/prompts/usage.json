@@ -42,127 +42,127 @@
   "content-plans.corpus.empty": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 183
+      "line": 191
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 210
+      "line": 218
     }
   ],
   "content-plans.outline.corpus.system": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 205
+      "line": 213
     }
   ],
   "content-plans.outline.smart.system": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 230
+      "line": 238
     }
   ],
   "content-plans.plan.matchRule.smart": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 168
+      "line": 176
     }
   ],
   "content-plans.plan.matchRule.strict": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 169
+      "line": 177
     }
   ],
   "content-plans.plan.selfCheckFeedback": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 586
+      "line": 595
     }
   ],
   "content-plans.plan.system": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 166
+      "line": 174
     }
   ],
   "content-plans.plan.unitsRule.with": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 171
+      "line": 179
     }
   ],
   "content-plans.plan.unitsRule.without": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 172
+      "line": 180
     }
   ],
   "content-plans.user.budget.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 238
+      "line": 246
     }
   ],
   "content-plans.user.budget.plan": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 186
+      "line": 194
     }
   ],
   "content-plans.user.corpus": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 182
+      "line": 190
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 209
+      "line": 217
     }
   ],
   "content-plans.user.feedback.draft": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 179
+      "line": 187
     }
   ],
   "content-plans.user.feedback.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 208
+      "line": 216
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 236
+      "line": 244
     }
   ],
   "content-plans.user.goal": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 177
+      "line": 185
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 207
+      "line": 215
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 235
+      "line": 243
     }
   ],
   "content-plans.user.outline": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 178
+      "line": 186
     }
   ],
   "content-plans.user.units": [
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 181
+      "line": 189
     },
     {
       "file": "src/server/content/plans/drafter.ts",
-      "line": 237
+      "line": 245
     }
   ],
   "processing.frames": [
@@ -314,7 +314,7 @@
   "production.section.brief": [
     {
       "file": "src/server/production/brief.ts",
-      "line": 204
+      "line": 193
     }
   ],
   "production.section.closing": [

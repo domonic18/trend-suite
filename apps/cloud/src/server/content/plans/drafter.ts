@@ -45,7 +45,15 @@ import { checkPlanDraft, formatCheckIssues } from './selfcheck'
 import * as repo from './repo'
 import type { PlanLesson } from './tweak'
 import { promptText } from '@/server/prompts/catalog'
-import { recoverAfterDraftFailure } from '@/server/production/append/recovery'
+
+/**
+ * 起草入口的可注入依赖：起草失败善后（挂起重做骨架决策的回灌）属生产域逻辑，
+ * 由 composition root（src/server/worker-handlers.ts）注入——content 不反向
+ * 依赖 production；缺省 no-op（没有挂起决策时 recover 本就返回 false）。
+ */
+export type DraftDeps = {
+  recoverAfterDraftFailure?: (courseId: string, reason: string) => Promise<boolean>
+}
 
 /**
  * 方案起草 worker 入口（arch/05 §5 阶段三）：join 课程目标 + 人工目录 + 就绪素材
@@ -311,7 +319,8 @@ type DraftAttempt = {
 }
 
 /** worker 分派入口：跑一个 curriculum_draft 任务。 */
-export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
+export async function runCurriculumDraft(job: PipelineJobRow, deps: DraftDeps = {}): Promise<void> {
+  const recover = deps.recoverAfterDraftFailure ?? (async () => false)
   const courseId = job.course_id
   if (!courseId) {
     await jobs.failJob({ jobId: job.id, code: 'course_not_found', message: '任务未挂课程', retryable: false })
@@ -331,7 +340,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         message: '课程目标缺失，无法起草',
         retryable: false,
       })
-      await recoverAfterDraftFailure(courseId, '课程目标缺失，无法起草').catch(() => undefined)
+      await recover(courseId, '课程目标缺失，无法起草').catch(() => undefined)
       return
     }
     const goal = inputRow.goal
@@ -373,7 +382,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         message: '所选素材还没有理解结果，无法智能规划；请到素材页点「重跑理解」后再试',
         retryable: false,
       })
-      await recoverAfterDraftFailure(courseId, '所选素材还没有理解结果，无法智能规划').catch(() => undefined)
+      await recover(courseId, '所选素材还没有理解结果，无法智能规划').catch(() => undefined)
       return
     }
 
@@ -580,7 +589,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
             .join('；')}`,
           retryable: false,
         })
-        await recoverAfterDraftFailure(courseId, '规划自检连续未通过，已转人工').catch(() => undefined)
+        await recover(courseId, '规划自检连续未通过，已转人工').catch(() => undefined)
         return
       }
       feedback = promptText('content-plans.plan.selfCheckFeedback', { issues: formatCheckIssues(issues) })
@@ -593,7 +602,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
         message: 'Agent 未能拟出课程目录，请补充课程目标或素材后重新提交',
         retryable: false,
       })
-      await recoverAfterDraftFailure(courseId, 'Agent 未能拟出课程目录').catch(() => undefined)
+      await recover(courseId, 'Agent 未能拟出课程目录').catch(() => undefined)
       return
     }
 
@@ -662,7 +671,7 @@ export async function runCurriculumDraft(job: PipelineJobRow): Promise<void> {
     const reason = draftFailureShortText(code, (err as Error).message)
     const outcome = await jobs.failJob({ jobId: job.id, code, message: (err as Error).message, retryable })
     if (outcome === 'failed') {
-      await recoverAfterDraftFailure(courseId, reason).catch(() => undefined)
+      await recover(courseId, reason).catch(() => undefined)
       await recordSystemEvent(
         courseId,
         'plan',
