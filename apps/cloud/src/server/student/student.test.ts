@@ -1,0 +1,409 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { db, query, queryOne } from '@/server/lib/db'
+import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
+import { createAccount } from '@/server/accounts/service'
+import { createCourse } from '@/server/content/service'
+import { newId } from '@/server/lib/ids'
+import {
+  approveDeviceCode,
+  getBillingSummary,
+  getStudentCourseOutline,
+  getStudentSection,
+  listStudentCourses,
+  pollDeviceGrant,
+  refreshDeviceGrant,
+  reportStudentProgress,
+  requireDeviceUser,
+  revokeDevice,
+  startDeviceAuthorization,
+} from './service'
+import { askStudentQuestion } from './qa'
+import * as repo from './repo'
+
+const url = testDatabaseUrl()
+if (url) process.env.DATABASE_URL = url
+process.env.MEDIA_UPLOAD_SECRET = process.env.MEDIA_UPLOAD_SECRET ?? 'test-hls-secret-key-0123456789abcdef'
+const skip = url ? false : '未配置 TEST_DATABASE_URL'
+
+type Grant = { deviceId: string; accessToken: string; refreshToken: string; expiresAt: string }
+
+type PollBody = { status?: string; grant?: Grant | undefined }
+
+let studentId = ''
+let producerId = ''
+let courseId = ''
+let unitId = ''
+const grantByUser = new Map<string, Grant>()
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** 轮询最小间隔 1s：slow_down 时等待后重试，直到拿到非 slow_down 状态。 */
+async function pollUntil(deviceCode: string): Promise<PollBody> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const body = await pollJson(deviceCode)
+    if (body.status !== 'slow_down') return body
+    await sleep(1100)
+  }
+  throw new Error('轮询一直 slow_down')
+}
+
+function deviceReq(path: string, grant: { deviceId: string; accessToken: string }): Request {
+  return new Request(`http://student.test${path}`, {
+    headers: {
+      authorization: `Bearer ${grant.accessToken}`,
+      'x-device-id': grant.deviceId,
+    },
+  })
+}
+
+async function pollJson(deviceCode: string): Promise<PollBody> {
+  const res = await pollDeviceGrant(deviceCode)
+  return res.json()
+}
+
+before(async () => {
+  if (!url) return
+  await resetTestDatabase()
+  const student = await createAccount({
+    username: 'stu_zhang',
+    password: 'Passw0rd!stu',
+    role: 'student',
+    displayName: '学员小张',
+  })
+  const producer = await createAccount({
+    username: 'stu_producer',
+    password: 'Passw0rd!pro',
+    role: 'producer',
+  })
+  studentId = student.id
+  producerId = producer.id
+
+  const course = await createCourse(producerId, '趋势的阻尼运动（云端测试）')
+  courseId = course.id
+  await query("UPDATE courses SET status = 'published' WHERE id = $1", [courseId])
+
+  // 素材 + 证据单元（HLS 就绪）
+  const assetId = newId('mediaAsset')
+  await query(
+    `INSERT INTO media_assets (id, course_id, original_name, status, hls_path, video_ok)
+     VALUES ($1, $2, 'lecture.mp4', 'ready', 'hls/$1/index.m3u8', true)`,
+    [assetId, courseId],
+  )
+  unitId = newId('sourceUnit')
+  await query(
+    `INSERT INTO source_units (id, course_id, asset_id, start_ms, end_ms, text)
+     VALUES ($1, $2, $3, 8000, 60000, '趋势是高低点同向抬高的持续过程，回撤力度逐次衰减。')`,
+    [unitId, courseId, assetId],
+  )
+
+  // 两节：1-1 完整（正文引用证据单元），1-2 占位未完成（学员不可见）
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
+     VALUES ($1, $2, '1-1', '趋势的定义', 1, 'complete', $3, 'none', 2)`,
+    [newId('section'), courseId, `# 趋势的定义\n\n见 [[unit:${unitId}|原片 00:08]]。`],
+  )
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status)
+     VALUES ($1, $2, '1-2', '阻尼运动的节奏', 2, 'pending')`,
+    [newId('section'), courseId],
+  )
+
+  // 已批准方案骨架（章/节树）
+  await query(
+    `INSERT INTO course_plans (id, course_id, version, status, skeleton, concept_map, glossary, section_plan, created_by)
+     VALUES ($1, $2, 1, 'approved', $3, '{}', '{}', '{}', $4)`,
+    [
+      newId('plan'),
+      courseId,
+      JSON.stringify({
+        nodes: [
+          { id: 'ch1', title: '第一章 · 看结构', level: 1, parentId: null, matchScore: null, matchStatus: 'low_match', sourceUnitIds: [] },
+          { id: '1-1', title: '趋势的定义', level: 2, parentId: 'ch1', matchScore: 1, matchStatus: 'ok', sourceUnitIds: [unitId] },
+          { id: '1-2', title: '阻尼运动的节奏', level: 2, parentId: 'ch1', matchScore: 0.5, matchStatus: 'ok', sourceUnitIds: [] },
+        ],
+      }),
+      producerId,
+    ],
+  )
+
+  // 赠额：注册即赠（S1 未定数量，测试给 20）
+  await repo.insertLedgerEntry({
+    id: 'led_seed_grant',
+    userId: studentId,
+    delta: 20,
+    reason: 'signup_grant',
+    summary: '注册赠额（测试）',
+  })
+})
+
+after(async () => {
+  if (url) await db().end()
+})
+
+test('设备码授权全流程：发起→批准→换发 grant→me 语义→刷新轮换→登出吊销', { skip }, async () => {
+  const startRes = await startDeviceAuthorization(
+    new Request('http://student.test/v1/auth/device/code', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ deviceLabel: '测试机' }),
+    }),
+    '测试机',
+  )
+  const started = await startRes.json()
+  assert.match(started.userCode, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+  assert.equal(started.interval, 1)
+
+  // 轮询：pending（首轮之后立即再轮会 slow_down，属契约行为）
+  const pending = await pollJson(started.deviceCode)
+  assert.equal(pending.status, 'pending')
+
+  // 授权页批准（核对账号口令）
+  const form = new FormData()
+  form.set('user_code', started.userCode)
+  form.set('username', 'stu_zhang')
+  form.set('password', 'Passw0rd!stu')
+  const approveRes = await approveDeviceCode(
+    new Request('http://student.test/v1/auth/device/approve', { method: 'POST', body: form }),
+    { user_code: started.userCode, username: 'stu_zhang', password: 'Passw0rd!stu' },
+  )
+  assert.equal(approveRes.status, 200)
+
+  // 批准后一次性换发 grant；再次轮询码已 used → expired 语义
+  const approved = await pollUntil(started.deviceCode)
+  assert.equal(approved.status, 'approved')
+  assert.ok(approved.grant)
+  const approvedGrant: Grant = approved.grant
+  assert.ok(approvedGrant.accessToken)
+  assert.ok(approvedGrant.refreshToken)
+  grantByUser.set('stu', approvedGrant)
+  const again = await pollUntil(started.deviceCode)
+  assert.equal(again.status, 'expired')
+
+  // 设备请求鉴权：Bearer + x-device-id
+  const identity = await requireDeviceUser(deviceReq('/v1/catalog/courses', approvedGrant))
+  assert.equal(identity.user.id, studentId)
+  assert.equal(identity.user.role, 'student')
+
+  // 设备不匹配 → 403 device_mismatch
+  await assert.rejects(
+    requireDeviceUser(
+      new Request('http://student.test/x', {
+        headers: {
+          authorization: `Bearer ${approvedGrant.accessToken}`,
+          'x-device-id': 'dev_wrong',
+        },
+      }),
+    ),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'device_mismatch')
+      return true
+    },
+  )
+
+  // 刷新：旧 refresh 立即作废，重放返回 401 auth_expired 语义
+  const refreshed = await (
+    await refreshDeviceGrant(
+      new Request('http://student.test/v1/auth/refresh', {
+        headers: { 'x-device-id': approvedGrant.deviceId },
+      }),
+      approvedGrant.refreshToken,
+    )
+  ).json()
+  assert.ok(refreshed.grant.accessToken !== approvedGrant.accessToken)
+  await assert.rejects(
+    refreshDeviceGrant(
+      new Request('http://student.test/v1/auth/refresh', {
+        headers: { 'x-device-id': approvedGrant.deviceId },
+      }),
+      approvedGrant.refreshToken,
+    ),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'auth_expired')
+      return true
+    },
+  )
+
+  // 登出：吊销后旧 access 不可用
+  await revokeDevice(deviceReq('/v1/auth/revoke', refreshed.grant))
+  await assert.rejects(requireDeviceUser(deviceReq('/v1/catalog/courses', refreshed.grant)))
+})
+
+test('课程目录：只列已发布课程；节视图只读 complete 且带片段卡', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const listRes = await listStudentCourses(await requireDeviceUser(deviceReq('/v1/catalog/courses', grant)))
+  const list = await listRes.json()
+  assert.equal(list.courses.length, 1)
+  assert.equal(list.courses[0].id, courseId)
+  assert.equal(list.courses[0].sectionCount, 1, '只统计 complete 节')
+  assert.equal(list.courses[0].progress, 0)
+
+  // 目录：章/节树（不含正文），未完成节也在目录里但阅读时被拦
+  const outlineRes = await getStudentCourseOutline(
+    await requireDeviceUser(deviceReq('/v1/catalog/courses/x', grant)),
+    courseId,
+  )
+  const outline = (await outlineRes.json()).course
+  assert.equal(outline.chapters.length, 1)
+  assert.equal(outline.chapters[0].sections.length, 2)
+  assert.equal(outline.chapters[0].sections[0].id, '1-1')
+
+  // 节视图：正文 + 片段卡（playable = HLS 就绪）
+  const sectionRes = await getStudentSection(
+    await requireDeviceUser(deviceReq('/v1/catalog/sections/1-1', grant)),
+    '1-1',
+    courseId,
+  )
+  const section = (await sectionRes.json()).section
+  assert.equal(section.title, '趋势的定义')
+  assert.match(section.body, new RegExp(unitId))
+  assert.equal(section.clips.length, 1)
+  assert.equal(section.clips[0].segmentId, unitId)
+  assert.equal(section.clips[0].playable, true)
+
+  // 未完成节 → 404（学员不可见）
+  await assert.rejects(
+    getStudentSection(
+      await requireDeviceUser(deviceReq('/v1/catalog/sections/1-2', grant)),
+      '1-2',
+      courseId,
+    ),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'not_found')
+      return true
+    },
+  )
+})
+
+test('播放签发：窗内成功、越窗 409、片段不属于本节 404', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/catalog/sections/1-1/playback', grant))
+  const { createSectionPlayback } = await import('./service')
+
+  const ok = await (
+    await createSectionPlayback(identity, '1-1', { courseId, segmentId: unitId })
+  ).json()
+  assert.match(ok.playback.url, new RegExp(`/v1/media/hls/`))
+  assert.equal(ok.playback.fromMs, 8000)
+
+  await assert.rejects(
+    createSectionPlayback(identity, '1-1', { courseId, segmentId: unitId, fromMs: 0, toMs: 5000 }),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'playback_window_invalid')
+      return true
+    },
+  )
+  await assert.rejects(
+    createSectionPlayback(identity, '1-1', { courseId, segmentId: 'su_ffffffffffffffff' }),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'segment_not_found')
+      return true
+    },
+  )
+})
+
+test('学习进度：幂等上报、时长取最大、完成不回退', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/catalog/progress', grant))
+  const first = await (
+    await reportStudentProgress(identity, { courseId, sectionId: '1-1', positionMs: 5000 })
+  ).json()
+  assert.equal(first.progress.positionMs, 5000)
+  assert.equal(first.progress.completed, false)
+
+  const second = await (
+    await reportStudentProgress(identity, { courseId, sectionId: '1-1', positionMs: 20000 })
+  ).json()
+  assert.equal(second.progress.positionMs, 20000, '时长取最大')
+  assert.equal(second.progress.completed, true, '≥15s 记完成')
+
+  const third = await (
+    await reportStudentProgress(identity, { courseId, sectionId: '1-1', positionMs: 3000 })
+  ).json()
+  assert.equal(third.progress.positionMs, 20000, '位置不回退')
+  assert.equal(third.progress.completed, true, '完成不回退')
+})
+
+test('额度：账本余额与流水；问答额度预检不足返回 quota_exhausted', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/billing/summary', grant))
+  const summary = await (await getBillingSummary(identity)).json()
+  assert.equal(summary.balance, 20)
+  assert.equal(summary.ledger[0].reason, 'signup_grant')
+  assert.equal(summary.rechargeUrl, null)
+
+  // 预检不足：耗尽额度后不再扣减（ledger 只有赠额一行）
+  await repo.insertLedgerEntry({ id: 'led_drain', userId: studentId, delta: -20, reason: 'test_drain' })
+  await assert.rejects(
+    askStudentQuestion(identity, {
+      question: '任何内容',
+      idempotencyKey: 'qa-drain-test-01',
+    }),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'quota_exhausted')
+      return true
+    },
+  )
+})
+
+test('问答：空召回不扣费给最近知识点；命中但未配模型 → 503 不扣费；幂等重放', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  // 补回额度（上个用例耗尽了）
+  await repo.insertLedgerEntry({ id: 'led_refill', userId: studentId, delta: 20, reason: 'test_refill' })
+  const identity = await requireDeviceUser(deviceReq('/v1/qa/ask', grant))
+
+  // 空召回：明确 not_covered + 最近知识点（仅标题）
+  const miss = await (
+    await askStudentQuestion(identity, {
+      question: '量子力学的波函数是什么',
+      idempotencyKey: 'qa-miss-00000001',
+    })
+  ).json()
+  assert.equal(miss.outcome, 'not_covered')
+  assert.equal(miss.usage.charged, 0)
+  assert.equal(miss.usage.balance, 20)
+  assert.ok(miss.nearest.length >= 1)
+  assert.ok(miss.nearest.length <= 5)
+  assert.ok(miss.nearest.every((topic: { title: string }) => typeof topic.title === 'string' && topic.title !== ''))
+  assert.ok(
+    miss.nearest.some((topic: { sectionId: string }) => topic.sectionId === '1-1'),
+    '最近知识点应包含已发布节标题',
+  )
+
+  // 命中检索但未配置问答模型：503 model_not_configured，不扣费
+  await assert.rejects(
+    askStudentQuestion(identity, {
+      question: '趋势的高低点怎么看',
+      idempotencyKey: 'qa-hit-000000001',
+    }),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'model_not_configured')
+      return true
+    },
+  )
+  const afterFail = await (await getBillingSummary(identity)).json()
+  assert.equal(afterFail.balance, 20, '失败不扣费')
+
+  // 幂等重放：同键返回同一 requestId，不重复记录
+  const replay = await (
+    await askStudentQuestion(identity, {
+      question: '量子力学的波函数是什么',
+      idempotencyKey: 'qa-miss-00000001',
+    })
+  ).json()
+  assert.equal(replay.requestId, miss.requestId)
+  const rows = await query(
+    'SELECT count(*)::int AS n FROM qa_requests WHERE user_id = $1 AND idempotency_key = $2',
+    [studentId, 'qa-miss-00000001'],
+  )
+  assert.equal(rows[0]?.n, 1)
+  // 隐私：不存问题原文
+  const stored = await queryOne<{ question_hash: string }>(
+    'SELECT question_hash FROM qa_requests WHERE user_id = $1 AND idempotency_key = $2',
+    [studentId, 'qa-miss-00000001'],
+  )
+  assert.match(stored?.question_hash ?? '', /^[0-9a-f]{64}$/)
+})
+
