@@ -1,0 +1,18 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M5.5 9.7c3.9-1 7.4-.5 10.7 1.6v16C12.9 25.2 9.4 24.6 5.5 25.6V9.7Z" fill="url(#tc-page-left)" />
+  <path d="M30.5 9.7c-3.9-1-7.4-.5-10.7 1.6v16c3.3-2.1 6.8-2.7 10.7-1.7V9.7Z" fill="url(#tc-page-right)" />
+  <path d="M17.9 11.4v15.6" stroke="#FFFFFF" stroke-opacity=".46" stroke-width="1.2" stroke-linecap="round" />
+  <path d="m10.1 19.6 3.4-2.8 2.6 1.7 4.7-5.5" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="m18.5 12.2 2.5.7-.7 2.5" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="24.8" cy="21.9" r="1.5" fill="#FFFFFF" fill-opacity=".9" />
+  <defs>
+    <linearGradient id="tc-page-left" x1="5.5" y1="10.2" x2="16.2" y2="27.2" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#54D5B2" />
+      <stop offset="1" stop-color="#1F9B82" />
+    </linearGradient>
+    <linearGradient id="tc-page-right" x1="30.5" y1="10.2" x2="19.8" y2="27.2" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67B9E8" />
+      <stop offset="1" stop-color="#4774CF" />
+    </linearGradient>
+  </defs>
+</svg>
