@@ -849,9 +849,10 @@ test('可重试错误按节自动重试：attempts 上限内回 pending 立即�
 test('LLM 侧失败的重试换新对话：对账清单当首条消息，已落库产物不重做', { skip }, async () => {
   const { courseId, sectionIds } = await seedApprovedCourse('换新对话重试课')
   const flakyId = sectionIds[0] ?? ''
-  // 首轮第 3 次模型调用失败：教学设计与案例股已落库，图示起未做。
+  // 首轮第 5 次模型调用失败（渐进披露下每次写工具前多一轮 load_tools）：
+  // 教学设计与案例股已落库，图示起未做。
   mock.failSection = flakyId
-  mock.failSectionAt = 3
+  mock.failSectionAt = 5
   try {
     assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
   } finally {

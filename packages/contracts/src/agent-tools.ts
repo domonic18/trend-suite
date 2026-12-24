@@ -148,6 +148,8 @@ export const AGENT_TOOLS = {
   },
   // 孤儿图清理（落库未被引用的图示）：产物整理动作，瞬时完成无在途提示。
   drop_figures: { lane: 'section', label: '清理图示', sectionLabel: null, op: 'write', promptHint: null, uiHint: null },
+  // 节级工具渐进披露的加载器：常驻可见，按查询或工具名展开默认折叠的写工具。
+  load_tools: { lane: 'section', label: '加载制作工具', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
   // ---- 节级只读证据工具：读类短工序，不打扰
   search_source_units: { lane: 'section', label: '检索素材证据', sectionLabel: null, op: 'search', promptHint: null, uiHint: null },
   read_source_unit: { lane: 'section', label: '通读素材单元', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },

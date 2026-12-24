@@ -20,6 +20,11 @@ import {
   SECTION_WALL_CLOCK_MS,
 } from './limits'
 import { buildSectionTools, SectionRunContext } from './tools'
+import {
+  createToolDirectoryMiddleware,
+  directoryEntries,
+  toolMenuText,
+} from './tool-directory'
 import { renderBrief, sectionBriefOf } from './brief'
 import { resyncKickoffOf, retryKindOf } from './resync'
 import type { SectionRow } from './repo'
@@ -48,9 +53,9 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 // ---------------------------------------------------------------- 系统提示词（单提示词承载全局规矩）
 
 /**
- * 节系统提示词：节上下文 + 工序参考 + 简报 + 三块工艺标准（教材文风 / 图示选用 /
- * 互动课件）+ 思考纪律置尾。提示词文本在 server/prompts/production.yaml（section.*），
- * 这里只做节上下文插值与 lastError / 简报 / 外部 MCP 条件拼装。
+ * 节系统提示词：节上下文 + 工序参考 + 简报 + 工具菜单 + 三块工艺标准（教材文风 /
+ * 图示选用 / 互动课件）+ 思考纪律置尾。提示词文本在 server/prompts/production.yaml
+ * （section.*），这里只做节上下文插值与 lastError / 简报 / 工具菜单 / 外部 MCP 条件拼装。
  * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示四路参数）在 write_* 工具的
  * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
@@ -59,6 +64,7 @@ export function sectionPrompt(
   lastError?: string,
   mcpToolList?: string,
   brief?: string,
+  toolMenu: string = toolMenuText(),
 ): string {
   const extraMcp = mcpToolList?.trim()
   return [
@@ -69,6 +75,7 @@ export function sectionPrompt(
       sortOrder: section.sort_order,
     }),
     ...(brief?.trim() ? ['', brief] : []),
+    ...(toolMenu.trim() ? ['', promptText('production.section.toolMenu', { toolMenu })] : []),
     '',
     promptText('production.section.style'),
     '',
@@ -238,12 +245,21 @@ export async function runSectionAgent(fields: {
   const kickoff = fields.lastError
     ? await resyncKickoffOf(section.course_id, section.section_id)
     : promptText('production.kickoff')
+  const sectionTools = buildSectionTools(ctx, { externalTools: mcp.tools })
+  // 渐进披露目录：内置工具 + 外部 MCP 工具统一登记（折叠写工具与 MCP 需 load_tools 加载）。
+  const toolEntries = directoryEntries([...sectionTools, ...mcp.tools])
   const agent = createAgent({
     model,
-    tools: [...buildSectionTools(ctx), ...mcp.tools],
+    tools: [...sectionTools, ...mcp.tools],
     checkpointer: await getCheckpointer(),
-    systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText, brief),
-    middleware: [createPatchToolCallsMiddleware()],
+    systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText, brief, toolMenuText(toolEntries)),
+    // 连续硬调未加载工具超过软拦截上限后走拒绝计数（同工具累计即 FATAL），不让模型烧到墙钟。
+    middleware: [
+      createPatchToolCallsMiddleware(),
+      createToolDirectoryMiddleware(toolEntries, {
+        reject: (tool, reason) => ctx.reject(tool, reason, ['tool_not_loaded']),
+      }),
+    ],
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)
   const config = {

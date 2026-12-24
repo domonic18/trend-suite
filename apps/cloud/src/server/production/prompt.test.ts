@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { sectionPrompt } from './agent'
 import { renderBrief } from './brief'
 import type { SectionRow } from './repo'
+import { DEFERRED_TOOLS, LOAD_TOOLS_NAME } from './tool-directory'
 
 /**
  * 节系统提示词与工艺的对齐（arch/05 §6 节级 Agent）：
@@ -158,4 +159,17 @@ test('重试时提示词带上一轮失败原因（checkpointer 续跑前的针�
 test('首轮提示词没有失败块', () => {
   const prompt = sectionPrompt(SECTION)
   assert.ok(!prompt.includes('上一轮运行未完成'))
+})
+
+test('节提示词带工具菜单（折叠写工具一行一个）并写明先 load_tools 加载', () => {
+  const prompt = sectionPrompt(SECTION)
+  assert.ok(prompt.includes('工具菜单'), '带工具菜单块')
+  for (const name of DEFERRED_TOOLS) {
+    assert.ok(prompt.includes(`- ${name} — `), `菜单列出 ${name}`)
+  }
+  assert.ok(prompt.includes(LOAD_TOOLS_NAME), '规矩要求写工具前先 load_tools')
+  assert.ok(prompt.includes('写工具默认折叠'), '规矩写明写工具默认折叠')
+  assert.ok(prompt.indexOf('本节简报') < prompt.indexOf('工具菜单') || !prompt.includes('本节简报（方案'), '菜单在简报之后（无简报时位置在工序之后）')
+  assert.ok(prompt.indexOf('工具菜单') < prompt.indexOf('教材文风规范'), '菜单在工艺标准之前')
+  assert.ok(!prompt.includes('todo_write'), '工具菜单不出现 todo_write')
 })

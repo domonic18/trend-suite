@@ -36,6 +36,13 @@ import { runQualityGate } from './quality/gate'
 import { formatIssues, formatWidgetIssues } from './issues'
 import { MAX_TOOL_REJECTS } from './limits'
 import {
+  LOAD_TOOLS_NAME,
+  directoryEntries,
+  loadToolsResult,
+  type ToolDirectoryEntry,
+  type ToolDirectoryTool,
+} from './tool-directory'
+import {
   completeSectionRun,
   findSection,
   saveSectionDesign,
@@ -352,8 +359,13 @@ export const WRITE_WIDGETS_DESCRIPTION = [
   '- 服务端逐份程序证明各组件必带断言（如 mcq-quiz 的 answerUnique/termsInConcepts、kline-annotator 的 trendlineTouches/slopeRange/noBreakBelow、branching-scenario 的 graphAcyclic/allPathsTerminate/optimalPathReachable/feedbackNonEmpty 等）：通过的份先落库保留，未通过的份会返回精确原因；你只需修正失败份并传 merge="append" 补交（也可传完整列表默认 replace 覆盖）。',
 ].join('\n')
 
-/** 八个产物工具 + 图示清理 + 取消感知的证据工具。描述承载各产物自己的工艺规矩。 */
-export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool[] {
+/** 八个产物工具 + 图示清理 + 取消感知的证据工具 + 渐进披露加载器。描述承载各产物自己的工艺规矩。 */
+export function buildSectionTools(
+  ctx: SectionRunContext,
+  options?: { externalTools?: readonly ToolDirectoryTool[] },
+): DynamicStructuredTool[] {
+  /** 目录条目在全部工具构建完后填充（load_tools 的 func 运行时才读它）。 */
+  const entries: ToolDirectoryEntry[] = []
   const write = (
     name: string,
     description: string,
@@ -644,7 +656,43 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
   // 证据工具与产物工具共用取消检查与拒绝计数（schema 失败同样计入熔断）。
   const evidence = evidenceTools(ctx.courseId, ctx.sectionId, ctx)
 
-  return [
+  const loadToolsSchema = z.object({
+    query: z.string().min(1).max(160).optional().describe('按中文用途检索要加载的写工具'),
+    tool: z.string().min(1).max(128).optional().describe('按工具名加载（如 write_section_draft）'),
+  })
+  const loadTools = createDeferredTool({
+    name: LOAD_TOOLS_NAME,
+    description:
+      '加载默认折叠的重型写工具：参数二选一——{"query":"中文用途"}（如 "写正文"、"教学图示"）按用途检索，或 {"tool":"工具名"} 按名加载。返回 {"ok":true,"loaded":[...]}；加载过的工具之后可直接调用（全程有效，不必重复加载）。只读本地工具目录，不访问网络或数据库。',
+    schema: loadToolsSchema,
+    func: async (raw) => {
+      if (await ctx.cancelled()) return CANCELED
+      ctx.recordCall(LOAD_TOOLS_NAME)
+      const coerced = coerceToSchema(raw, loadToolsSchema)
+      if (coerced.coerced) ctx.recordCoercion(LOAD_TOOLS_NAME)
+      const parsed = loadToolsSchema.safeParse(coerced.value)
+      if (!parsed.success) {
+        const issues = collectSchemaIssues(parsed.error, coerced.value, loadToolsSchema)
+        return ctx.reject(
+          LOAD_TOOLS_NAME,
+          formatSchemaIssues(issues),
+          issues.map((issue) => `schema:${issue.code}`),
+        )
+      }
+      const result = loadToolsResult(entries, parsed.data as Record<string, unknown>)
+      if (!result) {
+        return ctx.reject(
+          LOAD_TOOLS_NAME,
+          'load_tools 参数必须是 {"query":"..."} 或 {"tool":"..."} 二选一（非空字符串，只传一个键）',
+          ['rule_violation'],
+        )
+      }
+      ctx.accept(LOAD_TOOLS_NAME)
+      return JSON.stringify(result)
+    },
+  })
+
+  const builtinTools = [
     writeSectionDesign,
     writeCaseStocks,
     writeFigureSpec,
@@ -654,6 +702,9 @@ export function buildSectionTools(ctx: SectionRunContext): DynamicStructuredTool
     writeInteractiveArtifact,
     writeSectionDraft,
     submitReview,
+    loadTools,
     ...evidence,
   ]
+  entries.push(...directoryEntries([...builtinTools, ...(options?.externalTools ?? [])]))
+  return builtinTools
 }
