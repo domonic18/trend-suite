@@ -22,6 +22,7 @@ import {
   type SourceUnitRow,
 } from '@/server/pipeline/processing/repo'
 import { promptText } from '@/server/prompts/catalog'
+import { getSkillRegistry } from '@/server/skills/registry'
 import {
   coerceToSchema,
   collectSchemaIssues,
@@ -36,6 +37,8 @@ import {
  * 检索素材单元、概念表、案例股清单与已落库图示——不提供任何写入面，
  * 产物仍只能经 write_step_output 单口出。迭代 7 起课件步也用它：
  * 真实交易日（回放课件的接地要求）与已落库课件清单。
+ * 工艺技能包（server/skills）也走这里：read_skill 按 id 读技能正文——教材文风 /
+ * 图示选用 / 互动课件三块工艺标准不再常驻系统提示词，写对应产物前按需查阅。
  *
  * 取消检查与形状校验都在工具 func 内做（经节运行守卫）：schema 不过同样走
  * 统一拒绝计数——照常发 on_tool_start/end 回调，不再有零回调的「隐形」失败。
@@ -341,6 +344,33 @@ export function evidenceTools(
     },
   )
 
+  // 技能包随镜像构建、CI 已校验；这里仍先行扫描一次，坏包在节开跑时就报出来。
+  const registry = getSkillRegistry()
+
+  const readSkill = read(
+    'read_skill',
+    '按 id 读工艺技能正文（系统提示词的「技能菜单」列出全部技能与适用时机）：写正文前读 section-style、写图示前读 section-figures、写课件前读 section-interactives。可选 reference 读包内引用文件（references/*.md）。未知 id 会列出可用技能。',
+    z.object({
+      id: z.string().min(1).max(64).describe('技能 id（如 section-style）'),
+      reference: z.string().min(1).max(128).optional().describe('可选：技能包内的引用文件名（references/*.md）'),
+    }),
+    async (input) => {
+      try {
+        if (input.reference) {
+          return `〔技能 ${input.id} / references/${input.reference}〕\n${registry.reference(input.id, input.reference)}`
+        }
+        const doc = registry.read(input.id)
+        const refs =
+          doc.references.length > 0
+            ? `\n\n〔引用文件：${doc.references.map((name) => `references/${name}`).join('、')}——需要细节时 read_skill 传 reference 读取〕`
+            : ''
+        return `〔技能 ${doc.id}〕\n${doc.body}${refs}`
+      } catch (err) {
+        return err instanceof Error ? err.message : String(err)
+      }
+    },
+  )
+
   return [
     searchSourceUnits,
     readSourceUnit,
@@ -351,6 +381,7 @@ export function evidenceTools(
     listTradingDays,
     previewCaseBars,
     previewKline,
+    readSkill,
   ]
 }
 

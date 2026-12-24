@@ -172,23 +172,39 @@ function toolEntriesOf(messages: readonly BaseMessage[]): ToolDigestEntry[] {
   return entries
 }
 
-function projectMessage(message: BaseMessage): BaseMessage {
+/** 组内 tool_call id → 工具名（回执自身的 name 缺失时兜底）。 */
+function toolNamesByCallId(messages: readonly BaseMessage[]): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const message of messages) {
+    const calls = (message as unknown as { tool_calls?: { id?: unknown; name?: unknown }[] }).tool_calls
+    if (!Array.isArray(calls)) continue
+    for (const call of calls) {
+      if (typeof call?.id === 'string' && typeof call?.name === 'string') names.set(call.id, call.name)
+    }
+  }
+  return names
+}
+
+function projectMessage(message: BaseMessage, toolNames: ReadonlyMap<string, string>): BaseMessage {
   if (message.getType() !== 'tool') return message
   const raw = message as unknown as { id?: unknown; content?: unknown; name?: unknown; tool_call_id?: unknown }
+  const callId = typeof raw.tool_call_id === 'string' ? raw.tool_call_id : ''
+  const tool = toolNames.get(callId) ?? (typeof raw.name === 'string' && raw.name ? raw.name : '工具')
   const text = contentText(raw.content)
-  if (text.length <= RECEIPT_MAX_CHARS) return message
-  const tool = typeof raw.name === 'string' && raw.name ? raw.name : '工具'
+  // read_skill 回执是钉住的技能正文：首尾摘录会把工艺规矩拦腰截断，整段保留（包体受 registry 字节上限约束）。
+  if (tool === 'read_skill' || text.length <= RECEIPT_MAX_CHARS) return message
   return new ToolMessage({
     ...(typeof raw.id === 'string' && raw.id ? { id: raw.id } : {}),
     content: shortenReceipt(tool, text),
-    tool_call_id: typeof raw.tool_call_id === 'string' ? raw.tool_call_id : '',
+    tool_call_id: callId,
     ...(typeof raw.name === 'string' && raw.name ? { name: raw.name } : {}),
   })
 }
 
 function prepareGroup(index: number, messages: BaseMessage[]): PreparedGroup {
   const toolEntries = toolEntriesOf(messages)
-  const projected = messages.map(projectMessage)
+  const namesByCallId = toolNamesByCallId(messages)
+  const projected = messages.map((message) => projectMessage(message, namesByCallId))
   const digestEntries: DigestEntry[] = [...toolEntries]
   for (const message of messages) {
     if (message.getType() !== 'human' && message.getType() !== 'ai') continue

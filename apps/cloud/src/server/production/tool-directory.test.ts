@@ -60,7 +60,7 @@ test('目录与 AGENT_TOOLS 双向完备：每个节级工具都有目录条目�
   const deferred = [...DEFERRED_TOOLS].sort()
   assert.deepEqual([...core, ...deferred].sort(), Object.keys(TOOL_DIRECTORY).sort(), '核心与折叠恰好覆盖')
   assert.equal(new Set([...core, ...deferred]).size, core.length + deferred.length, '核心与折叠不重叠')
-  for (const name of ['search_source_units', 'read_source_unit', 'submit_review', LOAD_TOOLS_NAME]) {
+  for (const name of ['search_source_units', 'read_source_unit', 'read_skill', 'submit_review', LOAD_TOOLS_NAME]) {
     assert.ok(CORE_TOOLS.has(name), `${name} 应常驻核心`)
   }
   for (const name of [

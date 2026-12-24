@@ -38,6 +38,7 @@ export const TOOL_DIRECTORY: Record<string, ToolDirectoryMeta> = {
   preview_kline: { group: 'core', when: '按 generator + seed + bars 预演生成器 K 线走势' },
   submit_review: { group: 'core', when: '提交本节评审结论（最后一个动作）' },
   [LOAD_TOOLS_NAME]: { group: 'core', when: '按中文查询或工具名加载默认折叠的重型写工具' },
+  read_skill: { group: 'core', when: '按 id 读工艺技能正文（写正文 / 图示 / 课件前先读对应技能）' },
   // ---- 默认折叠：重型写入工具（按工序顺序列菜单）
   write_section_design: {
     group: 'write',

@@ -326,25 +326,25 @@
   "production.section.digestHeader": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 241
+      "line": 257
     }
   ],
   "production.section.digestHuman": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 255
+      "line": 271
     }
   ],
   "production.section.digestOmitted": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 264
+      "line": 280
     }
   ],
   "production.section.digestTool": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 250
+      "line": 266
     }
   ],
   "production.section.discipline": [
@@ -404,7 +404,7 @@
   "production.tool.canceled": [
     {
       "file": "src/server/production/evidence.ts",
-      "line": 56
+      "line": 59
     },
     {
       "file": "src/server/production/tools.ts",
@@ -426,7 +426,7 @@
   "production.tool.notLoaded": [
     {
       "file": "src/server/production/tool-directory.ts",
-      "line": 389
+      "line": 390
     }
   ],
   "production.tool.qualityFlagged": [

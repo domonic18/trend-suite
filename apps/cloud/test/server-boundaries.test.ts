@@ -7,7 +7,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
  * server 域边界守卫（arch/02 §2 模块表；AGENTS §3.1）：
  *
  * - 方向矩阵 lib ← pipeline ← content ← production——核心域只许引左边的核心域；
- * - 共享基础设施域（llm / prompts / models / agent-runtime / observability）只许
+ * - 共享基础设施域（llm / prompts / models / agent-runtime / observability / skills）只许
  *   引 lib 与彼此，所有域都可以引它们；
  * - 聚合/编排域（agent-chat / agent-tools / mcp）在矩阵之上，可引全部核心域、
  *   共享域与彼此（工具目录、MCP 工具面、对话编排天生横跨全域）。
@@ -27,7 +27,7 @@ const FEATURES_ROOT = join(root, 'src/features')
 /** 核心方向矩阵：左边可以被右边引用。 */
 const ORDER = ['lib', 'pipeline', 'content', 'production']
 /** 共享基础设施域：只引 lib 与彼此，所有域都可引。 */
-const SHARED = ['llm', 'prompts', 'models', 'agent-runtime', 'observability']
+const SHARED = ['llm', 'prompts', 'models', 'agent-runtime', 'observability', 'skills']
 /** 聚合/编排域：矩阵之上，可引核心域 + 共享域 + 彼此。 */
 const AGGREGATORS = ['agent-chat', 'agent-tools', 'mcp']
 /** 矩阵外域的合法引用（叶服务域等）。 */
