@@ -8,6 +8,7 @@ import {
   DEFERRED_TOOLS,
   LOAD_TOOLS_NAME,
   TOOL_DIRECTORY,
+  UNLOADED_SOFT_INTERCEPTS,
   createToolDirectoryMiddleware,
   directoryEntries,
   loadToolsArgsValid,
@@ -325,4 +326,42 @@ test('wrapToolCall：未加载折叠工具返回软错误引导 load_tools；已
   ]
   assert.equal(await middleware.wrapToolCall!(call('write_widgets', loaded) as never, handler), 'executed')
   assert.equal(handlerCalls, 3, '核心工具与已加载工具照常执行')
+})
+
+test('wrapToolCall：连续硬调超过软上限后走拒绝计数（跨工具累计），放行一次即归零', async () => {
+  const rejected: { tool: string; reason: string }[] = []
+  const middleware = createToolDirectoryMiddleware(ENTRIES, {
+    reject: (tool, reason) => {
+      rejected.push({ tool, reason })
+      return `REJECTED: ${reason}`
+    },
+  })
+  const call = (name: string) => ({ toolCall: { name, args: {}, id: 'call_1' }, state: { messages: [] } })
+  const handler = (async () => 'executed' as never) as never
+  const soft = (tool: string) => promptText('production.tool.notLoaded', { tool })
+
+  for (let i = 0; i < UNLOADED_SOFT_INTERCEPTS; i++) {
+    const blocked = (await middleware.wrapToolCall!(call('write_section_design') as never, handler)) as ToolMessage
+    assert.equal(blocked.content, soft('write_section_design'), `连续第 ${i + 1} 次仍是软错误`)
+  }
+  assert.deepEqual(rejected, [], '软上限内不计熔断')
+
+  const counted = (await middleware.wrapToolCall!(call('write_widgets') as never, handler)) as ToolMessage
+  assert.equal(counted.content, `REJECTED: ${soft('write_widgets')}`)
+  assert.deepEqual(rejected, [{ tool: 'write_widgets', reason: soft('write_widgets') }], '跨工具连续累计，超限走拒绝出口')
+
+  assert.equal(await middleware.wrapToolCall!(call(LOAD_TOOLS_NAME) as never, handler), 'executed')
+  const afterReset = (await middleware.wrapToolCall!(call('write_section_design') as never, handler)) as ToolMessage
+  assert.equal(afterReset.content, soft('write_section_design'), '放行一次后连续计数归零')
+  assert.equal(rejected.length, 1)
+})
+
+test('wrapToolCall：未接拒绝钩子时拦截始终是软错误，不抛错', async () => {
+  const middleware = createToolDirectoryMiddleware(ENTRIES)
+  const call = { toolCall: { name: 'write_section_design', args: {}, id: 'call_1' }, state: { messages: [] } }
+  const handler = (async () => 'executed' as never) as never
+  for (let i = 0; i < UNLOADED_SOFT_INTERCEPTS + 3; i++) {
+    const blocked = (await middleware.wrapToolCall!(call as never, handler)) as ToolMessage
+    assert.equal(blocked.content, promptText('production.tool.notLoaded', { tool: 'write_section_design' }))
+  }
 })

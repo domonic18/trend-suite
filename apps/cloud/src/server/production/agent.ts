@@ -253,7 +253,13 @@ export async function runSectionAgent(fields: {
     tools: [...sectionTools, ...mcp.tools],
     checkpointer: await getCheckpointer(),
     systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText, brief, toolMenuText(toolEntries)),
-    middleware: [createPatchToolCallsMiddleware(), createToolDirectoryMiddleware(toolEntries)],
+    // 连续硬调未加载工具超过软拦截上限后走拒绝计数（同工具累计即 FATAL），不让模型烧到墙钟。
+    middleware: [
+      createPatchToolCallsMiddleware(),
+      createToolDirectoryMiddleware(toolEntries, {
+        reject: (tool, reason) => ctx.reject(tool, reason, ['tool_not_loaded']),
+      }),
+    ],
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)
   const config = {

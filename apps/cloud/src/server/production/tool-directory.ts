@@ -344,14 +344,28 @@ function toolNameOf(tool: unknown): string | null {
 }
 
 /**
+ * 连续硬调未加载工具的软拦截上限：前 N 次不计熔断（模型看一眼引导就能改）；
+ * 之后经 reject 钩子按拒绝计数，同工具累计达 MAX_TOOL_REJECTS 即 FATAL。
+ * 没有这个上限，模型在「历史里有 load_tools 调用、回执却是 CANCELED」之类的续跑
+ * 对话里会无限硬调——软错误不计熔断、recursionLimit 拦不住（CI 实案：9 分钟堆爆）。
+ */
+export const UNLOADED_SOFT_INTERCEPTS = 2
+
+export type ToolDirectoryHooks = {
+  /** 连续拦截超过 UNLOADED_SOFT_INTERCEPTS 后的拒绝出口（SectionRunContext.reject）。 */
+  reject?: (tool: string, reason: string) => string
+}
+
+/**
  * 请求级渐进披露中间件：
  * - wrapModelCall：本次请求只下发「核心工具 + 已校验加载的工具」；未加载的折叠
  *   工具从 request.tools 移除（schema 不再进上下文）。
  * - wrapToolCall：模型硬调未加载的折叠工具时返回软错误文本引导 load_tools
- *   （不计 MAX_TOOL_REJECTS 熔断）。
+ *   （前 UNLOADED_SOFT_INTERCEPTS 次不计 MAX_TOOL_REJECTS 熔断，之后按拒绝计数）。
  */
-export function createToolDirectoryMiddleware(entries: readonly ToolDirectoryEntry[]) {
+export function createToolDirectoryMiddleware(entries: readonly ToolDirectoryEntry[], hooks: ToolDirectoryHooks = {}) {
   const deferred = new Set(entries.filter((entry) => entry.group !== 'core').map((entry) => entry.name))
+  let consecutiveIntercepts = 0
   return createMiddleware({
     name: 'SectionToolDirectoryMiddleware',
     wrapModelCall: async (request, handler) => {
@@ -371,14 +385,18 @@ export function createToolDirectoryMiddleware(entries: readonly ToolDirectoryEnt
         const messages = (request.state as { messages?: BaseMessage[] }).messages ?? []
         const loaded = loadedToolsFromMessages(messages, entries)
         if (!loaded.has(name)) {
-          console.log(`[tool-directory] 拦截未加载工具调用：${name}`)
+          consecutiveIntercepts += 1
+          const reason = promptText('production.tool.notLoaded', { tool: name })
+          console.log(`[tool-directory] 拦截未加载工具调用：${name}（连续第 ${consecutiveIntercepts} 次）`)
+          const counted = consecutiveIntercepts > UNLOADED_SOFT_INTERCEPTS ? hooks.reject?.(name, reason) : undefined
           return new ToolMessage({
-            content: promptText('production.tool.notLoaded', { tool: name }),
+            content: counted ?? reason,
             tool_call_id: request.toolCall.id ?? '',
             name,
           })
         }
       }
+      consecutiveIntercepts = 0
       return handler(request)
     },
   })

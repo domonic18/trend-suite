@@ -354,21 +354,28 @@ function succeededTools(messages: { role?: string; content?: unknown; tool_calls
 }
 
 /**
- * 从对话历史里取 mock 已用 load_tools({tool}) 加载过的折叠工具（渐进披露：
- * 好模型行为——调折叠写工具前先加载它）。
+ * 从对话历史里取 mock 已加载过的折叠工具（渐进披露：好模型行为——调折叠写工具前
+ * 先加载它）。只认服务端确认过的加载回执（{"ok":true,"loaded":[...]}，与中间件校验
+ * 同一口径）：历史里有 load_tools 调用但回执是 CANCELED / REJECTED 的不算——否则
+ * 停止后续跑会让 mock 跳过加载直接硬调，被中间件拦下又不再加载，死循环。
  */
-function loadedDeferredTools(messages: { tool_calls?: unknown }[]): Set<string> {
+function loadedDeferredTools(messages: { role?: string; content?: unknown; tool_calls?: unknown }[]): Set<string> {
   const loaded = new Set<string>()
+  const pending: string[] = []
   for (const message of messages) {
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
     for (const call of calls) {
-      const fn = (call as { function?: { name?: string; arguments?: unknown } }).function
-      if (fn?.name !== LOAD_TOOLS_NAME) continue
+      const fn = (call as { function?: { name?: string } }).function
+      if (typeof fn?.name === 'string') pending.push(fn.name)
+    }
+    if (message.role === 'tool' && pending.length > 0) {
+      if (pending.shift() !== LOAD_TOOLS_NAME) continue
       try {
-        const args = JSON.parse(typeof fn.arguments === 'string' ? fn.arguments : '{}') as { tool?: unknown }
-        if (typeof args.tool === 'string') loaded.add(args.tool)
+        const receipt = JSON.parse(textOf(message.content)) as { ok?: unknown; loaded?: unknown }
+        if (receipt.ok !== true || !Array.isArray(receipt.loaded)) continue
+        for (const tool of receipt.loaded) if (typeof tool === 'string') loaded.add(tool)
       } catch {
-        // 非 JSON 参数（模型写坏）不算加载。
+        // 回执不是加载结果（CANCELED / REJECTED / 非 JSON）→ 不算加载。
       }
     }
   }
