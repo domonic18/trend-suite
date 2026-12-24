@@ -19,7 +19,24 @@ export const name = '@trend-suite/coach'
 /** 只用宿主提供的静态服务；不引入 @deepseek-ai 运行时依赖。 */
 export const inject = ['webServer', 'credentials', 'tools', 'systemPrompt']
 
-export function apply(ctx: any, rawConfig: unknown = {}): void {
+interface CoachHostContext {
+  credentials: import('./host/cloud.js').CoachCredentialStore
+  tools: { register: (tool: unknown) => () => void }
+  systemPrompt: {
+    section: (section: {
+      name: string
+      order: number
+      interpolate: boolean
+      text: (context: { session?: { id?: string } }) => string
+    }) => () => void
+  }
+  webServer: { register: (route: unknown) => () => void }
+  fiber?: { entry?: unknown }
+  get: (key: string) => unknown
+  effect: (fn: () => (() => void) | void) => void
+}
+
+export function apply(ctx: CoachHostContext, rawConfig: unknown = {}): void {
   const config = resolveCoachConfig(
     typeof rawConfig === 'object' && rawConfig !== null ? rawConfig : undefined,
   )
@@ -38,8 +55,8 @@ export function apply(ctx: any, rawConfig: unknown = {}): void {
       name: 'trend-coach:study-context',
       order: 800,
       interpolate: false,
-      text: (context: any) => {
-        const active = study.getContext(context?.session?.id)
+      text: (context) => {
+        const active = study.getContext(context.session?.id)
         if (active === undefined) return ''
         const where = [
           active.courseTitle ?? (active.courseId === undefined ? undefined : `课程 ${active.courseId}`),
@@ -59,7 +76,7 @@ export function apply(ctx: any, rawConfig: unknown = {}): void {
   const getStatus = async (): Promise<CoachStatus> => {
     const status = await cloud.getStatus()
     const canConfigure = Boolean(
-      typeof ctx.get === 'function' && ctx.get('configEditor') !== undefined && ctx.fiber?.entry !== undefined,
+      ctx.get('configEditor') !== undefined && ctx.fiber?.entry !== undefined,
     )
     return {
       signedIn: status.signedIn,
@@ -73,7 +90,9 @@ export function apply(ctx: any, rawConfig: unknown = {}): void {
 
   const saveCloudBaseUrl = async (input: unknown): Promise<string> => {
     const normalized = normalizeCloudBaseUrl(input)
-    const editor = typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined
+    const editor = ctx.get('configEditor') as
+      | { edit: (entry: unknown, change: (current: Record<string, unknown>) => Record<string, unknown>) => Promise<void> }
+      | undefined
     const entry = ctx.fiber?.entry
     if (editor === undefined || entry === undefined) {
       throw new CoachError('settings_unavailable', 501, '当前环境不能修改插件配置')

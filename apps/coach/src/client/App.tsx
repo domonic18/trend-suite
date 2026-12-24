@@ -4,7 +4,6 @@ import type {
   StudentCitation,
   StudentCourseListResponse,
   StudentCourseSummary,
-  StudentPlayback,
   StudentProgressResponse,
   StudentQaContext,
   StudentSection,
@@ -56,7 +55,6 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
   const [loggingOut, setLoggingOut] = useState(false)
   const [tab, setTab] = useState<CoachTab>('learn')
   const [nav, setNav] = useState<LearnNav>({ kind: 'courses' })
-  const [qaContext, setQaContext] = useState<StudentQaContext | undefined>(undefined)
   const [lastQa, setLastQa] = useState<CoachLastQa | null>(null)
   const lastQaSeen = useRef<string | null>(null)
   const [askFeedback, setAskFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
@@ -84,7 +82,6 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
       setStatus((previous) => (previous === null ? null : { ...previous, signedIn: false }))
       setData(EMPTY_DATA)
       setDataErrors(EMPTY_ERRORS)
-      setQaContext(undefined)
       setLastQa(null)
       setNav({ kind: 'courses' })
       setTab('learn')
@@ -229,10 +226,7 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
 
   const handleNavigate = (next: LearnNav): void => {
     setNav(next)
-    if (next.kind !== 'section') {
-      setQaContext(undefined)
-      syncStudyContext(undefined)
-    }
+    if (next.kind !== 'section') syncStudyContext(undefined)
   }
 
   const handleSectionLoaded = useCallback(
@@ -243,7 +237,6 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
         sectionId: section.id,
         sectionTitle: section.title,
       }
-      setQaContext(next)
       syncStudyContext(next)
     },
     [syncStudyContext],
@@ -257,7 +250,6 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
         sectionId: section.id,
         sectionTitle: section.title,
       }
-      setQaContext(next)
       syncStudyContext(next)
       if (askFeedbackTimer.current !== undefined) window.clearTimeout(askFeedbackTimer.current)
       let inserted = false
@@ -284,13 +276,11 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
 
   const handleOpenCitation = useCallback(
     (citation: StudentCitation): void => {
-      const next: StudentQaContext = {
+      syncStudyContext({
         courseId: citation.courseId,
         sectionId: citation.sectionId,
         sectionTitle: citation.sectionTitle,
-      }
-      setQaContext(next)
-      syncStudyContext(next)
+      })
       setNav({
         kind: 'section',
         courseId: citation.courseId,
@@ -308,18 +298,16 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
 
   const handleOpenSection = useCallback(
     (courseId: string | undefined, sectionId: string, title: string): void => {
-      const next: StudentQaContext = {
-        ...(courseId === undefined ? {} : { courseId }),
-        sectionId,
-        sectionTitle: title,
-      }
       setNav({
         kind: 'section',
         ...(courseId === undefined ? {} : { courseId }),
         sectionId,
       })
-      setQaContext(next)
-      syncStudyContext(next)
+      syncStudyContext({
+        ...(courseId === undefined ? {} : { courseId }),
+        sectionId,
+        sectionTitle: title,
+      })
       setTab('learn')
     },
     [syncStudyContext],

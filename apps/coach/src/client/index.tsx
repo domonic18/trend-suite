@@ -51,11 +51,27 @@ function CoachLauncher({
   )
 }
 
+interface CoachClientContext {
+  effect: (fn: () => (() => void) | void) => void
+  locale: {
+    register: (ns: string, dicts: Record<string, Record<string, string>>) => () => void
+    bind: (ns: string) => (key: string, params?: Record<string, unknown>) => string
+  }
+  sidebarRightTabs: {
+    register: (definition: Record<string, unknown>) => () => void
+  }
+  slots: {
+    inject: (key: string, callback: () => () => void) => void
+    register: (options: Record<string, unknown>, component: unknown) => () => void
+  }
+  sidebarRight: { openTab: (kind: string) => void }
+}
+
 /**
  * 浏览器半：右侧栏的「趋势伴学」页签、rightbar 指南入口和 composer 快捷入口。
  * React 从 DSH 的模块表取得；不导入任何 DSH Client 包。
  */
-export function apply(ctx: any): void {
+export function apply(ctx: CoachClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }))
   const t: Translate = ctx.locale.bind(NS)
 

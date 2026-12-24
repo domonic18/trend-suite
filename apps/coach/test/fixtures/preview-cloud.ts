@@ -36,10 +36,10 @@ interface Attempt {
 }
 
 const attempts = new Map<string, Attempt>()
-let accessGrants = new Map<string, Grant>()
-let refreshGrants = new Map<string, Grant>()
+const accessGrants = new Map<string, Grant>()
+const refreshGrants = new Map<string, Grant>()
 let balance = 20
-let ledger: Array<{
+const ledger: Array<{
   id: string
   delta: number
   reason: string

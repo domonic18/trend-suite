@@ -164,12 +164,10 @@ export function CoachLearn({
 }
 
 function BackRow({
-  t,
   label,
   onClick,
   crumb,
 }: {
-  t: Translate
   label: string
   onClick: () => void
   crumb?: string
@@ -232,7 +230,7 @@ function CourseOutline({
 
   return (
     <div className="tc-scroll">
-      <BackRow t={t} label={t('courses.title')} onClick={onBack} />
+      <BackRow label={t('courses.title')} onClick={onBack} />
       {outline === null ? (
         loading ? (
           <LoadingLine label={t('course.loading')} />
@@ -374,7 +372,6 @@ function SectionReader({
       cancelled = true
     }
     // runPlayback/onSectionLoaded 的闭包随本次读取生效，不因身份变化重试。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sectionId, courseId, jump?.segmentId, reload])
 
   useEffect(
@@ -396,7 +393,7 @@ function SectionReader({
   if (section === null) {
     return (
       <div className="tc-scroll">
-        <BackRow t={t} label={t('action.back')} onClick={goBack} />
+        <BackRow label={t('action.back')} onClick={goBack} />
         {loading ? (
           <LoadingLine label={t('section.loading')} />
         ) : (
@@ -417,7 +414,7 @@ function SectionReader({
 
   return (
     <div className="tc-scroll">
-      <BackRow t={t} label={t('action.back')} onClick={goBack} crumb={section.courseTitle} />
+      <BackRow label={t('action.back')} onClick={goBack} crumb={section.courseTitle} />
       <header className="tc-readerHeader">
         <p className="tc-readerEyebrow">{section.courseTitle}</p>
         <h2 className="tc-readerTitle">{section.title}</h2>

@@ -7,7 +7,7 @@ import { apiRequest } from './api.js'
 import { errorText, isUnavailable } from './errors.js'
 import type { Translate } from './errors.js'
 import { ErrorPanel } from './ui.js'
-import { ExternalLinkIcon, SettingsIcon, TrendGlyph } from './icons.js'
+import { ExternalLinkIcon, SettingsIcon } from './icons.js'
 
 class AuthFlowNotice extends Error {
   constructor(readonly kind: 'expired' | 'denied') {

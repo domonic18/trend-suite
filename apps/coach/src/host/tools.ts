@@ -9,6 +9,12 @@ import type { CloudClient } from './cloud.js'
 import type { StudyStore } from './study.js'
 
 /** 只依赖 dsh-tools 的运行时形状，不引入 @deepseek-ai 运行时包。 */
+/** 工具执行上下文：只用 dsh-tools 的运行时形状，不引入 @deepseek-ai 运行时包。 */
+export interface CoachToolExec {
+  agent?: { session?: { id?: unknown }; id?: unknown }
+  signal?: AbortSignal
+}
+
 export interface CoachTool {
   name: string
   description: string
@@ -17,7 +23,7 @@ export interface CoachTool {
     schema: Record<string, unknown>
     render: (args: unknown, value: unknown) => Array<{ type: 'text'; text: string }>
   }
-  execute: (args: unknown, exec: any) => Promise<string>
+  execute: (args: unknown, exec: CoachToolExec) => Promise<string>
 }
 
 function objectArg(args: unknown): Record<string, unknown> {
@@ -26,7 +32,7 @@ function objectArg(args: unknown): Record<string, unknown> {
     : {}
 }
 
-function sessionIdOf(exec: any): string | undefined {
+function sessionIdOf(exec: CoachToolExec): string | undefined {
   const id = exec?.agent?.session?.id ?? exec?.agent?.id
   return typeof id === 'string' && id !== '' ? id : undefined
 }
@@ -113,8 +119,8 @@ export function createCoachTools(cloud: CloudClient, study: StudyStore): CoachTo
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: String(value) }],
       },
-      async execute(args: unknown, exec: any): Promise<string> {
-        if (exec?.signal?.aborted) throw new Error('问答请求已取消')
+      async execute(args: unknown, exec: CoachToolExec): Promise<string> {
+        if (exec.signal?.aborted) throw new Error('问答请求已取消')
         const question = objectArg(args).question
         if (typeof question !== 'string' || question.trim() === '') {
           throw new Error('question 必须是非空字符串')
@@ -150,8 +156,8 @@ export function createCoachTools(cloud: CloudClient, study: StudyStore): CoachTo
         schema: { type: 'string' },
         render: (_args, value) => [{ type: 'text', text: String(value) }],
       },
-      async execute(_args: unknown, exec: any): Promise<string> {
-        if (exec?.signal?.aborted) throw new Error('请求已取消')
+      async execute(_args: unknown, exec: CoachToolExec): Promise<string> {
+        if (exec.signal?.aborted) throw new Error('请求已取消')
         return formatCourses(await cloud.listCourses())
       },
     },
