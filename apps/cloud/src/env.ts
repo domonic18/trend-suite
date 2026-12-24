@@ -46,6 +46,8 @@ const envSchema = z.object({
   RATE_LIMIT_MCP_PER_MINUTE: z.coerce.number().int().positive().default(120),
   // 模型调用非流式超时（毫秒）：推理型模型单次要吐 1–3 万 token，默认 300s。
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
+  // 节级 Agent 的上下文窗口（token 估算口径，见 agent-runtime/tokens.ts）：历史预算按它留余量。
+  SECTION_CONTEXT_WINDOW: z.coerce.number().int().positive().default(128_000),
   // 预算硬停（arch/05 §14）：生产端当日 token 总量上限，0/未配置 = 不限。
   AI_TOKEN_BUDGET_DAILY: z.coerce.number().int().nonnegative().default(0),
   // worker 僵尸任务回收阈值（秒）；验收测试可注入缩小值。

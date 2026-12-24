@@ -1,6 +1,8 @@
 import { before, after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { REMOVE_ALL_MESSAGES } from '@langchain/langgraph'
+import type { BaseMessage } from '@langchain/core/messages'
 import {
   AGENT_BOUND_ACTION,
   AGENT_EVENT_KIND,
@@ -11,6 +13,7 @@ import {
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
+import { getCheckpointer, sectionCheckpointerKey } from '@/server/agent-runtime/checkpoint'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { approvePlan } from '@/server/content/plans/service'
@@ -213,8 +216,41 @@ test('验收① 批准即起跑：只播种 sections 行，一次 Agent 运行�
   const job = await findJobByCourse({ courseId, kind: JOB_KIND.productionRun })
   assert.equal(job?.status, 'queued')
 
-  assert.equal(await runWorkerOnce(workerHandlers, workerId()), true)
+  // 上下文投影（arch/05 §6）：请求级压缩只改本次下发，checkpoint 全量保留、绝无 RemoveMessage；
+  // 每次模型调用打一条 [context] 指标日志。
+  const contextLogs: string[] = []
+  const originalLog = console.log
+  console.log = (...args: unknown[]) => {
+    contextLogs.push(args.map((arg) => String(arg)).join(' '))
+  }
+  let claimed = false
+  try {
+    claimed = await runWorkerOnce(workerHandlers, workerId())
+  } finally {
+    console.log = originalLog
+  }
+  assert.equal(claimed, true)
   await assertCourseDone(courseId)
+  const contextLines = contextLogs.filter((line) => line.startsWith('[context] section='))
+  assert.ok(contextLines.length >= 16, '每次模型调用打一条 [context] 指标日志')
+  assert.ok(
+    contextLines.every((line) => /\best=\d+ budget=\d+ dropped=\d+/.test(line)),
+    '日志带 est/budget/dropped',
+  )
+  const saver = await getCheckpointer()
+  for (const section of sections) {
+    const tuple = await saver.getTuple({
+      configurable: { thread_id: sectionCheckpointerKey(courseId, section.section_id) },
+    })
+    const messages = (tuple?.checkpoint?.channel_values?.messages ?? []) as BaseMessage[]
+    assert.ok(messages.length >= 8, 'checkpoint 保留完整对话（压缩不写回）')
+    assert.ok(messages.some((message) => message.getType() === 'human'), 'kickoff 仍在 checkpoint')
+    assert.ok(messages.some((message) => message.getType() === 'tool'), '工具回执仍在 checkpoint')
+    assert.ok(
+      !messages.some((message) => (message as { id?: unknown }).id === REMOVE_ALL_MESSAGES),
+      '绝不写 RemoveMessage',
+    )
+  }
 
   // 工作区视图（admin 可读）：节状态、产物计数、总体百分比——右栏看板的数据源。
   const workspace = await getProductionWorkspace(

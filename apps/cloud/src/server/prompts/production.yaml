@@ -152,6 +152,21 @@ tool.canceled: |-
 # 引导加载；连续第 3 次起经 SectionRunContext.reject 按拒绝计数（同工具累计 3 次即 FATAL）。
 tool.notLoaded: |-
   工具 {{tool}} 尚未加载：它默认折叠，先调用 load_tools 加载它（{"tool":"{{tool}}"} 或 {"query":"该工具的用途"}），再重新调用 {{tool}}。
+# 超长工具回执的上下文投影摘录（production/context-window.ts）：保留首尾与关键 id。
+section.excerpt: |-
+  〔{{tool}} 回执过长（原 {{chars}} 字符），已摘录首尾；关键 id：{{ids}}；完整回执仍在会话记录里〕
+  {{head}}
+  …
+  {{tail}}
+# 节级上下文投影：较早对话折成确定性摘要的模板（不烧模型调用）。
+section.digestHeader: |-
+  （以下为较早 {{count}} 条消息的压缩摘要——完整历史仍保留在会话记录里；近期产物与回执见下文）
+section.digestTool: |-
+  - 工具 {{tool}}：{{status}}{{ids}}
+section.digestHuman: |-
+  - 教师指示：{{text}}
+section.digestOmitted: |-
+  - （另有 {{count}} 条更早的消息已省略）
 
 # 质量门禁处置语（production/quality/gate.ts）：复核不达标的两条路——返工一轮 / 放行标记。
 # REVIEW 前缀由对话流识别为软评审（不是失败行）；ok（…）是放行，Agent 据此直接收尾。

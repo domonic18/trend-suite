@@ -25,6 +25,7 @@ import {
   directoryEntries,
   toolMenuText,
 } from './tool-directory'
+import { createSectionContextMiddleware } from './context-window'
 import { renderBrief, sectionBriefOf } from './brief'
 import { resyncKickoffOf, retryKindOf } from './resync'
 import type { SectionRow } from './repo'
@@ -259,6 +260,7 @@ export async function runSectionAgent(fields: {
       createToolDirectoryMiddleware(toolEntries, {
         reject: (tool, reason) => ctx.reject(tool, reason, ['tool_not_loaded']),
       }),
+      createSectionContextMiddleware(),
     ],
   })
   const clock = AbortSignal.timeout(SECTION_WALL_CLOCK_MS)

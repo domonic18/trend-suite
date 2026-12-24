@@ -280,7 +280,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 247
+      "line": 248
     },
     {
       "file": "src/server/production/resync.ts",
@@ -320,55 +320,85 @@
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 88
+      "line": 89
+    }
+  ],
+  "production.section.digestHeader": [
+    {
+      "file": "src/server/production/context-window.ts",
+      "line": 241
+    }
+  ],
+  "production.section.digestHuman": [
+    {
+      "file": "src/server/production/context-window.ts",
+      "line": 255
+    }
+  ],
+  "production.section.digestOmitted": [
+    {
+      "file": "src/server/production/context-window.ts",
+      "line": 264
+    }
+  ],
+  "production.section.digestTool": [
+    {
+      "file": "src/server/production/context-window.ts",
+      "line": 250
     }
   ],
   "production.section.discipline": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 90
+      "line": 91
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 85
+      "line": 86
+    }
+  ],
+  "production.section.excerpt": [
+    {
+      "file": "src/server/production/context-window.ts",
+      "line": 60
     }
   ],
   "production.section.figures": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 82
+      "line": 83
     }
   ],
   "production.section.interactives": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 84
+      "line": 85
     }
   ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 86
+      "line": 87
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 71
+      "line": 72
     }
   ],
   "production.section.style": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 80
+      "line": 81
     }
   ],
   "production.section.toolMenu": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 78
+      "line": 79
     }
   ],
   "production.tool.canceled": [
