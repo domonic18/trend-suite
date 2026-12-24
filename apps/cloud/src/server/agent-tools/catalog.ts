@@ -15,6 +15,7 @@ import type { TurnScope } from '@/server/agent-chat/tools-shared'
 import { evidenceTools } from '@/server/production/evidence'
 import type { SectionRow } from '@/server/production/repo'
 import { buildSectionTools, SectionRunContext } from '@/server/production/tools'
+import { LOAD_TOOLS_NAME } from '@/server/production/tool-directory'
 import { EXPOSED_BUILTIN_TOOL_NAMES } from '@/server/mcp/server-tools'
 
 const LANE_GROUPS: Record<Exclude<ToolCatalogLane, 'mcp'>, string> = {
@@ -106,9 +107,10 @@ function buildBuiltinItems(): ToolCatalogItemView[] {
   )
   const sectionCtx = new SectionRunContext({ section: DUMMY_SECTION, jobId: 'job_catalog' })
   const sectionSnapshots = buildSectionTools(sectionCtx).map((tool) => snapshotOf(tool))
-  const evidenceNames = new Set<string>(
-    evidenceTools(DUMMY_SECTION.course_id, DUMMY_SECTION.section_id, sectionCtx).map((t) => t.name),
-  )
+  const evidenceNames = new Set<string>([
+    ...evidenceTools(DUMMY_SECTION.course_id, DUMMY_SECTION.section_id, sectionCtx).map((t) => t.name),
+    LOAD_TOOLS_NAME,
+  ])
 
   const planNames = new Set(planSnapshots.map((t) => t.name))
   const prodNames = new Set(prodSnapshots.map((t) => t.name))

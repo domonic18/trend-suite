@@ -280,7 +280,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 240
+      "line": 247
     },
     {
       "file": "src/server/production/resync.ts",
@@ -320,49 +320,55 @@
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 81
+      "line": 88
     }
   ],
   "production.section.discipline": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 83
+      "line": 90
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 78
+      "line": 85
     }
   ],
   "production.section.figures": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 75
+      "line": 82
     }
   ],
   "production.section.interactives": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 77
+      "line": 84
     }
   ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 79
+      "line": 86
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 65
+      "line": 71
     }
   ],
   "production.section.style": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 73
+      "line": 80
+    }
+  ],
+  "production.section.toolMenu": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 78
     }
   ],
   "production.tool.canceled": [
@@ -372,25 +378,31 @@
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 225
+      "line": 232
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 189
+      "line": 196
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 188
+      "line": 195
+    }
+  ],
+  "production.tool.notLoaded": [
+    {
+      "file": "src/server/production/tool-directory.ts",
+      "line": 376
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 640
+      "line": 652
     }
   ],
   "production.tool.qualityRevise": [
@@ -402,7 +414,7 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 191
+      "line": 198
     }
   ]
 }

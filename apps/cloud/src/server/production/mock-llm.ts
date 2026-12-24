@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { FIXTURE_STOCKS } from '@/server/content/quotes/mock-quotes'
+import { DEFERRED_TOOLS, LOAD_TOOLS_NAME } from './tool-directory'
 
 /**
  * 测试用 mock LLM（openai 协议）：模拟节级 Agent 的工具调用序列——
@@ -353,6 +354,28 @@ function succeededTools(messages: { role?: string; content?: unknown; tool_calls
 }
 
 /**
+ * 从对话历史里取 mock 已用 load_tools({tool}) 加载过的折叠工具（渐进披露：
+ * 好模型行为——调折叠写工具前先加载它）。
+ */
+function loadedDeferredTools(messages: { tool_calls?: unknown }[]): Set<string> {
+  const loaded = new Set<string>()
+  for (const message of messages) {
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    for (const call of calls) {
+      const fn = (call as { function?: { name?: string; arguments?: unknown } }).function
+      if (fn?.name !== LOAD_TOOLS_NAME) continue
+      try {
+        const args = JSON.parse(typeof fn.arguments === 'string' ? fn.arguments : '{}') as { tool?: unknown }
+        if (typeof args.tool === 'string') loaded.add(args.tool)
+      } catch {
+        // 非 JSON 参数（模型写坏）不算加载。
+      }
+    }
+  }
+  return loaded
+}
+
+/**
  * 从对话历史里取 list_figures 的结果（[{figureId,kind,caption}]），渲染成逐张 :::figure 块——
  * 好模型的正文写作行为：动笔前查落库图示、正文逐张引用，不留孤儿图。
  * 没查过图示（旧对话续跑）或结果读不出来 → 空串，孤儿图软评审会兜住。
@@ -595,7 +618,32 @@ export async function startMockLlm(): Promise<MockLlm> {
 
     const called = calledTools(messages)
     const succeeded = withResyncDone(succeededTools(messages), messages)
+    const loadedDeferred = loadedDeferredTools(messages)
     const totalCalls = [...called.values()].reduce((sum, count) => sum + count, 0)
+
+    const emitToolCall = (toolCall: { id: string; name: string; argsJson: string }): void => {
+      if (streaming) {
+        streamReply({ toolCall })
+        return
+      }
+      reply({
+        choices: [
+          {
+            message: {
+              content: '下一步：按建议顺序把还没落库的产物写入。',
+              tool_calls: [
+                {
+                  id: toolCall.id,
+                  type: 'function',
+                  function: { name: toolCall.name, arguments: toolCall.argsJson },
+                },
+              ],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 120, completion_tokens: 40 },
+      })
+    }
 
     // 上一个工具结果带 FATAL / CANCELED → 不再调用任何工具，直接结束（提示词规矩）。
     if (lastRole === 'tool' && /FATAL:|CANCELED:/.test(textOf(last?.content))) {
@@ -623,6 +671,16 @@ export async function startMockLlm(): Promise<MockLlm> {
       reply({
         choices: [{ message: { content: text } }],
         usage: { prompt_tokens: 60, completion_tokens: 20 },
+      })
+      return
+    }
+
+    // 渐进披露（好模型行为）：折叠写工具调用前先 load_tools({tool}) 加载它。
+    if (DEFERRED_TOOLS.has(next) && !loadedDeferred.has(next)) {
+      emitToolCall({
+        id: `call_mock_${totalCalls + 1}`,
+        name: LOAD_TOOLS_NAME,
+        argsJson: JSON.stringify({ tool: next }),
       })
       return
     }
@@ -656,32 +714,11 @@ export async function startMockLlm(): Promise<MockLlm> {
       if (typeof draft.markdown === 'string') draft.markdown = draft.markdown.replace(MOCK_FIGURE_BLOCKS_TOKEN, figureBlocksFrom(messages))
     }
 
-    const toolCall = {
+    emitToolCall({
       id: `call_mock_${totalCalls + 1}`,
       name: next,
       // list_figures 是裸 schema 的只读工具（无 product 包装），参数给空对象。
       argsJson: next === 'list_figures' ? '{}' : JSON.stringify({ product }),
-    }
-    if (streaming) {
-      streamReply({ toolCall })
-      return
-    }
-    reply({
-      choices: [
-        {
-          message: {
-            content: '下一步：按建议顺序把还没落库的产物写入。',
-            tool_calls: [
-              {
-                id: toolCall.id,
-                type: 'function',
-                function: { name: toolCall.name, arguments: toolCall.argsJson },
-              },
-            ],
-          },
-        },
-      ],
-      usage: { prompt_tokens: 120, completion_tokens: 40 },
     })
   }
 
