@@ -341,10 +341,10 @@ const FORMAT_RULES =
 
 /** write_widgets 的描述（导出供范文漂移测试断言「范文确实进了描述」）。 */
 export const WRITE_WIDGETS_DESCRIPTION = [
-  '写入互动课件（12 类白名单中除 bar-replay-decision 与 interactive-artifact 外的 10 类，每批 1~8 份）。每份课件对应教学设计课件计划里的一个学员易错判断——练什么 / 变什么 / 看到什么；没有要练的判断就不写，凑数的课件比没有更差。选型看要练的判断：辨形态 pattern-quiz、情境决策 branching-scenario、知识选择 mcq-quiz、拆解一段行情的步骤 step-reveal、概念先后依赖 timeline-explorer、记术语 flashcards、自检 checklist（标题里的数字等于条目数）、算仓位 / 盈亏比 / 回撤 calc-trainer、画线判断 kline-annotator、两图对照 image-juxtaposition。题干用本节真实案例与术语，干扰项要像真的。动笔前 list_concepts 查术语表（mcq-quiz/flashcards/checklist 的术语引用必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
+  '写入互动课件（12 类白名单中除 bar-replay-decision 与 interactive-artifact 外的 10 类，每批 1~8 份）。出题工艺按技能 section-interactives 执行（动笔前先 read_skill 读它：选型看要练的判断、出题前五问、选项与反馈口径——每份课件对应教学设计课件计划里的一个学员易错判断，没有要练的判断就不写，凑数的课件比没有更差）。动笔前 list_concepts 查术语表（mcq-quiz/flashcards/checklist 的术语引用必须出自它）、search_source_units 查 citations、list_figures 查本节已落库图示（image-juxtaposition 的 figureId 只能引用其中的 id）。共同规矩：',
   FORMAT_RULES,
   '- citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐全部必带断言及默认参数，无需手填）。',
-  '- 选择题规矩（mcq-quiz / pattern-quiz / 回放题）：选项标签中性（识图题写「图 A」「图 B」，不写形态特征）、题干不带判据；每个选项必带 explain——对讲依据、错讲错在哪个判断（一句，≤120 字）；答案唯一——除正确项外每个选项都能被本节判据明确否定，问「是否出现信号」的题不放都未被排除的动作（如「继续持有 / 追加买入」）。',
+  '- 选择题硬规矩（mcq-quiz / pattern-quiz；完整出题前五问见技能 section-interactives）：选项标签中性（识图题写「图 A」「图 B」，不写形态特征）、题干不带判据；每个选项必带 explain——对讲依据、错讲错在哪个判断（一句，≤120 字）；答案唯一——除正确项外每个选项都能被本节判据明确否定。',
   '- 涉及图表的组件（pattern-quiz / kline-annotator / step-reveal / image-juxtaposition）给 generator（uptrend / downtrend / range / uptrend-platform / downtrend-platform）、seed、bars（20~120 根），绝不写 K 线数值——数值由生成器按 seed 复算；动笔前先调 preview_kline（同 generator/seed/bars）看清复算出的走势、shape 与 breakTolerance，再定趋势线锚点 / 标注 idx / 步骤窗口；step-reveal 的 markers 只需 idx 与 label（不必填 price）。',
   `- step-reveal 窗口与标记规则：${ASSERTION_RULES.markersInRange}。按这个范文的结构写：`,
   STEP_REVEAL_EXAMPLE_JSON,
@@ -438,7 +438,7 @@ export function buildSectionTools(
   const writeFigureSpec = write(
     'write_figure_spec',
     [
-      '写入本节教学图示规格，按教学设计的图示计划逐张写；每张图先回答「这张图替我讲了哪句话」，caption 写一句话结论 + 看哪里（不写「××示意图」这种没有信息的标题）。动笔前先 search_source_units 检索与本节主题相关的证据单元。数量宁缺毋滥——通常 2~4 张，上限是安全阀不是目标（硬上限：keyframe ≤6、diagram ≤4、svg ≤4、generated ≤2）：',
+      '写入本节教学图示规格，按教学设计的图示计划逐张写；选型与 caption 口径按技能 section-figures 执行（动笔前先 read_skill 读它：每张图先回答「这张图替我讲了哪句话」，caption 是一句话结论 + 看哪里）。动笔前先 search_source_units 检索与本节主题相关的证据单元。数量宁缺毋滥——通常 2~4 张，上限是安全阀不是目标（硬上限：keyframe ≤6、diagram ≤4、svg ≤4、generated ≤2）：',
       '- keyframe 讲师原始画面帧（素材里有看得清的真实画面就优先它）：必带 unitId（search_source_units 返回的完整 id，原样复制——su_ 加 16 位十六进制，不增删字符、不可编造）与 caption；atMs 选讲师画完、指到关键处、字幕点题的那一帧（用 read_source_unit 看上下文再定，随手取中点常常是半张图），缺省取单元中点；优先传 atMs（该单元时间窗内的毫秒整数，与 search_source_units 的 startMs/endMs 同单位），也兼容 secHint（秒）。',
       `- diagram 参数化 SVG 示意图，template 只能取这四个之一（别把正文 DSL 块名如 cmp 或自造词当 template）：${DIAGRAM_TEMPLATE_NAMES.map((name) => `${name}（${DIAGRAM_TEMPLATE_GUIDE[name]}）`).join(' / ')}；params 按工具 schema 的模板形状填——不自造字段名、不把数组写成对象、数字不写成字符串。`,
       '- svg 自由教学矢量图：模板画不出的结构/逻辑/周期图自己画（结构图优先用 diagram，diagram 画不出才用 svg）。必带 caption 与 svg 原文，规矩：根元素 <svg> 必带 viewBox="minX minY 宽 高"（宽高比 0.4~4，缺 viewBox 直接拒）；元素只用 svg/g/path/rect/circle/ellipse/line/polyline/polygon/text/tspan/defs/marker/linearGradient/stop/clipPath/title/desc；颜色一律写主题变量（var(--p-ink) 墨色、var(--p-mut) 次要、var(--p-pri) 强调、var(--p-line) 线、var(--k-up) 涨、var(--k-down) 跌，或 none/currentColor/本图 url(#id)）——硬编码颜色（#fff、red、rgb()）一律拒，因为深色主题下必然不可读；文字只写在 <text>/<tspan> 里且字号 ≥10；整体 ≤48KB、≤400 个元素、嵌套 ≤12 层、图内文字 ≤4000 字（只标关键节点，不搬正文）。临摹讲师原片画面时可带 unitId 作证据锚（不可编造）。',
@@ -483,11 +483,9 @@ export function buildSectionTools(
   const writeReplayWidget = write(
     'write_replay_widget',
     [
-      '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语、preview_case_bars 看判断点前后真实走势。规矩：',
+      '写入逐根回放课件（type 固定 bar-replay-decision，1~2 份）：学员在真实 K 线上逐根推进，在关键位置做判断，揭晓后市是否验证了他的判断。动笔前先 read_skill 读技能 section-interactives（出题工艺：前提写全、答案唯一、选项与题面不剧透、每题讲为什么），再 list_case_stocks 查代码/周期/窗口、search_source_units 查证据单元、list_trading_days 查真实交易日、list_concepts 查术语、preview_case_bars 看判断点前后真实走势。规矩：',
       '- code/window/period 只能取自 list_case_stocks；citations 至少 1 个真实素材单元 id；assertions 可省略（服务端自动补齐）。',
-      '- 判断点与正文同一口径：period 跟正文讲的周期一致（正文讲周线就传 "1w"）；选项不直写结论式的标签，revealText 讲「为什么是它」而不只报对错；判断点题设与 revealText 的行情描述先用 preview_case_bars 核对（周线的 ma60 即 60 周均线），不凭记忆写跨窗口结构断言。',
-      '- 每个选项必带 explain（≤120 字，对讲依据、错讲错在哪个判断）；revealText 不越界（只讲本题给定条件下能成立的判断）。',
-      '- 前提写全：题干交代持仓状态与成本（空仓 / 持仓与成本）、当前是否已确认、周期与窗口——选项在给定前提下都可执行，题干未给的条件不能当已知；答案唯一：除正确项外每个选项都能被本节判据明确否定，问「是否出现信号」的题不放「继续持有 / 追加买入」这类未被排除的动作。',
+      '- 判断点与正文同一口径：period 跟正文讲的周期一致（正文讲周线就传 "1w"）；选项不直写结论式的标签；每个选项必带 explain（≤120 字，对讲依据、错讲错在哪个判断）；revealText 讲「为什么是它」且不越界（只讲本题给定条件下能成立的判断）；判断点题设与 revealText 的行情描述先用 preview_case_bars 核对（周线的 ma60 即 60 周均线），不凭记忆写跨窗口结构断言。',
       '- ma：题干或正文判据涉及 M60 / 均线斜率时设 true（回放图叠加 MA5/10/60）；已揭示满 60 根 M60 才画得出来——判断点要落在第 60 根之后，且整窗总根数要 >60（1w 一年才 ~50 根，考 M60 得用足够长的窗口或改 1d）。',
       `- 判断点与标注规则：decisions ≥1 个判断点、annotations ≥1 条——${ASSERTION_RULES.decisionPointsGrounded}；${ASSERTION_RULES.revealMonotonic}；${ASSERTION_RULES.answerUnique}；${ASSERTION_RULES.annotationTermsGrounded}。`,
       '- 其余 10 类课件请用 write_widgets，不要混进来。',
@@ -543,7 +541,7 @@ export function buildSectionTools(
   const writeInteractiveArtifact = write(
     'write_interactive_artifact',
     [
-      `生成本节互动实验（可选产物，每节 ≤${ARTIFACTS_PER_SECTION_MAX} 个）：你只写实验脚本（brief），HTML 由创意模型按脚本生成、在沙箱 iframe 里运行——不要自己写 HTML/CSS/JS。只为「控件操作才讲得清」的内容写实验（仓位回撤模拟、周期对照、参数实验等），声明式课件能表达的就走 write_widgets；实验只对应教学设计课件计划里的一个判断——要有明确的变量、即时的反馈和一句可带走的结论。动笔前 search_source_units 查 citations、list_case_stocks 查案例股。规矩：`,
+      `生成本节互动实验（可选产物，每节 ≤${ARTIFACTS_PER_SECTION_MAX} 个）：你只写实验脚本（brief），HTML 由创意模型按脚本生成、在沙箱 iframe 里运行——不要自己写 HTML/CSS/JS。实验脚本口径按技能 section-interactives 的互动实验条执行（动笔前先 read_skill 读它）：只为「控件操作才讲得清」的内容写实验（仓位回撤模拟、周期对照、参数实验等），声明式课件能表达的就走 write_widgets；要有明确的变量、即时的反馈和一句可带走的结论。动笔前 search_source_units 查 citations、list_case_stocks 查案例股。规矩：`,
       '- key：小写字母/数字/连字符（如 position-lab）；同 key 重交即覆盖更新（list_widgets 可查已有 key，覆盖不占配额）；title ≤40 字。',
       `- goal 是学员实验目标（≤300 字）；design 是交互设计脚本（≤${ARTIFACT_DESIGN_MAX_CHARS} 字）：一个实验只练一个判断——控件 ≤2 个（另可加一个「跑一遍」动作按钮）、主图 1 张、结论 1 句，写清学员操作后看到什么、反馈文案（讲「为什么」）、引用哪些真实数据；脚本越大创意实现越容易失败，宁可砍功能别加功能。`,
       '- stockCodes 可选（≤3 只，只能取自 list_case_stocks）：只有实验需要真实行情时才给，行情由沙箱只读桥注入、创意模型不会手编股价。',
@@ -584,7 +582,7 @@ export function buildSectionTools(
   const writeSectionDraft = write(
     'write_section_draft',
     [
-      '写入本节教材正文：一篇读得下去的教材级教学长文，1200~3000 字，DSL v2 成篇。文风按系统提示词「教材文风规范」执行（结论先行、一段一个意思、术语首现即定义、判断句必带依据、讲—示—练、不搬运转写、不写口语过场）；讲授顺序按教学设计的 flow。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。结构按课型自定（参考骨架：概念 → 判断依据 → 实例（[[stock:代码|名称]] 锚案例股讲透）→ 检查清单 → 常见误用），不必五段全写、也不必按此顺序——讲清一件事比凑齐段落重要；定义与判断依据必须有、实例与误用视课型取舍。DSL 规矩：',
+      '写入本节教材正文：一篇读得下去的教材级教学长文，1200~3000 字，DSL v2 成篇。文风按技能 section-style 执行（动笔前先 read_skill 读它：结论先行、一段一个意思、术语首现即定义、判断句必带依据、讲—示—练、不搬运转写、不写口语过场）；讲授顺序按教学设计的 flow。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。结构按课型自定（参考骨架：概念 → 判断依据 → 实例（[[stock:代码|名称]] 锚案例股讲透）→ 检查清单 → 常见误用），不必五段全写、也不必按此顺序——讲清一件事比凑齐段落重要；定义与判断依据必须有、实例与误用视课型取舍。DSL 规矩：',
       '- 事实段必带证据锚 [[unit:素材单元id|标签]]（id 来自 search_source_units，不可编造）。',
       '- 散文段支持 Markdown 子集：标题（##~####）、段落、无序/有序列表、任务列表（- [ ] / - [x]）、引用（>）、GFM 表格（表头下必须有 | --- | 对齐行）、**粗体**、*斜体*、`行内代码`；表格适合对照（如「位置 / 信号 / 力度」），引用适合老师原话。',
       '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤16、cards≤4、figure≤8、clip≤3。',

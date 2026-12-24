@@ -12,6 +12,7 @@ import { traceWriterFor } from '@/server/observability/trace'
 import { redactText, redactValue } from '@/server/observability/mask'
 import { loadMcpToolsFor } from '@/server/mcp/mount'
 import { promptText } from '@/server/prompts/catalog'
+import { skillMenuText } from '@/server/skills/registry'
 import {
   SECTION_AI_RUN_LOOKBACK_MS,
   SECTION_LLM_MAX_TOKENS,
@@ -54,11 +55,13 @@ import type { SectionLiveHub, SectionLiveSink } from './live-hub'
 // ---------------------------------------------------------------- 系统提示词（单提示词承载全局规矩）
 
 /**
- * 节系统提示词：节上下文 + 工序参考 + 简报 + 工具菜单 + 三块工艺标准（教材文风 /
- * 图示选用 / 互动课件）+ 思考纪律置尾。提示词文本在 server/prompts/production.yaml
- * （section.*），这里只做节上下文插值与 lastError / 简报 / 工具菜单 / 外部 MCP 条件拼装。
- * 产物各自的字段级工艺（DSL 容器块形状、课件断言、图示四路参数）在 write_* 工具的
- * description 与 schema 里——模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
+ * 节系统提示词：节上下文 + 工序参考 + 简报 + 工具菜单 + 技能菜单 + 思考纪律置尾。
+ * 提示词文本在 server/prompts/production.yaml（section.*），这里只做节上下文插值与
+ * lastError / 简报 / 工具菜单 / 技能菜单 / 外部 MCP 条件拼装。三块工艺标准（教材
+ * 文风 / 图示选用 / 互动课件）是技能包（server/skills），不常驻——菜单列出 id 与
+ * 适用时机，模型写对应产物前用 read_skill 读正文。产物各自的字段级工艺（DSL 容器
+ * 块形状、课件断言、图示四路参数）在 write_* 工具的 description 与 schema 里——
+ * 模型调用哪个工具时才需要哪些细节，放在工具上最贴身。
  */
 export function sectionPrompt(
   section: SectionRow,
@@ -66,6 +69,7 @@ export function sectionPrompt(
   mcpToolList?: string,
   brief?: string,
   toolMenu: string = toolMenuText(),
+  skillMenu: string = skillMenuText(),
 ): string {
   const extraMcp = mcpToolList?.trim()
   return [
@@ -77,12 +81,7 @@ export function sectionPrompt(
     }),
     ...(brief?.trim() ? ['', brief] : []),
     ...(toolMenu.trim() ? ['', promptText('production.section.toolMenu', { toolMenu })] : []),
-    '',
-    promptText('production.section.style'),
-    '',
-    promptText('production.section.figures'),
-    '',
-    promptText('production.section.interactives'),
+    ...(skillMenu.trim() ? ['', promptText('production.section.skillMenu', { skillMenu })] : []),
     ...(lastError ? ['', promptText('production.section.errorNote', { reason: lastError })] : []),
     ...(extraMcp ? ['', promptText('production.section.mcpGuidance', { mcpToolList: extraMcp })] : []),
     '',
