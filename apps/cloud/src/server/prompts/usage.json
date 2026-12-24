@@ -326,25 +326,25 @@
   "production.section.digestHeader": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 257
+      "line": 228
     }
   ],
   "production.section.digestHuman": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 271
+      "line": 242
     }
   ],
   "production.section.digestOmitted": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 280
+      "line": 251
     }
   ],
   "production.section.digestTool": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 266
+      "line": 237
     }
   ],
   "production.section.discipline": [
@@ -414,7 +414,7 @@
   "production.tool.notLoaded": [
     {
       "file": "src/server/production/tool-directory.ts",
-      "line": 390
+      "line": 379
     }
   ],
   "production.tool.qualityFlagged": [
