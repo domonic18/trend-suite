@@ -245,6 +245,29 @@ test('planContext：超长工具回执按首尾摘录投影，完整回执仍在
   assert.equal((source[2] as ToolMessage).content, longReceipt, '原消息保持完整')
 })
 
+test('planContext：read_skill 回执不摘录——钉住的技能正文整段保留，其余超长回执照常摘录', () => {
+  const skillReceipt = `〔技能 section-interactives〕\n${'课件规矩。'.repeat(700)}\n〔引用文件：references/quiz.md〕`
+  assert.ok(skillReceipt.length > RECEIPT_MAX_CHARS, '技能正文超过普通回执摘录线')
+  const source: BaseMessage[] = [
+    human('h0', '写课件'),
+    ...toolTurn({ tool: 'read_skill', callId: 'r1', receipt: skillReceipt, toolId: 'tr1' }),
+    ...toolTurn({ tool: 'search_source_units', callId: 'q1', receipt: `命中 su_abc ${'乙'.repeat(2_000)} su_def`, toolId: 'tq1' }),
+  ]
+  const plan = planContext(source, tokensOf(source) - 100)
+  assert.equal(plan.droppedGroups, 0, '只投影不丢组')
+  assert.equal(plan.messages[2], source[2], 'read_skill 回执原样（不建副本）')
+  assert.equal((plan.messages[2] as ToolMessage).content, skillReceipt, '技能正文完整')
+  const other = plan.messages[4] as ToolMessage
+  assert.notEqual(other, source[4], '其余超长回执照常摘录')
+  assert.ok(String(other.content).includes('su_abc'))
+
+  // 回执自身 name 缺失时按组内 tool_call 名识别 read_skill。
+  const unnamed = new ToolMessage({ id: 'tr2', content: skillReceipt, tool_call_id: 'r1' })
+  const source2: BaseMessage[] = [source[0]!, source[1]!, unnamed, source[3]!, source[4]!]
+  const plan2 = planContext(source2, tokensOf(source2) - 100)
+  assert.equal(plan2.messages[2], unnamed, '无 name 的 read_skill 回执也整段保留')
+})
+
 test('createSectionContextMiddleware：只改本次请求 messages，不写 state，打 [context] 日志', async () => {
   const middleware = createSectionContextMiddleware({ window: 6_000 })
   const messages: BaseMessage[] = []

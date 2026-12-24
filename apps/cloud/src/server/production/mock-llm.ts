@@ -34,13 +34,15 @@ export function mockUnitIdFor(courseId: string): string {
 }
 
 /** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。list_figures 是只读查证步：
- *  正文动笔前看一眼已落库图示，正文才能逐张补 :::figure 引用（好模型行为）。 */
+ *  正文动笔前看一眼已落库图示，正文才能逐张补 :::figure 引用（好模型行为）；
+ *  read_skill 同理：写正文前读文风技能（技能包与 read_skill 走真实工具面）。 */
 const SCRIPT_ORDER = [
   'write_section_design',
   'write_case_stocks',
   'write_figure_spec',
   'write_replay_widget',
   'list_figures',
+  'read_skill',
   'write_section_draft',
   'write_widgets',
   'write_interactive_artifact',
@@ -724,8 +726,13 @@ export async function startMockLlm(): Promise<MockLlm> {
     emitToolCall({
       id: `call_mock_${totalCalls + 1}`,
       name: next,
-      // list_figures 是裸 schema 的只读工具（无 product 包装），参数给空对象。
-      argsJson: next === 'list_figures' ? '{}' : JSON.stringify({ product }),
+      // list_figures / read_skill 是裸 schema 的只读工具（无 product 包装）。
+      argsJson:
+        next === 'list_figures'
+          ? '{}'
+          : next === 'read_skill'
+            ? JSON.stringify({ id: 'section-style' })
+            : JSON.stringify({ product }),
     })
   }
 

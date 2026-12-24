@@ -280,7 +280,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 248
+      "line": 247
     },
     {
       "file": "src/server/production/resync.ts",
@@ -320,43 +320,43 @@
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 89
+      "line": 88
     }
   ],
   "production.section.digestHeader": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 241
+      "line": 257
     }
   ],
   "production.section.digestHuman": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 255
+      "line": 271
     }
   ],
   "production.section.digestOmitted": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 264
+      "line": 280
     }
   ],
   "production.section.digestTool": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 250
+      "line": 266
     }
   ],
   "production.section.discipline": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 91
+      "line": 90
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 86
+      "line": 85
     }
   ],
   "production.section.excerpt": [
@@ -365,46 +365,34 @@
       "line": 60
     }
   ],
-  "production.section.figures": [
-    {
-      "file": "src/server/production/agent.ts",
-      "line": 83
-    }
-  ],
-  "production.section.interactives": [
-    {
-      "file": "src/server/production/agent.ts",
-      "line": 85
-    }
-  ],
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 87
+      "line": 86
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 72
+      "line": 76
     }
   ],
-  "production.section.style": [
+  "production.section.skillMenu": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 81
+      "line": 84
     }
   ],
   "production.section.toolMenu": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 79
+      "line": 83
     }
   ],
   "production.tool.canceled": [
     {
       "file": "src/server/production/evidence.ts",
-      "line": 56
+      "line": 59
     },
     {
       "file": "src/server/production/tools.ts",
@@ -426,13 +414,13 @@
   "production.tool.notLoaded": [
     {
       "file": "src/server/production/tool-directory.ts",
-      "line": 389
+      "line": 390
     }
   ],
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 652
+      "line": 650
     }
   ],
   "production.tool.qualityRevise": [

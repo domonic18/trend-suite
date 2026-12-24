@@ -21,8 +21,8 @@ trend-suite/
 │   ├── flow/                # 端到端流程图（archify 交互 HTML）
 │   └── standard/             # 团队规范
 ├── apps/
-│   ├── cloud/               # 云端：src/{app,server,features,components,lib} + skills/ + db/ + deploy/ + cicd/ + compose×3（src/components/ui = shadcn vendored 组件）
-│   │   └── skills/          #   （随实现落位）deepagents 工艺包 SKILL.md，服务端版本化
+│   ├── cloud/               # 云端：src/{app,server,features,components,lib} + db/ + deploy/ + cicd/ + compose×3（src/components/ui = shadcn vendored 组件）
+│   │   └── src/server/skills/  # 工艺技能包：<id>/SKILL.md（严格 frontmatter），随服务端构建进镜像；节 Agent 经 read_skill 按需读，见 arch/05 §6
 │   └── coach/               # 学员端插件（src/ host/client/shared 三分，见 docs/arch/04）
 ├── packages/
 │   ├── contracts/           # @trend-suite/contracts：跨端契约单一真相源（zod）

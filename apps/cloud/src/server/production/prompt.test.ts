@@ -8,9 +8,11 @@ import { DEFERRED_TOOLS, LOAD_TOOLS_NAME } from './tool-directory'
 /**
  * 节系统提示词与工艺的对齐（arch/05 §6 节级 Agent）：
  * 单提示词只承载全局规矩（节上下文、建议工作顺序、REJECTED/FATAL/CANCELED/SKIPPED
- * 处置、先查证再动笔）；产物各自的字段级工艺（DSL 容器块形状、图示模板参数、
- * 课件断言表）在 write_* 工具的 description 与 schema 里（figure-draft.test.ts /
- * widget-draft.test.ts 守着「模型看得见」），提示词不得复述——两处会漂移。
+ * 处置、先查证再动笔）与工具 / 技能两个菜单；三块工艺标准（教材文风 / 图示选用 /
+ * 互动课件）是技能包（server/skills），模型写对应产物前用 read_skill 读正文；
+ * 产物各自的字段级工艺（DSL 容器块形状、图示模板参数、课件断言表）在 write_*
+ * 工具的 description 与 schema 里（figure-draft.test.ts / widget-draft.test.ts
+ * 守着「模型看得见」），提示词不得复述——两处会漂移。
  */
 
 const SECTION: SectionRow = {
@@ -105,24 +107,26 @@ test('节简报块拼在工序之后：课程目标 / 位置 / 绑定单元 / �
   assert.ok(!sectionPrompt(SECTION).includes(BRIEF_HEAD), '无简报时不拼简报块（工序里只是提到「读本节简报」）')
 })
 
-test('节提示词带三块工艺标准（教材文风 / 图示选用 / 互动课件）：排在简报之后、收尾句之前', () => {
-  const STYLE_HEAD = '教材文风规范（正文按此口径写'
-  const FIGURES_HEAD = '图示选用（按教学设计的图示计划逐张做'
-  const INTERACTIVES_HEAD = '互动课件（每个课件对应教学设计里的一个学员易错判断'
+test('节提示词带技能菜单（工艺标准是技能包、不常驻）：紧随工具菜单、收尾句之前', () => {
   const prompt = sectionPrompt(SECTION)
-  for (const head of [STYLE_HEAD, FIGURES_HEAD, INTERACTIVES_HEAD]) {
-    assert.ok(prompt.includes(head), `含工艺标准块：${head}`)
+  assert.ok(prompt.includes('技能菜单'), '带技能菜单块')
+  for (const id of ['section-style', 'section-figures', 'section-interactives']) {
+    assert.ok(prompt.includes(`- ${id} — `), `菜单列出 ${id}`)
   }
-  assert.ok(prompt.indexOf(STYLE_HEAD) < prompt.indexOf(FIGURES_HEAD), '文风 → 图示 → 课件')
-  assert.ok(prompt.indexOf(INTERACTIVES_HEAD) < prompt.indexOf('全部产物落库'), '工艺标准在收尾句之前')
+  assert.ok(prompt.includes('read_skill'), '写对应产物前先 read_skill 读正文')
+  const TOOL_MENU_HEAD = '工具菜单（以下重型写工具默认折叠'
+  const SKILL_MENU_HEAD = '技能菜单（工艺标准按需查阅'
+  assert.ok(prompt.indexOf(TOOL_MENU_HEAD) < prompt.indexOf(SKILL_MENU_HEAD), '技能菜单紧随工具菜单')
+  assert.ok(prompt.indexOf(SKILL_MENU_HEAD) < prompt.indexOf('全部产物落库'), '技能菜单在收尾句之前')
 
   const withBrief = sectionPrompt(SECTION, undefined, undefined, '本节简报（方案批准时就算好的上下文）\n课程：《趋势总论》')
-  assert.ok(withBrief.indexOf('本节简报（方案批准时就算好的上下文') < withBrief.indexOf(STYLE_HEAD), '简报（本节数据）在工艺标准之前')
+  assert.ok(withBrief.indexOf('本节简报（方案批准时就算好的上下文') < withBrief.indexOf(SKILL_MENU_HEAD), '简报（本节数据）在技能菜单之前')
 
-  assert.ok(prompt.includes('判断句必带依据'), '文风规范带判断句依据')
-  assert.ok(prompt.includes('答不出来就不画'), '图示意图先行')
-  assert.ok(prompt.includes('不在课件计划里的判断不硬凑'), '课件按设计意图写、不硬凑')
-  assert.ok(prompt.includes('逐字搬运转写'), '文风规范带反例')
+  assert.ok(prompt.includes('写正文前 read_skill 读 section-style'), '工序第一步写明读技能的时机')
+  assert.ok(prompt.includes('按对应技能写到能通过评审'), '一次成稿按对应技能自查')
+  assert.ok(!prompt.includes('教材文风规范（正文按此口径写'), '文风正文不常驻（在技能包 section-style）')
+  assert.ok(!prompt.includes('图示选用（按教学设计的图示计划逐张做'), '图示正文不常驻（在技能包 section-figures）')
+  assert.ok(!prompt.includes('想不出否定理由就是错项选得不好'), '课件出题五问正文不常驻（在技能包 section-interactives）')
 })
 
 test('思考纪律块置尾：排在收尾句之后、带字数上限，旧中段纪律行不再重复', () => {
@@ -170,6 +174,6 @@ test('节提示词带工具菜单（折叠写工具一行一个）并写明先 l
   assert.ok(prompt.includes(LOAD_TOOLS_NAME), '规矩要求写工具前先 load_tools')
   assert.ok(prompt.includes('写工具默认折叠'), '规矩写明写工具默认折叠')
   assert.ok(prompt.indexOf('本节简报') < prompt.indexOf('工具菜单') || !prompt.includes('本节简报（方案'), '菜单在简报之后（无简报时位置在工序之后）')
-  assert.ok(prompt.indexOf('工具菜单') < prompt.indexOf('教材文风规范'), '菜单在工艺标准之前')
+  assert.ok(prompt.indexOf('工具菜单（以下重型写工具默认折叠') < prompt.indexOf('技能菜单（工艺标准按需查阅'), '工具菜单在技能菜单之前')
   assert.ok(!prompt.includes('todo_write'), '工具菜单不出现 todo_write')
 })
