@@ -12,6 +12,8 @@ import {
 import { JOB_KIND } from '@/server/pipeline/jobs/kinds'
 import { TrendChatModel } from '@/server/models/channel'
 import { getCheckpointer } from '@/server/agent-runtime/checkpoint'
+import { createRepeatGuardMiddleware } from '@/server/agent-runtime/repeat-guard'
+import { estimateSystem, estimateTools } from '@/server/agent-runtime/tokens'
 import { findThreadById, insertEvent, type AgentThreadRow } from '@/server/agent-runtime/repo'
 import { findPendingThread, pendingInputEvents, pendingTeacherEvents, reclaimStaleChatRuns } from './repo'
 import { planTools } from './tools-plan'
@@ -76,6 +78,8 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
 
   try {
     const mcp = await loadMcpToolsFor('chat')
+    const tools = [...toolsFor(thread, scope), ...mcp.tools]
+    const systemPrompt = systemPromptFor(thread.phase, mcp.toolListText)
     const agent = createDeepAgent({
       model: new TrendChatModel({
         task: TASK_KEY[thread.phase],
@@ -88,13 +92,23 @@ export async function runAgentChat(job: PipelineJobRow): Promise<void> {
         // 节级生产由生产 runner 自己开流式。
         streaming: true,
       }),
-      tools: [...toolsFor(thread, scope), ...mcp.tools],
+      tools,
       checkpointer: await getCheckpointer(),
-      systemPrompt: systemPromptFor(thread.phase, mcp.toolListText),
-      // 上下文压缩：消息条数超阈值就把旧消息换成摘要（同名即替换 deepagents
-      // 内置的 SummarizationMiddleware——内置那套只改本次请求，还会把历史
-      // 转存进 checkpoint 里的 backend 文件）。
-      middleware: [createContextCompactionMiddleware()],
+      systemPrompt,
+      middleware: [
+        // 上下文压缩：消息条数或估算 token 超阈值就把旧消息换成摘要（同名即替换
+        // deepagents 内置的 SummarizationMiddleware——内置那套只改本次请求，还会把
+        // 历史转存进 checkpoint 里的 backend 文件）。预算按系统提示词 + 工具定义的
+        // 估算留余量（beforeModel 的 state 里拿不到，装配点算好传入）。
+        createContextCompactionMiddleware({
+          threadId: thread.id,
+          overheadTokens: estimateSystem(systemPrompt) + estimateTools(tools),
+        }),
+        // 读 / 检索工具同参重调达阈值后不再执行（软错误不计任何熔断）。
+        createRepeatGuardMiddleware({
+          message: (tool, count) => promptText('agent-chat.repeatGuard', { tool, count: String(count) }),
+        }),
+      ],
       // ask_question 真中断：模型一调用图即暂停（respond 决策把教师回答作为
       // 工具结果交还模型，工具体不执行）——arch/08 §1 不变量 3。
       interruptOn: { ask_question: { allowedDecisions: ['respond'] as const } },

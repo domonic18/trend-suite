@@ -2,23 +2,29 @@
   "agent-chat.pending.tail": [
     {
       "file": "src/server/agent-chat/context.ts",
-      "line": 45
+      "line": 68
     },
     {
       "file": "src/server/agent-chat/turn.ts",
       "line": 59
     }
   ],
+  "agent-chat.repeatGuard": [
+    {
+      "file": "src/server/agent-chat/engine.ts",
+      "line": 109
+    }
+  ],
   "agent-chat.resume.noAnswer": [
     {
       "file": "src/server/agent-chat/engine.ts",
-      "line": 125
+      "line": 139
     }
   ],
   "agent-chat.resume.superseded": [
     {
       "file": "src/server/agent-chat/engine.ts",
-      "line": 133
+      "line": 147
     }
   ],
   "agent-chat.system.mcpGuidance": [
@@ -280,7 +286,7 @@
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 247
+      "line": 248
     },
     {
       "file": "src/server/production/resync.ts",
@@ -320,46 +326,50 @@
   "production.section.closing": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 88
+      "line": 89
     }
   ],
   "production.section.digestHeader": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 257
+      "line": 228
     }
   ],
   "production.section.digestHuman": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 271
+      "line": 242
     }
   ],
   "production.section.digestOmitted": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 280
+      "line": 251
     }
   ],
   "production.section.digestTool": [
     {
       "file": "src/server/production/context-window.ts",
-      "line": 266
+      "line": 237
     }
   ],
   "production.section.discipline": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 90
+      "line": 91
     }
   ],
   "production.section.errorNote": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 85
+      "line": 86
     }
   ],
   "production.section.excerpt": [
+    {
+      "file": "src/server/agent-chat/context.ts",
+      "line": 172
+    },
     {
       "file": "src/server/production/context-window.ts",
       "line": 60
@@ -368,25 +378,25 @@
   "production.section.mcpGuidance": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 86
+      "line": 87
     }
   ],
   "production.section.rules": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 76
+      "line": 77
     }
   ],
   "production.section.skillMenu": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 84
+      "line": 85
     }
   ],
   "production.section.toolMenu": [
     {
       "file": "src/server/production/agent.ts",
-      "line": 83
+      "line": 84
     }
   ],
   "production.tool.canceled": [
@@ -414,7 +424,7 @@
   "production.tool.notLoaded": [
     {
       "file": "src/server/production/tool-directory.ts",
-      "line": 390
+      "line": 379
     }
   ],
   "production.tool.qualityFlagged": [
@@ -433,6 +443,12 @@
     {
       "file": "src/server/production/tools.ts",
       "line": 198
+    }
+  ],
+  "production.tool.repeatGuard": [
+    {
+      "file": "src/server/production/agent.ts",
+      "line": 265
     }
   ],
   "student.qa.system": [

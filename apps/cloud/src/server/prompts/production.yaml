@@ -104,6 +104,9 @@ tool.canceled: |-
 # 引导加载；连续第 3 次起经 SectionRunContext.reject 按拒绝计数（同工具累计 3 次即 FATAL）。
 tool.notLoaded: |-
   工具 {{tool}} 尚未加载：它默认折叠，先调用 load_tools 加载它（{"tool":"{{tool}}"} 或 {"query":"该工具的用途"}），再重新调用 {{tool}}。
+# 读 / 检索工具同参重调达阈值后的软拦截（agent-runtime/repeat-guard.ts）：不再执行、不计熔断。
+tool.repeatGuard: |-
+  {{tool}} 已用完全相同的参数连续调用 {{count}} 次，结果不会变。换路：用回执里已有的信息接着做，或改参数 / 换工具；再重复只是浪费。
 # 超长工具回执的上下文投影摘录（production/context-window.ts）：保留首尾与关键 id。
 section.excerpt: |-
   〔{{tool}} 回执过长（原 {{chars}} 字符），已摘录首尾；关键 id：{{ids}}；完整回执仍在会话记录里〕

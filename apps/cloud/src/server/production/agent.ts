@@ -5,6 +5,7 @@ import { teacherToolOutcomeOf } from '@trend-suite/contracts'
 import type { FetchLike } from '@/server/llm/gateway'
 import { queryOne } from '@/server/lib/db'
 import { getCheckpointer, sectionAttemptKey, sectionCheckpointerKey } from '@/server/agent-runtime/checkpoint'
+import { createRepeatGuardMiddleware } from '@/server/agent-runtime/repeat-guard'
 import { TrendChatModel } from '@/server/models/channel'
 import { clip, consumeAgentStream, createIterationFlusher } from '@/server/agent-runtime/runtime'
 import { opOf, sectionLabelOf as labelOf } from '@/server/agent-runtime/tool-meta'
@@ -253,11 +254,15 @@ export async function runSectionAgent(fields: {
     tools: [...sectionTools, ...mcp.tools],
     checkpointer: await getCheckpointer(),
     systemPrompt: sectionPrompt(section, fields.lastError, mcp.toolListText, brief, toolMenuText(toolEntries)),
-    // 连续硬调未加载工具超过软拦截上限后走拒绝计数（同工具累计即 FATAL），不让模型烧到墙钟。
+    // 连续硬调未加载工具超过软拦截上限后走拒绝计数（同工具累计即 FATAL），不让模型烧到墙钟；
+    // 读 / 检索工具同参重调达阈值后不再执行（软错误不计熔断），拦死循环。
     middleware: [
       createPatchToolCallsMiddleware(),
       createToolDirectoryMiddleware(toolEntries, {
         reject: (tool, reason) => ctx.reject(tool, reason, ['tool_not_loaded']),
+      }),
+      createRepeatGuardMiddleware({
+        message: (tool, count) => promptText('production.tool.repeatGuard', { tool, count: String(count) }),
       }),
       createSectionContextMiddleware(),
     ],

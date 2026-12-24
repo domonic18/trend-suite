@@ -8,6 +8,12 @@ import {
   estimateSystem,
   estimateTools,
 } from '@/server/agent-runtime/tokens'
+import {
+  MAX_HISTORY_TOKENS,
+  MIN_HISTORY_TOKENS,
+  historyBudget as budgetOf,
+  splitToolGroups,
+} from '@/server/agent-runtime/context-budget'
 import { promptText } from '@/server/prompts/catalog'
 import { getEnv } from '@/env'
 import { SECTION_LLM_MAX_TOKENS } from './limits'
@@ -19,11 +25,11 @@ import { SECTION_LLM_MAX_TOKENS } from './limits'
  * submit_review 的 REJECTED/REVIEW 往返、最近写工具与 read_skill 回执），其余组
  * 折成确定性摘要 HumanMessage（不调模型）。超长工具回执按 production.section.excerpt
  * 截首尾并保留关键 id。滞回：上轮保留边界仍放得下就沿用，避免每轮边界抖动。
- * 绝不写回 state、不用 RemoveMessage。
+ * 绝不写回 state、不用 RemoveMessage。预算与分组口径与对话车道共用
+ * agent-runtime/context-budget。
  */
 
-export const MIN_HISTORY_TOKENS = 6_000
-export const MAX_HISTORY_TOKENS = 24_000
+export { MAX_HISTORY_TOKENS, MIN_HISTORY_TOKENS }
 /** 超过此字符数的工具回执投影时摘录首尾（完整回执仍在 checkpoint 历史里）。 */
 export const RECEIPT_MAX_CHARS = 2_000
 const RECEIPT_HEAD_RATIO = 0.6
@@ -31,20 +37,14 @@ const RECEIPT_TAIL_RATIO = 0.25
 const ID_PATTERN = /[a-z]{2,6}_[a-z0-9]{4,}/g
 const DIGEST_MESSAGE_ID = 'context_digest'
 
-/**
- * 历史消息的 token 预算：窗口留给「系统提示词 + 本轮工具定义 + 1/3 窗口余量 +
- * 输出预留」后取 6k~24k 夹逼——历史可无限变长而单次请求有界。
- */
+/** 历史消息的 token 预算（口径见 agent-runtime/context-budget）：输出预留按节级单次上限。 */
 export function historyBudget(
   window: number,
   systemTokens: number,
   toolTokens: number,
   outputReserve: number = SECTION_LLM_MAX_TOKENS,
 ): number {
-  const reserved =
-    Math.max(window / 3, systemTokens + toolTokens + Math.min(16_384, window / 4)) + outputReserve
-  const available = window - reserved
-  return Math.max(MIN_HISTORY_TOKENS, Math.min(MAX_HISTORY_TOKENS, Math.floor(available)))
+  return budgetOf(window, systemTokens, toolTokens, outputReserve)
 }
 
 function extractIds(text: string): string[] {
@@ -109,35 +109,6 @@ function messageKey(message: BaseMessage, index: number): string {
   const callId = raw.tool_calls?.[0]?.id
   if (typeof callId === 'string' && callId) return `call:${callId}`
   return `idx:${index}`
-}
-
-/** 把消息切成组：AI 消息与其后匹配的工具回执成组（不拆 tool_call 对）；其余单条成组。 */
-function splitGroups(messages: readonly BaseMessage[]): BaseMessage[][] {
-  const groups: BaseMessage[][] = []
-  let current: BaseMessage[] | null = null
-  let expectedToolIds = new Set<string>()
-  for (const message of messages) {
-    const raw = message as unknown as { tool_calls?: { id?: unknown }[]; tool_call_id?: unknown }
-    if (message.getType() === 'ai') {
-      current = [message]
-      groups.push(current)
-      expectedToolIds = new Set(
-        (Array.isArray(raw.tool_calls) ? raw.tool_calls : [])
-          .map((call) => call?.id)
-          .filter((id): id is string => typeof id === 'string'),
-      )
-      continue
-    }
-    const toolCallId = typeof raw.tool_call_id === 'string' ? raw.tool_call_id : ''
-    if (message.getType() === 'tool' && current && (expectedToolIds.size === 0 || expectedToolIds.has(toolCallId))) {
-      current.push(message)
-      continue
-    }
-    current = null
-    expectedToolIds = new Set()
-    groups.push([message])
-  }
-  return groups
 }
 
 function toolEntriesOf(messages: readonly BaseMessage[]): ToolDigestEntry[] {
@@ -318,7 +289,7 @@ export function planContext(
   options: PlanContextOptions = {},
 ): ContextPlan {
   const source = messages as BaseMessage[]
-  const groups = splitGroups(source)
+  const groups = splitToolGroups(source)
   if (groups.length === 0) {
     return {
       messages: source,
@@ -417,7 +388,8 @@ function sectionIdOf(systemText: string): string {
 
 /**
  * 节级上下文投影中间件：wrapModelCall 只改本次请求的 messages（不写 checkpoint）。
- * 每次调用打一行结构化日志：[context] section=… msgs=…→… est=… budget=… dropped=…。
+ * 每次调用打一行结构化日志（与对话车道同格式，arch/08 §4.2）：
+ * [context] lane=section id=… msgs=…→… est=… budget=… dropped=…。
  */
 export function createSectionContextMiddleware(options?: { window?: number }) {
   let previousBoundary: string | null = null
@@ -434,7 +406,7 @@ export function createSectionContextMiddleware(options?: { window?: number }) {
       previousBoundary = plan.boundaryId ?? previousBoundary
       const totalEstimate = systemTokens + toolTokens + plan.estimatedTokens
       console.log(
-        `[context] section=${sectionIdOf(systemText)} msgs=${messages.length}→${plan.messages.length} est=${totalEstimate} budget=${budget} dropped=${plan.droppedMessages}`,
+        `[context] lane=section id=${sectionIdOf(systemText)} msgs=${messages.length}→${plan.messages.length} est=${totalEstimate} budget=${budget} dropped=${plan.droppedMessages}`,
       )
       return handler({ ...request, messages: plan.messages })
     },

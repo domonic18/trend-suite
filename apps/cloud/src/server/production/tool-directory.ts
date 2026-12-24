@@ -3,6 +3,7 @@ import { ToolMessage, type BaseMessage } from '@langchain/core/messages'
 import { AGENT_TOOLS, type AgentToolMeta } from '@trend-suite/contracts'
 import { createMiddleware } from 'langchain'
 import { promptText } from '@/server/prompts/catalog'
+import { canonicalJson } from '@/server/lib/json'
 
 /**
  * 节级工具渐进披露（arch/05 §6）：18 个内置工具 + 全部外部 MCP 工具此前每次
@@ -235,18 +236,6 @@ export function loadToolsResult(
   const name = (args.tool as string).trim()
   const known = entries.some((entry) => entry.name === name && entry.name !== LOAD_TOOLS_NAME)
   return { ok: true, loaded: known ? [name] : [] }
-}
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(value)
 }
 
 function contentText(content: unknown): string {

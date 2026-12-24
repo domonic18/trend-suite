@@ -231,7 +231,7 @@ test('验收① 批准即起跑：只播种 sections 行，一次 Agent 运行�
   }
   assert.equal(claimed, true)
   await assertCourseDone(courseId)
-  const contextLines = contextLogs.filter((line) => line.startsWith('[context] section='))
+  const contextLines = contextLogs.filter((line) => line.startsWith('[context] lane=section id='))
   assert.ok(contextLines.length >= 16, '每次模型调用打一条 [context] 指标日志')
   assert.ok(
     contextLines.every((line) => /\best=\d+ budget=\d+ dropped=\d+/.test(line)),

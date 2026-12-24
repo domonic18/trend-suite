@@ -312,7 +312,7 @@ test('createSectionContextMiddleware：只改本次请求 messages，不写 stat
 
   const contextLine = logged.find((line) => line.startsWith('[context]'))
   assert.ok(contextLine, '每请求打一条 [context] 日志')
-  assert.ok(contextLine!.includes('section=sec_demo'), '日志带 section_id')
+  assert.ok(contextLine!.includes('lane=section id=sec_demo'), '日志带车道与 section_id（与对话车道同格式）')
   assert.ok(contextLine!.includes(`msgs=20→${projected.messages.length}`), '日志带压缩前后消息数')
   assert.ok(contextLine!.includes('budget=6000'), '日志带历史预算')
   assert.ok(/\best=\d+/.test(contextLine!), '日志带总估算')

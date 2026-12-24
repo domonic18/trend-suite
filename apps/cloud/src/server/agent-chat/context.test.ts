@@ -7,16 +7,20 @@ import { AIMessage, HumanMessage, RemoveMessage, ToolMessage, type BaseMessage }
 import { REMOVE_ALL_MESSAGES } from '@langchain/langgraph'
 import {
   CONTEXT_KEEP_MESSAGES,
+  CONTEXT_RECEIPT_MAX_CHARS,
   CONTEXT_TRIGGER_MESSAGES,
+  DEFAULT_CONTEXT_BUDGET,
   compactionUpdate,
   createContextCompactionMiddleware,
   digestOf,
   planCompaction,
 } from './context'
+import { estimateMessages } from '@/server/agent-runtime/tokens'
 
 /**
- * 上下文压缩口径（arch/08 §4）：条数超阈值才压；丢掉的部分换成确定性摘要
- * （教师的指示不能整段丢）；不超阈值不动状态。
+ * 上下文压缩口径（arch/08 §4）：条数或估算 token 超阈值才压；丢掉的部分换成确定性
+ * 摘要（教师的指示不能整段丢）；保留段按 AI+Tool 组对齐、超长回执摘录写回；
+ * 压完估算 token 落回预算内；不超阈值不动状态。
  */
 
 function teacherMessage(text: string, index: number) {
@@ -119,7 +123,7 @@ test('保留段不拆开 AI 的工具调用与它的结果', () => {
 })
 
 test('中间件：未超阈值不改状态，超阈值给出压缩更新', async () => {
-  const middleware = createContextCompactionMiddleware()
+  const middleware = createContextCompactionMiddleware({ window: 128_000 })
   const hook = typeof middleware.beforeModel === 'function' ? middleware.beforeModel : middleware.beforeModel?.hook
   assert.ok(hook)
 
@@ -141,7 +145,7 @@ test('压缩落到 checkpointer：旧消息被摘要换掉，状态与模型视�
     tools: [],
     checkpointer: new MemorySaver(),
     systemPrompt: '压缩测试',
-    middleware: [createContextCompactionMiddleware()],
+    middleware: [createContextCompactionMiddleware({ window: 128_000 })],
   }) as unknown as {
     invoke(input: unknown, cfg: unknown): Promise<unknown>
     getState(cfg: unknown): Promise<{ values?: { messages?: BaseMessage[] } }>
@@ -171,5 +175,81 @@ test('压缩落到 checkpointer：旧消息被摘要换掉，状态与模型视�
   assert.ok(
     !('_summarizationEvent' in ((after.values ?? {}) as Record<string, unknown>)),
     '内置那套摘要中间件不应再跑（它会把历史转存进 checkpoint）',
+  )
+})
+
+/** 一轮「教师问 → AI 调工具 → 回执」（回执按中文字数撑体积：每字 4 units ≈ 1.33 token）。 */
+function toolRound(index: number, receiptChars: number): BaseMessage[] {
+  return [
+    new HumanMessage({ id: `h_${index}`, content: `第 ${index} 问` }),
+    new AIMessage({
+      id: `ai_${index}`,
+      content: '',
+      tool_calls: [{ name: 'get_plan', args: {}, id: `c_${index}`, type: 'tool_call' }],
+    }),
+    new ToolMessage({ id: `t_${index}`, content: '甲'.repeat(receiptChars), tool_call_id: `c_${index}`, name: 'get_plan' }),
+  ]
+}
+
+test('单条巨型回执触发压缩（条数不超也压）：压完估算 token 落回预算内，最新一组的超长回执摘录写回', () => {
+  const budget = DEFAULT_CONTEXT_BUDGET
+  const messages: BaseMessage[] = [...toolRound(0, 50), ...toolRound(1, 30_000)]
+  assert.ok(messages.length < CONTEXT_TRIGGER_MESSAGES, '前置：条数不超')
+  assert.ok(estimateMessages(messages) > budget, '前置：估算超预算')
+  const plan = planCompaction(messages, { budget })
+  assert.ok(plan, '条数不超但 token 超预算也压')
+  assert.ok(plan.estimatedTokens <= budget, `压完应落回预算内（${plan.estimatedTokens} > ${budget}）`)
+  assert.ok(estimateMessages(compactionUpdate(plan).slice(1)) <= budget, '写回状态的消息总量在预算内')
+  const excerpt = plan.keep.find((message) => message.getType() === 'tool' && String(message.content).includes('回执过长'))
+  assert.ok(excerpt, '最新一组里的超长回执被摘录写回（不丢整组）')
+  assert.ok(String(excerpt.content).length < CONTEXT_RECEIPT_MAX_CHARS, '摘录体积受上限约束')
+  assert.ok(
+    plan.keep.some(
+      (message) => message.getType() === 'ai' && ((message as { tool_calls?: unknown[] }).tool_calls?.length ?? 0) > 0,
+    ),
+    '最新一组的 AI 调用仍在（不产生孤立回执）',
+    )
+})
+
+test('只有一组且自身超预算：不丢只摘录，更新里没有摘要消息', () => {
+  const messages: BaseMessage[] = [
+    new AIMessage({
+      id: 'ai_solo',
+      content: '',
+      tool_calls: [{ name: 'get_plan', args: {}, id: 'c_solo', type: 'tool_call' }],
+    }),
+    new ToolMessage({ id: 't_solo', content: '乙'.repeat(30_000), tool_call_id: 'c_solo', name: 'get_plan' }),
+  ]
+  const plan = planCompaction(messages, { budget: DEFAULT_CONTEXT_BUDGET })
+  assert.ok(plan)
+  assert.equal(plan.drop.length, 0)
+  assert.equal(plan.digest, null)
+  const update = compactionUpdate(plan)
+  assert.equal(update.length, 3, 'REMOVE_ALL + AI + 摘录后的回执，没有摘要消息')
+})
+
+test('条数不超但总量超预算：从保留段头部整组丢，不拆 AI 调用与其回执', () => {
+  const budget = DEFAULT_CONTEXT_BUDGET
+  const messages = Array.from({ length: 15 }, (_, index) => toolRound(index, 2_400)).flat()
+  assert.ok(messages.length < CONTEXT_TRIGGER_MESSAGES, '前置：条数不超')
+  const plan = planCompaction(messages, { budget })
+  assert.ok(plan)
+  assert.ok(plan.drop.length > 0, '有可丢的部分')
+  assert.match(plan.digest ?? '', /已压缩/)
+  assert.ok(plan.estimatedTokens <= budget)
+  assert.notEqual(plan.keep[0]?.getType(), 'tool', '保留段开头不是孤立回执')
+  const callIds = new Set(
+    plan.keep.flatMap((message) =>
+      ((message as { tool_calls?: { id?: string }[] }).tool_calls ?? []).map((call) => call.id),
+    ),
+  )
+  for (const message of plan.keep) {
+    if (message.getType() === 'tool') {
+      assert.ok(callIds.has((message as unknown as { tool_call_id: string }).tool_call_id), '回执的 AI 调用同在保留段')
+    }
+  }
+  assert.ok(
+    !plan.keep.some((message) => message.getType() === 'tool' && String(message.content).includes('回执过长')),
+    '未超字符上限的回执不摘录',
   )
 })
