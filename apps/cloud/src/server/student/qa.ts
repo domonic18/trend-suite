@@ -8,6 +8,7 @@ import {
   type StudentNearestTopic,
 } from '@trend-suite/contracts'
 import { runLlmJson } from '@/server/llm/gateway'
+import { promptText } from '@/server/prompts/catalog'
 import { LlmError } from '@/server/llm/errors'
 import { HttpError } from '@/server/lib/http'
 import { newId } from '@/server/lib/ids'
@@ -183,11 +184,8 @@ export async function askStudentQuestion(
       refType: 'qa_request',
       refId: requestId,
       source: 'student_qa',
-      system:
-        '你是趋势理论课程的伴学助手。只依据给定的教材片段回答学员问题；' +
-        '不得补充片段之外的知识、不得给出买卖建议；引用处标注 [编号]；' +
-        '回答用简体中文，控制在 300 字内，语气清晰克制。',
-      user: `学员问题：${input.question}\n\n教材片段：\n${grounding}\n\n请作答（引用标注 [编号]）。`,
+      system: promptText('student.qa.system'),
+      user: promptText('student.qa.user', { question: input.question, grounding }),
       maxTokens: 1500,
       schema: z.object({ answer: z.string().min(1) }),
       summarize: (data) => data.answer.slice(0, 80),
