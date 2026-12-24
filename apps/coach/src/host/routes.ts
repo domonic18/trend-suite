@@ -1,0 +1,191 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  studentDeviceStartRequest,
+  studentDevicePollRequest,
+  studentPlaybackRequest,
+  studentProgressRequest,
+  studentQaContext,
+} from '@trend-suite/contracts'
+import { CoachError } from './errors.js'
+import type { CloudClient } from './cloud.js'
+import type { StudyStore } from './study.js'
+import { COACH_API_PREFIX } from '../shared/model.js'
+import type { CoachErrorBody, CoachStatus } from '../shared/model.js'
+
+export interface CoachRouteDependencies {
+  cloud: CloudClient
+  study: StudyStore
+  getStatus: () => Promise<CoachStatus>
+  saveCloudBaseUrl: (input: unknown) => Promise<string>
+  maxBodyBytes?: number
+  reportError?: (error: unknown) => void
+}
+
+/**
+ * 本机 BFF：只转发到云端已经约定的 `/v1/*` 路由，令牌不离开 Host。
+ * 时区、提供方与业务语义都不在这里重写，避免两套规则漂移。
+ */
+export function createCoachRouteHandler(
+  dependencies: CoachRouteDependencies,
+): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const { cloud } = dependencies
+  const maxBodyBytes = dependencies.maxBodyBytes ?? 128 * 1024
+
+  return async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', 'http://trend-coach.local')
+      const path = url.pathname.startsWith(COACH_API_PREFIX)
+        ? url.pathname.slice(COACH_API_PREFIX.length) || '/'
+        : ''
+      const method = (req.method ?? 'GET').toUpperCase()
+
+      if (method === 'GET' && path === '/status') {
+        writeJson(res, 200, await dependencies.getStatus())
+        return
+      }
+      if (method === 'POST' && path === '/settings') {
+        const body = await readJsonBody(req, maxBodyBytes)
+        const raw = isPlainObject(body) ? body.cloudBaseUrl : undefined
+        const cloudBaseUrl = await dependencies.saveCloudBaseUrl(raw)
+        writeJson(res, 200, { ok: true, cloudBaseUrl })
+        return
+      }
+      if (method === 'POST' && path === '/auth/device/start') {
+        const body = await readJsonBody(req, maxBodyBytes)
+        const parsed = studentDeviceStartRequest.safeParse(body ?? {})
+        requireValid(parsed.success)
+        writeJson(res, 200, await cloud.startDevice(parsed.data))
+        return
+      }
+      if (method === 'POST' && path === '/auth/device/poll') {
+        const parsed = studentDevicePollRequest.safeParse(await readJsonBody(req, maxBodyBytes))
+        requireValid(parsed.success)
+        writeJson(res, 200, await cloud.pollDevice(parsed.data.deviceCode))
+        return
+      }
+      if (method === 'POST' && path === '/auth/logout') {
+        await cloud.logout()
+        writeJson(res, 200, { ok: true })
+        return
+      }
+      if (method === 'GET' && path === '/account') {
+        writeJson(res, 200, { user: await cloud.me() })
+        return
+      }
+      if (method === 'GET' && path === '/billing/summary') {
+        writeJson(res, 200, await cloud.billingSummary())
+        return
+      }
+      if (method === 'GET' && path === '/courses') {
+        writeJson(res, 200, await cloud.listCourses())
+        return
+      }
+
+      const courseMatch = /^\/courses\/([^/]+)$/.exec(path)
+      if (method === 'GET' && courseMatch !== null) {
+        writeJson(res, 200, await cloud.getCourse(decodeSegment(courseMatch[1]!)))
+        return
+      }
+
+      const playbackMatch = /^\/sections\/([^/]+)\/playback$/.exec(path)
+      if (method === 'POST' && playbackMatch !== null) {
+        const parsed = studentPlaybackRequest.safeParse(await readJsonBody(req, maxBodyBytes))
+        requireValid(parsed.success)
+        writeJson(res, 200, await cloud.playback(decodeSegment(playbackMatch[1]!), parsed.data))
+        return
+      }
+
+      const sectionMatch = /^\/sections\/([^/]+)$/.exec(path)
+      if (method === 'GET' && sectionMatch !== null) {
+        const courseId = url.searchParams.get('courseId')?.trim() || undefined
+        writeJson(res, 200, await cloud.getSection(decodeSegment(sectionMatch[1]!), courseId))
+        return
+      }
+
+      if (method === 'POST' && path === '/progress') {
+        const parsed = studentProgressRequest.safeParse(await readJsonBody(req, maxBodyBytes))
+        requireValid(parsed.success)
+        writeJson(res, 200, await cloud.reportProgress(parsed.data))
+        return
+      }
+      if (method === 'POST' && path === '/study/context') {
+        const body = await readJsonBody(req, maxBodyBytes)
+        requireValid(isPlainObject(body))
+        const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
+        requireValid(sessionId !== '' && sessionId.length <= 200)
+        const parsedContext = body.context === null ? null : studentQaContext.safeParse(body.context)
+        requireValid(parsedContext === null || parsedContext.success)
+        dependencies.study.setContext(
+          sessionId,
+          parsedContext === null || !parsedContext.success ? null : parsedContext.data,
+        )
+        writeJson(res, 200, { ok: true })
+        return
+      }
+      if (method === 'GET' && path === '/study/state') {
+        const sessionId = url.searchParams.get('sessionId')?.trim() ?? ''
+        requireValid(sessionId !== '' && sessionId.length <= 200)
+        writeJson(res, 200, dependencies.study.getState(sessionId))
+        return
+      }
+      throw new CoachError('not_found', 404, '接口不存在')
+    } catch (error) {
+      if (!(error instanceof CoachError)) dependencies.reportError?.(error)
+      if (res.writableEnded || res.destroyed) return
+      if (error instanceof CoachError) {
+        writeJson(res, error.httpStatus, errorBody(error.code, error.message))
+      } else {
+        writeJson(res, 500, errorBody('internal_error', '插件内部错误，请重试'))
+      }
+    }
+  }
+}
+
+function requireValid(valid: boolean): asserts valid {
+  if (!valid) throw new CoachError('invalid_request', 400, '请求参数不合法')
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function decodeSegment(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    throw new CoachError('invalid_request', 400, '无效的标识')
+  }
+}
+
+function errorBody(code: string, message: string): CoachErrorBody {
+  return { error: { code, message } }
+}
+
+async function readJsonBody(req: IncomingMessage, maxBodyBytes: number): Promise<unknown> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array)
+    size += buffer.byteLength
+    if (size > maxBodyBytes) {
+      throw new CoachError('payload_too_large', 413, '请求体过大')
+    }
+    chunks.push(buffer)
+  }
+  if (size === 0) return undefined
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+  } catch {
+    throw new CoachError('invalid_request', 400, '请求体不是有效的 JSON')
+  }
+}
+
+function writeJson(res: ServerResponse, status: number, body: unknown): void {
+  if (res.writableEnded || res.destroyed) return
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
+  res.end(JSON.stringify(body))
+}

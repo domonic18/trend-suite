@@ -43,15 +43,18 @@ export async function startRun(input: {
   refId: string
   channel: LlmChannel
   runId: string
+  /** 用量通道（arch/07 §10）：producer=教师生产，student_qa=学员问答。 */
+  source?: 'producer' | 'student_qa'
   /** 操作者账号（actor_id 列）；系统任务可省略。 */
   actorId?: string
 }): Promise<void> {
   const courseId = await resolveRunCourseId(input.refType, input.refId)
   await query(
     `INSERT INTO ai_runs (id, source, task_key, ref_type, ref_id, model_id, model, provider, status, course_id, actor_id)
-     VALUES ($1, 'producer', $2, $3, $4, $5, $6, $7, 'running', $8, $9)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9, $10)`,
     [
       input.runId,
+      input.source ?? 'producer',
       input.task,
       input.refType,
       input.refId,

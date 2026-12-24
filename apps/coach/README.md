@@ -1,6 +1,91 @@
-# @trend-suite/coach
+# 趋势伴学 · `@trend-suite/coach`
 
-学员端插件：面向学习者的伴学交互。
+学员端 DSH 插件：在 DeepSeek Harness 的右侧栏里读趋势理论课程；学习时遇到问题，直接在 **DSH 自己的对话框**提问，由插件注册的课程工具带上当前学习位置，向云端取回带引用的答案。推理、内容、鉴权与额度都在云端，**插件不持有模型密钥，不做本地推理**。
 
-- 文档：仓库根 `docs/`（需求见 `requirement/`，架构见 `arch/`）
-- 结构规范：根 [AGENTS.md](../../AGENTS.md)；插件宿主平台约束（peer 版本锁定等）确定后回写 `docs/arch/`
+## 能做什么
+
+- **设备码登录**：一次点击发起设备授权；grant 只存 DSH 本机凭据库。访问令牌过期前 30 秒自动轮换；`401` 只刷新重试一次，`403` 设备不匹配不重试。
+- **课程学习**：我的课程 → 课程目录 → 节正文。已发布节通过共享教材 DSL 解析器（`@trend-suite/dsl`）呈现，保留段落、标题、卡片、对照、时间线和 `:::figure` 图示等已有容器块。
+- **直接在 DSH 对话里答疑**：插件不再自绘 AI 消息流或独立问答输入框。它向 DSH 注册 `trend_coach_ask` / `trend_coach_list_courses` 两个工具；右侧栏把当前课程、节写入 Host 进程内、按 DSH Session 隔离的学习位置，`trend_coach_ask` 自动带上它向云端 `/v1/qa/ask` 取回教材问答。DSH 依据工具返回值回答，保留云端引用编号与来源；空召回明确「课程未覆盖」及最近知识点（仅标题）。每次提问由 Host 生成幂等键，避免工具重试重复扣费。
+- **引用回跳**：DSH 对话框里保留完整回答与引用编号；右侧栏上方只显示最近一次答疑的引用卡片（不是对话框）。点击引用芯片 → 取该节签名播放会话 → 播放器定位到 `fromMs`，到 `toMs` 自动暂停；播放结束上报进度。HLS 在 Chromium/Electron 用内置的 `hls.js`，Safari 用原生 HLS。
+- **额度透明**：右上角常驻余额；`trend_coach_ask` 返回值包含「本次消耗 / 剩余」，系统提示要求 DSH 如实转告；左侧栏（插件右栏）的额度中心列出流水，答疑后自动刷新。`quota_exhausted` 由云端明确返回，界面和对话都能看到充值指引。课程浏览、播放与进度不经问答接口，不耗额度。
+- **隐私边界**：模板答案、播放器状态与问答消息只在当前页面内存；不落盘、不写日志。额度明细只展示云端返回的维度摘要。
+- **双语界面**：简体中文 + English；主题跟随 DSH 的 `--dsw-alias-*` token，支持浅色/深色与窄栏。
+
+## 安装与打开
+
+在 DSH 的「插件」页添加本地插件目录（开发态安装可把本目录作为一个 bundle 安装）。本包的 `package.json` 已声明：
+
+- `dsh.bundle.patch`：插入 `trend-coach` 这一行；
+- `dsh.client`：同时提供 Host 与浏览器半；
+- `engines.dsh`：`^0.3.0-rc.4`（与实际验证的 DSH 版本一致）。
+
+打开方式：
+
+1. 在有会话的右侧栏里点指南/加号，选 **趋势伴学**；
+2. 或在会话输入框右侧的工具栏点 **伴学**。
+
+首次打开会进入登录向导；不需要在 DSH 里填写任何模型密钥。学习某一节时，右侧栏会同步学习位置；此时在下方 DSH 对话框直接提问即可。节标题下的「向 DSH 提问」会向 DSH 输入框插入一条带节名的提问前缀，不会改走另一个问答窗口。
+
+## 云端依赖与接口契约
+
+学员端接口的跨端单一真相源是 [`packages/contracts/src/student.ts`](../../packages/contracts/src/student.ts)。云端尚未提供某个接口时，插件会停在明确的错误态，不会伪造课程、答案或额度。
+
+插件 Host 作为本机 BFF，只转发到以下云端路由（请求带 `Authorization: Bearer …` 和 `x-device-id`）：
+
+| 功能 | 云端路由 |
+|---|---|
+| 设备授权 | `POST /v1/auth/device/code`、`POST /v1/auth/device/token` |
+| 令牌续期 / 吊销 / 当前用户 | `POST /v1/auth/refresh`、`POST /v1/auth/revoke`、`GET /v1/auth/me` |
+| 课程列表 / 课程目录 | `GET /v1/catalog/courses`、`GET /v1/catalog/courses/{id}` |
+| 已发布节 / 按节播放会话 | `GET /v1/catalog/sections/{id}`、`POST /v1/catalog/sections/{id}/playback` |
+| 学习进度 | `POST /v1/catalog/progress` |
+| 智能问答（只由 DSH 的 `trend_coach_ask` 工具调用） | `POST /v1/qa/ask` |
+| 余额与额度流水 | `GET /v1/billing/summary` |
+
+错误体约定 `{ "error": { "code": "…", "message": "…" } }`。插件消费的错误码含义见 [`docs/arch/04学员端插件架构.md`](../../docs/arch/04学员端插件架构.md) §3.2。额度不足使用 `quota_exhausted`。
+
+> 内容边界：目录、正文、图示地址、原始片段窗口都来自云端；插件不缓存、不内置课程。`paragraph`、`:::cards`、`:::figure` 等教材容器块用仓库共享的 `@trend-suite/dsl` 解析。`:::figure` 渲染云端签名 URL，学生作答（如回放判断）只在本机内存。
+
+## 配置
+
+默认连接产品托管平台。可在插件行配置里设置：
+
+- `cloudBaseUrl`：云端根地址；默认根据环境变量 `TREND_COACH_CLOUD_URL` 或内置产品地址确定。仅允许 HTTPS，本机开发可用 HTTP。
+- `requestTimeoutMs`：单次云端请求超时（默认 15000ms）。
+- `deviceLabel`：设备授权时显示在云端授权页的设备名。
+
+登录页底部的「连接设置」可在 DSH 内直接改 `cloudBaseUrl`（写入 profile 的插件配置行并重新装载）。普通学员无需使用。
+
+## 开发
+
+在仓库根目录：
+
+```bash
+pnpm install
+pnpm --filter @trend-suite/coach check
+pnpm --filter @trend-suite/coach test
+pnpm --filter @trend-suite/coach build
+```
+
+`build` 产出：
+
+- `dist/index.js`：Host（Node ESM）。打包共享契约与校验，不依赖 `@deepseek-ai/*` 运行时包。
+- `dist/client.js`：浏览器单文件，`window.__ModuleLoader__` 包装；`react` 从 DSH 模块表取，`hls.js` 内联。`dsh.client.inject` 只排列激活依赖，不导入 DSH Client 实现。
+
+DSH 工具与上下文：
+
+- `trend_coach_ask`：参数 `question`（必填）和可选 `sectionId`；自动带入当前 session 的课程/节上下文，返回带引用编号的答案、本次消耗与余额。
+- `trend_coach_list_courses`：返回可学习课程、简介与进度，不消耗问答额度。
+- 当前学习位置只存在 Host 进程内 `StudyStore`（按 DSH Session 隔离，不写文件、不进指标、不进凭据库；退出/卸载即消失），并 `ctx.systemPrompt.section()` 以不含个人信息的课程/节标题提示 DSH 何时调用课程工具。
+
+目录边界：
+
+- `src/host/`：BFF 路由、设备 grant 续期、云端调用、错误映射；不碰模型 SDK。
+- `src/client/`：右侧栏 UI、课程正文、问答、播放器；不调用 Node API，不直接访问云端。
+- `src/shared/`：两半共用的状态与常量。
+- `scripts/build.mjs`：Host/Client 构建；`test/`：Host 云端边界、错误映射、状态流程与客户端纯函数的测试。
+
+## 已知范围
+
+本版聚焦 S3–S6 的可运行闭包（登录 → 目录 → 正文 → DSH 对话答疑 → 引用回跳 → 额度）。S7 互动课堂（讲解音轨、白板、随堂测验）、语音转写、充值支付、指标上报与客户端自动更新不在本版；云端接口缺失时对应操作会显出可读错误，而不是静默失败。

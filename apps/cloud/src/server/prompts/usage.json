@@ -434,5 +434,17 @@
       "file": "src/server/production/tools.ts",
       "line": 198
     }
+  ],
+  "student.qa.system": [
+    {
+      "file": "src/server/student/qa.ts",
+      "line": 187
+    }
+  ],
+  "student.qa.user": [
+    {
+      "file": "src/server/student/qa.ts",
+      "line": 188
+    }
   ]
 }

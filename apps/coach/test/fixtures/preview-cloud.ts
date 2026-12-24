@@ -1,0 +1,571 @@
+/**
+ * 本地联调用的最小学员云：只实现 packages/contracts/src/student.ts 的
+ * HTTP 表面，让右侧栏的登录、课程、问答、引用播放、额度和进度能走通。
+ * 数据全是内存里的演示数据，不属于插件发布产物，也不是生产实现。
+ *
+ *   node --import tsx test/fixtures/preview-cloud.ts
+ *   COACH_PREVIEW_PORT=8787 COACH_PREVIEW_HLS_URL=<m3u8-url> node --import tsx ...
+ */
+import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { randomBytes, randomUUID } from 'node:crypto'
+
+const PORT = Number(process.env.COACH_PREVIEW_PORT ?? 8787)
+const HOST = '127.0.0.1'
+const FIXTURE_ORIGIN = `http://${HOST}:${PORT}`
+const HLS_URL =
+  process.env.COACH_PREVIEW_HLS_URL ??
+  'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'
+
+const COURSE_ID = 'crs_0123456789abcdef'
+const USER_ID = 'usr_0123456789abcdef'
+const NOW = () => new Date().toISOString()
+
+interface Grant {
+  deviceId: string
+  accessToken: string
+  refreshToken: string
+  expiresAt: string
+  userId: string
+}
+
+interface Attempt {
+  userCode: string
+  status: 'pending' | 'approved' | 'used' | 'denied' | 'expired'
+  expiresAt: number
+}
+
+const attempts = new Map<string, Attempt>()
+const accessGrants = new Map<string, Grant>()
+const refreshGrants = new Map<string, Grant>()
+let balance = 20
+const ledger: Array<{
+  id: string
+  delta: number
+  reason: string
+  summary: string | null
+  createdAt: string
+}> = [
+  {
+    id: 'led_initial_grant',
+    delta: 20,
+    reason: 'signup_grant',
+    summary: '新学员赠额（本地联调）',
+    createdAt: NOW(),
+  },
+]
+const completed = new Set<string>()
+const idempotentAnswers = new Map<string, unknown>()
+
+const sections = new Map<
+  string,
+  {
+    id: string
+    order: number
+    title: string
+    body: string
+    clips: Array<{
+      segmentId: string
+      label: string
+      fromMs: number
+      toMs: number
+      playable: boolean
+    }>
+  }
+>()
+
+sections.set('1-1', {
+  id: '1-1',
+  order: 1,
+  title: '趋势的定义',
+  clips: [
+    {
+      segmentId: 'seg-trend-def',
+      label: '趋势的定义 · 原片 00:08',
+      fromMs: 8000,
+      toMs: 28000,
+      playable: true,
+    },
+  ],
+  body: [
+    '# 趋势不是一根 K 线',
+    '',
+    '趋势是高低点**同向抬高**或**同向降低**的持续过程。先看结构，再做判断。',
+    '',
+    ':::think title=先想一步',
+    '如果高低点不再同向抬高，这段趋势还成立吗？',
+    ':::',
+    '',
+    ':::cards',
+    '{"items":[{"num":"01","title":"看方向","desc":"高点和低点是否同向移动"},{"num":"02","title":"看级别","desc":"这段结构属于哪个时间尺度"},{"num":"03","title":"看节奏","desc":"回撤力度是否逐次衰减"}]}',
+    ':::',
+    '',
+    '[[unit:seg-trend-def|原片 00:08]] 是本节对应的原片片段。',
+    '',
+    ':::figure figureId=fig-trend-demo caption="趋势结构与回撤节奏（本地联调示意）"',
+    ':::',
+  ].join('\n'),
+})
+
+sections.set('1-2', {
+  id: '1-2',
+  order: 2,
+  title: '阻尼运动的节奏',
+  clips: [
+    {
+      segmentId: 'seg-damping',
+      label: '阻尼运动 · 原片 00:12',
+      fromMs: 12000,
+      toMs: 32000,
+      playable: true,
+    },
+  ],
+  body: [
+    '# 回撤越来越浅',
+    '',
+    '把同向摆动的高低点连起来，观察**回撤力度**是否逐次衰减。',
+    '',
+    ':::clip unitId=seg-damping caption="听老师讲阻尼运动"',
+    ':::',
+    '',
+    ':::warn title=常见误判',
+    '只看一根 K 线的涨跌，容易把噪声当成趋势。',
+    ':::',
+    '',
+    ':::timeline',
+    '{"events":[{"date":"2026-01-05","title":"上涨段开始","desc":"高低点同向抬高"},{"date":"2026-02-12","title":"第一次回撤","desc":"力度较前一次减弱"},{"date":"2026-03-20","title":"第二次回撤","desc":"回撤继续变浅"}]}',
+    ':::',
+  ].join('\n'),
+})
+
+const FIGURE_SVG = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="260" viewBox="0 0 640 260">',
+  '<rect width="640" height="260" rx="16" fill="#171c26"/>',
+  '<path d="M40 210 L130 180 L210 190 L295 140 L370 150 L450 95 L550 50" fill="none" stroke="#3DBE9B" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+  '<path d="M130 180 L210 190 L295 140 L370 150 L450 95" fill="none" stroke="#6ea8ff" stroke-width="2" stroke-dasharray="6 8"/>',
+  '<g fill="#f4f5f7" font-family="sans-serif" font-size="18">',
+  '<text x="40" y="42">趋势结构 · 本地联调示意</text>',
+  '</g>',
+  '<g fill="#9aa4b2" font-family="sans-serif" font-size="13">',
+  '<text x="40" y="236">高点与低点同向抬高，回撤逐次变浅</text>',
+  '</g></svg>',
+].join('')
+
+function token(): string {
+  return randomBytes(24).toString('base64url')
+}
+
+function grant(userId: string): Grant {
+  return {
+    deviceId: `dev_${randomUUID()}`,
+    accessToken: token(),
+    refreshToken: token(),
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    userId,
+  }
+}
+
+function remember(value: Grant): Grant {
+  accessGrants.set(value.accessToken, value)
+  refreshGrants.set(value.refreshToken, value)
+  return value
+}
+
+function issueGrant(userId: string): Grant {
+  return remember(grant(userId))
+}
+
+function revoke(value: Grant): void {
+  accessGrants.delete(value.accessToken)
+  refreshGrants.delete(value.refreshToken)
+}
+
+function summary() {
+  const total = sections.size
+  const done = [...completed].filter((id) => sections.has(id)).length
+  return {
+    id: COURSE_ID,
+    title: '趋势的阻尼运动（本地联调）',
+    overview: '用结构、级别与回撤节奏，建立可验证的趋势判断。',
+    sectionCount: total,
+    completedSectionCount: done,
+    progress: total === 0 ? 0 : Math.round((done / total) * 100),
+    updatedAt: NOW(),
+  }
+}
+
+function outline() {
+  return {
+    id: COURSE_ID,
+    title: '趋势的阻尼运动（本地联调）',
+    overview: '用结构、级别与回撤节奏，建立可验证的趋势判断。',
+    updatedAt: NOW(),
+    chapters: [
+      {
+        id: 'chapter-1',
+        order: 1,
+        title: '第一章 · 看结构',
+        sections: ['1-1', '1-2'].map((id) => {
+          const section = sections.get(id)!
+          return {
+            id: section.id,
+            title: section.title,
+            order: section.order,
+            completed: completed.has(section.id),
+            positionMs: 0,
+          }
+        }),
+      },
+    ],
+  }
+}
+
+function sectionView(id: string) {
+  const section = sections.get(id)
+  if (section === undefined) return undefined
+  return {
+    id: section.id,
+    courseId: COURSE_ID,
+    courseTitle: '趋势的阻尼运动（本地联调）',
+    title: section.title,
+    order: section.order,
+    body: section.body,
+    dslVersion: 2,
+    clips: section.clips,
+    figures:
+      id === '1-1'
+        ? [{ id: 'fig-trend-demo', url: `${FIXTURE_ORIGIN}/fixture/figure.svg`, alt: '趋势结构与回撤节奏示意图', caption: '趋势结构与回撤节奏（本地联调示意）' }]
+        : [],
+    updatedAt: NOW(),
+  }
+}
+
+function json(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(JSON.stringify(body))
+}
+
+function fail(res: ServerResponse, status: number, code: string, message: string): void {
+  json(res, status, { error: { code, message } })
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = []
+  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  if (chunks.length === 0) return {}
+  try {
+    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function grantOf(req: IncomingMessage): Grant | undefined {
+  const header = req.headers.authorization
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return undefined
+  const value = accessGrants.get(header.slice(7))
+  if (value === undefined) return undefined
+  if (req.headers['x-device-id'] !== value.deviceId) return undefined
+  return value
+}
+
+function requireGrant(req: IncomingMessage, res: ServerResponse): Grant | undefined {
+  const value = grantOf(req)
+  if (value === undefined) fail(res, 401, 'unauthenticated', '登录已失效，请重新授权')
+  return value
+}
+
+function originOf(req: IncomingMessage): string {
+  return `http://${req.headers.host ?? `${HOST}:${PORT}`}`
+}
+
+function activationPage(userCode: string, req: IncomingMessage): string {
+  const origin = originOf(req)
+  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>趋势伴学 · 本地联调授权</title>
+<body style="font-family:system-ui;max-width:480px;margin:60px auto;padding:24px;line-height:1.7">
+<h1>趋势伴学 · 本地联调授权</h1>
+<p>核对短码：<strong style="font-size:1.6em;letter-spacing:.1em">${userCode}</strong></p>
+<p>这里只用于本地 mock cloud，不代表真实产品授权页。</p>
+<form method="get" action="/activate"><input type="hidden" name="approve" value="1" />
+<input type="hidden" name="user_code" value="${userCode}" />
+<button style="font-size:18px;padding:10px 24px">批准这次设备授权</button></form>
+<p><a href="${origin}/health">健康检查</a></p></body></html>`
+}
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? `${HOST}:${PORT}`}`)
+  const path = url.pathname
+  const method = req.method ?? 'GET'
+
+  if (method === 'GET' && path === '/health') {
+    json(res, 200, { ok: true, service: 'trend-coach-preview-cloud', protocolVersion: 1 })
+    return
+  }
+  if (method === 'GET' && path === '/fixture/figure.svg') {
+    res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(FIGURE_SVG)
+    return
+  }
+  if (method === 'GET' && path === '/activate') {
+    const userCode = (url.searchParams.get('user_code') ?? '').trim().toUpperCase()
+    if (url.searchParams.get('approve') === '1') {
+      const attempt = [...attempts.values()].find((candidate) => candidate.userCode === userCode)
+      if (attempt === undefined || attempt.expiresAt <= Date.now()) {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        res.end('<h1>登录码无效或已过期</h1>')
+        return
+      }
+      attempt.status = 'approved'
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end('<h1>已批准</h1><p>可以回到 DSH 的趋势伴学面板了。</p>')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    res.end(activationPage(userCode || '（缺少 user_code）', req))
+    return
+  }
+  if (method === 'POST' && path === '/v1/auth/device/code') {
+    const deviceCode = `devcode_${randomUUID()}`
+    const userCode = `TC-${randomBytes(2).toString('hex').toUpperCase()}`
+    attempts.set(deviceCode, {
+      userCode,
+      status: 'pending',
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    })
+    const origin = originOf(req)
+    json(res, 200, {
+      deviceCode,
+      userCode,
+      verificationUri: `${origin}/activate`,
+      verificationUriComplete: `${origin}/activate?user_code=${encodeURIComponent(userCode)}`,
+      expiresIn: 600,
+      interval: 1,
+    })
+    return
+  }
+  if (method === 'POST' && path === '/v1/auth/device/token') {
+    const body = await readJson(req)
+    const deviceCode = typeof body.deviceCode === 'string' ? body.deviceCode : ''
+    const attempt = attempts.get(deviceCode)
+    if (attempt === undefined) {
+      fail(res, 400, 'invalid_device_code', '登录码无效')
+      return
+    }
+    if (attempt.expiresAt <= Date.now()) {
+      attempt.status = 'expired'
+    }
+    if (attempt.status === 'pending') {
+      json(res, 200, { status: 'pending', interval: 1 })
+      return
+    }
+    if (attempt.status === 'expired') {
+      json(res, 200, { status: 'expired' })
+      return
+    }
+    if (attempt.status === 'denied') {
+      json(res, 200, { status: 'denied' })
+      return
+    }
+    if (attempt.status === 'approved') {
+      attempt.status = 'used'
+      const value = issueGrant(USER_ID)
+      json(res, 200, { status: 'approved', grant: value })
+      return
+    }
+    json(res, 200, { status: 'expired' })
+    return
+  }
+  if (method === 'POST' && path === '/v1/auth/refresh') {
+    const body = await readJson(req)
+    const current = typeof body.refreshToken === 'string' ? refreshGrants.get(body.refreshToken) : undefined
+    if (current === undefined) {
+      fail(res, 401, 'unauthenticated', '刷新令牌已失效')
+      return
+    }
+    revoke(current)
+    const next = issueGrant(current.userId)
+    json(res, 200, { grant: next })
+    return
+  }
+  if (method === 'POST' && path === '/v1/auth/revoke') {
+    const current = grantOf(req)
+    if (current !== undefined) revoke(current)
+    json(res, 200, { ok: true })
+    return
+  }
+
+  if (path.startsWith('/v1/')) {
+    if (requireGrant(req, res) === undefined) return
+  }
+
+  if (method === 'GET' && path === '/v1/auth/me') {
+    json(res, 200, {
+      user: { id: USER_ID, username: 'coach-student', role: 'student', displayName: '本地联调学员' },
+    })
+    return
+  }
+  if (method === 'GET' && path === '/v1/catalog/courses') {
+    json(res, 200, { courses: [summary()] })
+    return
+  }
+  if (method === 'GET' && path === `/v1/catalog/courses/${COURSE_ID}`) {
+    json(res, 200, { course: outline() })
+    return
+  }
+
+  const playback = /^\/v1\/catalog\/sections\/([^/]+)\/playback$/.exec(path)
+  if (method === 'POST' && playback !== null) {
+    const id = decodeURIComponent(playback[1]!)
+    const section = sections.get(id)
+    if (section === undefined) {
+      fail(res, 404, 'not_found', '这一节不存在')
+      return
+    }
+    const body = await readJson(req)
+    const clip = section.clips.find((candidate) => candidate.segmentId === body.segmentId)
+    if (clip === undefined) {
+      fail(res, 404, 'segment_not_found', '该引用片段已不可用，内容可能已经更新')
+      return
+    }
+    json(res, 200, {
+      playback: {
+        url: HLS_URL,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        fromMs: clip.fromMs,
+        toMs: clip.toMs,
+        segmentId: clip.segmentId,
+      },
+    })
+    return
+  }
+
+  const detail = /^\/v1\/catalog\/sections\/([^/]+)$/.exec(path)
+  if (method === 'GET' && detail !== null) {
+    const section = sectionView(decodeURIComponent(detail[1]!))
+    if (section === undefined) {
+      fail(res, 404, 'not_found', '这一节不存在')
+      return
+    }
+    json(res, 200, { section })
+    return
+  }
+
+  if (method === 'POST' && path === '/v1/catalog/progress') {
+    const body = await readJson(req)
+    const sectionId = typeof body.sectionId === 'string' ? body.sectionId : ''
+    const positionMs = typeof body.positionMs === 'number' ? body.positionMs : 0
+    if (!sections.has(sectionId)) {
+      fail(res, 404, 'not_found', '这一节不存在')
+      return
+    }
+    if (positionMs >= 15_000) completed.add(sectionId)
+    json(res, 200, {
+      progress: {
+        courseId: COURSE_ID,
+        sectionId,
+        positionMs,
+        completed: completed.has(sectionId),
+      },
+    })
+    return
+  }
+
+  if (method === 'POST' && path === '/v1/qa/ask') {
+    const body = await readJson(req)
+    const question = typeof body.question === 'string' ? body.question.trim() : ''
+    const key = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : ''
+    const cached = idempotentAnswers.get(key)
+    if (cached !== undefined) {
+      json(res, 200, cached)
+      return
+    }
+    const context =
+      typeof body.context === 'object' && body.context !== null
+        ? (body.context as Record<string, unknown>)
+        : undefined
+    const sectionTitle = typeof context?.sectionTitle === 'string' ? context.sectionTitle : undefined
+    if (question.includes('量子') || question.includes('不覆盖')) {
+      const answer = {
+        requestId: `req_${randomUUID()}`,
+        outcome: 'not_covered',
+        answer: '',
+        citations: [],
+        nearest: [
+          { courseId: COURSE_ID, sectionId: '1-1', title: '趋势的定义' },
+          { courseId: COURSE_ID, sectionId: '1-2', title: '阻尼运动的节奏' },
+        ],
+        usage: { charged: 0, balance, unit: '次' },
+      }
+      idempotentAnswers.set(key, answer)
+      json(res, 200, answer)
+      return
+    }
+    if (balance < 1) {
+      fail(res, 409, 'quota_exhausted', '额度不足，请充值后继续')
+      return
+    }
+    balance -= 1
+    ledger.unshift({
+      id: `led_${randomUUID()}`,
+      delta: -1,
+      reason: 'student_qa',
+      summary: sectionTitle === undefined ? '问答 · 课程范围' : `问答 · ${sectionTitle}`,
+      createdAt: NOW(),
+    })
+    const answer = {
+      requestId: `req_${randomUUID()}`,
+      outcome: 'answered',
+      answer: `按教材的思路，先看高低点是否同向移动，再看这段结构属于哪个级别，最后看回撤力度是否逐次衰减。\n\n本次回答来自本地联调服务，用来验证引用回跳和额度展示。`,
+      citations: [
+        {
+          number: 1,
+          segmentId: 'seg-trend-def',
+          label: '原片 00:08',
+          courseId: COURSE_ID,
+          sectionId: '1-1',
+          sectionTitle: '趋势的定义',
+        },
+        {
+          number: 2,
+          segmentId: 'seg-damping',
+          label: '原片 00:12',
+          courseId: COURSE_ID,
+          sectionId: '1-2',
+          sectionTitle: '阻尼运动的节奏',
+        },
+      ],
+      nearest: [],
+      usage: { charged: 1, balance, unit: '次' },
+    }
+    idempotentAnswers.set(key, answer)
+    json(res, 200, answer)
+    return
+  }
+
+  if (method === 'GET' && path === '/v1/billing/summary') {
+    json(res, 200, {
+      balance,
+      unit: '次',
+      ledger: ledger.slice(0, 20),
+      rechargeUrl: null,
+    })
+    return
+  }
+
+  fail(res, 404, 'not_found', '本地联调服务没有这个接口')
+}
+
+const server = createServer((req, res) => {
+  void handle(req, res).catch((error: unknown) => {
+    console.error('preview cloud error', error)
+    if (!res.headersSent) fail(res, 500, 'internal_error', '本地联调服务内部错误')
+    else res.end()
+  })
+})
+
+server.listen(PORT, HOST, () => {
+  console.log(`trend-coach preview cloud: http://${HOST}:${PORT}`)
+  console.log(`HLS fixture source: ${HLS_URL}`)
+})
+

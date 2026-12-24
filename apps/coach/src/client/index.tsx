@@ -1,0 +1,117 @@
+import React, { useState } from 'react'
+import { CoachApp } from './App.js'
+import type { Translate } from './errors.js'
+import { TrendGlyph } from './icons.js'
+import { en, NS, zh } from './locales.js'
+
+const TAB_ID = '@trend-suite/coach/trend-coach'
+const TAB_KIND = 'trend-coach'
+
+export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs']
+
+function CoachLauncher({
+  t,
+  openCoach,
+}: {
+  t: Translate
+  openCoach: () => void
+}): React.ReactElement {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      type="button"
+      data-trend-coach-launcher=""
+      title={t('launcher.label')}
+      aria-label={t('launcher.label')}
+      onClick={openCoach}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        blockSize: 28,
+        padding: '0 8px',
+        border: '1px solid transparent',
+        borderRadius: 8,
+        background: hover ? 'var(--dsw-alias-bg-layer-2)' : 'transparent',
+        color: hover
+          ? 'var(--dsw-alias-label-primary)'
+          : 'var(--dsw-alias-label-secondary)',
+        font: 'inherit',
+        fontSize: 12,
+        lineHeight: '28px',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <TrendGlyph size={16} />
+      {t('launcher.short')}
+    </button>
+  )
+}
+
+interface CoachClientContext {
+  effect: (fn: () => (() => void) | void) => void
+  locale: {
+    register: (ns: string, dicts: Record<string, Record<string, string>>) => () => void
+    bind: (ns: string) => (key: string, params?: Record<string, unknown>) => string
+  }
+  sidebarRightTabs: {
+    register: (definition: Record<string, unknown>) => () => void
+  }
+  slots: {
+    inject: (key: string, callback: () => () => void) => void
+    register: (options: Record<string, unknown>, component: unknown) => () => void
+  }
+  sidebarRight: { openTab: (kind: string) => void }
+}
+
+/**
+ * 浏览器半：右侧栏的「趋势伴学」页签、rightbar 指南入口和 composer 快捷入口。
+ * React 从 DSH 的模块表取得；不导入任何 DSH Client 包。
+ */
+export function apply(ctx: CoachClientContext): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }))
+  const t: Translate = ctx.locale.bind(NS)
+
+  ctx.effect(() =>
+    ctx.sidebarRightTabs.register({
+      id: TAB_ID,
+      kind: TAB_KIND,
+      multiple: false,
+      keepMounted: false,
+      title: () => t('app.title'),
+      guide: [
+        {
+          id: 'trend-coach',
+          order: 25,
+          title: () => t('app.title'),
+          description: () => t('app.tagline'),
+          icon: TrendGlyph,
+        },
+      ],
+    }),
+  )
+
+  ctx.slots.inject('sidebar.right.pane.tab', () =>
+    ctx.slots.register(
+      { name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS },
+      CoachApp,
+    ),
+  )
+
+  ctx.slots.inject('conversation.input.right', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.input.right',
+        id: 'trend-coach',
+        order: 0,
+        locale: NS,
+        inject: () => ({ openCoach: () => ctx.sidebarRight.openTab(TAB_KIND) }),
+      },
+      CoachLauncher,
+    ),
+  )
+}
+

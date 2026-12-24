@@ -39,6 +39,15 @@ export const errorCodes = [
   'production_not_idle',
   // budget_exhausted：预算触顶，停止新增调用（arch/05 §14）。
   'budget_exhausted',
+  // 学员端（arch/07）：额度预检不足，检索与浏览不受影响。
+  'quota_exhausted',
+  // 设备码授权（arch/02）：码无效/设备与令牌不匹配/登录过期。
+  'invalid_device_code',
+  'device_mismatch',
+  'auth_expired',
+  // 学员端播放：引用片段不存在 / 播放窗越出素材窗（409 playback_window_invalid）。
+  'segment_not_found',
+  'playback_window_invalid',
   // 素材治理（T19/T20）。
   // material_not_processing：素材没有进行中的加工任务，无「停止」可执行。
   'material_not_processing',

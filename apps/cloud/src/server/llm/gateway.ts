@@ -380,6 +380,7 @@ async function runAccounted<T>(input: {
   refType: string
   refId: string
   channel: LlmChannel
+  source?: 'producer' | 'student_qa'
   call: (fetchImpl: FetchLike) => Promise<RawCompletion>
   transform: (raw: RawCompletion) => T
   summarize: (data: T) => string
@@ -388,7 +389,14 @@ async function runAccounted<T>(input: {
   fetchImpl?: FetchLike | undefined
 }): Promise<{ data: T; runId: string }> {
   const runId = newId('aiRun')
-  await startRun({ task: input.task, refType: input.refType, refId: input.refId, channel: input.channel, runId })
+  await startRun({
+    task: input.task,
+    refType: input.refType,
+    refId: input.refId,
+    channel: input.channel,
+    runId,
+    ...(input.source === undefined ? {} : { source: input.source }),
+  })
 
   const started = Date.now()
   const prefix = input.phase ? `${input.phase}: ` : ''
@@ -438,6 +446,8 @@ export async function runLlmJson<T>(input: {
   purpose: LlmPurpose
   refType: string
   refId: string
+  /** 用量通道（arch/07 §10）：学员问答传 'student_qa'，缺省为教师生产。 */
+  source?: 'producer' | 'student_qa'
   system: string
   user: string
   maxTokens: number
@@ -454,6 +464,7 @@ export async function runLlmJson<T>(input: {
     refType: input.refType,
     refId: input.refId,
     channel,
+    ...(input.source === undefined ? {} : { source: input.source }),
     phase: input.phase,
     fetchImpl: input.fetchImpl,
     call: (fetchImpl) => callUpstream(channel, input, fetchImpl),

@@ -29,7 +29,7 @@ const ORDER = ['lib', 'pipeline', 'content', 'production']
 /** 共享基础设施域：只引 lib 与彼此，所有域都可引。 */
 const SHARED = ['llm', 'prompts', 'models', 'agent-runtime', 'observability', 'skills']
 /** 聚合/编排域：矩阵之上，可引核心域 + 共享域 + 彼此。 */
-const AGGREGATORS = ['agent-chat', 'agent-tools', 'mcp']
+const AGGREGATORS = ['agent-chat', 'agent-tools', 'mcp', 'student']
 /** 矩阵外域的合法引用（叶服务域等）。 */
 const EXTRA_ALLOW: Record<string, string[]> = {
   accounts: ['lib'],
@@ -68,6 +68,12 @@ const EXEMPTIONS: Exemption[] = [
     to: 'mcp',
     file: 'agent.ts',
     reason: '节 Agent 挂载 MCP 工具（mcp/mount 是挂载协议真相源）；mcp → production 属聚合域合法向，双向是既有形态',
+  },
+  {
+    from: 'student',
+    to: 'accounts',
+    file: 'service.ts',
+    reason: '设备授权页核对账号口令要查 users 表：accounts 只依赖 lib，不成环；学员域不复制账号查询',
   },
 ]
 

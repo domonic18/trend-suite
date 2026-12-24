@@ -7,7 +7,7 @@ test('listPromptCatalog 完整读取全部 YAML 分组并标注合法行号与�
   const catalog = promptCatalogResponse.parse(listPromptCatalog())
   assert.deepEqual(
     catalog.groups.map((g) => g.group),
-    ['agent-chat', 'content-plans', 'production', 'processing'],
+    ['agent-chat', 'content-plans', 'production', 'processing', 'student'],
   )
   assert.ok(catalog.totalTemplates >= 30, '应包含全部内置提示词模板')
 
