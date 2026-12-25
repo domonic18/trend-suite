@@ -35,6 +35,7 @@ export const idPrefix = {
   materialAppend: 'map',
   approval: 'apr',
   publication: 'pub',
+  ledger: 'led',
 } as const
 
 export const idShape = {
@@ -70,6 +71,7 @@ export const idShape = {
   materialAppend: /^map_[0-9a-f]{16}$/,
   approval: /^apr_[0-9a-f]{16}$/,
   publication: /^pub_[0-9a-f]{16}$/,
+  ledger: /^led_[0-9a-f]{32}$/,
 } as const
 
 export type IdKind = keyof typeof idShape

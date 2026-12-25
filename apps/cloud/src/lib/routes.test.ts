@@ -33,6 +33,7 @@ const candidates: Array<[string, string]> = [
   ['login', routes.login],
   ['ops', routes.ops],
   ['opsPublish', routes.opsPublish],
+  ['opsAccounts', routes.opsAccounts],
   ['opsPrompts', routes.opsPrompts],
   ['opsTools', routes.opsTools],
   ['opsMcp', routes.opsMcp],

@@ -1,11 +1,12 @@
 import {
+  accountAdminRoles,
   accountListResponse,
   createAccountRequest,
   createAccountResponse,
   type UserRole,
 } from '@trend-suite/contracts'
 import { createAccount, listAccounts } from '@/server/accounts/service'
-import { accountAdminRoles } from '@trend-suite/contracts'
+import { quotaOverview } from '@/server/student/quota-admin'
 import { requireUser } from '@/server/lib/auth'
 import { badRequest, errorResponse, firstIssueOf, forbidden, json } from '@/server/lib/http'
 
@@ -18,7 +19,12 @@ const OPERATOR_CREATABLE: readonly UserRole[] = ['producer', 'student']
 export async function GET(req: Request) {
   try {
     await requireUser(req, accountAdminRoles)
-    const items = await listAccounts()
+    const [accounts, usage] = await Promise.all([listAccounts(), quotaOverview()])
+    const items = accounts.map((account) => ({
+      ...account,
+      balance: usage.get(account.id)?.balance ?? 0,
+      consumed: usage.get(account.id)?.consumed ?? 0,
+    }))
     return json(accountListResponse.parse({ items }))
   } catch (err) {
     return errorResponse(err)

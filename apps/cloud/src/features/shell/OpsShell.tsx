@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { publishRoles } from '@trend-suite/contracts'
+import { accountAdminRoles, publishRoles } from '@trend-suite/contracts'
 import { useSession } from '@/features/accounts/SessionProvider'
 import { routes } from '@/lib/routes'
 import { ConsoleShell, Crumb, ShellNav } from './ConsoleShell'
@@ -93,9 +93,25 @@ const ICON_PUBLISH = (
   </>
 )
 
+const ICON_ACCOUNTS = (
+  <>
+    <circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    <path
+      d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+    />
+  </>
+)
+
 function currentSection(pathname: string): { key: string; label: string; isRunDetail?: boolean } {
   if (pathname === routes.opsPublish || pathname.startsWith(`${routes.opsPublish}/`)) {
     return { key: 'publish', label: '发布交接' }
+  }
+  if (pathname === routes.opsAccounts || pathname.startsWith(`${routes.opsAccounts}/`)) {
+    return { key: 'accounts', label: '账号管理' }
   }
   if (pathname.startsWith(routes.opsPrompts)) return { key: 'prompts', label: '提示词' }
   if (pathname.startsWith(routes.opsTools)) return { key: 'tools', label: '工具接口' }
@@ -112,8 +128,9 @@ export function OpsShell(props: { children: ReactNode }) {
   const pathname = usePathname()
   const active = currentSection(pathname)
   const { user } = useSession()
-  // 发布交接只对 operator / admin 开放（教师端需求 T18）：producer 能进运营台只读，但不见这一项。
+  // 发布交接与账号管理只对 operator / admin 开放：producer 能进运营台只读，但不见这两项。
   const canPublish = user !== null && (publishRoles as readonly string[]).includes(user.role)
+  const canAccounts = user !== null && (accountAdminRoles as readonly string[]).includes(user.role)
 
   const crumbItems =
     active.key === 'ops'
@@ -182,17 +199,32 @@ export function OpsShell(props: { children: ReactNode }) {
               },
             ]}
           />
-          {canPublish ? (
+          {canPublish || canAccounts ? (
             <ShellNav
               group="交付"
               items={[
-                {
-                  key: 'publish',
-                  label: '发布交接',
-                  href: routes.opsPublish,
-                  icon: ICON_PUBLISH,
-                  active: active.key === 'publish',
-                },
+                ...(canPublish
+                  ? [
+                      {
+                        key: 'publish',
+                        label: '发布交接',
+                        href: routes.opsPublish,
+                        icon: ICON_PUBLISH,
+                        active: active.key === 'publish',
+                      },
+                    ]
+                  : []),
+                ...(canAccounts
+                  ? [
+                      {
+                        key: 'accounts',
+                        label: '账号管理',
+                        href: routes.opsAccounts,
+                        icon: ICON_ACCOUNTS,
+                        active: active.key === 'accounts',
+                      },
+                    ]
+                  : []),
               ]}
             />
           ) : null}

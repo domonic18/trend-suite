@@ -1,6 +1,7 @@
 import 'server-only'
-import type { AccountView, SessionUser, UserRole, UserStatus } from '@trend-suite/contracts'
-import { conflict } from '@/server/lib/http'
+import type { AccountView, SessionUser, UpdateAccountRequest, UserRole, UserStatus } from '@trend-suite/contracts'
+import { conflict, forbidden, notFound } from '@/server/lib/http'
+import { withTransaction } from '@/server/lib/db'
 import { generateToken, hashPassword, hashToken, verifyPassword } from '@/server/lib/crypto'
 import { newId } from '@/server/lib/ids'
 import * as repo from './repo'
@@ -89,6 +90,76 @@ export async function resolveSession(token: string): Promise<SessionUser | null>
 
 export async function endSession(token: string): Promise<void> {
   await repo.revokeSessionByTokenHash(hashToken(token))
+}
+
+function isPrivilegedRole(role: string): boolean {
+  return role === 'operator' || role === 'admin'
+}
+
+/**
+ * 编辑账号（显示名 / 角色 / 启用状态；运营台需求 A2）。
+ * - operator 只能管理 producer / student，且不能授予 operator / admin（同建号防提权口径）；
+ * - 任何人不能改自己的角色或禁用自己；
+ * - 最后一个启用的管理员不可降级或禁用；
+ * - 置禁用同事务吊销该账号全部会话（重新启用后旧令牌不复活）。
+ */
+export async function updateAccount(
+  actor: SessionUser,
+  id: string,
+  input: UpdateAccountRequest,
+): Promise<AccountView> {
+  return withTransaction(async (client) => {
+    const target = await repo.lockUserForUpdate(client, id)
+    if (!target) throw notFound('账号不存在')
+
+    const nextRole = input.role ?? target.role
+    const nextStatus = input.status ?? target.status
+    if (actor.role === 'operator') {
+      if (isPrivilegedRole(target.role)) throw forbidden('运营无权修改该角色的账号')
+      if (isPrivilegedRole(nextRole)) throw forbidden('运营无权授予该角色')
+    }
+    if (actor.id === id) {
+      if (input.role !== undefined && input.role !== target.role) {
+        throw conflict('不能修改自己的角色')
+      }
+      if (nextStatus === 'disabled') throw conflict('不能禁用当前登录的账号')
+    }
+    if (target.role === 'admin' && target.status === 'active') {
+      const losesAdmin = nextRole !== 'admin' || nextStatus !== 'active'
+      if (losesAdmin && (await repo.countActiveAdmins(client)) <= 1) {
+        throw conflict('至少保留一个启用的管理员账号')
+      }
+    }
+
+    const patch: { displayName?: string | null; role?: string; status?: string } = {}
+    if (input.displayName !== undefined) patch.displayName = input.displayName
+    if (input.role !== undefined) patch.role = input.role
+    if (input.status !== undefined) patch.status = input.status
+    const updated = await repo.updateUser(client, id, patch)
+    if (!updated) throw notFound('账号不存在')
+    if (nextStatus === 'disabled' && target.status !== 'disabled') {
+      await repo.revokeAllSessionsOfUser(client, id)
+    }
+    return toAccountView(updated)
+  })
+}
+
+/** 重置账号口令并吊销该账号全部会话（运营台需求 A2）。 */
+export async function resetAccountPassword(
+  actor: SessionUser,
+  id: string,
+  password: string,
+): Promise<void> {
+  const passwordHash = await hashPassword(password)
+  await withTransaction(async (client) => {
+    const target = await repo.lockUserForUpdate(client, id)
+    if (!target) throw notFound('账号不存在')
+    if (actor.role === 'operator' && isPrivilegedRole(target.role)) {
+      throw forbidden('运营无权重置该角色的账号口令')
+    }
+    await repo.updatePasswordHash(client, id, passwordHash)
+    await repo.revokeAllSessionsOfUser(client, id)
+  })
 }
 
 function isUniqueViolation(err: unknown): boolean {

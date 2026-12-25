@@ -21,9 +21,69 @@ export const accountView = z.object({
 
 export const createAccountResponse = z.object({ account: accountView })
 
-export const accountListResponse = z.object({ items: z.array(accountView) })
+/** 账号编辑：至少改一项；displayName 传 null 清空。 */
+export const updateAccountRequest = z
+  .object({
+    displayName: z.string().min(1, '显示名至少 1 个字符').max(64).nullable().optional(),
+    role: userRole.optional(),
+    status: userStatus.optional(),
+  })
+  .refine(
+    (value) =>
+      value.displayName !== undefined || value.role !== undefined || value.status !== undefined,
+    { message: '至少修改一项' },
+  )
+
+export const updateAccountResponse = z.object({ account: accountView })
+
+export const accountPasswordResetRequest = z.object({ password: accountPassword })
+
+export const accountPasswordResetResponse = z.object({ ok: z.literal(true) })
+
+/** 账号列表行：账号视图 + 额度余额 / 累计消耗（非学员账号额度列恒 0、不展示）。 */
+export const accountListItem = accountView.extend({
+  balance: z.number().int().nonnegative(),
+  consumed: z.number().int().nonnegative(),
+})
+
+export const accountListResponse = z.object({ items: z.array(accountListItem) })
+
+export const quotaGrantRequest = z.object({
+  delta: z.number().int().min(1, '发放额度至少 1 次').max(100000, '单次最多发放 100000 次'),
+  note: z.string().trim().min(1, '备注不能为空').max(120, '备注最长 120 个字符').optional(),
+  idempotencyKey: z.string().min(8).max(128),
+})
+
+export const quotaLedgerEntryView = z.object({
+  id: z.string().min(1),
+  delta: z.number().int(),
+  reason: z.string().min(1),
+  summary: z.string().nullable(),
+  createdAt: z.string(),
+})
+
+export const quotaGrantResponse = z.object({
+  balance: z.number().int().nonnegative(),
+  entry: quotaLedgerEntryView,
+})
+
+export const accountQuotaDetailResponse = z.object({
+  userId: z.string().regex(idShape.user),
+  balance: z.number().int().nonnegative(),
+  consumed: z.number().int().nonnegative(),
+  ledger: z.array(quotaLedgerEntryView),
+})
 
 export type CreateAccountRequest = z.infer<typeof createAccountRequest>
 export type AccountView = z.infer<typeof accountView>
 export type CreateAccountResponse = z.infer<typeof createAccountResponse>
+export type UpdateAccountRequest = z.infer<typeof updateAccountRequest>
+export type UpdateAccountResponse = z.infer<typeof updateAccountResponse>
+export type AccountPasswordResetRequest = z.infer<typeof accountPasswordResetRequest>
+export type AccountPasswordResetResponse = z.infer<typeof accountPasswordResetResponse>
+export type AccountListItem = z.infer<typeof accountListItem>
 export type AccountListResponse = z.infer<typeof accountListResponse>
+export type QuotaGrantRequest = z.infer<typeof quotaGrantRequest>
+export type QuotaLedgerEntryView = z.infer<typeof quotaLedgerEntryView>
+export type QuotaGrantResponse = z.infer<typeof quotaGrantResponse>
+export type AccountQuotaDetailResponse = z.infer<typeof accountQuotaDetailResponse>
