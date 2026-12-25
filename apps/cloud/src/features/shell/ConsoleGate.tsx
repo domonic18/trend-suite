@@ -30,6 +30,7 @@ const DENIED: Record<GatedArea, { name: string; hint: string }> = {
   },
   ops: { name: '运营控制台', hint: '运营控制台仅对 operator / admin 开放。' },
   'ops-publish': { name: '发布交接', hint: '发布交接仅对 operator / admin 开放。' },
+  'ops-accounts': { name: '账号管理', hint: '账号管理仅对 operator / admin 开放。' },
 }
 
 function skeletonOf(area: GatedArea, rows?: number) {

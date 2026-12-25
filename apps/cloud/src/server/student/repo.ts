@@ -173,6 +173,39 @@ export async function insertLedgerEntry(input: {
   )
 }
 
+/** 幂等入账：同 (user_id, idempotency_key) 重复提交只留一行，返回既有行。 */
+export async function insertLedgerEntryIfAbsent(input: {
+  id: string
+  userId: string
+  delta: number
+  reason: string
+  refId?: string | null
+  idempotencyKey: string
+  summary?: string | null
+}): Promise<LedgerRow> {
+  await query(
+    `INSERT INTO quota_ledger (id, user_id, delta, reason, ref_id, idempotency_key, summary)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+    [
+      input.id,
+      input.userId,
+      input.delta,
+      input.reason,
+      input.refId ?? null,
+      input.idempotencyKey,
+      input.summary ?? null,
+    ],
+  )
+  const row = await queryOne<LedgerRow>(
+    `SELECT id, user_id, delta, reason, ref_id, idempotency_key, summary, created_at
+       FROM quota_ledger WHERE user_id = $1 AND idempotency_key = $2`,
+    [input.userId, input.idempotencyKey],
+  )
+  if (!row) throw new Error('额度流水写入失败')
+  return row
+}
+
 export async function balanceOf(userId: string): Promise<number> {
   const row = await queryOne<{ total: string | null }>(
     'SELECT SUM(delta) AS total FROM quota_ledger WHERE user_id = $1',
