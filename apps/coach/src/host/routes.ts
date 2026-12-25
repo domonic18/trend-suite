@@ -7,6 +7,7 @@ import {
   studentQaContext,
 } from '@trend-suite/contracts'
 import { CoachError } from './errors.js'
+import { proxyMediaRequest } from './media.js'
 import type { CloudClient } from './cloud.js'
 import type { StudyStore } from './study.js'
 import { COACH_API_PREFIX } from '../shared/model.js'
@@ -19,6 +20,8 @@ export interface CoachRouteDependencies {
   saveCloudBaseUrl: (input: unknown) => Promise<string>
   maxBodyBytes?: number
   reportError?: (error: unknown) => void
+  /** 媒体代理上游取数（测试注入）；缺省用全局 fetch。 */
+  fetchMedia?: typeof fetch
 }
 
 /**
@@ -76,6 +79,16 @@ export function createCoachRouteHandler(
         writeJson(res, 200, await cloud.billingSummary())
         return
       }
+      if (
+        method === 'GET' &&
+        (path === '/media/remote' || path.startsWith('/media/v1/media/hls/'))
+      ) {
+        await proxyMediaRequest(req, res, path, url.search, {
+          cloudBaseUrl: (await dependencies.getStatus()).cloudBaseUrl,
+          ...(dependencies.fetchMedia === undefined ? {} : { fetchImpl: dependencies.fetchMedia }),
+        })
+        return
+      }
       if (method === 'GET' && path === '/courses') {
         writeJson(res, 200, await cloud.listCourses())
         return
@@ -91,7 +104,10 @@ export function createCoachRouteHandler(
       if (method === 'POST' && playbackMatch !== null) {
         const parsed = studentPlaybackRequest.safeParse(await readJsonBody(req, maxBodyBytes))
         requireValid(parsed.success)
-        writeJson(res, 200, await cloud.playback(decodeSegment(playbackMatch[1]!), parsed.data))
+        const response = await cloud.playback(decodeSegment(playbackMatch[1]!), parsed.data)
+        writeJson(res, 200, {
+          playback: { ...response.playback, url: proxiedPlaybackUrl(response.playback.url) },
+        })
         return
       }
 
@@ -159,6 +175,11 @@ function decodeSegment(value: string): string {
 
 function errorBody(code: string, message: string): CoachErrorBody {
   return { error: { code, message } }
+}
+
+/** 云端签发的是同源相对地址；插件页面在宿主源下，播放地址改走 Host 媒体代理。 */
+function proxiedPlaybackUrl(url: string): string {
+  return url.startsWith('/v1/media/') ? `${COACH_API_PREFIX}/media${url}` : url
 }
 
 async function readJsonBody(req: IncomingMessage, maxBodyBytes: number): Promise<unknown> {
