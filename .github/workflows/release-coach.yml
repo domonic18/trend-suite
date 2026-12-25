@@ -1,0 +1,98 @@
+name: Release Coach Plugin
+
+# 学员端插件（apps/coach）打包分发：打 coach-v<版本> tag 或手动触发 →
+# 构建 dist → pnpm pack → GitHub Release 附件（版本化 tgz + 固定别名 tgz + checksums）。
+# 安装：dsh plugin --profile web add -w <release 附件 URL>（pnpm 可直接从远程 tarball 安装）。
+# 形态对齐家族二进件发布（agent-workbench release-collector.yml）：tag 驱动本 workflow，
+# 不参与应用镜像/部署链路（容器发布仍走 push main + production 环境审批）。
+on:
+  push:
+    tags:
+      - "coach-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已有 tag（如 coach-v0.3.0），用它创建或更新 Release"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-coach-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: 打包插件并发布 Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.x
+          cache: pnpm
+
+      - name: Install / 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 校验 tag 版本与 package.json 一致
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          case "$TAG" in
+            coach-v*) ;;
+            *) echo "tag 必须是 coach-v<版本> 形式，收到 $TAG" >&2; exit 1 ;;
+          esac
+          pkg_version=$(node -p "require('./apps/coach/package.json').version")
+          tag_version="${TAG#coach-v}"
+          if [ "$pkg_version" != "$tag_version" ]; then
+            echo "版本不一致：tag $TAG 对应 $tag_version，apps/coach/package.json 是 $pkg_version" >&2
+            exit 1
+          fi
+          echo "版本一致：$pkg_version"
+
+      - name: Build + pack / 构建并打包
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          version="${TAG#coach-v}"
+          pnpm --filter @trend-suite/coach build
+          mkdir -p release
+          (cd apps/coach && pnpm pack --pack-destination ../../release)
+          cd release
+          test -f "trend-suite-coach-${version}.tgz"
+          cp "trend-suite-coach-${version}.tgz" trend-suite-coach.tgz
+          shasum -a 256 "trend-suite-coach-${version}.tgz" trend-suite-coach.tgz > checksums.txt
+          cat checksums.txt
+
+      - name: Publish release / 发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -eu
+          cd release
+          version="${TAG#coach-v}"
+          notes="趋势伴学 DSH 插件 v${version}（要求 DSH ^0.3.0-rc.4）。
+
+          安装：
+            dsh plugin --profile web add -w https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/trend-suite-coach-${version}.tgz
+
+          固定别名（始终指向最新 Release）：
+            https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/trend-suite-coach.tgz"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "trend-suite-coach-${version}.tgz" trend-suite-coach.tgz checksums.txt
+          else
+            gh release create "$TAG" --title "coach ${version}" --notes "$notes" "trend-suite-coach-${version}.tgz" trend-suite-coach.tgz checksums.txt
+          fi
