@@ -13,6 +13,8 @@ import {
 import { parseDsl, structuralProfile, type StructuralProfile } from '@trend-suite/dsl'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import * as widgetsRepo from '@/server/content/widgets/repo'
+import { approvalStateOf } from '@/server/content/publish/approval'
+import * as publishRepo from '@/server/content/publish/repo'
 import * as textbookRepo from './repo'
 import { loadValidatorBundle } from './validator-deps'
 import { validateDsl, type ValidatorDeps } from './validator'
@@ -134,17 +136,26 @@ export async function checkSectionIntegrityById(
 }
 
 /**
- * 课程就绪度（教师端需求 T15）：只看已生产节（status=complete），未进制作的节不
- * 参与判定；ready 当且仅当至少有一节已生产且待办数为 0。签批状态机在后续迭代
- * 实建，此前恒为 unsigned。
+ * 课程就绪度快照（教师端需求 T15/T18）：full + structural 指纹用同一批行算，
+ * 签批状态由签批表最新一行与 structural 指纹判定（`approvalStateOf`）。
+ * 只有已生产节（status=complete）参与判定；未进制作的节不计入待办。
  */
-export async function checkCourseIntegrity(courseId: string): Promise<CourseReadiness> {
+export type CourseIntegritySnapshot = {
+  readiness: CourseReadiness
+  fullFingerprint: string
+  structuralFingerprint: string
+}
+
+export async function inspectCourseIntegrity(courseId: string): Promise<CourseIntegritySnapshot> {
   const [sections, figures, widgets, stocks] = await Promise.all([
     textbookRepo.listSectionContents(courseId),
     textbookRepo.listCourseFigures(courseId),
     widgetsRepo.listCourseWidgets(courseId),
     quotesRepo.listCaseStocksForCourse(courseId),
   ])
+  const input = { sections, figures, widgets, stocks }
+  const fullFingerprint = contentFingerprintOf(input, 'full')
+  const structuralFingerprint = contentFingerprintOf(input, 'structural')
   const produced = sections.filter((section) => section.status === 'complete')
   const perSection = await Promise.all(
     produced.map(async (section) => ({
@@ -154,10 +165,11 @@ export async function checkCourseIntegrity(courseId: string): Promise<CourseRead
     })),
   )
   const todoCount = perSection.reduce((sum, item) => sum + item.issues.length, 0)
-  return {
+  const latest = await publishRepo.latestApproval(courseId)
+  const readiness: CourseReadiness = {
     courseId,
-    fingerprint: contentFingerprintOf({ sections, figures, widgets, stocks }, 'full'),
-    approval: 'unsigned',
+    fingerprint: fullFingerprint,
+    approval: approvalStateOf(latest, structuralFingerprint),
     ready: produced.length > 0 && todoCount === 0,
     todoCount,
     sections: perSection.map((item) => ({
@@ -167,6 +179,12 @@ export async function checkCourseIntegrity(courseId: string): Promise<CourseRead
       gates: gatesOfIssues(item.issues),
     })),
   }
+  return { readiness, fullFingerprint, structuralFingerprint }
+}
+
+/** 课程就绪度（教师端需求 T15）：就绪度展示与发布终检的入口。 */
+export async function checkCourseIntegrity(courseId: string): Promise<CourseReadiness> {
+  return (await inspectCourseIntegrity(courseId)).readiness
 }
 
 // ---------------------------------------------------------------- 内容指纹

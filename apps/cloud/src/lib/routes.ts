@@ -8,6 +8,7 @@ export const routes = {
   home: '/',
   login: '/login',
   ops: '/ops',
+  opsPublish: '/ops/publish',
   opsPrompts: '/ops/prompts',
   opsTools: '/ops/tools',
   opsMcp: '/ops/mcp',

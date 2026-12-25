@@ -54,6 +54,8 @@ export const opsReadRoles = ['producer', 'operator', 'admin'] as const
 export const opsWriteRoles = ['admin'] as const
 /** 账号管理准入（不随运营台只读放开）：operator / admin。 */
 export const accountAdminRoles = ['operator', 'admin'] as const
+/** 签批与发布准入（教师端需求 T18）：operator / admin；教师（producer）不可签批或发布。 */
+export const publishRoles = ['operator', 'admin'] as const
 
 export function canWriteOps(role: (typeof userRoles)[number]): boolean {
   return (opsWriteRoles as readonly string[]).includes(role)

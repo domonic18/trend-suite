@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
+import { publishRoles } from '@trend-suite/contracts'
+import { useSession } from '@/features/accounts/SessionProvider'
 import { routes } from '@/lib/routes'
 import { ConsoleShell, Crumb, ShellNav } from './ConsoleShell'
 
@@ -77,7 +79,24 @@ const ICON_WORKBENCH = (
   />
 )
 
+const ICON_PUBLISH = (
+  <>
+    <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    <path
+      d="M8.5 12.2l2.4 2.4 4.6-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </>
+)
+
 function currentSection(pathname: string): { key: string; label: string; isRunDetail?: boolean } {
+  if (pathname === routes.opsPublish || pathname.startsWith(`${routes.opsPublish}/`)) {
+    return { key: 'publish', label: '发布交接' }
+  }
   if (pathname.startsWith(routes.opsPrompts)) return { key: 'prompts', label: '提示词' }
   if (pathname.startsWith(routes.opsTools)) return { key: 'tools', label: '工具接口' }
   if (pathname.startsWith(routes.opsMcp)) return { key: 'mcp', label: 'MCP 服务' }
@@ -92,6 +111,9 @@ function currentSection(pathname: string): { key: string; label: string; isRunDe
 export function OpsShell(props: { children: ReactNode }) {
   const pathname = usePathname()
   const active = currentSection(pathname)
+  const { user } = useSession()
+  // 发布交接只对 operator / admin 开放（教师端需求 T18）：producer 能进运营台只读，但不见这一项。
+  const canPublish = user !== null && (publishRoles as readonly string[]).includes(user.role)
 
   const crumbItems =
     active.key === 'ops'
@@ -160,6 +182,20 @@ export function OpsShell(props: { children: ReactNode }) {
               },
             ]}
           />
+          {canPublish ? (
+            <ShellNav
+              group="交付"
+              items={[
+                {
+                  key: 'publish',
+                  label: '发布交接',
+                  href: routes.opsPublish,
+                  icon: ICON_PUBLISH,
+                  active: active.key === 'publish',
+                },
+              ]}
+            />
+          ) : null}
         </>
       }
       sidebarExtra={
