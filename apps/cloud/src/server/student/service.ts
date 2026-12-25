@@ -59,8 +59,24 @@ function clientIp(req: Request): string {
   return forwarded?.split(',').pop()?.trim() || 'unknown'
 }
 
-function originOf(req: Request): string {
-  return new URL(req.url).origin
+function firstForwardedValue(value: string | null): string | undefined {
+  const first = value?.split(',')[0]?.trim()
+  return first === undefined || first === '' ? undefined : first
+}
+
+/**
+ * 设备授权链接必须指向用户浏览器能访问的公网 origin。反代后面的
+ * `new URL(req.url)` 是容器内地址（如 https://localhost:3940），不能直接用。
+ */
+export function originOf(req: Request): string {
+  const host =
+    firstForwardedValue(req.headers.get('x-forwarded-host')) ??
+    firstForwardedValue(req.headers.get('host'))
+  if (host === undefined) return new URL(req.url).origin
+  const proto =
+    firstForwardedValue(req.headers.get('x-forwarded-proto')) ??
+    new URL(req.url).protocol.replace(/:$/, '')
+  return `${proto}://${host}`
 }
 
 /** 人工核对短码：去掉易混淆字符，4+4 分组。 */
