@@ -49,7 +49,7 @@ function scopeClause(context: StudentAskRequest['context']): { sql: string; para
   const params: string[] = []
   if (context?.courseId !== undefined) {
     params.push(context.courseId)
-    clauses.push(`su.course_id = $${params.length}`)
+    clauses.push(`s.course_id = $${params.length}`)
   }
   if (context?.sectionId !== undefined) {
     params.push(context.sectionId)
@@ -69,13 +69,15 @@ async function retrieveUnits(question: string, context: StudentAskRequest['conte
      )
      SELECT id, text, section_id, section_title, course_id, start_ms, end_ms, score
      FROM (
-       SELECT DISTINCT ON (su.id) su.id, su.text, s.section_id, s.title AS section_title, su.course_id,
+       SELECT DISTINCT ON (su.id) su.id, su.text, s.section_id, s.title AS section_title, s.course_id,
               su.start_ms, su.end_ms,
               (SELECT count(*) FROM qchars WHERE position(qchars.ch in su.text) > 0)::float
                 / NULLIF((SELECT count(*) FROM qchars), 0) AS score
-       FROM source_units su
-       JOIN sections s ON s.course_id = su.course_id AND position(su.id in COALESCE(s.body, '')) > 0
-       JOIN courses c ON c.id = su.course_id
+       FROM sections s
+       JOIN courses c ON c.id = s.course_id
+       JOIN source_units su ON position(su.id in COALESCE(s.body, '')) > 0
+         AND (su.course_id = c.id
+              OR su.asset_id = ANY(COALESCE(c.plan_asset_ids, ARRAY[]::text[])))
        WHERE ${sql} AND length(su.text) > 0
        ORDER BY su.id, score DESC, s.sort_order ASC
      ) ranked

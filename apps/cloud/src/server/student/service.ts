@@ -479,7 +479,9 @@ async function unitsOfSection(section: SectionRow, refs: string[]): Promise<Unit
     `SELECT su.id, su.asset_id, su.start_ms, su.end_ms,
             (ma.hls_path IS NOT NULL AND ma.status = 'ready') AS hls_ready
      FROM source_units su JOIN media_assets ma ON ma.id = su.asset_id
-     WHERE su.course_id = $1 AND su.id = ANY($2::text[])`,
+     WHERE su.id = ANY($2::text[])
+       AND (su.course_id = $1
+            OR su.asset_id = ANY(COALESCE((SELECT plan_asset_ids FROM courses WHERE id = $1), ARRAY[]::text[])))`,
     [section.course_id, refs],
   )
 }
