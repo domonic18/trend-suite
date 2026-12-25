@@ -133,17 +133,35 @@ function formatCourses(input: StudentCourseListResponse): string {
   return lines.join('\n')
 }
 
-function askContext(
+/**
+ * 模型传的节标识不可信：它常把面板当前的节标题当成节号传回来，直接透传会让
+ * 云端把检索范围收窄到不存在的节、恒返回「未覆盖」。这里用课程目录把节号或
+ * 标题解析成真实节；解析不到就退回整课范围，不猜节。
+ */
+async function askContext(
+  cloud: CloudClient,
   study: StudyStore,
   sessionId: string | undefined,
   requested: unknown,
-): StudentQaContext | undefined {
+): Promise<StudentQaContext | undefined> {
   const base = study.getContext(sessionId)
   if (typeof requested !== 'string' || requested.trim() === '') return base
-  const sectionId = requested.trim()
-  if (base?.sectionId === sectionId) return base
-  // 模型只传了节号时，不带可能与新节不匹配的旧标题。
-  return base?.courseId === undefined ? { sectionId } : { courseId: base.courseId, sectionId }
+  const wanted = requested.trim()
+  if (base?.sectionId === wanted) return base
+  if (base?.courseId === undefined) return { sectionId: wanted }
+  try {
+    const outline = await cloud.getCourse(base.courseId)
+    for (const chapter of outline.course.chapters) {
+      for (const section of chapter.sections) {
+        if (section.id === wanted || section.title === wanted) {
+          return { courseId: base.courseId, sectionId: section.id, sectionTitle: section.title }
+        }
+      }
+    }
+  } catch {
+    // 目录取不到时不猜节，退回整课范围。
+  }
+  return { courseId: base.courseId }
 }
 
 export function createCoachTools(cloud: CloudClient, study: StudyStore): CoachTool[] {
@@ -161,7 +179,7 @@ export function createCoachTools(cloud: CloudClient, study: StudyStore): CoachTo
           },
           sectionId: {
             type: 'string',
-            description: '可选：学员明确要求查询另一节时传该节号；省略则使用面板当前节。',
+            description: '可选：学员明确要求查询另一节时传该节号或节标题；省略则使用面板当前节。',
           },
         },
         required: ['question'],
@@ -179,7 +197,7 @@ export function createCoachTools(cloud: CloudClient, study: StudyStore): CoachTo
         }
         if (question.trim().length > 2000) throw new Error('question 不能超过 2000 个字符')
         const sessionId = sessionIdOf(exec)
-        const context = askContext(study, sessionId, objectArg(args).sectionId)
+        const context = await askContext(cloud, study, sessionId, objectArg(args).sectionId)
         let response: StudentAskResponse
         try {
           response = await cloud.ask({
