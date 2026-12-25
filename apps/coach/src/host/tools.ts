@@ -11,7 +11,14 @@ import type { StudyStore } from './study.js'
 /** 只依赖 dsh-tools 的运行时形状，不引入 @deepseek-ai 运行时包。 */
 /** 工具执行上下文：只用 dsh-tools 的运行时形状，不引入 @deepseek-ai 运行时包。 */
 export interface CoachToolExec {
-  agent?: { session?: { id?: unknown }; id?: unknown }
+  agent?: {
+    session?: {
+      id?: unknown
+      deriveMessages?: () => unknown
+    }
+    id?: unknown
+  }
+  callId?: unknown
   signal?: AbortSignal
 }
 
@@ -35,6 +42,51 @@ function objectArg(args: unknown): Record<string, unknown> {
 function sessionIdOf(exec: CoachToolExec): string | undefined {
   const id = exec?.agent?.session?.id ?? exec?.agent?.id
   return typeof id === 'string' && id !== '' ? id : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+/**
+ * 最近一条真人用户消息的 id（DSH 用户输入 source.kind='user'，重试控制消息是 'retry'）。
+ * deriveMessages() 是会话公开派生历史；读不到时返回 undefined，由调用方降级。
+ */
+function userMessageIdOf(exec: CoachToolExec): string | undefined {
+  const session = exec?.agent?.session
+  if (typeof session?.deriveMessages !== 'function') return undefined
+  let messages: unknown
+  try {
+    messages = session.deriveMessages()
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(messages)) return undefined
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index] as
+      | { role?: unknown; id?: unknown; source?: { kind?: unknown } }
+      | null
+      | undefined
+    if (typeof message !== 'object' || message === null || message.role !== 'user') continue
+    if (message.source?.kind !== 'user') continue
+    return nonEmptyString(message.id)
+  }
+  return undefined
+}
+
+/**
+ * 云端幂等键：同一用户消息内的模型重试 / 同一次工具调用稳定命中同一键，
+ * 不重复扣费；新的用户消息得到新键。无会话身份时退回 callId，二者皆无才随机。
+ */
+export function askIdempotencyKey(exec: CoachToolExec): string {
+  const sessionId = sessionIdOf(exec)
+  const userMessageId = userMessageIdOf(exec)
+  if (sessionId !== undefined && userMessageId !== undefined) {
+    return `coach-ask:${sessionId}:${userMessageId}`
+  }
+  const callId = nonEmptyString(exec?.callId)
+  if (callId !== undefined) return `coach-ask-call:${sessionId ?? 'no-session'}:${callId}`
+  return `coach-ask-once:${randomUUID()}`
 }
 
 function formatQuota(usage: StudentAskResponse['usage']): string {
@@ -132,7 +184,7 @@ export function createCoachTools(cloud: CloudClient, study: StudyStore): CoachTo
         try {
           response = await cloud.ask({
             question: question.trim(),
-            idempotencyKey: `coach-tool-${randomUUID()}`,
+            idempotencyKey: askIdempotencyKey(exec),
             ...(context === undefined ? {} : { context }),
           })
         } catch (error) {
