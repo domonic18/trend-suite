@@ -889,3 +889,174 @@
   user-select: all;
 }
 }
+
+/* ============================================================
+   发布交接（/ops/publish，教师端需求 T18）：左列课程队列 + 右栏就绪度与
+   签批/发布记录。强制归零 .tag 的 margin-left（壳层卡片以它右对齐单标签）。
+   ============================================================ */
+@layer components {
+.pub-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .pub-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pub-list {
+  display: grid;
+  gap: 8px;
+}
+.pub-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--p-line);
+  border-radius: 10px;
+  background: var(--p-bg);
+  color: var(--p-ink);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.pub-item:hover {
+  border-color: color-mix(in srgb, var(--p-pri) 40%, var(--p-line));
+}
+.pub-item.on {
+  border-color: var(--p-pri);
+  box-shadow: 0 0 0 1px var(--p-pri);
+}
+.pub-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pub-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pub-item-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--p-mut);
+}
+.pub-item .tag,
+.pub-card-head .tag,
+.pub-gate .tag {
+  margin-left: 0;
+}
+.pub-card {
+  border: 1px solid var(--p-line);
+  border-radius: 12px;
+  background: var(--p-bg);
+  padding: 16px 18px;
+}
+.pub-card + .pub-card {
+  margin-top: 14px;
+}
+.pub-card h3 {
+  margin: 0;
+  font-size: 14.5px;
+}
+.pub-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.pub-card-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--p-mut);
+}
+.pub-gates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+.pub-gate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+  background: var(--p-soft);
+  font-size: 12.5px;
+}
+.pub-gate .num {
+  margin-left: auto;
+  color: var(--p-mut);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pub-gate-ok > span:first-child {
+  color: var(--p-acc);
+  font-weight: 700;
+}
+.pub-gate-bad > span:first-child {
+  color: var(--p-err);
+  font-weight: 700;
+}
+.pub-gate-bad .num {
+  color: var(--p-err);
+}
+.pub-fp {
+  font-family: var(--p-font-mono);
+  font-size: 12px;
+  background: var(--p-soft);
+  border: 1px solid var(--p-line);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.pub-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.pub-reason {
+  font-size: 12px;
+  color: var(--p-warn);
+}
+.pub-records {
+  display: grid;
+}
+.pub-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--p-line);
+  font-size: 12.5px;
+}
+.pub-record:last-child {
+  border-bottom: none;
+}
+.pub-record .side {
+  color: var(--p-mut);
+  white-space: nowrap;
+}
+.pub-empty {
+  padding: 14px 0;
+  font-size: 12.5px;
+  color: var(--p-mut);
+}
+}

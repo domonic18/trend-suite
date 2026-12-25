@@ -7,7 +7,7 @@ import { useEffect, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import type { SessionUser } from '@trend-suite/contracts'
 import { useSession } from '@/features/accounts/SessionProvider'
-import { accessFor, canEnterArea } from './access'
+import { accessFor, canEnterArea, type ConsoleArea } from './access'
 import { OpsSkeleton, WorkbenchSkeleton } from './ConsoleSkeleton'
 
 /**
@@ -21,19 +21,34 @@ import { OpsSkeleton, WorkbenchSkeleton } from './ConsoleSkeleton'
  * （工作台 WorkbenchShell、运营控制台 OpsShell），避免双层壳。
  */
 
-function Denied(props: { user: SessionUser; area: 'ops' | 'workbench'; onLogout: () => void }) {
+type GatedArea = Exclude<ConsoleArea, 'public'>
+
+const DENIED: Record<GatedArea, { name: string; hint: string }> = {
+  workbench: {
+    name: '生产工作台',
+    hint: '生产工作台仅对 producer / operator / admin 开放，学员入口在官网门户。',
+  },
+  ops: { name: '运营控制台', hint: '运营控制台仅对 operator / admin 开放。' },
+  'ops-publish': { name: '发布交接', hint: '发布交接仅对 operator / admin 开放。' },
+}
+
+function skeletonOf(area: GatedArea, rows?: number) {
+  return area === 'workbench' ? (
+    <WorkbenchSkeleton {...(rows === undefined ? {} : { rows })} />
+  ) : (
+    <OpsSkeleton />
+  )
+}
+
+function Denied(props: { user: SessionUser; area: GatedArea; onLogout: () => void }) {
   return (
     <main className="wrap">
       <div className="empty">
         <p>
           账号 <b>{props.user.username}</b>（{props.user.role}）不能进入
-          {props.area === 'ops' ? '运营控制台' : '生产工作台'}。
+          {DENIED[props.area].name}。
         </p>
-        <p>
-          {props.area === 'ops'
-            ? '运营控制台仅对 operator / admin 开放。'
-            : '生产工作台仅对 producer / operator / admin 开放，学员入口在官网门户。'}
-        </p>
+        <p>{DENIED[props.area].hint}</p>
         <Button variant="outline" size="sm" onClick={props.onLogout}>
           退出登录
         </Button>
@@ -61,16 +76,16 @@ export function ConsoleGate({ children }: { children: ReactNode }) {
   // 服务端画骨架、客户端画壳，React 对不上 → 整棵树 hydration 失配重渲染，
   // 骨架照样闪一下，还多一次全量重绘。骨架与服务端同构，视觉上是连续的。
   if (session.status === 'loading') {
-    return area === 'ops' ? <OpsSkeleton /> : <WorkbenchSkeleton />
+    return skeletonOf(area)
   }
 
   if (session.status === 'anonymous') {
     // 跳登录页的那一帧不画内容——避免闪出无壳的内容页。
-    return area === 'ops' ? <OpsSkeleton /> : <WorkbenchSkeleton rows={1} />
+    return skeletonOf(area, 1)
   }
 
   const user = session.user
-  if (!user) return area === 'ops' ? <OpsSkeleton /> : <WorkbenchSkeleton rows={1} />
+  if (!user) return skeletonOf(area, 1)
   if (!canEnterArea(area, user.role)) {
     return (
       <Denied

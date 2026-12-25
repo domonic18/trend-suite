@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import type { CourseReadiness, ReadinessGate } from '@trend-suite/contracts'
+import type { CourseApprovalState, CourseReadiness, ReadinessGate } from '@trend-suite/contracts'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ApiError } from '@/features/lib/http'
 import { routes } from '@/lib/routes'
@@ -24,6 +24,18 @@ const GATE_LABEL: Record<ReadinessGate, string> = {
 }
 
 const ISSUES_SHOWN = 4
+
+const APPROVAL_LABEL: Record<CourseApprovalState, string> = {
+  unsigned: '未签批',
+  signed: '已签批',
+  stale: '待重签',
+}
+
+const APPROVAL_TONE: Record<CourseApprovalState, string> = {
+  unsigned: 'gray',
+  signed: 'ok',
+  stale: 'warn',
+}
 
 export function useCourseReadiness(courseId: string, refreshKey?: string | number | null) {
   const [readiness, setReadiness] = useState<CourseReadiness | null>(null)
@@ -96,7 +108,9 @@ export function ReadinessChip({
           <>
             <div className="rd-pop-head">
               <b>发布就绪度</b>
-              <span className="tag gray">未签批</span>
+              <span className={`tag ${APPROVAL_TONE[readiness.approval]}`}>
+                {APPROVAL_LABEL[readiness.approval]}
+              </span>
             </div>
             <div className="rd-gates">
               {readiness.sections.length === 0

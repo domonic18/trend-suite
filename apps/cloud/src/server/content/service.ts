@@ -9,7 +9,7 @@ import {
   type CourseView,
   type SessionUser,
 } from '@trend-suite/contracts'
-import { forbidden, notFound } from '@/server/lib/http'
+import { HttpError, forbidden, notFound } from '@/server/lib/http'
 import { newId } from '@/server/lib/ids'
 import * as repo from './repo'
 
@@ -132,6 +132,16 @@ export async function getCourseForUser(user: SessionUser, courseId: string): Pro
 }
 
 /**
+ * 已发布课程写保护（教师端需求 T18）：发布后教师/Agent/MCP 的写操作全部被挡，
+ * 先由运营下线再改，避免线上教材被草改。
+ */
+export function assertCourseEditable(course: Pick<CourseView, 'status'>): void {
+  if (course.status === 'published') {
+    throw new HttpError(409, 'course_published', '课程已发布：请先由运营下线后再修改')
+  }
+}
+
+/**
  * 写动作的权限口径（唯一实现）：producer 只能动自己的课，admin 兼具 producer
  * 权限不限归属，operator 只读不可写。方案、对话、制作等一切写动作都走这里，
  * 此前 plans 与 agent-chat 各写一份，权限措辞已经漂过一次。
@@ -141,12 +151,14 @@ export async function requireOwnedCourse(user: SessionUser, courseId: string): P
   if (user.role !== 'admin' && (user.role !== 'producer' || course.ownerId !== user.id)) {
     throw forbidden('只有课程所属教师可以执行该操作')
   }
+  assertCourseEditable(course)
   return course
 }
 
 /** 改名（教师只能改自己的课；运营与管理员不限）。 */
 export async function renameCourse(user: SessionUser, courseId: string, title: string): Promise<CourseView> {
-  await getCourseForUser(user, courseId)
+  const course = await getCourseForUser(user, courseId)
+  assertCourseEditable(course)
   const row = await repo.updateCourseTitle(courseId, title.trim())
   if (!row) throw notFound('课程不存在')
   return toCourseView(row)
@@ -174,5 +186,6 @@ export async function deleteCourse(user: SessionUser, courseId: string): Promise
   if (user.role === 'producer' && row.owner_id !== user.id) {
     throw forbidden('该课程不属于你')
   }
+  assertCourseEditable(toCourseView(row))
   await repo.deleteCourseById(courseId)
 }
