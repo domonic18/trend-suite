@@ -4,6 +4,7 @@ import type {
   StudentAskRequest,
   StudentAskResponse,
   StudentCourseListResponse,
+  StudentCourseOutlineResponse,
 } from '@trend-suite/contracts'
 import { CoachError } from '../src/host/errors.js'
 import type { CloudClient } from '../src/host/cloud.js'
@@ -51,6 +52,27 @@ function harness() {
             updatedAt: new Date(0).toISOString(),
           },
         ],
+      }
+    },
+    async getCourse(): Promise<StudentCourseOutlineResponse> {
+      return {
+        course: {
+          id: 'course-1',
+          title: '趋势的阻尼运动',
+          overview: null,
+          updatedAt: new Date(0).toISOString(),
+          chapters: [
+            {
+              id: 'ch1',
+              title: '第一章 · 看结构',
+              order: 1,
+              sections: [
+                { id: '1-1', title: '趋势的定义', order: 1, completed: false, positionMs: 0 },
+                { id: '1-2', title: '阻尼运动的节奏', order: 2, completed: false, positionMs: 0 },
+              ],
+            },
+          ],
+        },
       }
     },
   } as unknown as CloudClient
@@ -108,6 +130,57 @@ test('trend_coach_ask：session 没有打开任何节时不带上下文，仍可
     { agent: { session: { id: 'ses_empty' } }, signal: new AbortController().signal },
   )
   assert.equal(calls[0]?.context, undefined)
+})
+
+test('模型把节标题当节号传回：按目录解析成真实节，不把检索范围收窄到不存在的节', async () => {
+  const { store, calls, tools } = harness()
+  store.setContext('ses_1', {
+    courseId: 'course-1',
+    courseTitle: '趋势的阻尼运动',
+    sectionId: '1-1',
+    sectionTitle: '趋势的定义',
+  })
+  const tool = tools.find((candidate) => candidate.name === 'trend_coach_ask')!
+  await tool.execute(
+    { question: '什么是趋势？', sectionId: '趋势的定义' },
+    { agent: { session: { id: 'ses_1' } }, signal: new AbortController().signal },
+  )
+  assert.equal(calls[0]?.context?.sectionId, '1-1')
+  assert.equal(calls[0]?.context?.sectionTitle, '趋势的定义')
+})
+
+test('模型要求查另一节：按目录解析成该节，标题跟着换', async () => {
+  const { store, calls, tools } = harness()
+  store.setContext('ses_1', {
+    courseId: 'course-1',
+    courseTitle: '趋势的阻尼运动',
+    sectionId: '1-1',
+    sectionTitle: '趋势的定义',
+  })
+  const tool = tools.find((candidate) => candidate.name === 'trend_coach_ask')!
+  await tool.execute(
+    { question: '阻尼运动的节奏是什么？', sectionId: '1-2' },
+    { agent: { session: { id: 'ses_1' } }, signal: new AbortController().signal },
+  )
+  assert.equal(calls[0]?.context?.sectionId, '1-2')
+  assert.equal(calls[0]?.context?.sectionTitle, '阻尼运动的节奏')
+})
+
+test('模型传的节在目录里查不到：退回整课范围，不猜节', async () => {
+  const { store, calls, tools } = harness()
+  store.setContext('ses_1', {
+    courseId: 'course-1',
+    courseTitle: '趋势的阻尼运动',
+    sectionId: '1-1',
+    sectionTitle: '趋势的定义',
+  })
+  const tool = tools.find((candidate) => candidate.name === 'trend_coach_ask')!
+  await tool.execute(
+    { question: '什么是趋势？', sectionId: '不存在的节' },
+    { agent: { session: { id: 'ses_1' } }, signal: new AbortController().signal },
+  )
+  assert.equal(calls[0]?.context?.courseId, 'course-1')
+  assert.equal(calls[0]?.context?.sectionId, undefined)
 })
 
 test('trend_coach_list_courses：课程导航结果含进度；不调用问答', async () => {

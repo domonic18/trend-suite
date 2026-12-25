@@ -33,6 +33,12 @@ const HIT_THRESHOLD = 0.3
 const MAX_CITATIONS = 3
 const MAX_NEAREST = 5
 
+/**
+ * 生成预算：绑定的问答模型是推理模型（思考不可关），预算给小了 JSON 会被
+ * max_tokens 截断成 llm_truncated；回答本身限 300 字，预算主要被思考吃掉。
+ */
+const QA_MAX_TOKENS = 32_000
+
 type UnitHit = {
   id: string
   text: string
@@ -188,7 +194,7 @@ export async function askStudentQuestion(
       source: 'student_qa',
       system: promptText('student.qa.system'),
       user: promptText('student.qa.user', { question: input.question, grounding }),
-      maxTokens: 1500,
+      maxTokens: QA_MAX_TOKENS,
       schema: z.object({ answer: z.string().min(1) }),
       summarize: (data) => data.answer.slice(0, 80),
     })
