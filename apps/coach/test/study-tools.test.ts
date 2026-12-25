@@ -8,7 +8,7 @@ import type {
 import { CoachError } from '../src/host/errors.js'
 import type { CloudClient } from '../src/host/cloud.js'
 import { StudyStore } from '../src/host/study.js'
-import { createCoachTools, formatToolAnswer } from '../src/host/tools.js'
+import { askIdempotencyKey, createCoachTools, formatToolAnswer } from '../src/host/tools.js'
 
 const answered: StudentAskResponse = {
   requestId: 'req_test_1',
@@ -72,12 +72,21 @@ test('trend_coach_ask：带上当前 session 的节上下文、返回引用与�
 
   const text = await tool.execute(
     { question: '  趋势和震荡怎么区分？ ' },
-    { agent: { session: { id: 'ses_1' } }, signal: new AbortController().signal },
+    {
+      agent: {
+        session: {
+          id: 'ses_1',
+          deriveMessages: () => [{ role: 'user', id: 'msg_1', source: { kind: 'user' } }],
+        },
+      },
+      callId: 'call_1',
+      signal: new AbortController().signal,
+    },
   )
   assert.equal(calls.length, 1)
   assert.equal(calls[0]?.question, '趋势和震荡怎么区分？')
   assert.equal(calls[0]?.context?.sectionId, '1-1')
-  assert.ok((calls[0]?.idempotencyKey.length ?? 0) >= 8)
+  assert.equal(calls[0]?.idempotencyKey, 'coach-ask:ses_1:msg_1')
   assert.match(text, /先看高低点/)
   assert.match(text, /\[1\] 《趋势的定义》 · 原片 00:08/)
   assert.match(text, /本次消耗 1 次，余额 19 次/)
@@ -108,6 +117,92 @@ test('trend_coach_list_courses：课程导航结果含进度；不调用问答',
   assert.match(text, /《趋势的阻尼运动》/)
   assert.match(text, /已完成 1 \/ 2 节（50%）/)
   assert.equal(calls.length, 0)
+})
+
+test('askIdempotencyKey：同一用户消息的重复调用同键，新用户消息换键', () => {
+  const signal = new AbortController().signal
+  const base = [
+    { role: 'user', id: 'msg_1', source: { kind: 'user' } },
+    { role: 'assistant', id: 'msg_a1', source: { kind: 'model', provider: 'p', model: 'm' } },
+    { role: 'user', id: 'ctx_1', source: { kind: 'todo-reminder' } },
+  ]
+  const first = askIdempotencyKey({
+    agent: { session: { id: 'ses_1', deriveMessages: () => base } },
+    callId: 'call_1',
+    signal,
+  })
+  assert.equal(first, 'coach-ask:ses_1:msg_1')
+
+  const retried = askIdempotencyKey({
+    agent: { session: { id: 'ses_1', deriveMessages: () => base } },
+    callId: 'call_2',
+    signal,
+  })
+  assert.equal(retried, first, '模型重试或新工具调用仍落在同一用户消息')
+
+  const withRetryMarker = [
+    ...base,
+    { role: 'user', id: 'msg_retry', source: { kind: 'retry' } },
+  ]
+  assert.equal(
+    askIdempotencyKey({
+      agent: { session: { id: 'ses_1', deriveMessages: () => withRetryMarker } },
+      callId: 'call_3',
+      signal,
+    }),
+    first,
+    '重试控制消息不更换用户消息身份',
+  )
+
+  const nextQuestion = [
+    ...base,
+    { role: 'user', id: 'msg_2', source: { kind: 'user' } },
+  ]
+  const second = askIdempotencyKey({
+    agent: { session: { id: 'ses_1', deriveMessages: () => nextQuestion } },
+    callId: 'call_4',
+    signal,
+  })
+  assert.notEqual(second, first)
+  assert.equal(second, 'coach-ask:ses_1:msg_2')
+})
+
+test('askIdempotencyKey：缺少会话消息历史时退回 callId，二者皆无才随机', () => {
+  const signal = new AbortController().signal
+  const noHistory = askIdempotencyKey({
+    agent: { session: { id: 'ses_1' } },
+    callId: 'call_9',
+    signal,
+  })
+  assert.equal(noHistory, 'coach-ask-call:ses_1:call_9')
+  assert.equal(
+    askIdempotencyKey({ agent: { session: { id: 'ses_1' } }, callId: 'call_9', signal }),
+    noHistory,
+    '同一 callId 重复执行键稳定',
+  )
+  assert.notEqual(
+    askIdempotencyKey({ agent: { session: { id: 'ses_1' } }, callId: 'call_10', signal }),
+    noHistory,
+  )
+
+  const brokenHistory = askIdempotencyKey({
+    agent: {
+      session: {
+        id: 'ses_1',
+        deriveMessages: () => {
+          throw new Error('not ready')
+        },
+      },
+    },
+    callId: 'call_11',
+    signal,
+  })
+  assert.equal(brokenHistory, 'coach-ask-call:ses_1:call_11')
+
+  const a = askIdempotencyKey({ signal })
+  const b = askIdempotencyKey({ signal })
+  assert.match(a, /^coach-ask-once:/)
+  assert.notEqual(a, b)
 })
 
 test('空召回回复保留 not_covered 与最近知识点，不编造引用', () => {
