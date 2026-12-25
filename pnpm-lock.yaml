@@ -140,17 +140,13 @@ importers:
         version: 5.9.3
 
   apps/coach:
-    dependencies:
+    devDependencies:
       '@trend-suite/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@trend-suite/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
-      hls.js:
-        specifier: ^1.7.5
-        version: 1.7.5
-    devDependencies:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
@@ -160,6 +156,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      hls.js:
+        specifier: ^1.7.5
+        version: 1.7.5
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
