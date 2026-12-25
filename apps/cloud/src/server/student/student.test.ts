@@ -34,6 +34,7 @@ let studentId = ''
 let producerId = ''
 let courseId = ''
 let unitId = ''
+let libraryUnitId = ''
 const grantByUser = new Map<string, Grant>()
 
 function sleep(ms: number): Promise<void> {
@@ -99,11 +100,30 @@ before(async () => {
     [unitId, courseId, assetId],
   )
 
+  // 素材库独立上传的素材（course_id 空），建课时经 plan_asset_ids 挂接本课
+  const libraryAssetId = newId('mediaAsset')
+  await query(
+    `INSERT INTO media_assets (id, status, hls_path, video_ok, original_name)
+     VALUES ($1, 'ready', 'hls/$1/index.m3u8', true, 'library.mp4')`,
+    [libraryAssetId],
+  )
+  libraryUnitId = newId('sourceUnit')
+  await query(
+    `INSERT INTO source_units (id, course_id, asset_id, start_ms, end_ms, text)
+     VALUES ($1, NULL, $2, 20000, 40000, '仓位管理与止损纪律决定长期收益，分散配置降低回撤。')`,
+    [libraryUnitId, libraryAssetId],
+  )
+  await query('UPDATE courses SET plan_asset_ids = ARRAY[$1] WHERE id = $2', [libraryAssetId, courseId])
+
   // 两节：1-1 完整（正文引用证据单元），1-2 占位未完成（学员不可见）
   await query(
     `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
      VALUES ($1, $2, '1-1', '趋势的定义', 1, 'complete', $3, 'none', 2)`,
-    [newId('section'), courseId, `# 趋势的定义\n\n见 [[unit:${unitId}|原片 00:08]]。`],
+    [
+      newId('section'),
+      courseId,
+      `# 趋势的定义\n\n见 [[unit:${unitId}|原片 00:08]] 与 [[unit:${libraryUnitId}|原片 00:20]]。`,
+    ],
   )
   await query(
     `INSERT INTO sections (id, course_id, section_id, title, sort_order, status)
@@ -259,9 +279,12 @@ test('课程目录：只列已发布课程；节视图只读 complete 且带片�
   const section = (await sectionRes.json()).section
   assert.equal(section.title, '趋势的定义')
   assert.match(section.body, new RegExp(unitId))
-  assert.equal(section.clips.length, 1)
-  assert.equal(section.clips[0].segmentId, unitId)
-  assert.equal(section.clips[0].playable, true)
+  assert.equal(section.clips.length, 2, '本课与 plan_asset_ids 挂接素材的单元都算片段')
+  assert.deepEqual(
+    section.clips.map((clip: { segmentId: string }) => clip.segmentId).sort(),
+    [unitId, libraryUnitId].sort(),
+  )
+  assert.ok(section.clips.every((clip: { playable: boolean }) => clip.playable === true))
 
   // 未完成节 → 404（学员不可见）
   await assert.rejects(
@@ -377,6 +400,18 @@ test('问答：空召回不扣费给最近知识点；命中但未配模型 → 
     askStudentQuestion(identity, {
       question: '趋势的高低点怎么看',
       idempotencyKey: 'qa-hit-000000001',
+    }),
+    (err: unknown) => {
+      assert.equal((err as { code?: string }).code, 'model_not_configured')
+      return true
+    },
+  )
+  // 带课程范围：plan_asset_ids 挂接素材的单元（course_id 为空）仍可命中
+  await assert.rejects(
+    askStudentQuestion(identity, {
+      question: '仓位管理和止损纪律怎么看',
+      idempotencyKey: 'qa-hit-plan-0001',
+      context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
     }),
     (err: unknown) => {
       assert.equal((err as { code?: string }).code, 'model_not_configured')
