@@ -161,7 +161,7 @@ export const sectionReadiness = z.object({
   gates: z.array(readinessGateState),
 })
 
-/** 签批三态：签批表与待重签状态机在后续迭代实建，此前恒为 unsigned。 */
+/** 签批三态（arch/05 §12）：无签批记录 unsigned；记录的结构指纹与当前一致 signed；结构已变 stale。 */
 export const courseApprovalState = z.enum(['unsigned', 'signed', 'stale'])
 export type CourseApprovalState = z.infer<typeof courseApprovalState>
 

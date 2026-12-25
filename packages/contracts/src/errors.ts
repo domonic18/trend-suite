@@ -57,6 +57,15 @@ export const errorCodes = [
   'material_not_ready',
   // 轻量编辑（教师端需求 T17）：触及事实锚 / 数值 / 容器块的结构性改动被保存管线拦下（422）。
   'edit_rejected',
+  // 签批与发布（教师端需求 T18，arch/05 §12）：就绪度未过 / 未签批 / 待重签 / 页面指纹过期。
+  'course_not_ready',
+  'approval_required',
+  'approval_stale',
+  'fingerprint_mismatch',
+  'course_already_published',
+  'course_not_published',
+  // 已发布课程的写保护：先由运营下线再改。
+  'course_published',
   'internal_error',
 ] as const
 
