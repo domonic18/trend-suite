@@ -14,13 +14,36 @@
 
 ## 安装与打开
 
-在 DSH 的「插件」页添加本地插件目录（开发态安装可把本目录作为一个 bundle 安装）。本包的 `package.json` 已声明：
+### 从 GitHub Release 安装（推荐）
+
+版本发布以 `coach-v<版本>` tag 驱动，GitHub Release 附件包含版本化 tarball、固定别名 `trend-suite-coach.tgz`（始终指向最新版）与 `checksums.txt`：
+
+```bash
+dsh plugin --profile web add -w https://github.com/<owner>/trend-suite/releases/latest/download/trend-suite-coach.tgz
+```
+
+`<owner>` 为托管本仓库的 GitHub 账号。要固定到某个版本，把 URL 换成 `.../releases/download/coach-v<版本>/trend-suite-coach-<版本>.tgz`。tarball 自带完整构建产物（Host/Client 均已打包，无需安装依赖，也不依赖 monorepo 内的私有包）。
+
+### 本地打包安装（开发态）
+
+在仓库根目录：
+
+```bash
+pnpm install
+pnpm --filter @trend-suite/coach build
+(cd apps/coach && pnpm pack --pack-destination /tmp/coach-pack)
+dsh plugin --profile web add -w /tmp/coach-pack/trend-suite-coach-0.3.0.tgz
+```
+
+也可以直接把本目录作为一个 bundle 安装（在 DSH 的「插件」页添加本地插件目录）。
+
+包内声明：
 
 - `dsh.bundle.patch`：插入 `trend-coach` 这一行；
 - `dsh.client`：同时提供 Host 与浏览器半；
 - `engines.dsh`：`^0.3.0-rc.4`（与实际验证的 DSH 版本一致）。
 
-打开方式：
+### 打开方式
 
 1. 在有会话的右侧栏里点指南/加号，选 **趋势伴学**；
 2. 或在会话输入框右侧的工具栏点 **伴学**。
@@ -72,6 +95,8 @@ pnpm --filter @trend-suite/coach build
 
 - `dist/index.js`：Host（Node ESM）。打包共享契约与校验，不依赖 `@deepseek-ai/*` 运行时包。
 - `dist/client.js`：浏览器单文件，`window.__ModuleLoader__` 包装；`react` 从 DSH 模块表取，`hls.js` 内联。`dsh.client.inject` 只排列激活依赖，不导入 DSH Client 实现。
+
+发布（`.github/workflows/release-coach.yml`）：把 `apps/coach/package.json` 的 `version` 升到新版本并合入 main，打 tag `coach-v<版本>`（如 `coach-v0.3.0`）推送，或手动触发该 workflow 并给出已有 tag；CI 校验 tag 与 `package.json` 版本一致后构建、打包并创建/更新 GitHub Release。
 
 DSH 工具与上下文：
 
