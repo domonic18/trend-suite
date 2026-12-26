@@ -127,12 +127,18 @@ export function createCoachRouteHandler(
       if (method === 'POST' && path === '/study/context') {
         const body = await readJsonBody(req, maxBodyBytes)
         requireValid(isPlainObject(body))
-        const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : ''
-        requireValid(sessionId !== '' && sessionId.length <= 200)
+        const rawSessionId = body.sessionId
+        requireValid(
+          rawSessionId === undefined ||
+            rawSessionId === null ||
+            typeof rawSessionId === 'string',
+        )
+        const sessionId = typeof rawSessionId === 'string' ? rawSessionId.trim() : ''
+        requireValid(sessionId.length <= 200)
         const parsedContext = body.context === null ? null : studentQaContext.safeParse(body.context)
         requireValid(parsedContext === null || parsedContext.success)
         dependencies.study.setContext(
-          sessionId,
+          sessionId === '' ? undefined : sessionId,
           parsedContext === null || !parsedContext.success ? null : parsedContext.data,
         )
         writeJson(res, 200, { ok: true })
