@@ -3,8 +3,9 @@ import { parseJsonLenient } from '@trend-suite/contracts'
 import type { DslAst, DslBlock, StudentClip, StudentFigure, WidgetView } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
 import { WidgetHost, type WidgetFigure } from '@trend-suite/widgets'
+import { countHeadings, headingId } from './course.js'
 import type { Translate } from './errors.js'
-import { listedWidgets, replayWidgetsByCode, widgetFiguresOf } from './widgets.js'
+import { replayWidgetsByCode, widgetFiguresOf } from './widgets.js'
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -21,7 +22,11 @@ function arrayOf(value: unknown): unknown[] {
 }
 
 /** `[[unit:...|标签]]` / `[[stock:...|名称]]` 只露可读标签，不露出内部 id。 */
-export function inlineText(text: string, keyPrefix = 'i'): React.ReactNode[] {
+export function inlineText(
+  text: string,
+  keyPrefix = 'i',
+  activeSegmentId?: string,
+): React.ReactNode[] {
   const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[\[(?:unit|stock):[^|\]]+\|[^\]]+\]\])/g
   const pieces = text.split(pattern)
   return pieces.map((piece, index) => {
@@ -32,11 +37,17 @@ export function inlineText(text: string, keyPrefix = 'i'): React.ReactNode[] {
     if (piece.startsWith('`') && piece.endsWith('`') && piece.length > 2) {
       return <code key={key}>{piece.slice(1, -1)}</code>
     }
-    const anchor = /^\[\[(unit|stock):[^|\]]+\|([^\]]+)\]\]$/.exec(piece)
+    const anchor = /^\[\[(unit|stock):([^|\]]+)\|([^\]]+)\]\]$/.exec(piece)
     if (anchor !== null) {
+      const active = anchor[1] === 'unit' && anchor[2] === activeSegmentId
       return (
-        <span key={key} className="tc-anchor" data-anchor-kind={anchor[1]}>
-          {anchor[2]}
+        <span
+          key={key}
+          className={`tc-anchor${active ? ' tc-anchorOn' : ''}`}
+          data-anchor-kind={anchor[1]}
+          {...(active ? { 'data-anchor-active': 'true' } : {})}
+        >
+          {anchor[3]}
         </span>
       )
     }
@@ -45,21 +56,39 @@ export function inlineText(text: string, keyPrefix = 'i'): React.ReactNode[] {
 }
 
 /** 渲染教材的 Markdown 子集；DSL 容器块单独由 DslBody 映射。 */
-export function Prose({ text, prefix = 'p' }: { text: string; prefix?: string }): React.ReactElement {
+export function Prose({
+  text,
+  prefix = 'p',
+  headingStart = 0,
+  activeSegmentId,
+}: {
+  text: string
+  prefix?: string
+  /** 本段第一个标题在整节里的序号（id 与右栏大纲共用）。 */
+  headingStart?: number
+  activeSegmentId?: string | undefined
+}): React.ReactElement {
   const lines = text.split('\n')
   const nodes: React.ReactNode[] = []
   let paragraph: string[] = []
   let item: { kind: 'ul' | 'ol'; lines: string[] } | undefined
+  let headingCursor = headingStart
 
   const flushParagraph = (): void => {
     if (paragraph.length === 0) return
-    nodes.push(<p key={`${prefix}-p-${nodes.length}`}>{inlineText(paragraph.join('\n'), `${prefix}-p-${nodes.length}`)}</p>)
+    nodes.push(
+      <p key={`${prefix}-p-${nodes.length}`}>
+        {inlineText(paragraph.join('\n'), `${prefix}-p-${nodes.length}`, activeSegmentId)}
+      </p>,
+    )
     paragraph = []
   }
   const flushList = (): void => {
     if (item === undefined) return
     const items = item.lines.map((line, index) => (
-      <li key={`${prefix}-li-${nodes.length}-${index}`}>{inlineText(line, `${prefix}-li-${nodes.length}-${index}`)}</li>
+      <li key={`${prefix}-li-${nodes.length}-${index}`}>
+        {inlineText(line, `${prefix}-li-${nodes.length}-${index}`, activeSegmentId)}
+      </li>
     ))
     nodes.push(
       item.kind === 'ul' ? (
@@ -78,14 +107,16 @@ export function Prose({ text, prefix = 'p' }: { text: string; prefix?: string })
       flushParagraph()
       flushList()
       const level = heading[1]!.length
-      const content = inlineText(heading[2]!, `${prefix}-h-${nodes.length}`)
+      const content = inlineText(heading[2]!, `${prefix}-h-${nodes.length}`, activeSegmentId)
+      const id = headingId(headingCursor)
+      headingCursor += 1
       nodes.push(
         level === 1 ? (
-          <h2 key={`${prefix}-h-${nodes.length}`}>{content}</h2>
+          <h2 key={`${prefix}-h-${nodes.length}`} id={id}>{content}</h2>
         ) : level === 2 ? (
-          <h3 key={`${prefix}-h-${nodes.length}`}>{content}</h3>
+          <h3 key={`${prefix}-h-${nodes.length}`} id={id}>{content}</h3>
         ) : (
-          <h4 key={`${prefix}-h-${nodes.length}`}>{content}</h4>
+          <h4 key={`${prefix}-h-${nodes.length}`} id={id}>{content}</h4>
         ),
       )
       continue
@@ -105,7 +136,9 @@ export function Prose({ text, prefix = 'p' }: { text: string; prefix?: string })
       flushParagraph()
       flushList()
       nodes.push(
-        <blockquote key={`${prefix}-q-${nodes.length}`}>{inlineText(quote[1]!, `${prefix}-q-${nodes.length}`)}</blockquote>,
+        <blockquote key={`${prefix}-q-${nodes.length}`}>
+          {inlineText(quote[1]!, `${prefix}-q-${nodes.length}`, activeSegmentId)}
+        </blockquote>,
       )
       continue
     }
@@ -220,15 +253,19 @@ function SimpleBlock({
   block,
   title,
   tone = '',
+  activeSegmentId,
 }: {
   block: DslBlock
   title: string
   tone?: string
+  activeSegmentId?: string | undefined
 }): React.ReactElement {
   return (
     <div className={`tc-directive${tone === '' ? '' : ` tc-directive${tone}`}`}>
       <p className="tc-directiveTitle">{title}</p>
-      {block.body.trim() !== '' ? <Prose text={block.body} prefix={`d-${block.line}`} /> : null}
+      {block.body.trim() !== '' ? (
+        <Prose text={block.body} prefix={`d-${block.line}`} activeSegmentId={activeSegmentId} />
+      ) : null}
     </div>
   )
 }
@@ -259,6 +296,7 @@ function BlockView({
   replayByCode,
   clips,
   onPlayClip,
+  activeSegmentId,
   t,
 }: {
   block: DslBlock
@@ -267,6 +305,7 @@ function BlockView({
   replayByCode: ReadonlyMap<string, WidgetView>
   clips: readonly StudentClip[]
   onPlayClip: ((clip: StudentClip) => void) | undefined
+  activeSegmentId?: string | undefined
   t: Translate
 }): React.ReactElement {
   switch (block.directive) {
@@ -279,13 +318,13 @@ function BlockView({
     case 'timeline':
       return <Timeline block={block} t={t} />
     case 'think':
-      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Think" />
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Think" activeSegmentId={activeSegmentId} />
     case 'warn':
-      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Warn" />
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Warn" activeSegmentId={activeSegmentId} />
     case 'sidenote':
     case 'board':
     case 'annotation':
-      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} />
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} activeSegmentId={activeSegmentId} />
     case 'replay': {
       const widget = block.attrs.code === undefined ? undefined : replayByCode.get(block.attrs.code)
       if (widget !== undefined) {
@@ -311,8 +350,12 @@ function BlockView({
           candidate.segmentId === block.attrs.unitId || candidate.segmentId === block.attrs.segmentId,
       )
       const label = block.attrs.caption ?? clip?.label ?? t('section.clips')
+      const active = clip !== undefined && clip.segmentId === activeSegmentId
       return (
-        <div className="tc-directive">
+        <div
+          className={`tc-directive${active ? ' tc-directiveOn' : ''}`}
+          {...(active ? { 'data-clip-active': 'true' } : {})}
+        >
           <p className="tc-directiveTitle">{label}</p>
           {clip !== undefined && clip.playable && onPlayClip !== undefined ? (
             <button type="button" className="tc-btn tc-btnSmall" onClick={() => onPlayClip(clip)}>
@@ -327,26 +370,6 @@ function BlockView({
   }
 }
 
-function ListedWidgets({
-  widgets,
-  figuresById,
-  t,
-}: {
-  widgets: readonly WidgetView[]
-  figuresById: ReadonlyMap<string, WidgetFigure>
-  t: Translate
-}): React.ReactElement | null {
-  if (widgets.length === 0) return null
-  return (
-    <section className="tc-widgets">
-      <h3>{t('section.widgets', { count: widgets.length })}</h3>
-      {widgets.map((widget) => (
-        <WidgetHost key={widget.id} widget={widget} figures={figuresById} />
-      ))}
-    </section>
-  )
-}
-
 export function DslBody({
   body,
   version,
@@ -354,6 +377,7 @@ export function DslBody({
   widgets,
   clips,
   onPlayClip,
+  activeSegmentId,
   t,
 }: {
   body: string
@@ -362,6 +386,8 @@ export function DslBody({
   widgets: readonly WidgetView[]
   clips: readonly StudentClip[]
   onPlayClip?: (clip: StudentClip) => void
+  /** 当前播放的片段；命中的 `[[unit:…]]` 锚与 `:::clip` 块高亮。 */
+  activeSegmentId?: string | undefined
   t: Translate
 }): React.ReactElement {
   const figuresById = widgetFiguresOf(figures)
@@ -371,37 +397,45 @@ export function DslBody({
   } catch {
     ast = null
   }
-  const listed = listedWidgets(ast, widgets)
   if (ast === null) {
     return (
-      <>
-        <Prose text={body} prefix="raw" />
-        <ListedWidgets widgets={listed} figuresById={figuresById} t={t} />
-      </>
+      <div className="tc-prose">
+        <Prose text={body} prefix="raw" activeSegmentId={activeSegmentId} />
+      </div>
     )
   }
   const replayByCode = replayWidgetsByCode(ast, widgets)
+  let headingStart = 0
   return (
-    <>
-      <div className="tc-prose">
-        {ast.segments.map((segment, index) =>
-          segment.type === 'prose' ? (
-            <Prose key={`s-${index}`} text={segment.text} prefix={`s-${index}`} />
-          ) : (
-            <BlockView
-              key={`b-${index}-${segment.block.line}`}
-              block={segment.block}
-              figures={figures}
-              figuresById={figuresById}
-              replayByCode={replayByCode}
-              clips={clips}
-              onPlayClip={onPlayClip}
-              t={t}
+    <div className="tc-prose">
+      {ast.segments.map((segment, index) => {
+        if (segment.type === 'prose') {
+          const start = headingStart
+          headingStart += countHeadings(segment.text)
+          return (
+            <Prose
+              key={`s-${index}`}
+              text={segment.text}
+              prefix={`s-${index}`}
+              headingStart={start}
+              activeSegmentId={activeSegmentId}
             />
-          ),
-        )}
-      </div>
-      <ListedWidgets widgets={listed} figuresById={figuresById} t={t} />
-    </>
+          )
+        }
+        return (
+          <BlockView
+            key={`b-${index}-${segment.block.line}`}
+            block={segment.block}
+            figures={figures}
+            figuresById={figuresById}
+            replayByCode={replayByCode}
+            clips={clips}
+            onPlayClip={onPlayClip}
+            activeSegmentId={activeSegmentId}
+            t={t}
+          />
+        )
+      })}
+    </div>
   )
 }
