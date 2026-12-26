@@ -287,3 +287,33 @@ export const COACH_CSS = `
   .tc-ledgerDate { display: none; }
 }
 `
+
+/** 回答围栏块的样式：渲染在 DSH 聊天流里（不在 .tc-root 内），单独全局注入。 */
+export const COACH_FENCE_CSS = `
+.tc-fenceCitations { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.tc-fenceChip {
+  display: inline-flex; align-items: center; gap: 5px; max-inline-size: 100%;
+  border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary); border-radius: 999px; padding: 3px 9px;
+  font: inherit; font-size: 11px; cursor: pointer; text-align: start;
+}
+.tc-fenceChip:hover { color: var(--dsw-alias-label-primary); border-color: var(--dsw-alias-brand-primary); }
+.tc-fenceChip b { color: var(--dsw-alias-brand-primary); font-weight: 700; flex: none; }
+.tc-fenceChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-fenceChip:focus-visible, .tc-fenceSuggestion:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px;
+}
+.tc-fenceNearest {
+  display: flex; flex-direction: column; gap: 5px; margin: 8px 0;
+  font-size: 11.5px; color: var(--dsw-alias-label-secondary);
+}
+.tc-fenceNearestLabel { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.tc-fenceNearestList { display: flex; flex-wrap: wrap; gap: 5px; }
+.tc-fenceSuggestion {
+  border: 1px solid var(--dsw-alias-border-l1); border-radius: 9px;
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 11.5px; padding: 4px 9px; cursor: pointer; text-align: start;
+}
+.tc-fenceSuggestion:hover { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }
+.tc-fenceUsage { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.6; }
+`

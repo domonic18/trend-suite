@@ -18,6 +18,8 @@ export interface CoachRouteDependencies {
   study: StudyStore
   getStatus: () => Promise<CoachStatus>
   saveCloudBaseUrl: (input: unknown) => Promise<string>
+  /** 设备授权刚批准（凭据已落库）后调用：把伴学模型设为新会话默认模型。失败不影响轮询响应。 */
+  onSignedIn?: () => Promise<void> | void
   maxBodyBytes?: number
   reportError?: (error: unknown) => void
   /** 媒体代理上游取数（测试注入）；缺省用全局 fetch。 */
@@ -63,7 +65,15 @@ export function createCoachRouteHandler(
       if (method === 'POST' && path === '/auth/device/poll') {
         const parsed = studentDevicePollRequest.safeParse(await readJsonBody(req, maxBodyBytes))
         requireValid(parsed.success)
-        writeJson(res, 200, await cloud.pollDevice(parsed.data.deviceCode))
+        const result = await cloud.pollDevice(parsed.data.deviceCode)
+        if (result.status === 'approved') {
+          try {
+            await dependencies.onSignedIn?.()
+          } catch (error) {
+            dependencies.reportError?.(error)
+          }
+        }
+        writeJson(res, 200, result)
         return
       }
       if (method === 'POST' && path === '/auth/logout') {

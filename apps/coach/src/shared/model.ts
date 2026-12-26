@@ -14,6 +14,15 @@ export const COACH_GRANT_KEY = 'trend-coach/device'
 
 export const COACH_PROTOCOL_VERSION = 1
 
+/** 插件注册到 DSH LLM 适配层的 provider 与模型标识。 */
+export const COACH_PROVIDER_ID = 'trend-coach'
+export const COACH_MODEL_ID = 'trend-coach-qa'
+
+/** 回答末尾随文下发的三个围栏块语言标识（由客户端围栏层渲染成芯片/提示）。 */
+export const COACH_CITATIONS_FENCE = 'trend-citations'
+export const COACH_NEAREST_FENCE = 'trend-nearest'
+export const COACH_USAGE_FENCE = 'trend-usage'
+
 /** 当前安装状态只暴露「是否已有凭据」与连接地址，不向页面返回令牌。 */
 export interface CoachStatus {
   signedIn: boolean

@@ -1,14 +1,14 @@
 # 趋势伴学 · `@trend-suite/coach`
 
-学员端 DSH 插件：在 DeepSeek Harness 的右侧栏里读趋势理论课程；学习时遇到问题，直接在 **DSH 自己的对话框**提问，由插件注册的课程工具带上当前学习位置，向云端取回带引用的答案。推理、内容、鉴权与额度都在云端，**插件不持有模型密钥，不做本地推理**。
+学员端 DSH 插件：在 DeepSeek Harness 的右侧栏里读趋势理论课程；学习时遇到问题，直接在 **DSH 自己的对话框**提问——插件向 DSH 注册「趋势伴学」模型适配器（`trend-coach / trend-coach-qa`），选中它（登录后自动设为默认）即可流式拿到云端检索生成的带引用回答。推理、内容、鉴权与额度都在云端，**插件不持有模型密钥，不做本地推理**。
 
 ## 能做什么
 
 - **设备码登录**：一次点击发起设备授权；grant 只存 DSH 本机凭据库。访问令牌过期前 30 秒自动轮换；`401` 只刷新重试一次，`403` 设备不匹配不重试。
 - **课程学习**：我的课程 → 课程目录 → 节正文。已发布节通过共享教材 DSL 解析器（`@trend-suite/dsl`）呈现，保留段落、标题、卡片、对照、时间线和 `:::figure` 图示等已有容器块。
-- **直接在 DSH 对话里答疑**：插件不再自绘 AI 消息流或独立问答输入框。它向 DSH 注册 `trend_coach_ask` / `trend_coach_list_courses` 两个工具；右侧栏把当前课程、节写入 Host 进程内、按 DSH Session 隔离的学习位置，`trend_coach_ask` 自动带上它向云端 `/v1/qa/ask` 取回教材问答。DSH 依据工具返回值回答，保留云端引用编号与来源；空召回明确「课程未覆盖」及最近知识点（仅标题）。每次提问由 Host 生成幂等键，避免工具重试重复扣费。
-- **引用回跳**：DSH 对话框里保留完整回答与引用编号；右侧栏上方只显示最近一次答疑的引用卡片（不是对话框）。点击引用芯片 → 取该节签名播放会话 → 播放器定位到 `fromMs`，到 `toMs` 自动暂停；播放结束上报进度。HLS 在 Chromium/Electron 用内置的 `hls.js`，Safari 用原生 HLS。
-- **额度透明**：右上角常驻余额；`trend_coach_ask` 返回值包含「本次消耗 / 剩余」，系统提示要求 DSH 如实转告；左侧栏（插件右栏）的额度中心列出流水，答疑后自动刷新。`quota_exhausted` 由云端明确返回，界面和对话都能看到充值指引。课程浏览、播放与进度不经问答接口，不耗额度。
+- **直接在 DSH 对话里答疑**：插件不再自绘 AI 消息流或独立问答输入框，而是经 `ctx.llm.registerAdapter` 向 DSH 注册 `trend-coach` provider 的 `trend-coach-qa` 模型；设备授权通过后自动把它设为 DSH 默认模型。右侧栏把当前课程、节写入 Host 进程内、按 DSH Session 隔离的学习位置，适配器回答时自动带上它，调用云端 `POST /v1/qa/ask/stream`（SSE）并把正文增量逐片转成 DSH 的 `text-delta`。回答完成后在末尾追加三个围栏块（`trend-citations` / `trend-nearest` / `trend-usage`），客户端经 `conversation.chat.markdown.fence` slot 渲染成可点引用芯片、最近知识点「课程未覆盖」提示与额度条。幂等键按会话 + 用户消息 id 生成，模型重试不重复扣费。另有 `trend_coach_list_courses` 工具回答「有哪些课 / 学到哪」。
+- **引用回跳**：聊天流里的引用芯片点击 → 打开/前置右侧栏并跳到对应节，取该节签名播放会话 → 播放器定位到 `fromMs`，到 `toMs` 自动暂停；播放结束上报进度。右侧栏上方同时显示最近一次答疑的引用卡片。HLS 在 Chromium/Electron 用内置的 `hls.js`，Safari 用原生 HLS。
+- **额度透明**：右上角常驻余额；回答末尾的额度围栏显示本次消耗与剩余，左侧栏（插件右栏）的额度中心列出流水，答疑后自动刷新。`quota_exhausted` 由云端明确返回并映射为 DSH `QUOTA` 失败码，界面和对话都能看到充值指引。课程浏览、播放与进度不经问答接口，不耗额度。
 - **隐私边界**：模板答案、播放器状态与问答消息只在当前页面内存；不落盘、不写日志。额度明细只展示云端返回的维度摘要。
 - **双语界面**：简体中文 + English；主题跟随 DSH 的 `--dsw-alias-*` token，支持浅色/深色与窄栏。
 
@@ -63,7 +63,7 @@ dsh plugin --profile web add -w /tmp/coach-pack/trend-suite-coach-0.3.0.tgz
 | 课程列表 / 课程目录 | `GET /v1/catalog/courses`、`GET /v1/catalog/courses/{id}` |
 | 已发布节 / 按节播放会话 | `GET /v1/catalog/sections/{id}`、`POST /v1/catalog/sections/{id}/playback` |
 | 学习进度 | `POST /v1/catalog/progress` |
-| 智能问答（只由 DSH 的 `trend_coach_ask` 工具调用） | `POST /v1/qa/ask` |
+| 智能问答（流式 SSE，由趋势伴学 LLM 适配器调用） | `POST /v1/qa/ask/stream` |
 | 余额与额度流水 | `GET /v1/billing/summary` |
 
 错误体约定 `{ "error": { "code": "…", "message": "…" } }`。插件消费的错误码含义见 [`docs/arch/04学员端插件架构.md`](../../docs/arch/04学员端插件架构.md) §3.2。额度不足使用 `quota_exhausted`。
@@ -98,16 +98,16 @@ pnpm --filter @trend-suite/coach build
 
 发布（`.github/workflows/release-coach.yml`）：把 `apps/coach/package.json` 的 `version` 升到新版本并合入 main，打 tag `coach-v<版本>`（如 `coach-v0.3.0`）推送，或手动触发该 workflow 并给出已有 tag；CI 校验 tag 与 `package.json` 版本一致后构建、打包并创建/更新 GitHub Release。
 
-DSH 工具与上下文：
+DSH 模型适配器与上下文：
 
-- `trend_coach_ask`：参数 `question`（必填）和可选 `sectionId`；自动带入当前 session 的课程/节上下文，返回带引用编号的答案、本次消耗与余额。
-- `trend_coach_list_courses`：返回可学习课程、简介与进度，不消耗问答额度。
-- 当前学习位置只存在 Host 进程内 `StudyStore`（按 DSH Session 隔离，不写文件、不进指标、不进凭据库；退出/卸载即消失），并 `ctx.systemPrompt.section()` 以不含个人信息的课程/节标题提示 DSH 何时调用课程工具。
+- **LLM 适配器**：`ctx.llm.registerAdapter(['trend-coach'], adapter)` 注册 provider `trend-coach` / model `trend-coach-qa`。适配器把 DSH 的 `messages` 取最近一条真人用户消息作为 `question`，带学习上下文与幂等键调云端 SSE；`delta` 转 `text-delta`，`done` 后落 `StudyStore` 并追加围栏 trailer（`trend-citations` 引用 / `trend-nearest` 最近知识点 / `trend-usage` 额度）；云端错误码映射成 DSH 失败码（`QUOTA` / `AUTH` / `TRANSPORT` …）。登录成功（`/auth/device/poll` approved）后经 `agentDefaultModel.saveSelection` 设为默认模型。
+- `trend_coach_list_courses`：返回可学习课程、简介与进度，不消耗问答额度；`trend_coach_ask` 工具已下线。
+- 当前学习位置只存在 Host 进程内 `StudyStore`（按 DSH Session 隔离，不写文件、不进指标、不进凭据库；退出/卸载即消失），并 `ctx.systemPrompt.section()` 以不含个人信息的课程/节标题提示 DSH 何时使用趋势伴学模型。
 
 目录边界：
 
-- `src/host/`：BFF 路由、设备 grant 续期、云端调用、错误映射；不碰模型 SDK。
-- `src/client/`：右侧栏 UI、课程正文、问答、播放器；不调用 Node API，不直接访问云端。
+- `src/host/`：BFF 路由、设备 grant 续期、云端调用、LLM 适配器、错误映射；不碰模型 SDK。
+- `src/client/`：右侧栏 UI、课程正文、围栏渲染、跳转桥、播放器；不调用 Node API，不直接访问云端。
 - `src/shared/`：两半共用的状态与常量。
 - `scripts/build.mjs`：Host/Client 构建；`test/`：Host 云端边界、错误映射、状态流程与客户端纯函数的测试。
 

@@ -55,7 +55,32 @@ const ledger: Array<{
   },
 ]
 const completed = new Set<string>()
-const idempotentAnswers = new Map<string, unknown>()
+
+interface FixtureAnswer {
+  requestId: string
+  outcome: 'answered' | 'not_covered'
+  answer: string
+  citations: Array<{
+    number: number
+    segmentId: string
+    label: string
+    courseId: string
+    sectionId: string
+    sectionTitle: string
+  }>
+  nearest: Array<{ courseId: string; sectionId: string; title: string }>
+  usage: { charged: number; balance: number; unit: '次' }
+}
+
+const idempotentAnswers = new Map<string, FixtureAnswer>()
+
+function chunkText(text: string, size: number): string[] {
+  const pieces: string[] = []
+  for (let index = 0; index < text.length; index += size) {
+    pieces.push(text.slice(index, index + size))
+  }
+  return pieces
+}
 
 const sections = new Map<
   string,
@@ -471,13 +496,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return
   }
 
-  if (method === 'POST' && path === '/v1/qa/ask') {
+  if (method === 'POST' && path === '/v1/qa/ask/stream') {
     const body = await readJson(req)
     const question = typeof body.question === 'string' ? body.question.trim() : ''
     const key = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : ''
-    const cached = idempotentAnswers.get(key)
-    if (cached !== undefined) {
-      json(res, 200, cached)
+    if (question === '' || question.length > 2000) {
+      fail(res, 400, 'invalid_request', '问题不能为空或过长')
+      return
+    }
+    if (key.length < 8 || key.length > 128) {
+      fail(res, 400, 'invalid_request', '幂等键不合法')
       return
     }
     const context =
@@ -485,61 +513,73 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         ? (body.context as Record<string, unknown>)
         : undefined
     const sectionTitle = typeof context?.sectionTitle === 'string' ? context.sectionTitle : undefined
-    if (question.includes('量子') || question.includes('不覆盖')) {
-      const answer = {
-        requestId: `req_${randomUUID()}`,
-        outcome: 'not_covered',
-        answer: '',
-        citations: [],
-        nearest: [
-          { courseId: COURSE_ID, sectionId: '1-1', title: '趋势的定义' },
-          { courseId: COURSE_ID, sectionId: '1-2', title: '阻尼运动的节奏' },
-        ],
-        usage: { charged: 0, balance, unit: '次' },
+    let answer = idempotentAnswers.get(key) as FixtureAnswer | undefined
+    if (answer === undefined) {
+      if (question.includes('量子') || question.includes('不覆盖')) {
+        answer = {
+          requestId: `req_${randomUUID()}`,
+          outcome: 'not_covered',
+          answer: '',
+          citations: [],
+          nearest: [
+            { courseId: COURSE_ID, sectionId: '1-1', title: '趋势的定义' },
+            { courseId: COURSE_ID, sectionId: '1-2', title: '阻尼运动的节奏' },
+          ],
+          usage: { charged: 0, balance, unit: '次' },
+        }
+      } else if (balance < 1) {
+        fail(res, 409, 'quota_exhausted', '额度不足，请充值后继续')
+        return
+      } else {
+        balance -= 1
+        ledger.unshift({
+          id: `led_${randomUUID()}`,
+          delta: -1,
+          reason: 'student_qa',
+          summary: sectionTitle === undefined ? '问答 · 课程范围' : `问答 · ${sectionTitle}`,
+          createdAt: NOW(),
+        })
+        answer = {
+          requestId: `req_${randomUUID()}`,
+          outcome: 'answered',
+          answer: `按教材的思路，先看高低点是否同向移动，再看这段结构属于哪个级别，最后看回撤力度是否逐次衰减。\n\n本次回答来自本地联调服务，用来验证引用回跳和额度展示。`,
+          citations: [
+            {
+              number: 1,
+              segmentId: 'seg-trend-def',
+              label: '原片 00:08',
+              courseId: COURSE_ID,
+              sectionId: '1-1',
+              sectionTitle: '趋势的定义',
+            },
+            {
+              number: 2,
+              segmentId: 'seg-damping',
+              label: '原片 00:12',
+              courseId: COURSE_ID,
+              sectionId: '1-2',
+              sectionTitle: '阻尼运动的节奏',
+            },
+          ],
+          nearest: [],
+          usage: { charged: 1, balance, unit: '次' },
+        }
       }
       idempotentAnswers.set(key, answer)
-      json(res, 200, answer)
-      return
     }
-    if (balance < 1) {
-      fail(res, 409, 'quota_exhausted', '额度不足，请充值后继续')
-      return
-    }
-    balance -= 1
-    ledger.unshift({
-      id: `led_${randomUUID()}`,
-      delta: -1,
-      reason: 'student_qa',
-      summary: sectionTitle === undefined ? '问答 · 课程范围' : `问答 · ${sectionTitle}`,
-      createdAt: NOW(),
+    const frame = (event: unknown): string => `data: ${JSON.stringify(event)}\n\n`
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      connection: 'keep-alive',
     })
-    const answer = {
-      requestId: `req_${randomUUID()}`,
-      outcome: 'answered',
-      answer: `按教材的思路，先看高低点是否同向移动，再看这段结构属于哪个级别，最后看回撤力度是否逐次衰减。\n\n本次回答来自本地联调服务，用来验证引用回跳和额度展示。`,
-      citations: [
-        {
-          number: 1,
-          segmentId: 'seg-trend-def',
-          label: '原片 00:08',
-          courseId: COURSE_ID,
-          sectionId: '1-1',
-          sectionTitle: '趋势的定义',
-        },
-        {
-          number: 2,
-          segmentId: 'seg-damping',
-          label: '原片 00:12',
-          courseId: COURSE_ID,
-          sectionId: '1-2',
-          sectionTitle: '阻尼运动的节奏',
-        },
-      ],
-      nearest: [],
-      usage: { charged: 1, balance, unit: '次' },
+    if (answer.citations.length > 0) {
+      res.write(frame({ type: 'citations', requestId: answer.requestId, citations: answer.citations }))
     }
-    idempotentAnswers.set(key, answer)
-    json(res, 200, answer)
+    for (const piece of chunkText(answer.answer, 18)) {
+      res.write(frame({ type: 'delta', text: piece }))
+    }
+    res.end(frame({ type: 'done', response: answer }))
     return
   }
 
