@@ -15,40 +15,32 @@ import { newId } from '@/server/lib/ids'
 import { query } from '@/server/lib/db'
 import { withTransaction } from '@/server/lib/db'
 import * as repo from './repo'
+import {
+  EVIDENCE_HIT_THRESHOLD,
+  rankUnits,
+  selectEvidence,
+  type EvidenceUnit,
+  type RankedUnit,
+} from './rank'
+import { plainTextOfBody } from './textbook'
 import type { DeviceIdentity } from './service'
 
 /**
  * 学员问答（arch/07 §3 计费流程）：
- * 额度预检 → 混合检索（本迭代为词法/trgm 档，向量档后置）→ 平台模型生成
+ * 额度预检 → 检索（当前为词法档，纯函数排序见 rank.ts；向量档后置）→ 平台模型生成
  * → 成功才扣费（账本幂等键防重放）→ 返回答案 + 引用 + 消耗。
  * 空召回：明确「课程未覆盖」+ 最近知识点（≤5，仅标题），不编造。
  */
 
-/**
- * 命中判定阈值（字面字符重叠率 0–1）：低于它视为未覆盖、走拒答。
- * 中文没有空格分词，pg_trgm 对短句相似度趋近于 0（实测命中句仅 0.09），
- * 故用「问题去重字符在片段文本中的出现率」做无分词词法档；向量档后置（arch/03 §5）。
- */
-const HIT_THRESHOLD = 0.3
-const MAX_CITATIONS = 3
 const MAX_NEAREST = 5
+const MAX_TEXTBOOK_SECTIONS = 2
+const TEXTBOOK_MAX_CHARS = 6000
 
 /**
  * 生成预算：绑定的问答模型是推理模型（思考不可关），预算给小了 JSON 会被
  * max_tokens 截断成 llm_truncated；回答本身限 300 字，预算主要被思考吃掉。
  */
 const QA_MAX_TOKENS = 32_000
-
-type UnitHit = {
-  id: string
-  text: string
-  section_id: string
-  section_title: string
-  course_id: string
-  start_ms: number
-  end_ms: number
-  score: number
-}
 
 function scopeClause(context: StudentAskRequest['context']): { sql: string; params: string[] } {
   const clauses = ["c.status = 'published'", "s.status = 'complete'"]
@@ -64,34 +56,77 @@ function scopeClause(context: StudentAskRequest['context']): { sql: string; para
   return { sql: clauses.join(' AND '), params }
 }
 
-async function retrieveUnits(question: string, context: StudentAskRequest['context']): Promise<UnitHit[]> {
+type CandidateRow = {
+  id: string
+  text: string
+  section_row_id: string
+  section_id: string
+  section_title: string
+  course_id: string
+  sort_order: number
+  start_ms: number
+  end_ms: number
+}
+
+function toEvidenceUnit(row: CandidateRow): EvidenceUnit {
+  return {
+    id: row.id,
+    text: row.text,
+    courseId: row.course_id,
+    sectionRowId: row.section_row_id,
+    sectionId: row.section_id,
+    sectionTitle: row.section_title,
+    sectionOrder: row.sort_order,
+    startMs: row.start_ms,
+    endMs: row.end_ms,
+  }
+}
+
+/** 取检索范围内全部候选片段并打分（排序口径见 rank.ts）。 */
+export async function retrieveEvidence(
+  question: string,
+  context: StudentAskRequest['context'],
+): Promise<RankedUnit[]> {
   const { sql, params } = scopeClause(context)
-  const questionParam = params.length + 1
-  const rows = await query<UnitHit>(
-    `WITH qchars AS (
-       SELECT DISTINCT ch
-       FROM unnest(string_to_array(translate($${questionParam}, '，。？！、：；「」『』()（） ', ''), NULL)) AS ch
-       WHERE ch IS NOT NULL
-     )
-     SELECT id, text, section_id, section_title, course_id, start_ms, end_ms, score
-     FROM (
-       SELECT DISTINCT ON (su.id) su.id, su.text, s.section_id, s.title AS section_title, s.course_id,
-              su.start_ms, su.end_ms,
-              (SELECT count(*) FROM qchars WHERE position(qchars.ch in su.text) > 0)::float
-                / NULLIF((SELECT count(*) FROM qchars), 0) AS score
-       FROM sections s
-       JOIN courses c ON c.id = s.course_id
-       JOIN source_units su ON position(su.id in COALESCE(s.body, '')) > 0
-         AND (su.course_id = c.id
-              OR su.asset_id = ANY(COALESCE(c.plan_asset_ids, ARRAY[]::text[])))
-       WHERE ${sql} AND length(su.text) > 0
-       ORDER BY su.id, score DESC, s.sort_order ASC
-     ) ranked
-     ORDER BY score DESC
-     LIMIT 8`,
-    [...params, question],
+  const rows = await query<CandidateRow>(
+    `SELECT DISTINCT ON (su.id) su.id, su.text, s.id AS section_row_id, s.section_id,
+            s.title AS section_title, s.course_id, s.sort_order, su.start_ms, su.end_ms
+     FROM sections s
+     JOIN courses c ON c.id = s.course_id
+     JOIN source_units su ON position(su.id in COALESCE(s.body, '')) > 0
+       AND (su.course_id = c.id
+            OR su.asset_id = ANY(COALESCE(c.plan_asset_ids, ARRAY[]::text[])))
+     WHERE ${sql} AND length(su.text) > 0
+     ORDER BY su.id, s.sort_order ASC`,
+    params,
   )
-  return rows
+  return rankUnits(question, rows.map(toEvidenceUnit))
+}
+
+/** 引用片段所在节的教材正文（权威口径），按节序去重、限节数与长度。 */
+async function sectionTextbook(units: readonly RankedUnit[]): Promise<string> {
+  const sections: { rowId: string; order: number }[] = []
+  for (const unit of units) {
+    if (sections.some((section) => section.rowId === unit.sectionRowId)) continue
+    sections.push({ rowId: unit.sectionRowId, order: unit.sectionOrder })
+  }
+  const picked = sections.sort((a, b) => a.order - b.order).slice(0, MAX_TEXTBOOK_SECTIONS)
+  if (picked.length === 0) return ''
+  const rows = await query<{ id: string; title: string; body: string | null }>(
+    'SELECT id, title, body FROM sections WHERE id = ANY($1::text[])',
+    [picked.map((section) => section.rowId)],
+  )
+  const byId = new Map(rows.map((row) => [row.id, row]))
+  const parts: string[] = []
+  for (const section of picked) {
+    const row = byId.get(section.rowId)
+    if (row === undefined || row.body === null) continue
+    const text = plainTextOfBody(row.body)
+    if (text.length === 0) continue
+    const clipped = text.length > TEXTBOOK_MAX_CHARS ? `${text.slice(0, TEXTBOOK_MAX_CHARS)}…` : text
+    parts.push(`《${row.title}》\n${clipped}`)
+  }
+  return parts.join('\n\n')
 }
 
 async function nearestSections(
@@ -152,12 +187,12 @@ export async function askStudentQuestion(
     throw new HttpError(409, 'quota_exhausted', '额度不足，请充值后继续；课程浏览与播放不受影响')
   }
 
-  const hits = await retrieveUnits(input.question, input.context)
-  const best = hits[0]?.score ?? 0
+  const ranked = await retrieveEvidence(input.question, input.context)
+  const best = ranked[0]?.score ?? 0
   const requestId = `qa_${randomUUID()}`
   const sectionTitle = input.context?.sectionTitle
 
-  if (best < HIT_THRESHOLD) {
+  if (best < EVIDENCE_HIT_THRESHOLD) {
     const nearest = await nearestSections(input.question, input.context)
     const payload = studentAskResponse.parse({
       requestId,
@@ -171,17 +206,18 @@ export async function askStudentQuestion(
     return respond(payload)
   }
 
-  const cited = hits.slice(0, MAX_CITATIONS)
+  const cited = selectEvidence(ranked)
   const citations: StudentCitation[] = cited.map((hit, index) => ({
     number: index + 1,
     segmentId: hit.id,
-    label: clipLabel(hit.start_ms),
-    courseId: hit.course_id,
-    sectionId: hit.section_id,
-    sectionTitle: hit.section_title,
+    label: clipLabel(hit.startMs),
+    courseId: hit.courseId,
+    sectionId: hit.sectionId,
+    sectionTitle: hit.sectionTitle,
   }))
+  const textbook = await sectionTextbook(cited)
   const grounding = cited
-    .map((hit, index) => `[${index + 1}] 《${hit.section_title}》${clipLabel(hit.start_ms)}\n${hit.text}`)
+    .map((hit, index) => `[${index + 1}] 《${hit.sectionTitle}》${clipLabel(hit.startMs)}\n${hit.text}`)
     .join('\n\n')
 
   let answer: string
@@ -193,7 +229,7 @@ export async function askStudentQuestion(
       refId: requestId,
       source: 'student_qa',
       system: promptText('student.qa.system'),
-      user: promptText('student.qa.user', { question: input.question, grounding }),
+      user: promptText('student.qa.user', { question: input.question, textbook, grounding }),
       maxTokens: QA_MAX_TOKENS,
       schema: z.object({ answer: z.string().min(1) }),
       summarize: (data) => data.answer.slice(0, 80),

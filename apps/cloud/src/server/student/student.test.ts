@@ -18,7 +18,8 @@ import {
   revokeDevice,
   startDeviceAuthorization,
 } from './service'
-import { askStudentQuestion } from './qa'
+import { askStudentQuestion, retrieveEvidence } from './qa'
+import { EVIDENCE_HIT_THRESHOLD, selectEvidence } from './rank'
 import * as repo from './repo'
 
 const url = testDatabaseUrl()
@@ -440,5 +441,61 @@ test('问答：空召回不扣费给最近知识点；命中但未配模型 → 
     [studentId, 'qa-miss-00000001'],
   )
   assert.match(stored?.question_hash ?? '', /^[0-9a-f]{64}$/)
+})
+
+test('检索去噪与近邻扩展：条件一/二/三入选引用（弱命中邻句补齐），闲话段与无关问题不入', { skip }, async () => {
+  const retrievalCourse = await createCourse(producerId, '有效跌破M60的三个条件（检索回归）')
+  await query("UPDATE courses SET status = 'published' WHERE id = $1", [retrievalCourse.id])
+  const assetId = newId('mediaAsset')
+  await query(
+    `INSERT INTO media_assets (id, course_id, original_name, status, hls_path, video_ok)
+     VALUES ($1, $2, 'm60.mp4', 'ready', 'hls/$1/index.m3u8', true)`,
+    [assetId, retrievalCourse.id],
+  )
+  const clips: Array<[number, number, string]> = [
+    [2_240, 55_200, '今天先聊一聊大盘的整体节奏。'],
+    [55_200, 109_900, '有效跌破M60具有三个条件。第一个条件，收盘价收在M60下方。'],
+    [109_900, 164_100, '第二个条件，要有量能的配合，放量破位更真实，缩量也可以。'],
+    [164_100, 298_600, '成交量有不同周期不同品种的差异，这里展开讲一段闲话，与均线无关。'],
+    [298_600, 386_200, '第三个条件，有效跌破M60需连续三日站稳下方。'],
+  ]
+  const clipIds: string[] = []
+  for (const [startMs, endMs, text] of clips) {
+    const id = newId('sourceUnit')
+    clipIds.push(id)
+    await query(
+      `INSERT INTO source_units (id, course_id, asset_id, start_ms, end_ms, text)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [id, retrievalCourse.id, assetId, startMs, endMs, text],
+    )
+  }
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
+     VALUES ($1, $2, 'm60', '有效跌破M60的三个条件', 1, 'complete', $3, 'none', 2)`,
+    [
+      newId('section'),
+      retrievalCourse.id,
+      `# 有效跌破M60的三个条件\n\n${clipIds.map((id) => `[[unit:${id}|原片]]`).join(' ')}`,
+    ],
+  )
+
+  const ranked = await retrieveEvidence('请用要点回答，并保留引用编号：有效跌破M60的三个条件是什么？', {
+    courseId: retrievalCourse.id,
+  })
+  const picked = selectEvidence(ranked)
+  const selectedIds = new Set(picked.map((item) => item.id))
+  for (const index of [1, 2, 4]) {
+    assert.ok(selectedIds.has(clipIds[index]!), `clip #${index} 应入选引用`)
+  }
+  assert.ok(!selectedIds.has(clipIds[0]!), '开场闲话不入选')
+  assert.ok(!selectedIds.has(clipIds[3]!), '零分词闲话段不入选')
+  assert.deepEqual(
+    picked.map((item) => item.id),
+    [clipIds[1], clipIds[2], clipIds[4]],
+    '按阅读顺序输出',
+  )
+
+  const unrelated = await retrieveEvidence('量子力学的波函数是什么', { courseId: retrievalCourse.id })
+  assert.ok((unrelated[0]?.score ?? 0) < EVIDENCE_HIT_THRESHOLD)
 })
 
