@@ -152,6 +152,15 @@ function safeUnitRefs(body: string, version: number): string[] {
 }
 
 /**
+ * 学员端按节取课件视图（与预览同源，arch/06 §9）：回放行情按本节案例股窗口取，
+ * 作答判据只在插件本机判——云端只下发 spec + 断言证明 + 行情。
+ */
+export async function loadSectionWidgets(courseId: string, sectionId: string): Promise<WidgetView[]> {
+  const stocks = await quotesRepo.listCaseStocks(courseId, sectionId)
+  return loadWidgets(courseId, sectionId, stocks)
+}
+
+/**
  * 本节课件视图（迭代 7）：spec + 断言证明记录；回放课件另带真实行情 bars
  * （arch/06 §9：bars 不入 spec，由宿主按 §5 取——行情回填会漂移的是行情不是课件）。
  */

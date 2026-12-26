@@ -3,7 +3,7 @@
 // next.config.ts 在 next start 时会被现场编译并尝试联网装 TS，生产直接起不来。
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  transpilePackages: ['@trend-suite/contracts', '@trend-suite/dsl'],
+  transpilePackages: ['@trend-suite/contracts', '@trend-suite/dsl', '@trend-suite/widgets'],
   // langsmith 对 'ws' 是可选依赖（import("ws") 运行时 catch 兜底），但 Turbopack
   // dev 会把可选动态导入当硬解析——冷启动编译 agent 路由直接 500。externalize 后
   // 交回 Node 运行时解析，缺 ws 走它自己的 null 兜底（不用 langsmith sandbox）。

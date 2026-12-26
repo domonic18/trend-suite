@@ -1,4 +1,4 @@
-import { SPAN_RE, parseSpanAttrs } from '@trend-suite/dsl'
+import { SPAN_RE, parseSpanAttrs } from './dsl-styles'
 
 /**
  * 内联锚的纯文本工具（arch/06 §10）：教师/学员可见面不出现内部 id——

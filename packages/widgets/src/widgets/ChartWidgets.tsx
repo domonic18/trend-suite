@@ -1,12 +1,10 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
-
-import { Button } from '@/components/ui/button'
-
-import { useMemo, useState } from 'react'
-import { generateBars, type FigureView, type WidgetView } from '@trend-suite/contracts'
+import React, { useMemo, useState } from 'react'
+import { generateBars, type WidgetView } from '@trend-suite/contracts'
 import { MiniChart } from '../MiniChart'
+import { WidgetBadge, WidgetButton } from '../plain'
+import type { WidgetFigure } from '../types'
 import { annotatorVerdict } from '../widgetView'
 
 /** 对比侧：图示 id 或生成器参数（与契约的 juxtaposeSide 同形状）。 */
@@ -78,12 +76,12 @@ export function KlineAnnotator({ widget }: { widget: WidgetView }) {
         <span className="meta">
           {points.length === 0 ? '点第一个锚点' : points.length === 1 ? '点第二个锚点' : '画线完成'}
         </span>
-        <Button variant="link" size="sm" onClick={() => setPoints([])}>
+        <WidgetButton variant="link" onClick={() => setPoints([])}>
           重画
-        </Button>
-        <Button variant="link" size="sm" onClick={() => setShowAnswer((v) => !v)}>
+        </WidgetButton>
+        <WidgetButton variant="link" onClick={() => setShowAnswer((v) => !v)}>
           {showAnswer ? '收起答案' : '看标准答案'}
-        </Button>
+        </WidgetButton>
       </div>
       {verdict ? (
         <ul className="widget-checks">
@@ -98,7 +96,7 @@ export function KlineAnnotator({ widget }: { widget: WidgetView }) {
         <ul className="widget-notes">
           {spec.annotations.map((annotation) => (
             <li key={`${annotation.idx}-${annotation.label}`}>
-              <Badge className="tag gray">{annotation.kind ?? 'structure'}</Badge> {annotation.label}
+              <WidgetBadge tone="gray">{annotation.kind ?? 'structure'}</WidgetBadge> {annotation.label}
             </li>
           ))}
         </ul>
@@ -140,16 +138,15 @@ export function StepReveal({ widget }: { widget: WidgetView }) {
       />
       {current ? <p className="widget-conclusion">{current.conclusion}</p> : null}
       <div className="widget-actions">
-        <Button variant="outline" size="sm" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
+        <WidgetButton disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>
           上一步
-        </Button>
-        <Button
-          variant="outline" size="sm"
+        </WidgetButton>
+        <WidgetButton
           disabled={step >= spec.steps.length - 1}
           onClick={() => setStep((s) => Math.min(spec.steps.length - 1, s + 1))}
         >
           下一步
-        </Button>
+        </WidgetButton>
         <span className="grow" />
         {step >= spec.steps.length - 1 ? <span className="widget-final">{spec.finalConclusion}</span> : null}
       </div>
@@ -163,7 +160,7 @@ export function ImageJuxtaposition({
   figures,
 }: {
   widget: WidgetView
-  figures: ReadonlyMap<string, FigureView>
+  figures: ReadonlyMap<string, WidgetFigure>
 }) {
   const spec = widget.spec
   const [split, setSplit] = useState(50)
@@ -185,7 +182,7 @@ export function ImageJuxtaposition({
       if (figure.url) {
         return (
           <div className="widget-panel">
-            <img src={figure.url} alt={figure.caption} loading="lazy" />
+            <img src={figure.url} alt={figure.caption ?? ''} loading="lazy" />
           </div>
         )
       }

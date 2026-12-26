@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ARTIFACT_HEIGHT_INITIAL, ARTIFACT_HEIGHT_MAX, ARTIFACT_HEIGHT_MIN } from '@trend-suite/contracts'
-import { clampArtifactHeight, hostThemeOf, parseArtifactResize, readArtifactVars } from './artifactHost'
+import { clampArtifactHeight, hostThemeOf, parseArtifactResize, readArtifactVars } from '../src/artifactHost'
 
 /**
  * 互动实验宿主的纯函数（arch/06 §11.1）：高度限幅、桥消息解析、主题与变量读取。

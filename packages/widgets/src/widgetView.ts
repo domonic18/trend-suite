@@ -10,7 +10,7 @@ import {
   type WidgetSpec,
   type WidgetView,
 } from '@trend-suite/contracts'
-import { stripAnchors } from './inlineText'
+import { stripAnchors } from '@trend-suite/dsl'
 
 /**
  * 课件的视图模型与判题逻辑（arch/06 §10）：**纯函数、无 React**——

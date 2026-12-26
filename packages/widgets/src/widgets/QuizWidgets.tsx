@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { CALC_PARAM_KEYS, calcFormula, type WidgetView } from '@trend-suite/contracts'
 import { MiniChart } from '../MiniChart'
 import {

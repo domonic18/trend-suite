@@ -1,9 +1,8 @@
 'use client'
 
-import { Button } from '@/components/ui/button'
-
-import { useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { WidgetView } from '@trend-suite/contracts'
+import { WidgetButton } from '../plain'
 import { branchingNodes, pathMatchesOptimal } from '../widgetView'
 
 /**
@@ -28,8 +27,7 @@ export function Flashcards({ widget }: { widget: WidgetView }) {
         {flipped ? <span>{card?.back}</span> : <span className="meta">点击翻面</span>}
       </button>
       <div className="widget-actions">
-        <Button
-          variant="outline" size="sm"
+        <WidgetButton
           disabled={index === 0}
           onClick={() => {
             setIndex((i) => Math.max(0, i - 1))
@@ -37,9 +35,8 @@ export function Flashcards({ widget }: { widget: WidgetView }) {
           }}
         >
           上一张
-        </Button>
-        <Button
-          variant="outline" size="sm"
+        </WidgetButton>
+        <WidgetButton
           disabled={index >= spec.cards.length - 1}
           onClick={() => {
             setIndex((i) => Math.min(spec.cards.length - 1, i + 1))
@@ -47,7 +44,7 @@ export function Flashcards({ widget }: { widget: WidgetView }) {
           }}
         >
           下一张
-        </Button>
+        </WidgetButton>
       </div>
     </div>
   )
@@ -101,7 +98,6 @@ export function BranchingScenario({ widget }: { widget: WidgetView }) {
   if (spec.type !== 'branching-scenario') return null
   const node = nodes.find((item) => item.id === nodeId) ?? null
   const option = picked !== null ? node?.options[picked] : undefined
-  const finished = node === null
   const optimal = pathMatchesOptimal(spec, path)
 
   return (
@@ -126,8 +122,7 @@ export function BranchingScenario({ widget }: { widget: WidgetView }) {
             <>
               <p className="widget-feedback">{option.feedback}</p>
               <div className="widget-actions">
-                <Button
-                  variant="outline" size="sm"
+                <WidgetButton
                   onClick={() => {
                     const next = option.next
                     setPath((current) => [...current, node.id])
@@ -136,10 +131,10 @@ export function BranchingScenario({ widget }: { widget: WidgetView }) {
                   }}
                 >
                   {option.next ? '继续' : '结束'}
-                </Button>
-                <Button variant="link" size="sm" onClick={() => { setNodeId(spec.entryId); setPath([]); setPicked(null) }}>
+                </WidgetButton>
+                <WidgetButton variant="link" onClick={() => { setNodeId(spec.entryId); setPath([]); setPicked(null) }}>
                   重走
-                </Button>
+                </WidgetButton>
               </div>
             </>
           ) : null}
@@ -153,9 +148,9 @@ export function BranchingScenario({ widget }: { widget: WidgetView }) {
           <p className={optimal ? 'ok' : 'bad'}>
             {optimal ? '✓ 与最优路径一致' : '✕ 与最优路径不一致'}（最优：{spec.optimalPath.join(' → ')}）
           </p>
-          <Button variant="link" size="sm" onClick={() => { setNodeId(spec.entryId); setPath([]); setPicked(null) }}>
+          <WidgetButton variant="link" onClick={() => { setNodeId(spec.entryId); setPath([]); setPicked(null) }}>
             重走
-          </Button>
+          </WidgetButton>
         </div>
       )}
     </div>

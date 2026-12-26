@@ -463,6 +463,7 @@ function SectionReader({
           body={section.body!}
           version={section.dslVersion}
           figures={section.figures}
+          widgets={section.widgets}
           clips={section.clips}
           onPlayClip={(clip: StudentClip) =>
             void runPlayback(

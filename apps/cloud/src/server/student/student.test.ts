@@ -35,6 +35,7 @@ let producerId = ''
 let courseId = ''
 let unitId = ''
 let libraryUnitId = ''
+let widgetId = ''
 const grantByUser = new Map<string, Grant>()
 
 function sleep(ms: number): Promise<void> {
@@ -147,6 +148,40 @@ before(async () => {
       }),
       producerId,
     ],
+  )
+
+  // 课件：节 1-1 挂一份 mcq-quiz（含程序证明）；再挂一份 spec 非法的存量脏数据（应被跳过）
+  widgetId = newId('widget')
+  await query(
+    `INSERT INTO widget_specs (id, course_id, section_id, type, spec_version, spec)
+     VALUES ($1, $2, '1-1', 'mcq-quiz', 1, $3)`,
+    [
+      widgetId,
+      courseId,
+      JSON.stringify({
+        type: 'mcq-quiz',
+        specVersion: 1,
+        citations: [unitId],
+        assertions: {},
+        question: '判断趋势延续的首要依据是什么？',
+        options: [
+          { id: 'a', label: '高点与低点依次抬升', explain: '结构高低点同步抬升，方向向上' },
+          { id: 'b', label: '单根 K 线涨跌', explain: '单根 K 线不构成方向证据' },
+        ],
+        answerId: 'a',
+        conceptRefs: ['趋势'],
+      }),
+    ],
+  )
+  await query(
+    `INSERT INTO widget_validations (widget_id, assertion, status, detail)
+     VALUES ($1, 'answerUnique', 'pass', '答案唯一'), ($1, 'termsInConcepts', 'pass', '术语一致')`,
+    [widgetId],
+  )
+  await query(
+    `INSERT INTO widget_specs (id, course_id, section_id, type, spec_version, spec)
+     VALUES ($1, $2, '1-1', 'checklist', 1, $3)`,
+    [newId('widget'), courseId, JSON.stringify({ type: 'checklist' })],
   )
 
   // 赠额：注册即赠（S1 未定数量，测试给 20）
@@ -285,6 +320,22 @@ test('课程目录：只列已发布课程；节视图只读 complete 且带片�
     [unitId, libraryUnitId].sort(),
   )
   assert.ok(section.clips.every((clip: { playable: boolean }) => clip.playable === true))
+
+  // 课件：下发本节合法 spec + 断言证明（只记程序证明，无作答字段）；非法 spec 跳过
+  assert.equal(section.widgets.length, 1)
+  assert.equal(section.widgets[0].id, widgetId)
+  assert.equal(section.widgets[0].type, 'mcq-quiz')
+  assert.equal(section.widgets[0].code, null)
+  assert.equal(section.widgets[0].version, 1)
+  assert.equal(section.widgets[0].spec.answerId, 'a')
+  assert.deepEqual(section.widgets[0].citations, [unitId])
+  assert.deepEqual(
+    section.widgets[0].assertions.map((proof: { name: string; status: string }) => [proof.name, proof.status]),
+    [
+      ['answerUnique', 'pass'],
+      ['termsInConcepts', 'pass'],
+    ],
+  )
 
   // 未完成节 → 404（学员不可见）
   await assert.rejects(
