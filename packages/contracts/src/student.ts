@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { sessionUser } from './auth'
+import { widgetView } from './widgets'
 
 /**
  * 学员端插件 ↔ 云端的 HTTP 契约（arch/04 §3）。
@@ -156,6 +157,8 @@ export const studentSection = z.object({
   dslVersion: z.number().int().min(1).nullable(),
   clips: z.array(studentClip),
   figures: z.array(studentFigure),
+  /** 本节互动课件（12 类白名单的只读视图；回放行情随 bars 下发，作答只在本机判、不回传）。 */
+  widgets: z.array(widgetView),
   updatedAt: z.string().min(1),
 })
 

@@ -21,6 +21,7 @@ import {
 } from '@trend-suite/contracts'
 import { findApprovedPlan } from '@/server/content/plans/repo'
 import { signFigureUrl } from '@/server/content/textbook/figure-url'
+import { loadSectionWidgets } from '@/server/content/textbook/section-content'
 import { verifyPassword } from '@/server/lib/crypto'
 import { query, queryOne } from '@/server/lib/db'
 import {
@@ -514,6 +515,7 @@ export async function getStudentSection(
   const course = await queryOne<{ title: string }>('SELECT title FROM courses WHERE id = $1', [
     section.course_id,
   ])
+  const widgets = await loadSectionWidgets(section.course_id, section.section_id)
   const view: StudentSection = {
     id: section.section_id,
     courseId: section.course_id,
@@ -535,6 +537,7 @@ export async function getStudentSection(
       alt: figure.caption,
       caption: figure.caption,
     })),
+    widgets,
     updatedAt: section.updated_at.toISOString(),
   }
   return Response.json(studentSectionResponse.parse({ section: view }), {
