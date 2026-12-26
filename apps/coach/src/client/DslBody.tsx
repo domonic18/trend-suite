@@ -1,8 +1,10 @@
 import React from 'react'
 import { parseJsonLenient } from '@trend-suite/contracts'
-import type { DslAst, DslBlock, StudentClip, StudentFigure } from '@trend-suite/contracts'
+import type { DslAst, DslBlock, StudentClip, StudentFigure, WidgetView } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
+import { WidgetHost, type WidgetFigure } from '@trend-suite/widgets'
 import type { Translate } from './errors.js'
+import { listedWidgets, replayWidgetsByCode, widgetFiguresOf } from './widgets.js'
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -253,12 +255,16 @@ function directiveFallbackTitle(block: DslBlock, t: Translate): string {
 function BlockView({
   block,
   figures,
+  figuresById,
+  replayByCode,
   clips,
   onPlayClip,
   t,
 }: {
   block: DslBlock
   figures: readonly StudentFigure[]
+  figuresById: ReadonlyMap<string, WidgetFigure>
+  replayByCode: ReadonlyMap<string, WidgetView>
   clips: readonly StudentClip[]
   onPlayClip: ((clip: StudentClip) => void) | undefined
   t: Translate
@@ -279,8 +285,14 @@ function BlockView({
     case 'sidenote':
     case 'board':
     case 'annotation':
-    case 'replay':
       return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} />
+    case 'replay': {
+      const widget = block.attrs.code === undefined ? undefined : replayByCode.get(block.attrs.code)
+      if (widget !== undefined) {
+        return <WidgetHost widget={widget} figures={figuresById} />
+      }
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} />
+    }
     case 'figure': {
       const figure = figures.find((candidate) => candidate.id === block.attrs.figureId)
       if (figure === undefined) {
@@ -315,10 +327,31 @@ function BlockView({
   }
 }
 
+function ListedWidgets({
+  widgets,
+  figuresById,
+  t,
+}: {
+  widgets: readonly WidgetView[]
+  figuresById: ReadonlyMap<string, WidgetFigure>
+  t: Translate
+}): React.ReactElement | null {
+  if (widgets.length === 0) return null
+  return (
+    <section className="tc-widgets">
+      <h3>{t('section.widgets', { count: widgets.length })}</h3>
+      {widgets.map((widget) => (
+        <WidgetHost key={widget.id} widget={widget} figures={figuresById} />
+      ))}
+    </section>
+  )
+}
+
 export function DslBody({
   body,
   version,
   figures,
+  widgets,
   clips,
   onPlayClip,
   t,
@@ -326,32 +359,49 @@ export function DslBody({
   body: string
   version: number | null
   figures: readonly StudentFigure[]
+  widgets: readonly WidgetView[]
   clips: readonly StudentClip[]
   onPlayClip?: (clip: StudentClip) => void
   t: Translate
 }): React.ReactElement {
-  let ast: DslAst
+  const figuresById = widgetFiguresOf(figures)
+  let ast: DslAst | null = null
   try {
     ast = parseDsl(body, version ?? undefined)
   } catch {
-    return <Prose text={body} prefix="raw" />
+    ast = null
   }
+  const listed = listedWidgets(ast, widgets)
+  if (ast === null) {
+    return (
+      <>
+        <Prose text={body} prefix="raw" />
+        <ListedWidgets widgets={listed} figuresById={figuresById} t={t} />
+      </>
+    )
+  }
+  const replayByCode = replayWidgetsByCode(ast, widgets)
   return (
-    <div className="tc-prose">
-      {ast.segments.map((segment, index) =>
-        segment.type === 'prose' ? (
-          <Prose key={`s-${index}`} text={segment.text} prefix={`s-${index}`} />
-        ) : (
-          <BlockView
-            key={`b-${index}-${segment.block.line}`}
-            block={segment.block}
-            figures={figures}
-            clips={clips}
-            onPlayClip={onPlayClip}
-            t={t}
-          />
-        ),
-      )}
-    </div>
+    <>
+      <div className="tc-prose">
+        {ast.segments.map((segment, index) =>
+          segment.type === 'prose' ? (
+            <Prose key={`s-${index}`} text={segment.text} prefix={`s-${index}`} />
+          ) : (
+            <BlockView
+              key={`b-${index}-${segment.block.line}`}
+              block={segment.block}
+              figures={figures}
+              figuresById={figuresById}
+              replayByCode={replayByCode}
+              clips={clips}
+              onPlayClip={onPlayClip}
+              t={t}
+            />
+          ),
+        )}
+      </div>
+      <ListedWidgets widgets={listed} figuresById={figuresById} t={t} />
+    </>
   )
 }

@@ -1,8 +1,37 @@
+import { WIDGET_CSS } from '@trend-suite/widgets/css'
+
 /** 只用 DSH 的 `--dsw-alias-*` 主题 token；所有类名以 tc- 开头。 */
 export const COACH_CSS = `
 .tc-root {
   --tc-radius: 12px;
   --tc-radius-sm: 8px;
+  /* 共享课件渲染包（@trend-suite/widgets）消费的语义 token：全部由 DSH 主题 token 派生 */
+  --p-bg: var(--dsw-alias-bg-layer-1);
+  --p-soft: var(--dsw-alias-bg-layer-2);
+  --p-line: var(--dsw-alias-border-l1);
+  --p-ink: var(--dsw-alias-label-primary);
+  --p-mut: var(--dsw-alias-label-secondary);
+  --p-faint: color-mix(in srgb, var(--dsw-alias-label-secondary) 72%, transparent);
+  --p-pri: var(--dsw-alias-brand-primary);
+  --p-pri-deep: var(--dsw-alias-brand-primary);
+  --p-pri-soft: color-mix(in srgb, var(--dsw-alias-brand-primary) 12%, transparent);
+  --p-acc: var(--dsw-alias-state-success-primary);
+  --p-acc-soft: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  --p-warn: var(--dsw-alias-state-warn-primary);
+  --p-warn-soft: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  --p-err: var(--dsw-alias-state-error-primary);
+  --p-err-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  --c-bg: var(--dsw-alias-bg-base);
+  --c-bg-soft: var(--dsw-alias-bg-layer-1);
+  --c-tint: var(--dsw-alias-bg-layer-1);
+  --c-ink: var(--dsw-alias-label-primary);
+  --c-line-acc: var(--dsw-alias-border-l2);
+  --r-ctrl: 10px;
+  --p-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --k-up: #d9483f;
+  --k-down: #0f9d76;
+  --k-grid: color-mix(in srgb, var(--dsw-alias-label-secondary) 22%, transparent);
+  --k-label: var(--dsw-alias-label-secondary);
   display: flex;
   flex-direction: column;
   block-size: 100%;
@@ -239,6 +268,8 @@ export const COACH_CSS = `
 .tc-playerStatus.tc-error { color: var(--dsw-alias-state-error-primary); }
 .tc-clips { margin: 16px 0 0; padding-block-start: 12px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
 .tc-clips h3 { margin: 0 0 7px; font-size: 12px; font-weight: 650; }
+.tc-widgets { margin: 16px 0 0; padding-block-start: 12px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
+.tc-widgets > h3 { margin: 0 0 7px; font-size: 12px; font-weight: 650; }
 .tc-clipRow { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; border: 1px solid transparent; background: var(--dsw-alias-bg-layer-1); margin-block-end: 5px; }
 .tc-clipRow span { flex: 1; min-inline-size: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-clipTime { color: var(--dsw-alias-label-secondary); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; flex: none !important; }
@@ -286,4 +317,5 @@ export const COACH_CSS = `
   .tc-tagline { display: none; }
   .tc-ledgerDate { display: none; }
 }
+${WIDGET_CSS}
 `

@@ -102,7 +102,10 @@ sections.set('1-1', {
     '',
     '[[unit:seg-trend-def|原片 00:08]] 是本节对应的原片片段。',
     '',
-    ':::figure figureId=fig-trend-demo caption="趋势结构与回撤节奏（本地联调示意）"',
+    ':::figure figureId=fig_0123456789abcdef caption="趋势结构与回撤节奏（本地联调示意）"',
+    ':::',
+    '',
+    ':::replay code=600519 caption="逐根回放"',
     ':::',
   ].join('\n'),
 })
@@ -220,6 +223,230 @@ function outline() {
   }
 }
 
+const WIDGET_UNIT = 'su_0123456789abcdef'
+
+type FixtureBar = { d: string; o: number; h: number; l: number; c: number; v: number }
+
+function weekBars(start: string, count: number, base: number): FixtureBar[] {
+  const startMs = Date.parse(`${start}T00:00:00Z`)
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(startMs + i * 7 * 86400000).toISOString().slice(0, 10)
+    const drift = Math.sin(i / 2.2) * 2 + i * 0.9
+    const o = Number((base + drift).toFixed(2))
+    const c = Number((o + 1.4 + Math.cos(i / 1.7)).toFixed(2))
+    const h = Number((Math.max(o, c) + 0.9).toFixed(2))
+    const l = Number((Math.min(o, c) - 0.8).toFixed(2))
+    return { d, o, h, l, c, v: 100000 + i * 3200 }
+  })
+}
+
+const ARTIFACT_HTML = [
+  '<!DOCTYPE html>',
+  '<html lang="zh-CN">',
+  '<head>',
+  '<style>',
+  'body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:var(--p-bg);color:var(--p-ink)}',
+  'h3{margin:0 0 10px;font-size:15px}',
+  'button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--p-line);background:var(--p-soft);color:var(--p-ink);cursor:pointer}',
+  'p{margin:10px 0 0;font-size:13px;color:var(--p-mut)}',
+  '</style>',
+  '</head>',
+  '<body>',
+  '<h3>回撤到哪里算破坏结构？</h3>',
+  '<button id="toggle">切换情形</button>',
+  '<p id="out">当前：回撤不破前低——趋势结构仍然有效。</p>',
+  '<script>',
+  "var states = ['当前：回撤不破前低——趋势结构仍然有效。', '当前：回撤跌破了前一个低点——结构遭到破坏。'];",
+  'var i = 0;',
+  "document.getElementById('toggle').addEventListener('click', function () { i = 1 - i; document.getElementById('out').textContent = states[i]; });",
+  '</script>',
+  '</body>',
+  '</html>',
+].join('\n')
+
+/** 节 1-1 的 12 类课件样例（回放课件被正文 :::replay 内联，其余 11 个单列）。 */
+function widgetsFor(id: string): Array<Record<string, unknown>> {
+  if (id !== '1-1') return []
+  const ok = (name: string, detail: string) => ({ name, status: 'pass', detail })
+  const base = (
+    index: number,
+    type: string,
+    spec: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+    assertions: Array<{ name: string; status: string; detail: string }> = [ok('specValid', '规格校验通过')],
+  ) => ({
+    id: `wid_${String(index).padStart(16, '0')}`,
+    sectionId: '1-1',
+    type,
+    code: null as string | null,
+    specVersion: 1,
+    version: 1,
+    spec: { type, specVersion: 1, citations: [WIDGET_UNIT], assertions: {}, ...spec },
+    assertions,
+    citations: [WIDGET_UNIT],
+    ...extra,
+  })
+  return [
+    base(
+      1,
+      'bar-replay-decision',
+      {
+        code: '600519',
+        window: { from: '2023-04-03', to: '2023-09-29' },
+        period: '1w',
+        ma: true,
+        annotations: [
+          { unitId: WIDGET_UNIT, atMs: 8000, kind: 'structure', d: '2023-06-09', label: '高点抬高，结构向上' },
+        ],
+        decisions: [
+          {
+            atDate: '2023-05-19',
+            question: '这一段高低点同向抬高，趋势更可能如何延续？',
+            options: [
+              { label: '延续上行', explain: '高低点同向抬高，趋势结构未破坏' },
+              { label: '立刻反转', explain: '结构没有破坏之前不预判反转' },
+            ],
+            correct: '延续上行',
+            revealText: '此后一周继续收高，结构保持向上。',
+            unitId: WIDGET_UNIT,
+            atMs: 8000,
+          },
+        ],
+      },
+      { code: '600519', bars: weekBars('2023-04-07', 22, 168) },
+      [ok('replayBarsCoverDecisions', '判断点均落在回放区间内')],
+    ),
+    base(
+      2,
+      'mcq-quiz',
+      {
+        question: '判断趋势延续的首要依据是什么？',
+        options: [
+          { id: 'a', label: '高点与低点依次抬升', explain: '结构高低点同步抬升，方向向上' },
+          { id: 'b', label: '单根 K 线涨跌', explain: '单根 K 线不构成方向证据' },
+        ],
+        answerId: 'a',
+        conceptRefs: ['趋势'],
+      },
+      {},
+      [ok('answerUnique', '答案唯一'), ok('termsInConcepts', '术语一致')],
+    ),
+    base(3, 'pattern-quiz', {
+      data: { generator: 'uptrend', seed: 7, bars: 40 },
+      question: '哪一张图符合「高低点同向抬高」？',
+      options: [
+        { id: 'a', label: '上升趋势', generator: 'uptrend', seed: 7, bars: 40, explain: '高低点持续抬升' },
+        { id: 'b', label: '震荡区间', generator: 'range', seed: 12, bars: 40, explain: '上下边界反复触碰' },
+      ],
+      answerId: 'a',
+    }),
+    base(4, 'calc-trainer', {
+      formula: 'position-size',
+      inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 20, stopPrice: 18 },
+      examples: [
+        {
+          inputs: { accountEquity: 100000, riskPerTradePct: 1, entryPrice: 20, stopPrice: 18 },
+          answer: 500,
+        },
+      ],
+    }),
+    base(5, 'flashcards', {
+      cards: [
+        { front: '趋势', back: '高低点同向抬高或同向降低的持续过程。', conceptRef: '趋势' },
+        { front: '结构', back: '由一连串高低点组成的走势骨架。', conceptRef: '结构' },
+        { front: '回撤', back: '趋势过程中逆主方向的短暂摆动。', conceptRef: '回撤' },
+      ],
+    }),
+    base(6, 'checklist', {
+      title: '趋势延续的观察清单',
+      items: [
+        { text: '高低点是否同向抬高', conceptRef: '结构' },
+        { text: '回撤力度是否逐次衰减', conceptRef: '回撤' },
+        { text: '回撤是否不破前一个低点', conceptRef: '结构' },
+      ],
+    }),
+    base(7, 'timeline-explorer', {
+      nodes: [{ conceptRef: '趋势' }, { conceptRef: '结构' }, { conceptRef: '回撤' }],
+      edges: [
+        { from: '趋势', to: '结构', kind: 'related' },
+        { from: '结构', to: '回撤', kind: 'prerequisite' },
+      ],
+    }),
+    base(8, 'kline-annotator', {
+      data: { generator: 'uptrend', seed: 5, bars: 40 },
+      task: '在这段上升趋势上标出趋势线：起点和终点分别取哪一根？',
+      explain: '锚点取两次回撤的低点，连线向右上方延伸。',
+      solution: { trendline: { startIdx: 0, endIdx: 39 } },
+      annotations: [
+        { idx: 4, label: '回撤低点', kind: 'structure' },
+        { idx: 30, label: '高点抬高', kind: 'rhythm' },
+      ],
+    }),
+    base(9, 'step-reveal', {
+      data: { generator: 'uptrend', seed: 7, bars: 40 },
+      steps: [
+        {
+          title: '先找结构',
+          fromIdx: 0,
+          toIdx: 19,
+          markers: [{ idx: 4, label: '低点' }],
+          conclusion: '高低点依次抬高，方向向上。',
+        },
+        {
+          title: '再看回撤',
+          fromIdx: 20,
+          toIdx: 39,
+          markers: [{ idx: 28, label: '回撤' }],
+          conclusion: '回撤不破前低，趋势延续。',
+        },
+      ],
+      finalConclusion: '方向与回撤节奏共同确认趋势延续。',
+    }),
+    base(10, 'image-juxtaposition', {
+      left: { figureId: 'fig_0123456789abcdef' },
+      right: { generator: 'range', seed: 12, bars: 40 },
+      labels: { left: '趋势结构', right: '震荡区间' },
+      captions: { left: '高低点同向抬高', right: '上下边界反复触碰' },
+    }),
+    base(11, 'branching-scenario', {
+      scenario: '价格回撤到前低附近，还没有出现结构破坏。你如何应对？',
+      nodes: [
+        {
+          id: 'n1',
+          prompt: '回撤逼近前低，你会怎么做？',
+          options: [
+            { label: '继续观察结构是否破坏', next: 'n2', feedback: '对：先确认结构，再决定方向。' },
+            { label: '立刻判定反转', next: 'n3', feedback: '过早：单次回撤不等于反转。' },
+          ],
+        },
+        {
+          id: 'n2',
+          prompt: '结构仍未破坏，接下来重点看什么？',
+          options: [{ label: '回撤力度是否衰减', next: null, feedback: '对：回撤逐次变浅说明趋势延续。' }],
+        },
+        {
+          id: 'n3',
+          prompt: '你判定反转后，价格又创了新高。',
+          options: [{ label: '回到结构判断', next: null, feedback: '修正判断：结构未破坏前不预判反转。' }],
+        },
+      ],
+      entryId: 'n1',
+      optimalPath: ['n1', 'n2'],
+    }),
+    base(
+      12,
+      'interactive-artifact',
+      {
+        key: 'trend-maze',
+        title: '回撤结构小实验',
+        html: ARTIFACT_HTML,
+      },
+      { code: 'trend-maze', stockBars: [{ code: '600519', name: '贵州茅台', bars: weekBars('2023-04-07', 22, 168) }] },
+      [ok('artifactSafe', '静态安检通过'), ok('artifactWithinSize', '体积在限额内')],
+    ),
+  ]
+}
+
 function sectionView(id: string) {
   const section = sections.get(id)
   if (section === undefined) return undefined
@@ -234,8 +461,9 @@ function sectionView(id: string) {
     clips: section.clips,
     figures:
       id === '1-1'
-        ? [{ id: 'fig-trend-demo', url: `${FIXTURE_ORIGIN}/fixture/figure.svg`, alt: '趋势结构与回撤节奏示意图', caption: '趋势结构与回撤节奏（本地联调示意）' }]
+        ? [{ id: 'fig_0123456789abcdef', url: `${FIXTURE_ORIGIN}/fixture/figure.svg`, alt: '趋势结构与回撤节奏示意图', caption: '趋势结构与回撤节奏（本地联调示意）' }]
         : [],
+    widgets: widgetsFor(id),
     updatedAt: NOW(),
   }
 }
