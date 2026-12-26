@@ -2,48 +2,48 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   StudentBillingSummaryResponse,
   StudentCitation,
-  StudentCourseListResponse,
-  StudentCourseSummary,
-  StudentProgressResponse,
-  StudentQaContext,
-  StudentSection,
   StudentUser,
 } from '@trend-suite/contracts'
 import type { CoachLastQa, CoachStatus, CoachStudyState } from '../shared/model.js'
 import { apiRequest } from './api.js'
 import { AuthView } from './AuthView.js'
 import { CoachBilling } from './Billing.js'
+import type { CourseOpenTarget } from './courseStore.js'
+import {
+  bumpAuthEpoch,
+  clearLastLocation,
+  clearStoredPositions,
+  postStudyContext,
+  useCourseStore,
+} from './courseStore.js'
 import { errorText, isAuthError } from './errors.js'
 import type { Translate } from './errors.js'
 import { LogoutIcon, RefreshIcon, TrendGlyph, WalletIcon } from './icons.js'
 import { LastQa } from './LastQa.js'
-import { CoachLearn } from './Learn.js'
 import { COACH_CSS } from './styles.js'
-import type { CoachTab, LearnNav } from './types.js'
 import { ErrorPanel, Footer } from './ui.js'
 
 const EMPTY_DATA = {
   account: null as StudentUser | null,
-  courses: null as StudentCourseSummary[] | null,
   billing: null as StudentBillingSummaryResponse | null,
 }
 
-const EMPTY_ERRORS = { account: null as unknown, courses: null as unknown, billing: null as unknown }
-
-interface DshInputActions {
-  captureInsertion: () => unknown
-  insertText: (text: string, span: unknown) => boolean
-}
+const EMPTY_ERRORS = { account: null as unknown, billing: null as unknown }
 
 export interface CoachAppProps {
   t: Translate
   /** rightbar tab 是 session 作用域 slot，标准 props 会带当前 DSH 会话 id。 */
   sessionId?: string
-  /** 向 DSH 自己的 composer 插入草稿；不自行实现 AI 对话框。 */
-  inputActions?: DshInputActions
+  /** 切到课程学习主面板并定位到目标节/引用片段。 */
+  openCourse?: (target: CourseOpenTarget) => void
 }
 
-export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.ReactElement {
+/**
+ * 右侧栏「趋势伴学」页签：账号、额度与最近一次 DSH 答疑引用。
+ * 课程学习在 main[key=course] 主面板；这里只保留引用回跳与用量。
+ */
+export function CoachApp({ t, sessionId, openCourse }: CoachAppProps): React.ReactElement {
+  const { authEpoch } = useCourseStore()
   const [reloadToken, setReloadToken] = useState(0)
   const [status, setStatus] = useState<CoachStatus | null>(null)
   const [statusError, setStatusError] = useState<unknown>(null)
@@ -53,42 +53,24 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
   const [authNotice, setAuthNotice] = useState<unknown>(null)
   const [actionError, setActionError] = useState<unknown>(null)
   const [loggingOut, setLoggingOut] = useState(false)
-  const [tab, setTab] = useState<CoachTab>('learn')
-  const [nav, setNav] = useState<LearnNav>({ kind: 'courses' })
   const [lastQa, setLastQa] = useState<CoachLastQa | null>(null)
   const lastQaSeen = useRef<string | null>(null)
-  const [askFeedback, setAskFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const askFeedbackTimer = useRef<number | undefined>(undefined)
 
   const reloadAll = useCallback(() => {
     setActionError(null)
     setReloadToken((value) => value + 1)
   }, [])
 
-  const syncStudyContext = useCallback(
-    (context: StudentQaContext | undefined): void => {
-      if (sessionId === undefined || sessionId === '') return
-      void apiRequest<{ ok: true }>('/study/context', {
-        method: 'POST',
-        body: { sessionId, context: context ?? null },
-      }).catch(() => undefined)
-    },
-    [sessionId],
-  )
-
-  const leaveSignedInState = useCallback(
-    (notice: unknown) => {
-      setAuthNotice(notice)
-      setStatus((previous) => (previous === null ? null : { ...previous, signedIn: false }))
-      setData(EMPTY_DATA)
-      setDataErrors(EMPTY_ERRORS)
-      setLastQa(null)
-      setNav({ kind: 'courses' })
-      setTab('learn')
-      syncStudyContext(undefined)
-    },
-    [syncStudyContext],
-  )
+  const leaveSignedInState = useCallback((notice: unknown) => {
+    setAuthNotice(notice)
+    setStatus((previous) => (previous === null ? null : { ...previous, signedIn: false }))
+    setData(EMPTY_DATA)
+    setDataErrors(EMPTY_ERRORS)
+    setLastQa(null)
+    postStudyContext(null)
+    clearLastLocation()
+    clearStoredPositions()
+  }, [])
 
   const handleAuthFailure = useCallback(
     (error: unknown): boolean => {
@@ -116,7 +98,6 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
         }
         const results = await Promise.allSettled([
           apiRequest<{ user: StudentUser }>('/account'),
-          apiRequest<StudentCourseListResponse>('/courses'),
           apiRequest<StudentBillingSummaryResponse>('/billing/summary'),
         ])
         if (cancelled) return
@@ -131,13 +112,11 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
         }
         setData({
           account: results[0]?.status === 'fulfilled' ? results[0].value.user : null,
-          courses: results[1]?.status === 'fulfilled' ? results[1].value.courses : null,
-          billing: results[2]?.status === 'fulfilled' ? results[2].value : null,
+          billing: results[1]?.status === 'fulfilled' ? results[1].value : null,
         })
         setDataErrors({
           account: results[0]?.status === 'rejected' ? results[0].reason : null,
-          courses: results[1]?.status === 'rejected' ? results[1].reason : null,
-          billing: results[2]?.status === 'rejected' ? results[2].reason : null,
+          billing: results[1]?.status === 'rejected' ? results[1].reason : null,
         })
         setLoading(false)
       } catch (error) {
@@ -149,7 +128,7 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
     return () => {
       cancelled = true
     }
-  }, [reloadToken, leaveSignedInState])
+  }, [reloadToken, authEpoch, leaveSignedInState])
 
   const refreshBilling = useCallback(async (): Promise<void> => {
     try {
@@ -196,7 +175,7 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
           void refreshBilling()
         }
       } catch {
-        // 轮询是辅助同步；错误不覆盖当前学习页面，下一轮会再试。
+        // 轮询是辅助同步；错误不覆盖当前面板，下一轮会再试。
       } finally {
         busy = false
       }
@@ -209,6 +188,12 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
     }
   }, [signedIn, sessionId, refreshBilling])
 
+  const handleSignedIn = useCallback((): void => {
+    setAuthNotice(null)
+    reloadAll()
+    bumpAuthEpoch()
+  }, [reloadAll])
+
   const handleLogout = async (): Promise<void> => {
     if (loggingOut) return
     setLoggingOut(true)
@@ -216,6 +201,7 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
     try {
       await apiRequest<{ ok: true }>('/auth/logout', { method: 'POST' })
       leaveSignedInState(null)
+      bumpAuthEpoch()
       reloadAll()
     } catch (error) {
       if (!handleAuthFailure(error)) setActionError(error)
@@ -224,65 +210,9 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
     }
   }
 
-  const handleNavigate = (next: LearnNav): void => {
-    setNav(next)
-    if (next.kind !== 'section') syncStudyContext(undefined)
-  }
-
-  const handleSectionLoaded = useCallback(
-    (section: StudentSection): void => {
-      const next: StudentQaContext = {
-        courseId: section.courseId,
-        courseTitle: section.courseTitle,
-        sectionId: section.id,
-        sectionTitle: section.title,
-      }
-      syncStudyContext(next)
-    },
-    [syncStudyContext],
-  )
-
-  const handleAskSection = useCallback(
-    (section: StudentSection): void => {
-      const next: StudentQaContext = {
-        courseId: section.courseId,
-        courseTitle: section.courseTitle,
-        sectionId: section.id,
-        sectionTitle: section.title,
-      }
-      syncStudyContext(next)
-      if (askFeedbackTimer.current !== undefined) window.clearTimeout(askFeedbackTimer.current)
-      let inserted = false
-      if (inputActions !== undefined) {
-        try {
-          const span = inputActions.captureInsertion()
-          inserted =
-            span !== undefined && span !== null
-              ? inputActions.insertText(t('section.askPrompt', { title: section.title }), span)
-              : false
-        } catch {
-          inserted = false
-        }
-      }
-      setAskFeedback(
-        inserted
-          ? { kind: 'ok', text: t('section.askInserted') }
-          : { kind: 'error', text: t('section.askInsertFailed') },
-      )
-      askFeedbackTimer.current = window.setTimeout(() => setAskFeedback(null), 5000)
-    },
-    [inputActions, syncStudyContext, t],
-  )
-
   const handleOpenCitation = useCallback(
     (citation: StudentCitation): void => {
-      syncStudyContext({
-        courseId: citation.courseId,
-        sectionId: citation.sectionId,
-        sectionTitle: citation.sectionTitle,
-      })
-      setNav({
-        kind: 'section',
+      openCourse?.({
         courseId: citation.courseId,
         sectionId: citation.sectionId,
         jump: {
@@ -291,46 +221,18 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
           segmentId: citation.segmentId,
         },
       })
-      setTab('learn')
     },
-    [syncStudyContext],
+    [openCourse],
   )
 
   const handleOpenSection = useCallback(
-    (courseId: string | undefined, sectionId: string, title: string): void => {
-      setNav({
-        kind: 'section',
+    (courseId: string | undefined, sectionId: string): void => {
+      openCourse?.({
         ...(courseId === undefined ? {} : { courseId }),
         sectionId,
       })
-      syncStudyContext({
-        ...(courseId === undefined ? {} : { courseId }),
-        sectionId,
-        sectionTitle: title,
-      })
-      setTab('learn')
     },
-    [syncStudyContext],
-  )
-
-  const handleClipProgress = useCallback(
-    (section: StudentSection, positionMs: number): void => {
-      void (async () => {
-        try {
-          await apiRequest<StudentProgressResponse>('/progress', {
-            method: 'POST',
-            body: {
-              courseId: section.courseId,
-              sectionId: section.id,
-              positionMs,
-            },
-          })
-        } catch (error) {
-          handleAuthFailure(error)
-        }
-      })()
-    },
-    [handleAuthFailure],
+    [openCourse],
   )
 
   const balance = data.billing?.balance
@@ -355,18 +257,16 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
         </div>
         <div className="tc-headActions">
           {signedIn ? (
-            <button
-              type="button"
+            <span
               className={`tc-balance${billingFailed ? ' tc-balanceError' : ''}`}
               title={billingFailed ? t('error.loadBilling') : balanceAria}
               aria-label={billingFailed ? t('error.loadBilling') : balanceAria}
-              onClick={() => setTab('billing')}
             >
               <WalletIcon size={13} />
               <strong>
                 {billingFailed ? '!' : balance === undefined ? '…' : t('balance.unit', { balance })}
               </strong>
-            </button>
+            </span>
           ) : null}
           <button
             type="button"
@@ -417,81 +317,35 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
         <AuthView
           status={status}
           t={t}
-          onSignedIn={reloadAll}
+          onSignedIn={handleSignedIn}
           onReload={reloadAll}
           notice={authNotice}
         />
       ) : (
-        <>
-          <nav className="tc-tabs" role="tablist" aria-label={t('app.title')}>
-            {(['learn', 'billing'] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="tab"
-                aria-selected={tab === item}
-                className={`tc-tab${tab === item ? ' tc-tabOn' : ''}`}
-                onClick={() => setTab(item)}
-              >
-                {t(`tabs.${item}`)}
-              </button>
-            ))}
-          </nav>
-          <div className="tc-content">
-            {askFeedback !== null ? (
-              <div className="tc-topError" role="status">
-                <div
-                  className={`tc-errorPanel${askFeedback.kind === 'ok' ? ' tc-infoPanel' : ''}`}
-                >
-                  <p className={`tc-errorBody${askFeedback.kind === 'error' ? ' tc-error' : ''}`}>
-                    {askFeedback.text}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {actionError !== null ? (
-              <div className="tc-topError">
-                <ErrorPanel
-                  title={t('error.actionFailed')}
-                  message={errorText(actionError, t)}
-                />
-              </div>
-            ) : null}
-            {tab === 'learn' && lastQa !== null ? (
-              <div className="tc-lastQaWrap">
-                <LastQa
-                  t={t}
-                  lastQa={lastQa}
-                  onOpenCitation={handleOpenCitation}
-                  onOpenSection={handleOpenSection}
-                />
-              </div>
-            ) : null}
-            {tab === 'learn' ? (
-              <CoachLearn
+        <div className="tc-content">
+          {actionError !== null ? (
+            <div className="tc-topError">
+              <ErrorPanel title={t('error.actionFailed')} message={errorText(actionError, t)} />
+            </div>
+          ) : null}
+          {lastQa !== null ? (
+            <div className="tc-lastQaWrap">
+              <LastQa
                 t={t}
-                courses={data.courses}
-                loading={loading}
-                error={dataErrors.courses}
-                onRetry={reloadAll}
-                nav={nav}
-                onNavigate={handleNavigate}
-                onSectionLoaded={handleSectionLoaded}
-                onAskSection={handleAskSection}
-                onClipProgress={handleClipProgress}
+                lastQa={lastQa}
+                onOpenCitation={handleOpenCitation}
+                onOpenSection={handleOpenSection}
               />
-            ) : null}
-            {tab === 'billing' ? (
-              <CoachBilling
-                t={t}
-                billing={data.billing}
-                loading={loading}
-                error={dataErrors.billing}
-                onRetry={reloadAll}
-              />
-            ) : null}
-          </div>
-        </>
+            </div>
+          ) : null}
+          <CoachBilling
+            t={t}
+            billing={data.billing}
+            loading={loading}
+            error={dataErrors.billing}
+            onRetry={reloadAll}
+          />
+        </div>
       )}
 
       <Footer t={t} />

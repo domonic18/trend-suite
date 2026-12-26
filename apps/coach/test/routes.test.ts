@@ -204,6 +204,39 @@ test('BFF: 学习位置只按 session 存在 Host 内存里；状态可读回', 
   assert.deepEqual(after.read().body, {})
 })
 
+test('BFF: /study/context 缺省 sessionId 写入全局活动上下文；非法 sessionId 拒绝', async () => {
+  const { handler } = makeHarness()
+  const context = {
+    courseId: 'course-1',
+    courseTitle: '趋势的阻尼运动',
+    sectionId: '1-1',
+    sectionTitle: '趋势的定义',
+    positionMs: 12000,
+  }
+  const saved = fakeResponse()
+  await handler(fakeRequest('POST', '/study/context', { context }), saved.res)
+  assert.equal(saved.read().status, 200)
+
+  const emptyId = fakeResponse()
+  await handler(fakeRequest('POST', '/study/context', { sessionId: '', context }), emptyId.res)
+  assert.equal(emptyId.read().status, 200)
+
+  const cleared = fakeResponse()
+  await handler(fakeRequest('POST', '/study/context', { context: null }), cleared.res)
+  assert.equal(cleared.read().status, 200)
+
+  for (const body of [
+    { sessionId: 42, context },
+    { sessionId: 'x'.repeat(201), context },
+    { sessionId: 'ses_1', context: { sectionTitle: 1 } },
+  ]) {
+    const bad = fakeResponse()
+    await handler(fakeRequest('POST', '/study/context', body), bad.res)
+    assert.equal(bad.read().status, 400, JSON.stringify(body).slice(0, 60))
+    assert.equal((bad.read().body as { error: { code: string } }).error.code, 'invalid_request')
+  }
+})
+
 test('BFF: /playback 把云端相对媒体地址改写成 Host 同源媒体代理地址', async () => {
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = String(input)

@@ -1,13 +1,24 @@
 import React, { useState } from 'react'
 import { CoachApp } from './App.js'
+import type { CourseOpenTarget } from './courseStore.js'
+import { requestOpenCourse } from './courseStore.js'
+import { CoursePanel } from './CoursePanel.js'
 import type { Translate } from './errors.js'
-import { TrendGlyph } from './icons.js'
+import { BookIcon, TrendGlyph } from './icons.js'
 import { en, NS, zh } from './locales.js'
 
 const TAB_ID = '@trend-suite/coach/trend-coach'
 const TAB_KIND = 'trend-coach'
+const PANEL_ID = 'course'
 
-export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs']
+export const inject = [
+  'slots',
+  'locale',
+  'sidebarRight',
+  'sidebarRightTabs',
+  'layout',
+  'uiWorkspace',
+]
 
 function CoachLauncher({
   t,
@@ -51,6 +62,10 @@ function CoachLauncher({
   )
 }
 
+function CoursePanelIcon({ size }: { size: number }): React.ReactElement {
+  return <BookIcon size={size} />
+}
+
 interface CoachClientContext {
   effect: (fn: () => (() => void) | void) => void
   locale: {
@@ -65,15 +80,41 @@ interface CoachClientContext {
     register: (options: Record<string, unknown>, component: unknown) => () => void
   }
   sidebarRight: { openTab: (kind: string) => void }
+  layout: { selectPanel: (panelId: string | null) => void }
+  uiWorkspace: {
+    startSession: (
+      workspaceId?: string,
+      options?: { prompt?: string; whenDraftExists?: 'replace' | 'append' | 'keep' },
+    ) => void
+  }
 }
 
 /**
- * 浏览器半：右侧栏的「趋势伴学」页签、rightbar 指南入口和 composer 快捷入口。
+ * 浏览器半：课程学习主面板（main[key=course] + 侧栏「课程学习」入口）、
+ * 右侧栏的「趋势伴学」页签（用量/最近引用）与 composer 快捷入口。
  * React 从 DSH 的模块表取得；不导入任何 DSH Client 包。
  */
 export function apply(ctx: CoachClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }))
   const t: Translate = ctx.locale.bind(NS)
+
+  const askInConversation = (prompt: string): boolean => {
+    try {
+      ctx.uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const openCourse = (target: CourseOpenTarget): void => {
+    requestOpenCourse(target)
+    try {
+      ctx.layout.selectPanel(PANEL_ID)
+    } catch {
+      // 面板暂不可切换时保留打开请求，面板再次可见时会消费它。
+    }
+  }
 
   ctx.effect(() =>
     ctx.sidebarRightTabs.register({
@@ -94,9 +135,34 @@ export function apply(ctx: CoachClientContext): void {
     }),
   )
 
+  ctx.slots.inject('main', () =>
+    ctx.slots.register(
+      {
+        name: 'main',
+        key: PANEL_ID,
+        locale: NS,
+        inject: () => ({ ask: askInConversation }),
+      },
+      CoursePanel,
+    ),
+  )
+
+  ctx.slots.inject('sidebar.panellist', () =>
+    ctx.slots.register(
+      {
+        name: 'sidebar.panellist',
+        id: PANEL_ID,
+        order: 10,
+        label: () => t('panel.label'),
+        locale: NS,
+      },
+      CoursePanelIcon,
+    ),
+  )
+
   ctx.slots.inject('sidebar.right.pane.tab', () =>
     ctx.slots.register(
-      { name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS },
+      { name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS, inject: () => ({ openCourse }) },
       CoachApp,
     ),
   )
@@ -114,4 +180,3 @@ export function apply(ctx: CoachClientContext): void {
     ),
   )
 }
-

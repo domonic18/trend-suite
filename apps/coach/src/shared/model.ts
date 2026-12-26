@@ -38,9 +38,12 @@ export interface CoachSettingsRequest {
   cloudBaseUrl: string
 }
 
-/** Client 把当前打开的学习位置同步到 Host，只放在进程内存里。 */
+/**
+ * Client 把当前打开的学习位置同步到 Host，只放在进程内存里。
+ * 课程学习主面板没有会话归属，用缺省的 sessionId 写入全局活动上下文。
+ */
 export interface CoachStudyContextRequest {
-  sessionId: string
+  sessionId?: string
   context: StudentQaContext | null
 }
 
