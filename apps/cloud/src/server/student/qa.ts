@@ -3,11 +3,14 @@ import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import {
   studentAskResponse,
+  studentAskStreamEvent,
   type StudentAskRequest,
+  type StudentAskResponse,
+  type StudentAskStreamEvent,
   type StudentCitation,
   type StudentNearestTopic,
 } from '@trend-suite/contracts'
-import { runLlmJson } from '@/server/llm/gateway'
+import { runLlmJson, runLlmTextStream } from '@/server/llm/gateway'
 import { promptText } from '@/server/prompts/catalog'
 import { LlmError } from '@/server/llm/errors'
 import { HttpError } from '@/server/lib/http'
@@ -30,6 +33,8 @@ import type { DeviceIdentity } from './service'
  * 额度预检 → 检索（当前为词法档，纯函数排序见 rank.ts；向量档后置）→ 平台模型生成
  * → 成功才扣费（账本幂等键防重放）→ 返回答案 + 引用 + 消耗。
  * 空召回：明确「课程未覆盖」+ 最近知识点（≤5，仅标题），不编造。
+ * 流式版（askStudentQuestionStream）复用同一前奏：建流后推 citations → delta* → done；
+ * 流内失败不扣费，客户端断开即中止上游（llm_canceled）且不落库。
  */
 
 const MAX_NEAREST = 5
@@ -169,16 +174,31 @@ function respond(payload: unknown): Response {
   return Response.json(payload, { headers: { 'cache-control': 'no-store' } })
 }
 
-export async function askStudentQuestion(
-  identity: DeviceIdentity,
-  input: StudentAskRequest,
-): Promise<Response> {
+type AnswerPlan = {
+  requestId: string
+  balance: number
+  citations: StudentCitation[]
+  textbook: string
+  grounding: string
+  sectionTitle: string | undefined
+}
+
+type Prepared =
+  | { kind: 'replay'; payload: StudentAskResponse }
+  | { kind: 'not_covered'; payload: StudentAskResponse }
+  | { kind: 'answer'; plan: AnswerPlan }
+
+/**
+ * 问答前奏（流式/非流式共用）：幂等重放 → 额度预检 → 检索 → 引用与 grounding。
+ * 重放与空召回直接落库并返回成品；可作答时返回待生成计划（requestId 已定）。
+ */
+async function prepareQuestion(identity: DeviceIdentity, input: StudentAskRequest): Promise<Prepared> {
   const userId = identity.user.id
 
   // 幂等重放：同一逻辑提问（同 idempotencyKey）返回同一结果，不重复扣费。
   const existing = await repo.findQaRequest(userId, input.idempotencyKey)
   if (existing !== null) {
-    return respond(existing.response)
+    return { kind: 'replay', payload: studentAskResponse.parse(existing.response) }
   }
 
   // 额度预检在检索与推理之前（arch/07 §3：耗尽时不消耗平台算力）。
@@ -203,7 +223,7 @@ export async function askStudentQuestion(
       usage: { charged: 0, balance, unit: '次' },
     })
     await storeOutcome(userId, input, requestId, 'not_covered', 0, payload)
-    return respond(payload)
+    return { kind: 'not_covered', payload }
   }
 
   const cited = selectEvidence(ranked)
@@ -219,6 +239,16 @@ export async function askStudentQuestion(
   const grounding = cited
     .map((hit, index) => `[${index + 1}] 《${hit.sectionTitle}》${clipLabel(hit.startMs)}\n${hit.text}`)
     .join('\n\n')
+  return { kind: 'answer', plan: { requestId, balance, citations, textbook, grounding, sectionTitle } }
+}
+
+export async function askStudentQuestion(
+  identity: DeviceIdentity,
+  input: StudentAskRequest,
+): Promise<Response> {
+  const prepared = await prepareQuestion(identity, input)
+  if (prepared.kind !== 'answer') return respond(prepared.payload)
+  const { plan } = prepared
 
   let answer: string
   try {
@@ -226,10 +256,14 @@ export async function askStudentQuestion(
       task: 'student.qa',
       purpose: 'llm',
       refType: 'qa_request',
-      refId: requestId,
+      refId: plan.requestId,
       source: 'student_qa',
       system: promptText('student.qa.system'),
-      user: promptText('student.qa.user', { question: input.question, textbook, grounding }),
+      user: promptText('student.qa.user', {
+        question: input.question,
+        textbook: plan.textbook,
+        grounding: plan.grounding,
+      }),
       maxTokens: QA_MAX_TOKENS,
       schema: z.object({ answer: z.string().min(1) }),
       summarize: (data) => data.answer.slice(0, 80),
@@ -243,15 +277,142 @@ export async function askStudentQuestion(
   }
 
   const payload = studentAskResponse.parse({
-    requestId,
+    requestId: plan.requestId,
     outcome: 'answered',
     answer,
-    citations,
+    citations: plan.citations,
     nearest: [],
-    usage: { charged: 1, balance: balance - 1, unit: '次' },
+    usage: { charged: 1, balance: plan.balance - 1, unit: '次' },
   })
-  await storeOutcome(userId, input, requestId, 'answered', 1, payload, sectionTitle)
+  await storeOutcome(identity.user.id, input, plan.requestId, 'answered', 1, payload, plan.sectionTitle)
   return respond(payload)
+}
+
+/** SSE 事件流响应头（与 agent 事件流同口径）。 */
+const SSE_HEADERS = {
+  'content-type': 'text/event-stream; charset=utf-8',
+  'cache-control': 'no-cache, no-transform',
+  connection: 'keep-alive',
+  'x-accel-buffering': 'no',
+} as const
+
+function sseFrame(event: StudentAskStreamEvent): string {
+  return `data: ${JSON.stringify(studentAskStreamEvent.parse(event))}\n\n`
+}
+
+/** 流内错误的对外文案：不外泄上游细节；模型未配置沿用非流式口径。 */
+function streamErrorOf(error: unknown): { code: string; message: string } {
+  if (error instanceof HttpError) return { code: error.code, message: error.message }
+  if (error instanceof LlmError) {
+    if (error.code === 'model_not_configured') {
+      return { code: 'model_not_configured', message: '问答模型未配置，请稍后再试' }
+    }
+    return { code: error.code, message: '回答生成失败，请稍后重试' }
+  }
+  return { code: 'internal_error', message: '服务内部错误' }
+}
+
+/**
+ * POST /v1/qa/ask/stream：SSE 流式问答（问题 1 首 token 优化）。
+ * 前奏同非流式（鉴权/参数校验/幂等/预检在路由层建流前完成，失败仍回 HTTP JSON）：
+ * 命中先发 citations → 正文逐片 delta → 生成完成后落库扣费并发 done（response 同非流式契约）；
+ * 流内失败发 error 且不扣费；客户端断开（signal 或流 cancel）中止上游、不落库。
+ */
+export async function askStudentQuestionStream(
+  identity: DeviceIdentity,
+  input: StudentAskRequest,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const prepared = await prepareQuestion(identity, input)
+  const encoder = new TextEncoder()
+  const abort = new AbortController()
+  const onExternalAbort = (): void => abort.abort()
+  if (signal !== undefined) {
+    if (signal.aborted) abort.abort()
+    else signal.addEventListener('abort', onExternalAbort, { once: true })
+  }
+
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false
+      const send = (event: StudentAskStreamEvent): void => {
+        if (closed) return
+        try {
+          controller.enqueue(encoder.encode(sseFrame(event)))
+        } catch {
+          closed = true
+        }
+      }
+      const close = (): void => {
+        if (closed) return
+        closed = true
+        try {
+          controller.close()
+        } catch {
+          // 客户端已断开
+        }
+      }
+      try {
+        if (prepared.kind !== 'answer') {
+          const payload = prepared.payload
+          if (payload.outcome === 'answered') {
+            send({ type: 'citations', requestId: payload.requestId, citations: payload.citations })
+            if (payload.answer.length > 0) send({ type: 'delta', text: payload.answer })
+          }
+          send({ type: 'done', response: payload })
+          return
+        }
+        const { plan } = prepared
+        send({ type: 'citations', requestId: plan.requestId, citations: plan.citations })
+
+        let answer: string
+        try {
+          const generated = await runLlmTextStream({
+            task: 'student.qa',
+            purpose: 'llm',
+            refType: 'qa_request',
+            refId: plan.requestId,
+            source: 'student_qa',
+            system: promptText('student.qaStream.system'),
+            user: promptText('student.qaStream.user', {
+              question: input.question,
+              textbook: plan.textbook,
+              grounding: plan.grounding,
+            }),
+            maxTokens: QA_MAX_TOKENS,
+            onText: (delta) => send({ type: 'delta', text: delta }),
+            signal: abort.signal,
+          })
+          answer = generated.text
+        } catch (error) {
+          if (abort.signal.aborted) return
+          send({ type: 'error', ...streamErrorOf(error) })
+          return
+        }
+        if (abort.signal.aborted) return
+
+        const payload = studentAskResponse.parse({
+          requestId: plan.requestId,
+          outcome: 'answered',
+          answer,
+          citations: plan.citations,
+          nearest: [],
+          usage: { charged: 1, balance: plan.balance - 1, unit: '次' },
+        })
+        await storeOutcome(identity.user.id, input, plan.requestId, 'answered', 1, payload, plan.sectionTitle)
+        send({ type: 'done', response: payload })
+      } catch (error) {
+        if (!abort.signal.aborted) send({ type: 'error', ...streamErrorOf(error) })
+      } finally {
+        signal?.removeEventListener('abort', onExternalAbort)
+        close()
+      }
+    },
+    cancel() {
+      abort.abort()
+    },
+  })
+  return new Response(body, { headers: SSE_HEADERS })
 }
 
 /** 落库 + 扣费同事务；并发同键时唯一索引兜底，读回先落库者结果（不重复扣费）。 */

@@ -87,9 +87,10 @@ type RawCompletion = {
   tokensOut: number | null
   tokensCached: number | null
   tokensReasoning: number | null
-  /** 流式调用才有：思考累计字符与上游停止原因（遥测进 ai_runs.summary，排障不用再探针）。 */
+  /** 流式调用才有：思考累计字符、首字时延与上游停止原因（遥测进 ai_runs.summary，排障不用再探针）。 */
   thinkingChars?: number | null
   stopReason?: string | null
+  firstTextMs?: number | null
 }
 
 function upstreamSnippet(text: string): string {
@@ -232,12 +233,23 @@ async function streamText(
   input: LlmCallInput,
   fetchImpl: FetchLike,
   guard: StreamGuard,
+  options: { onText?: (delta: string) => void; signal?: AbortSignal } = {},
 ): Promise<RawCompletion> {
+  if (options.signal?.aborted) {
+    throw new LlmError('模型调用已取消（调用方断开）', { retryable: false, code: 'llm_canceled' })
+  }
   const adapter = adapterOf(channel.protocol)
   const parser = adapter.createStreamParser()
   const req = buildRequest(channel, input, { stream: true })
   const controller = new AbortController()
   let timedOut = false
+  let canceled = false
+  const startedAt = Date.now()
+  const onCallerAbort = (): void => {
+    canceled = true
+    controller.abort()
+  }
+  options.signal?.addEventListener('abort', onCallerAbort, { once: true })
   const timer = setTimeout(() => {
     timedOut = true
     controller.abort()
@@ -250,14 +262,17 @@ async function streamText(
     tokensReasoning: null,
     thinkingChars: 0,
     stopReason: null,
+    firstTextMs: null,
   }
   let textBytes = 0
   let overflow: 'thinking' | 'text' | null = null
   const apply = (delta: StreamDelta): void => {
     switch (delta.kind) {
       case 'text':
+        if (raw.firstTextMs === null) raw.firstTextMs = Date.now() - startedAt
         raw.text += delta.text
         textBytes += Buffer.byteLength(delta.text, 'utf8')
+        options.onText?.(delta.text)
         return
       case 'thinking':
         raw.thinkingChars = (raw.thinkingChars ?? 0) + delta.text.length
@@ -330,18 +345,29 @@ async function streamText(
     }
   } catch (err) {
     if (err instanceof LlmError) throw err
+    if (canceled) {
+      throw new LlmError('模型调用已取消（调用方断开）', { retryable: false, code: 'llm_canceled' })
+    }
     throw new LlmError(timedOut ? '模型调用超时' : `模型连接失败：${(err as Error).message}`, {
       retryable: true,
       code: timedOut ? 'llm_timeout' : 'llm_network',
     })
   } finally {
     clearTimeout(timer)
+    options.signal?.removeEventListener('abort', onCallerAbort)
   }
   const tokens = {
     tokensIn: raw.tokensIn,
     tokensOut: raw.tokensOut,
     tokensCached: raw.tokensCached,
     tokensReasoning: raw.tokensReasoning,
+  }
+  if (canceled) {
+    throw new LlmError('模型调用已取消（调用方断开）', {
+      retryable: false,
+      code: 'llm_canceled',
+      ...tokens,
+    })
   }
   if (overflow === 'thinking') {
     throw new LlmError(`思考 ${raw.thinkingChars} 字符仍无正文（上限 ${guard.thinkingMaxChars}），提前中止`, {
@@ -499,6 +525,8 @@ export async function runLlmText(input: {
   bindingTask?: string
   refType: string
   refId: string
+  /** 用量通道（arch/07 §10）：学员问答传 'student_qa'，缺省为教师生产。 */
+  source?: 'producer' | 'student_qa'
   system: string
   user: string
   maxTokens: number
@@ -523,6 +551,7 @@ export async function runLlmText(input: {
     refType: input.refType,
     refId: input.refId,
     channel,
+    ...(input.source === undefined ? {} : { source: input.source }),
     phase: input.phase,
     fetchImpl: input.fetchImpl,
     call: (fetchImpl) => callUpstream(channel, callInput, fetchImpl),
@@ -543,6 +572,8 @@ export async function runLlmTextStream(input: {
   bindingTask?: string
   refType: string
   refId: string
+  /** 用量通道（arch/07 §10）：学员问答传 'student_qa'，缺省为教师生产。 */
+  source?: 'producer' | 'student_qa'
   system: string
   user: string
   maxTokens: number
@@ -552,6 +583,10 @@ export async function runLlmTextStream(input: {
   thinkingMaxChars?: number
   /** 正文字节上限：超过即中止（llm_text_overflow）。 */
   textMaxBytes?: number
+  /** 正文增量回调（边收边推，供 SSE 问答等流式消费方）；只收正文，不含思考。 */
+  onText?: (delta: string) => void
+  /** 调用方取消信号：断开即中止上游并记 llm_canceled（不重试、不算成功）。 */
+  signal?: AbortSignal
   phase?: string
   fetchImpl?: FetchLike
 }): Promise<{ text: string; runId: string }> {
@@ -568,16 +603,22 @@ export async function runLlmTextStream(input: {
     ...(input.thinkingMaxChars !== undefined ? { thinkingMaxChars: input.thinkingMaxChars } : {}),
     ...(input.textMaxBytes !== undefined ? { textMaxBytes: input.textMaxBytes } : {}),
   }
+  const options: { onText?: (delta: string) => void; signal?: AbortSignal } = {
+    ...(input.onText === undefined ? {} : { onText: input.onText }),
+    ...(input.signal === undefined ? {} : { signal: input.signal }),
+  }
   const { data, runId } = await runAccounted({
     task: input.task,
     refType: input.refType,
     refId: input.refId,
     channel,
+    ...(input.source === undefined ? {} : { source: input.source }),
     phase: input.phase,
     fetchImpl: input.fetchImpl,
-    call: (fetchImpl) => streamText(channel, callInput, fetchImpl, guard),
+    call: (fetchImpl) => streamText(channel, callInput, fetchImpl, guard, options),
     transform: (raw) => raw,
-    summarize: (raw) => `${raw.text.length} 字符（思考 ${raw.thinkingChars ?? 0} 字符）`,
+    summarize: (raw) =>
+      `${raw.text.length} 字符（思考 ${raw.thinkingChars ?? 0} 字符）首字 ${raw.firstTextMs ?? '-'}ms`,
   })
   return { text: data.text, runId }
 }
