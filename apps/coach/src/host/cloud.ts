@@ -1,5 +1,5 @@
 import {
-  studentAskResponse,
+  studentAskStreamEvent,
   studentBillingSummaryResponse,
   studentCourseListResponse,
   studentCourseOutlineResponse,
@@ -14,7 +14,7 @@ import {
 } from '@trend-suite/contracts'
 import type {
   StudentAskRequest,
-  StudentAskResponse,
+  StudentAskStreamEvent,
   StudentBillingSummaryResponse,
   StudentCourseListResponse,
   StudentCourseOutlineResponse,
@@ -63,6 +63,39 @@ interface RawResponse {
 }
 
 const REFRESH_LEEWAY_MS = 30_000
+
+/** 解析一帧 SSE（`data:` 行 + 空行分隔）：非事件帧、坏 JSON、契约不符一律跳过。 */
+export function parseSseFrame(frame: string): StudentAskStreamEvent[] {
+  const dataLines: string[] = []
+  for (const line of frame.split('\n')) {
+    if (!line.startsWith('data:')) continue
+    const value = line.slice(5)
+    dataLines.push(value.startsWith(' ') ? value.slice(1) : value)
+  }
+  if (dataLines.length === 0) return []
+  let raw: unknown
+  try {
+    raw = JSON.parse(dataLines.join('\n')) as unknown
+  } catch {
+    return []
+  }
+  const parsed = studentAskStreamEvent.safeParse(raw)
+  return parsed.success ? [parsed.data] : []
+}
+
+interface OpenedStream {
+  response: Response
+  abort: () => void
+  dispose: () => void
+}
+
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // 响应体已关闭或不可取消。
+  }
+}
 
 function grantFromRecord(record: CredentialRecordLike | undefined): StudentGrant | undefined {
   if (record?.kind !== 'grant') return undefined
@@ -369,8 +402,126 @@ export class CloudClient {
     return this.authorized('/v1/catalog/progress', 'POST', input, studentProgressResponse)
   }
 
-  async ask(input: StudentAskRequest): Promise<StudentAskResponse> {
-    return this.authorized('/v1/qa/ask', 'POST', input, studentAskResponse)
+  /** 打开 SSE 回答流：超时只覆盖建流（响应头），建流后链接调用方 signal 贯穿整条流。 */
+  private async openStream(
+    input: StudentAskRequest,
+    grant: StudentGrant,
+    signal: AbortSignal | undefined,
+  ): Promise<OpenedStream> {
+    const controller = new AbortController()
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, this.timeoutMs)
+    const onAbort = (): void => {
+      controller.abort()
+    }
+    if (signal !== undefined) {
+      if (signal.aborted) controller.abort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+    }
+    const dispose = (): void => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    }
+    try {
+      const response = await this.fetcher(`${this.baseUrl}/v1/qa/ask/stream`, {
+        method: 'POST',
+        headers: {
+          accept: 'text/event-stream',
+          'content-type': 'application/json',
+          authorization: `Bearer ${grant.accessToken}`,
+          'x-device-id': grant.deviceId,
+        },
+        body: JSON.stringify(input),
+        signal: controller.signal,
+      })
+      clearTimeout(timer)
+      return { response, abort: () => controller.abort(), dispose }
+    } catch {
+      dispose()
+      controller.abort()
+      if (timedOut) throw new CoachError('request_timeout', 504, '云端响应超时，请重试')
+      if (signal?.aborted) throw new CoachError('aborted', 499, '请求已取消')
+      throw new CoachError('network_error', 503, '无法连接云端服务，请检查网络后重试')
+    }
+  }
+
+  async *streamAsk(
+    input: StudentAskRequest,
+    signal?: AbortSignal,
+  ): AsyncGenerator<StudentAskStreamEvent> {
+    let grant = await this.requireGrant()
+    if (Date.parse(grant.expiresAt) - this.now() <= REFRESH_LEEWAY_MS) {
+      grant = await this.refresh(grant)
+    }
+    let opened = await this.openStream(input, grant, signal)
+    if (opened.response.status === 401) {
+      await discardBody(opened.response)
+      opened.dispose()
+      opened.abort()
+      // One refresh-and-retry only; a second 401 ends this authorization attempt.
+      grant = await this.refresh(grant)
+      opened = await this.openStream(input, grant, signal)
+      if (opened.response.status === 401) {
+        await discardBody(opened.response)
+        opened.dispose()
+        opened.abort()
+        await this.clearGrant()
+        throw new CoachError('auth_expired', 401, '登录已过期，请重新设备授权')
+      }
+    }
+    const { response } = opened
+    if (response.status === 403) {
+      await discardBody(response)
+      opened.dispose()
+      opened.abort()
+      await this.clearGrant()
+      throw new CoachError('device_mismatch', 403, '设备与登录凭据不匹配，请重新登录')
+    }
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      opened.dispose()
+      opened.abort()
+      throw errorFromRaw({ status: response.status, ok: false, text })
+    }
+    if (response.body === null) {
+      opened.dispose()
+      opened.abort()
+      throw new CoachError('invalid_response', 502, '云端没有返回流式响应体')
+    }
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    try {
+      for (;;) {
+        let chunk: ReadableStreamReadResult<Uint8Array>
+        try {
+          chunk = await reader.read()
+        } catch {
+          if (signal?.aborted) throw new CoachError('aborted', 499, '请求已取消')
+          throw new CoachError('network_error', 503, '云端流式响应中断，请重试')
+        }
+        if (chunk.done) break
+        buffer += decoder.decode(chunk.value, { stream: true })
+        let boundary = buffer.indexOf('\n\n')
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary)
+          buffer = buffer.slice(boundary + 2)
+          for (const event of parseSseFrame(frame)) yield event
+          boundary = buffer.indexOf('\n\n')
+        }
+      }
+      buffer += decoder.decode()
+      if (buffer.trim() !== '') {
+        for (const event of parseSseFrame(buffer)) yield event
+      }
+    } finally {
+      opened.dispose()
+      reader.cancel().catch(() => undefined)
+      opened.abort()
+    }
   }
 
   async billingSummary(): Promise<StudentBillingSummaryResponse> {

@@ -114,6 +114,7 @@ export const zh = {
   "lastQa.failed": "这次提问没有完成：",
   "lastQa.hintNoCite": "课程未覆盖该问题，可先看看相邻知识点；完整对话在 DSH 里。",
   "learn.askHint": "学习中有问题？直接在 DSH 对话框提问，会自动结合当前课程回答；回答里的引用可以点回看原片。",
+  "fence.citations": "引用片段",
 }
 
 export type CoachLocaleKey = keyof typeof zh
@@ -231,4 +232,5 @@ export const en: Record<CoachLocaleKey, string> = {
   "lastQa.failed": "The last question did not complete: ",
   "lastQa.hintNoCite": "Not covered by the courses; the nearby topics below may help. The full conversation stays in DSH.",
   "learn.askHint": "Questions while learning? Ask in the DSH conversation — answers use the current course automatically, and citations jump back to the source clip.",
+  "fence.citations": "Citations",
 }
