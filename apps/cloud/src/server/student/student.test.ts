@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { after, before, test } from 'node:test'
+import { studentAskStreamEvent, type StudentAskStreamEvent } from '@trend-suite/contracts'
 import { db, query, queryOne } from '@/server/lib/db'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
+import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { newId } from '@/server/lib/ids'
 import {
   approveDeviceCode,
@@ -18,13 +21,14 @@ import {
   revokeDevice,
   startDeviceAuthorization,
 } from './service'
-import { askStudentQuestion, retrieveEvidence } from './qa'
+import { askStudentQuestion, askStudentQuestionStream, retrieveEvidence } from './qa'
 import { EVIDENCE_HIT_THRESHOLD, selectEvidence } from './rank'
 import * as repo from './repo'
 
 const url = testDatabaseUrl()
 if (url) process.env.DATABASE_URL = url
 process.env.MEDIA_UPLOAD_SECRET = process.env.MEDIA_UPLOAD_SECRET ?? 'test-hls-secret-key-0123456789abcdef'
+process.env.CREDENTIAL_ENCRYPTION_KEY = process.env.CREDENTIAL_ENCRYPTION_KEY ?? randomBytes(32).toString('base64url')
 const skip = url ? false : '未配置 TEST_DATABASE_URL'
 
 type Grant = { deviceId: string; accessToken: string; refreshToken: string; expiresAt: string }
@@ -497,5 +501,236 @@ test('检索去噪与近邻扩展：条件一/二/三入选引用（弱命中邻
 
   const unrelated = await retrieveEvidence('量子力学的波函数是什么', { courseId: retrievalCourse.id })
   assert.ok((unrelated[0]?.score ?? 0) < EVIDENCE_HIT_THRESHOLD)
+})
+
+async function readStreamEvents(res: Response): Promise<StudentAskStreamEvent[]> {
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-type') ?? '', /^text\/event-stream/)
+  const text = await res.text()
+  const events: StudentAskStreamEvent[] = []
+  for (const frame of text.split('\n\n')) {
+    const line = frame.trim()
+    if (!line.startsWith('data:')) continue
+    events.push(studentAskStreamEvent.parse(JSON.parse(line.slice(5).trim())))
+  }
+  return events
+}
+
+function anthropicStreamSse(): string {
+  return [
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking","thinking":"先想"}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text","text":"趋势是高低点"}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text","text":"同向抬高的持续过程 [1]。"}}',
+    '',
+    'data: {"type":"message_delta","usage":{"output_tokens":10},"delta":{"stop_reason":"end_turn"}}',
+    '',
+    'data: {"type":"message_stop"}',
+    '',
+    '',
+  ].join('\n')
+}
+
+test('流式问答：SSE citations → delta → done，完成才扣费；幂等重放不重复扣费；空召回照给', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/qa/ask/stream', grant))
+  const model = await createModelEntry({
+    name: '问答流式模型',
+    purposes: ['llm'],
+    provider: 'Test',
+    protocol: 'anthropic',
+    model: 'test-qa-stream',
+    baseUrl: 'https://llm.example.com',
+    apiKey: 'sk-test-key',
+  })
+  await updateTaskBinding({ task: 'student.qa', primaryModelId: model.id, backupModelId: null })
+
+  const originalFetch = globalThis.fetch
+  const calls: { url: string; body: Record<string, unknown> }[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+    return new Response(anthropicStreamSse(), {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    })
+  }) as typeof fetch
+  try {
+    const input = {
+      question: '趋势的高低点怎么看',
+      idempotencyKey: 'qa-stream-ok-0001',
+      context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
+    }
+    const events = await readStreamEvents(await askStudentQuestionStream(identity, input))
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ['citations', 'delta', 'delta', 'done'],
+    )
+    const first = events[0]!
+    if (first.type === 'citations') {
+      assert.equal(first.citations[0]?.segmentId, unitId)
+      assert.equal(first.citations[0]?.number, 1)
+    }
+    const streamed = events
+      .filter((event): event is Extract<StudentAskStreamEvent, { type: 'delta' }> => event.type === 'delta')
+      .map((event) => event.text)
+      .join('')
+    assert.equal(streamed, '趋势是高低点同向抬高的持续过程 [1]。')
+    const last = events[events.length - 1]!
+    if (last.type === 'done') {
+      assert.equal(last.response.outcome, 'answered')
+      assert.equal(last.response.answer, streamed)
+      assert.equal(last.response.usage.charged, 1)
+      assert.equal(last.response.usage.balance, 19)
+      assert.equal(last.response.citations[0]?.segmentId, unitId)
+    } else {
+      assert.fail('末事件应为 done')
+    }
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0]?.url, 'https://llm.example.com/v1/messages')
+    assert.ok(!("response_format" in (calls[0]?.body ?? {})), '流式纯文本不带 JSON 模式')
+
+    // 幂等重放：同键返回同一结果（citations + 整段 delta + done），不重复调模型/扣费。
+    const replay = await readStreamEvents(await askStudentQuestionStream(identity, input))
+    assert.deepEqual(
+      replay.map((event) => event.type),
+      ['citations', 'delta', 'done'],
+    )
+    assert.equal(calls.length, 1, '重放不调模型')
+    const ledger = await query<{ delta: number; idempotency_key: string }>(
+      "SELECT delta, idempotency_key FROM quota_ledger WHERE user_id = $1 AND reason = 'student_qa'",
+      [studentId],
+    )
+    assert.equal(ledger.length, 1)
+    assert.equal(ledger[0]?.delta, -1)
+    assert.match(ledger[0]?.idempotency_key ?? '', /^qa:qa_/)
+
+    // 流式空召回：不调模型、不扣费、最近知识点照给。
+    const miss = await readStreamEvents(
+      await askStudentQuestionStream(identity, {
+        question: '量子力学的波函数是什么',
+        idempotencyKey: 'qa-stream-miss-01',
+      }),
+    )
+    assert.deepEqual(
+      miss.map((event) => event.type),
+      ['done'],
+    )
+    const missDone = miss[0]!
+    if (missDone.type === 'done') {
+      assert.equal(missDone.response.outcome, 'not_covered')
+      assert.equal(missDone.response.usage.charged, 0)
+      assert.equal(missDone.response.usage.balance, 19)
+      assert.ok(missDone.response.nearest.length >= 1)
+    }
+    assert.equal(calls.length, 1, '空召回不调模型')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('流式问答：生成失败发 error 事件、不扣费、不落 qa_requests', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/qa/ask/stream', grant))
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response('upstream boom', { status: 500 })) as typeof fetch
+  try {
+    const events = await readStreamEvents(
+      await askStudentQuestionStream(identity, {
+        question: '趋势的高低点怎么看',
+        idempotencyKey: 'qa-stream-err-01',
+        context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
+      }),
+    )
+    assert.deepEqual(
+      events.map((event) => event.type),
+      ['citations', 'error'],
+    )
+    const errorEvent = events[1]!
+    if (errorEvent.type === 'error') {
+      assert.equal(errorEvent.code, 'llm_upstream')
+      assert.ok(errorEvent.message.length > 0)
+    }
+    const summary = await (await getBillingSummary(identity)).json()
+    assert.equal(summary.balance, 19, '流内失败不扣费')
+    const rows = await query('SELECT count(*)::int AS n FROM qa_requests WHERE idempotency_key = $1', [
+      'qa-stream-err-01',
+    ])
+    assert.equal(rows[0]?.n, 0)
+    const run = await query<{ status: string; summary: string | null }>(
+      "SELECT status, summary FROM ai_runs WHERE task_key = 'student.qa' ORDER BY created_at DESC LIMIT 1",
+    )
+    assert.equal(run[0]?.status, 'failed')
+    assert.match(run[0]?.summary ?? '', /llm_upstream/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('流式问答：客户端断开中止上游，不落库不扣费', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/qa/ask/stream', grant))
+  const originalFetch = globalThis.fetch
+  let upstreamAborted = false
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const encoder = new TextEncoder()
+    let streamController!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller
+        controller.enqueue(
+          encoder.encode(
+            'data: {"type":"content_block_delta","index":0,"delta":{"type":"text","text":"第一片"}}\n\n',
+          ),
+        )
+      },
+    })
+    init?.signal?.addEventListener('abort', () => {
+      upstreamAborted = true
+      streamController.error(new DOMException('Aborted', 'AbortError'))
+    })
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  try {
+    const controller = new AbortController()
+    const res = await askStudentQuestionStream(
+      identity,
+      {
+        question: '趋势的高低点怎么看',
+        idempotencyKey: 'qa-stream-abort-01',
+        context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
+      },
+      controller.signal,
+    )
+    const reader = res.body!.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    while (!text.includes('"type":"delta"')) {
+      const { value, done } = await reader.read()
+      if (done) break
+      text += decoder.decode(value, { stream: true })
+    }
+    controller.abort()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      text += decoder.decode(value, { stream: true })
+    }
+    assert.ok(text.includes('"type":"citations"'))
+    assert.ok(text.includes('"type":"delta"'))
+    assert.ok(!text.includes('"type":"done"'), '断开后不看 done')
+    assert.ok(!text.includes('"type":"error"'), '断开不报错误事件')
+    assert.equal(upstreamAborted, true, '客户端断开即中止上游')
+    const summary = await (await getBillingSummary(identity)).json()
+    assert.equal(summary.balance, 19, '断开不扣费')
+    const rows = await query('SELECT count(*)::int AS n FROM qa_requests WHERE idempotency_key = $1', [
+      'qa-stream-abort-01',
+    ])
+    assert.equal(rows[0]?.n, 0)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 

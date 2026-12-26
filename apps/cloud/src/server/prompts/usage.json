@@ -454,13 +454,25 @@
   "student.qa.system": [
     {
       "file": "src/server/student/qa.ts",
-      "line": 231
+      "line": 261
     }
   ],
   "student.qa.user": [
     {
       "file": "src/server/student/qa.ts",
-      "line": 232
+      "line": 262
+    }
+  ],
+  "student.qaStream.system": [
+    {
+      "file": "src/server/student/qa.ts",
+      "line": 376
+    }
+  ],
+  "student.qaStream.user": [
+    {
+      "file": "src/server/student/qa.ts",
+      "line": 377
     }
   ]
 }

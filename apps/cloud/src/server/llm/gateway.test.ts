@@ -8,7 +8,7 @@ import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { createAccount } from '@/server/accounts/service'
 import { createCourse } from '@/server/content/service'
 import { LLM_ERROR, LlmError } from './errors'
-import { runLlmJson, runLlmText } from './gateway'
+import { runLlmJson, runLlmText, runLlmTextStream } from './gateway'
 
 /**
  * LLM 通道用例：openai / anthropic 双协议报文、max_tokens 截断、ai_runs 记账。
@@ -290,4 +290,101 @@ test('runLlmText：纯文本产出不带 JSON 模式、不解析；截断判 llm
     }),
     (err: unknown) => err instanceof LlmError && err.code === 'llm_truncated' && err.retryable,
   )
+})
+
+test('runLlmTextStream：正文增量逐片回调（不含思考），首字时延与思考字符进 summary', { skip }, async () => {
+  const entry = await createModelEntry({
+    name: '流式问答模型',
+    purposes: ['llm'],
+    provider: 'Test',
+    protocol: 'anthropic',
+    model: 'test-stream-model',
+    baseUrl: 'https://llm.example.com',
+    apiKey: 'sk-test-key',
+  })
+  await updateTaskBinding({ task: 'student.qa', primaryModelId: entry.id, backupModelId: null })
+  const sse = [
+    'data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking","thinking":"先想一下"}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text","text":"条件一，"}}',
+    '',
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text","text":"条件二。"}}',
+    '',
+    'data: {"type":"message_delta","usage":{"output_tokens":9},"delta":{"stop_reason":"end_turn"}}',
+    '',
+    'data: {"type":"message_stop"}',
+    '',
+    '',
+  ].join('\n')
+  const deltas: string[] = []
+  const { text, runId } = await runLlmTextStream({
+    task: 'student.qa',
+    purpose: 'llm',
+    refType: 'qa_request',
+    refId: 'qa_stream_test_1',
+    source: 'student_qa',
+    system: 's',
+    user: 'u',
+    maxTokens: 1000,
+    onText: (delta) => deltas.push(delta),
+    fetchImpl: async () => new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } }),
+  })
+  assert.equal(text, '条件一，条件二。')
+  assert.deepEqual(deltas, ['条件一，', '条件二。'])
+  const rows = await query<{ status: string; summary: string | null; source: string; tokens_out: number | null }>(
+    'SELECT status, summary, source, tokens_out FROM ai_runs WHERE id = $1',
+    [runId],
+  )
+  assert.equal(rows[0]?.status, 'succeeded')
+  assert.equal(rows[0]?.source, 'student_qa')
+  assert.equal(rows[0]?.tokens_out, 9)
+  assert.match(rows[0]?.summary ?? '', /首字 \d+ms/)
+})
+
+test('runLlmTextStream：调用方取消即中止上游并记 llm_canceled（不成功、不重试）', { skip }, async () => {
+  const controller = new AbortController()
+  let upstreamAborted = false
+  await assert.rejects(
+    () =>
+      runLlmTextStream({
+        task: 'student.qa',
+        purpose: 'llm',
+        refType: 'qa_request',
+        refId: 'qa_stream_test_cancel',
+        source: 'student_qa',
+        system: 's',
+        user: 'u',
+        maxTokens: 1000,
+        signal: controller.signal,
+        onText: () => controller.abort(),
+        fetchImpl: async (_url, init) => {
+          const encoder = new TextEncoder()
+          let streamController!: ReadableStreamDefaultController<Uint8Array>
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              streamController = controller
+              controller.enqueue(
+                encoder.encode(
+                  'data: {"type":"content_block_delta","index":0,"delta":{"type":"text","text":"半句"}}\n\n',
+                ),
+              )
+            },
+          })
+          init.signal?.addEventListener('abort', () => {
+            upstreamAborted = true
+            streamController.error(new DOMException('Aborted', 'AbortError'))
+          })
+          return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+        },
+      }),
+    (err: unknown) => err instanceof LlmError && err.code === 'llm_canceled' && !err.retryable,
+  )
+  assert.equal(upstreamAborted, true)
+  const rows = await query<{ status: string; summary: string | null }>(
+    "SELECT status, summary FROM ai_runs WHERE ref_id = 'qa_stream_test_cancel'",
+  )
+  assert.equal(rows[0]?.status, 'failed')
+  assert.match(rows[0]?.summary ?? '', /^llm_canceled:/)
 })

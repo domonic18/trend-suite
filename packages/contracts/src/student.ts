@@ -15,7 +15,7 @@ import { sessionUser } from './auth'
  * - GET  /v1/catalog/sections/{id}
  * - POST /v1/catalog/sections/{id}/playback
  * - POST /v1/catalog/progress
- * - POST /v1/qa/ask、GET /v1/billing/summary
+ * - POST /v1/qa/ask、POST /v1/qa/ask/stream（SSE）、GET /v1/billing/summary
  */
 
 // ---------------------------------------------------------------- 设备授权
@@ -253,6 +253,18 @@ export const studentAskResponse = z.object({
   usage: studentQaUsage,
 })
 
+/**
+ * POST /v1/qa/ask/stream 的 SSE 事件（`data: <json>\n\n`，无 event 行）。
+ * 正常顺序：citations? → delta* → done；done 的 response 与非流式 studentAskResponse
+ * 同形（answered / not_covered 两种 outcome 都走 done）。流内失败以 error 收口。
+ */
+export const studentAskStreamEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('citations'), requestId: z.string().min(1), citations: z.array(studentCitation) }),
+  z.object({ type: z.literal('delta'), text: z.string().min(1) }),
+  z.object({ type: z.literal('done'), response: studentAskResponse }),
+  z.object({ type: z.literal('error'), code: z.string().min(1), message: z.string().min(1) }),
+])
+
 export const studentBillingEntry = z.object({
   id: z.string().min(1),
   delta: z.number().int(),
@@ -300,5 +312,6 @@ export type StudentCitation = z.infer<typeof studentCitation>
 export type StudentNearestTopic = z.infer<typeof studentNearestTopic>
 export type StudentQaUsage = z.infer<typeof studentQaUsage>
 export type StudentAskResponse = z.infer<typeof studentAskResponse>
+export type StudentAskStreamEvent = z.infer<typeof studentAskStreamEvent>
 export type StudentBillingEntry = z.infer<typeof studentBillingEntry>
 export type StudentBillingSummaryResponse = z.infer<typeof studentBillingSummaryResponse>
