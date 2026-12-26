@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ANCHOR_SPLIT, stripAnchors, stripInline } from './inlineText'
+import { ANCHOR_SPLIT, stripAnchors, stripInline } from '../src/inline-text'
 
 /**
  * 可见面零内部码（arch/06 §10）：生产实案（2026-12）容器块正文裸渲染，

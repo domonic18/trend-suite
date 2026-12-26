@@ -16,16 +16,15 @@ import {
   type SourceUnitView,
   type WidgetView,
 } from '@trend-suite/contracts'
-import { parseDsl, type SpanAttrs } from '@trend-suite/dsl'
+import { parseDsl, stripAnchors, stripInline, type SpanAttrs } from '@trend-suite/dsl'
 import { bignumView, cardsView, cmpView, timelineView } from './blockView'
 import { AnnotationCard } from './AnnotationCard'
 import { ClipCard } from './ClipCard'
 import { FigureCard } from './FigureCard'
-import { stripAnchors, stripInline } from './inlineText'
 import { parseInline, parseProse, type InlineToken } from './proseBlocks'
 import { StockAnchor } from './StockAnchor'
 import { UnitAnchorCard } from './UnitAnchorCard'
-import { WidgetHost } from './widgets/WidgetHost'
+import { WidgetHost } from '@trend-suite/widgets'
 
 /**
  * 正文 DSL 渲染器（arch/06 §10：渲染在客户端现场完成，绝不存渲染后 HTML）。

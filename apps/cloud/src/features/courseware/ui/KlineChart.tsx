@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { dispose, init, type KLineData } from 'klinecharts'
 import type { StockQuotesView } from '@trend-suite/contracts'
-import { klineTokenStyles, readKlineToken } from '@/features/lib/klineTheme'
+import { klineTokenStyles, readKlineToken } from '@trend-suite/widgets'
 
 /**
  * 教学 K 线（教师预览版）：klinecharts 引擎——蜡烛 + 成交量 + MA5/10/60 +

@@ -35,6 +35,7 @@
     "@langchain/langgraph-sdk": "^1.18.3",
     "@trend-suite/contracts": "workspace:*",
     "@trend-suite/dsl": "workspace:*",
+    "@trend-suite/widgets": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",

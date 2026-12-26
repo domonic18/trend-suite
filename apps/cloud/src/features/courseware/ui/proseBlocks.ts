@@ -1,6 +1,5 @@
 import type { DslAlign } from '@trend-suite/contracts'
-import { SPAN_RE, parseAlignLine, parseSpanAttrs, type SpanAttrs } from '@trend-suite/dsl'
-import { ANCHOR_SPLIT } from './inlineText'
+import { ANCHOR_SPLIT, SPAN_RE, parseAlignLine, parseSpanAttrs, type SpanAttrs } from '@trend-suite/dsl'
 
 /**
  * 散文段的 Markdown 子集展开（arch/06 §2.1 / §10）：解析与渲染分离——

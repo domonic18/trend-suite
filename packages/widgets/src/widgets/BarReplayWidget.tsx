@@ -1,14 +1,9 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
-
-import { Alert, AlertDescription } from '@/components/ui/alert'
-
-import { Button } from '@/components/ui/button'
-
-import { useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import type { WidgetView } from '@trend-suite/contracts'
 import { MiniChart } from '../MiniChart'
+import { WidgetAlert, WidgetBadge, WidgetButton } from '../plain'
 import { pendingDecision, replayPlan, replayVerdict, revealAnnotationFor, type QuizNote } from '../widgetView'
 import { QuizExplains } from './QuizWidgets'
 
@@ -40,9 +35,9 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
   if (spec.type !== 'bar-replay-decision' || !plan) {
     return (
       <div className="widget-card">
-        <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>回放课件 {widget.code ?? ''} 暂无可用行情——行情源不可用时不编造 K 线。</AlertDescription>
-    </Alert>
+        <WidgetAlert>
+          回放课件 {widget.code ?? ''} 暂无可用行情——行情源不可用时不编造 K 线。
+        </WidgetAlert>
       </div>
     )
   }
@@ -75,11 +70,11 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
         }))}
       />
       <div className="widget-actions">
-        <Button variant="outline" size="sm" onClick={revealMore} disabled={Boolean(pending) || finished}>
+        <WidgetButton onClick={revealMore} disabled={Boolean(pending) || finished}>
           揭示下一根
-        </Button>
-        <Button
-          variant="link" size="sm"
+        </WidgetButton>
+        <WidgetButton
+          variant="link"
           onClick={() => {
             setRevealed(0)
             setAnswered(0)
@@ -88,7 +83,7 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
           }}
         >
           重来
-        </Button>
+        </WidgetButton>
         <span className="grow" />
         <span className="meta">
           已答 {records.length} / {plan.points.length} 处 · 对 {correctCount} 处
@@ -114,15 +109,14 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
           </div>
           {selected === null ? (
             <div className="widget-actions">
-              <Button variant="outline" size="sm" disabled>
+              <WidgetButton disabled>
                 提交作答
-              </Button>
+              </WidgetButton>
               <span className="meta">先选一个选项再提交——提交后不可回改。</span>
             </div>
           ) : (
             <div className="widget-actions">
-              <Button
-                variant="outline" size="sm"
+              <WidgetButton
                 onClick={() => {
                   const verdict = replayVerdict(pending.decision, selected)
                   setRecords((current) => [
@@ -140,7 +134,7 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
                 }}
               >
                 提交作答
-              </Button>
+              </WidgetButton>
               <span className="meta">提交后不可回改。</span>
             </div>
           )}
@@ -161,7 +155,7 @@ export function BarReplayWidget({ widget }: { widget: WidgetView }) {
                 <QuizExplains notes={record.notes} />
                 {mark ? (
                   <p className="widget-annotation">
-                    <Badge className="tag gray">{mark.annotation.kind}</Badge> {mark.annotation.label}
+                    <WidgetBadge tone="gray">{mark.annotation.kind}</WidgetBadge> {mark.annotation.label}
                     <span className="meta">
                       （素材单元 {mark.annotation.unitId} · {Math.round(mark.annotation.atMs / 1000)}s）
                     </span>

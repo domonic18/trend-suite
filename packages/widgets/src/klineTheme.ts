@@ -1,14 +1,16 @@
 /**
  * klinecharts 主题样式单一真相：--k-* / --p-* token → klinecharts Styles
- * 的映射（canvas 读不了 CSS 变量，经 getComputedStyle 取值）。此前
- * KlineChart 与 MiniChart 各写一份，主题色调整会改一处漏一处。
+ * 的映射（canvas 读不了 CSS 变量，经 getComputedStyle 取值）。云端
+ * KlineChart 与课件 MiniChart 共用这一份，主题色调整不再改一处漏一处。
  *
- * 工作台切主题（data-wb-theme 变化）由各组件的 MutationObserver 调
- * chart.setStyles(tokenStyles()) 重设。
+ * 取色根默认是 <html>（云端 token 定义在 :root / html[data-wb-theme]）；
+ * 学员端 token 挂在插件根 .tc-root 上，MiniChart 传入自己的图表容器即可
+ * 取到继承后的变量值。切主题由各组件的 MutationObserver 调
+ * chart.setStyles(tokenStyles(root)) 重设。
  */
-export function klineTokenStyles(): Record<string, unknown> {
-  const style =
-    typeof window === 'undefined' ? null : getComputedStyle(document.documentElement)
+export function klineTokenStyles(root?: Element | null): Record<string, unknown> {
+  const target = root ?? (typeof document === 'undefined' ? null : document.documentElement)
+  const style = target ? getComputedStyle(target) : null
   const read = (name: string, fallback: string) =>
     style?.getPropertyValue(name).trim() || fallback
   const up = read('--k-up', '#d9483f')
@@ -50,8 +52,9 @@ export function klineTokenStyles(): Record<string, unknown> {
   }
 }
 
-/** 讀 token 的简单包装（竖线标注等局部取色用）。 */
-export function readKlineToken(name: string, fallback: string): string {
-  if (typeof window === 'undefined') return fallback
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
+/** 读 token 的简单包装（竖线标注等局部取色用）。 */
+export function readKlineToken(name: string, fallback: string, root?: Element | null): string {
+  const target = root ?? (typeof document === 'undefined' ? null : document.documentElement)
+  if (!target) return fallback
+  return getComputedStyle(target).getPropertyValue(name).trim() || fallback
 }

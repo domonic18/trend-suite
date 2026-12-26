@@ -1,8 +1,10 @@
 'use client'
 
-import type { FigureView, WidgetView } from '@trend-suite/contracts'
-import { Badge } from '@/components/ui/badge'
+import React from 'react'
+import type { WidgetView } from '@trend-suite/contracts'
 import { Calculator, Image, Layers, ListChecks, type LucideIcon } from 'lucide-react'
+import { WidgetBadge } from '../plain'
+import type { WidgetFigure } from '../types'
 import { assertionSummary, QUIZ_TITLES, WIDGET_TITLES } from '../widgetView'
 import { ArtifactWidget } from './ArtifactWidget'
 import { BarReplayWidget } from './BarReplayWidget'
@@ -33,11 +35,11 @@ export function WidgetHost({
   quizNo,
 }: {
   widget: WidgetView
-  figures?: ReadonlyMap<string, FigureView>
+  figures?: ReadonlyMap<string, WidgetFigure>
   /** 练习题页签的题号（1 起）；传入即按题型形态渲染头部。 */
   quizNo?: number
 }) {
-  const figureMap = figures ?? new Map<string, FigureView>()
+  const figureMap = figures ?? new Map<string, WidgetFigure>()
   const summary = assertionSummary(widget.assertions)
   const QuizIcon = quizNo !== undefined ? QUIZ_ICONS[widget.type] : undefined
   const meta = widget.type === 'bar-replay-decision' && widget.code ? `案例股 ${widget.code}` : `v${widget.version}`
@@ -51,12 +53,12 @@ export function WidgetHost({
         <span className="grow" />
         <span className="widget-assertions">
           {summary ? (
-            <Badge
-              className={`tag ${summary.allPass ? 'ready' : 'draft'}`}
+            <WidgetBadge
+              tone={summary.allPass ? 'ready' : 'draft'}
               title={summary.detail || undefined}
             >
               {summary.text}
-            </Badge>
+            </WidgetBadge>
           ) : null}
         </span>
       </header>
@@ -65,7 +67,7 @@ export function WidgetHost({
   )
 }
 
-function WidgetBody({ widget, figures }: { widget: WidgetView; figures: ReadonlyMap<string, FigureView> }) {
+function WidgetBody({ widget, figures }: { widget: WidgetView; figures: ReadonlyMap<string, WidgetFigure> }) {
   switch (widget.type) {
     case 'mcq-quiz':
       return <McqQuiz widget={widget} />
@@ -95,7 +97,7 @@ function WidgetBody({ widget, figures }: { widget: WidgetView; figures: Readonly
       // 穷尽守卫：新增 widgetType 漏登记渲染器在这里编译期报错；
       // 运行时走到这只剩存量脏数据——兜底一句人话，不白屏。
       const _exhaustive: never = widget.type
-      return <span className="text-[12px] text-mut">暂不支持该互动类型</span>
+      return <span className="widget-unsupported">暂不支持该互动类型</span>
     }
   }
 }

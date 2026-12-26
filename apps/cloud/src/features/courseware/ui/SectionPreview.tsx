@@ -13,7 +13,7 @@ import { getSectionContent } from '../api'
 import { parseDsl } from '@trend-suite/dsl'
 import { DslRenderer, type DslEditChrome } from './DslRenderer'
 import { ThemePicker } from './ThemePicker'
-import { WidgetHost } from './widgets/WidgetHost'
+import { WidgetHost } from '@trend-suite/widgets'
 
 /**
  * 节教材预览（迭代 6）：取 SectionContentView 单次全量（正文 + 四路图示 +

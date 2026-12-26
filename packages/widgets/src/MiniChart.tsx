@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useMemo, useRef } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import { dispose, init, type Chart, type KLineData, type Nullable } from 'klinecharts'
 import type { KlineBar } from '@trend-suite/contracts'
-import { klineTokenStyles } from '@/features/lib/klineTheme'
+import { klineTokenStyles } from './klineTheme'
 
 /** 覆盖线：教学答案趋势线、用户画的线。 */
 export type ChartLine = {
@@ -91,7 +91,7 @@ export function MiniChart({
 
     const chart = init(el, {
       locale: 'zh-CN',
-      styles: klineTokenStyles() as never,
+      styles: klineTokenStyles(el) as never,
     })
     if (!chart) return
     chartRef.current = chart
@@ -142,7 +142,7 @@ export function MiniChart({
 
     // 工作台切主题时按新 token 重设样式
     const themed = el.closest('[data-wb-theme]')
-    const themeObserver = new MutationObserver(() => chart.setStyles(klineTokenStyles() as never))
+    const themeObserver = new MutationObserver(() => chart.setStyles(klineTokenStyles(el) as never))
     if (themed) themeObserver.observe(themed, { attributes: true, attributeFilter: ['data-wb-theme'] })
 
     return () => {

@@ -26,7 +26,7 @@ import {
   revealAnnotationFor,
   widgetBlurb,
   WIDGET_TITLES,
-} from './widgetView'
+} from '../src/widgetView'
 
 /**
  * 课件视图模型与判题逻辑（arch/06 §10）：纯函数单测。

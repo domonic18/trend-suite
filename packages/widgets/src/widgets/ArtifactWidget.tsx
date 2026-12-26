@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ARTIFACT_HEIGHT_INITIAL, assembleArtifactDoc, type WidgetView } from '@trend-suite/contracts'
 import { clampArtifactHeight, hostThemeOf, parseArtifactResize, readArtifactVars } from '../artifactHost'
 
