@@ -24,20 +24,25 @@ function fakeRequest(method: string, path: string, body?: unknown): IncomingMess
 function fakeResponse(): {
   res: ServerResponse
   read(): { status: number | undefined; body: unknown }
+  raw(): { status: number | undefined; headers: Record<string, string>; text: string; bytes: Buffer }
 } {
   let status: number | undefined
+  let headers: Record<string, string> = {}
   let text = ''
+  let bytes = Buffer.alloc(0)
   let writableEnded = false
   const res = {
     get writableEnded() {
       return writableEnded
     },
     destroyed: false,
-    writeHead(code: number) {
+    writeHead(code: number, responseHeaders?: Record<string, string>) {
       status = code
+      if (responseHeaders !== undefined) headers = { ...responseHeaders }
     },
     end(chunk?: string | Buffer) {
-      if (chunk !== undefined) text += String(chunk)
+      if (typeof chunk === 'string') text += chunk
+      else if (chunk !== undefined) bytes = Buffer.concat([bytes, chunk])
       writableEnded = true
     },
   } as unknown as ServerResponse
@@ -46,10 +51,13 @@ function fakeResponse(): {
     read() {
       return { status, body: text === '' ? undefined : JSON.parse(text) }
     },
+    raw() {
+      return { status, headers, text, bytes }
+    },
   }
 }
 
-function makeHarness() {
+function makeHarness(options: { fetchImpl?: typeof fetch; fetchMedia?: typeof fetch } = {}) {
   let record: CredentialRecordLike | undefined = {
     kind: 'grant',
     payload: {
@@ -74,11 +82,11 @@ function makeHarness() {
       record = undefined
     },
   }
-  const fetchImpl = (async () =>
+  const fetchImpl = options.fetchImpl ?? ((async () =>
     new Response(JSON.stringify({ courses: [] }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
-    })) as typeof fetch
+    })) as typeof fetch)
   const cloud = new CloudClient(credentials, 'https://cloud.example', {
     fetchImpl,
     now: () => NOW,
@@ -97,6 +105,7 @@ function makeHarness() {
       if (input !== 'https://next.example') throw new Error('unexpected input')
       return input
     },
+    ...(options.fetchMedia === undefined ? {} : { fetchMedia: options.fetchMedia }),
   })
   return { handler, status, credentials, cloud }
 }
@@ -193,4 +202,130 @@ test('BFF: 学习位置只按 session 存在 Host 内存里；状态可读回', 
     after.res,
   )
   assert.deepEqual(after.read().body, {})
+})
+
+test('BFF: /playback 把云端相对媒体地址改写成 Host 同源媒体代理地址', async () => {
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = String(input)
+    if (url === 'https://cloud.example/v1/catalog/sections/n14/playback') {
+      return new Response(
+        JSON.stringify({
+          playback: {
+            url: '/v1/media/hls/ast_1/index.m3u8?exp=1&sig=a',
+            expiresAt: new Date(NOW + 3600_000).toISOString(),
+            fromMs: 1000,
+            toMs: 61000,
+            segmentId: 'su_1',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    return new Response('{}', { status: 404 })
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchImpl })
+  const call = fakeResponse()
+  await handler(
+    fakeRequest('POST', '/sections/n14/playback', { courseId: 'c1', segmentId: 'su_1' }),
+    call.res,
+  )
+  assert.equal(call.read().status, 200)
+  assert.deepEqual(call.read().body, {
+    playback: {
+      url: '/trend-coach/api/media/v1/media/hls/ast_1/index.m3u8?exp=1&sig=a',
+      expiresAt: new Date(NOW + 3600_000).toISOString(),
+      fromMs: 1000,
+      toMs: 61000,
+      segmentId: 'su_1',
+    },
+  })
+})
+
+test('BFF: 媒体代理转发 playlist，并把本地分片与 COS 分片 URI 都改写成同源代理', async () => {
+  const upstream: string[] = []
+  const playlist = [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXTINF:7.680000,',
+    'seg_00000.ts?exp=1&sig=a',
+    '#EXTINF:7.680000,',
+    'https://bucket-125.cos.ap-shanghai.myqcloud.com/hls/ast_1/seg_00001.ts?X-Amz-Signature=abc',
+    '',
+  ].join('\n')
+  const fetchMedia = (async (input: string | URL | Request) => {
+    upstream.push(String(input))
+    return new Response(playlist, {
+      status: 200,
+      headers: { 'content-type': 'application/vnd.apple.mpegurl' },
+    })
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchMedia })
+  const call = fakeResponse()
+  await handler(
+    fakeRequest('GET', '/media/v1/media/hls/ast_1/index.m3u8?exp=1&sig=a'),
+    call.res,
+  )
+  const raw = call.raw()
+  assert.equal(raw.status, 200)
+  assert.equal(raw.headers['content-type'], 'application/vnd.apple.mpegurl')
+  assert.deepEqual(upstream, ['https://cloud.example/v1/media/hls/ast_1/index.m3u8?exp=1&sig=a'])
+  const lines = raw.text.split('\n')
+  assert.equal(lines[0], '#EXTM3U')
+  assert.equal(lines[2], '#EXTINF:7.680000,')
+  assert.equal(
+    lines[3],
+    '/trend-coach/api/media/v1/media/hls/ast_1/seg_00000.ts?exp=1&sig=a',
+  )
+  assert.equal(
+    lines[5],
+    `/trend-coach/api/media/remote?u=${encodeURIComponent('https://bucket-125.cos.ap-shanghai.myqcloud.com/hls/ast_1/seg_00001.ts?X-Amz-Signature=abc')}`,
+  )
+})
+
+test('BFF: 媒体代理返回分片字节；远程分片只放行对象存储 hls 路径', async () => {
+  const upstream: string[] = []
+  const fetchMedia = (async (input: string | URL | Request) => {
+    upstream.push(String(input))
+    return new Response(new Uint8Array([1, 2, 3]), {
+      status: 200,
+      headers: { 'content-type': 'video/mp2t' },
+    })
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchMedia })
+
+  const local = fakeResponse()
+  await handler(
+    fakeRequest('GET', '/media/v1/media/hls/ast_1/seg_00000.ts?exp=1&sig=a'),
+    local.res,
+  )
+  assert.equal(local.raw().status, 200)
+  assert.equal(local.raw().headers['content-type'], 'video/mp2t')
+  assert.deepEqual([...local.raw().bytes], [1, 2, 3])
+
+  const cosUrl =
+    'https://bucket-125.cos.ap-shanghai.myqcloud.com/hls/ast_1/seg_00001.ts?X-Amz-Signature=abc'
+  const remote = fakeResponse()
+  await handler(
+    fakeRequest('GET', `/media/remote?u=${encodeURIComponent(cosUrl)}`),
+    remote.res,
+  )
+  assert.equal(remote.raw().status, 200)
+  assert.deepEqual([...remote.raw().bytes], [1, 2, 3])
+  assert.deepEqual(upstream, [
+    'https://cloud.example/v1/media/hls/ast_1/seg_00000.ts?exp=1&sig=a',
+    cosUrl,
+  ])
+
+  for (const bad of [
+    'https://evil.example/hls/ast_1/seg.ts',
+    'https://bucket.cos.ap-shanghai.myqcloud.com/sources/ast_1/source',
+    'http://bucket.cos.ap-shanghai.myqcloud.com/hls/ast_1/seg.ts',
+    'https://user:pass@bucket.cos.ap-shanghai.myqcloud.com/hls/ast_1/seg.ts',
+  ]) {
+    const call = fakeResponse()
+    await handler(fakeRequest('GET', `/media/remote?u=${encodeURIComponent(bad)}`), call.res)
+    assert.equal(call.read().status, 403, bad)
+    assert.equal((call.read().body as { error: { code: string } }).error.code, 'forbidden')
+  }
+  assert.equal(upstream.length, 2, '非法远程地址不得发起上游请求')
 })
