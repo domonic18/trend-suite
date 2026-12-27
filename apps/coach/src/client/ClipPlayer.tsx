@@ -15,11 +15,14 @@ export function ClipPlayer({
   playback,
   t,
   onProgress,
+  autoplay = true,
 }: {
   playback: StudentPlayback
   t: Translate
   /** 用视频实际位置上报进度（暂停/播完都会回调），避免把"只看几秒"记成看完。 */
   onProgress?: (positionMs: number) => void
+  /** 定位到 fromMs 后是否自动起播；进节默认只定位，引用回跳才自动播放。 */
+  autoplay?: boolean
 }): React.ReactElement {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const progressCallback = useRef(onProgress)
@@ -49,10 +52,12 @@ export function ClipPlayer({
         return
       }
       setStatus('ready')
-      void video.play().catch(() => {
-        // 自动播放被拦截时保留原生控件，学员点播放即可；定位已经生效。
-        setStatus('ready')
-      })
+      if (autoplay) {
+        void video.play().catch(() => {
+          // 自动播放被拦截时保留原生控件，学员点播放即可；定位已经生效。
+          setStatus('ready')
+        })
+      }
     }
     const onTimeUpdate = (): void => {
       if (disposed || finished) return
@@ -119,7 +124,7 @@ export function ClipPlayer({
       video.removeAttribute('src')
       video.load()
     }
-  }, [attempt, playback.fromMs, playback.toMs, playback.url, t])
+  }, [attempt, autoplay, playback.fromMs, playback.toMs, playback.url, t])
 
   return (
     <div className="tc-player">

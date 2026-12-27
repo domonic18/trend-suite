@@ -7,8 +7,8 @@ export type CoachJump =
 type JumpListener = (jump: CoachJump) => void
 
 /**
- * 对话区围栏芯片 → 右栏学习页的桥：芯片渲染在 DSH 聊天流里（不在 CoachApp 树内），
- * 点击先打开/前置右侧栏面板，再把跳转目标交给已挂载的 CoachApp；面板未挂载时暂存一次。
+ * 对话区围栏芯片 → 课程学习主面板的桥：芯片渲染在 DSH 聊天流里（不在插件组件树内），
+ * 点击先切到课程主面板，再把跳转目标交给订阅方；尚无订阅方时暂存一次。
  */
 let openPanel: (() => void) | undefined
 let listener: JumpListener | undefined
