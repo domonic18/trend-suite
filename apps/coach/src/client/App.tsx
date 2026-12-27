@@ -17,6 +17,7 @@ import { errorText, isAuthError } from './errors.js'
 import type { Translate } from './errors.js'
 import { LogoutIcon, RefreshIcon, TrendGlyph, WalletIcon } from './icons.js'
 import { LastQa } from './LastQa.js'
+import { subscribeCoachJump } from './jump.js'
 import { CoachLearn } from './Learn.js'
 import { COACH_CSS } from './styles.js'
 import type { CoachTab, LearnNav } from './types.js'
@@ -165,7 +166,7 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
 
   const signedIn = status?.signedIn === true
 
-  // DSH 对话里的 trend_coach_ask 由 Host 执行；它完成后这里同步最新引用与余额。
+  // DSH 对话里的趋势伴学模型由 Host 执行；它完成后这里同步最新引用与余额。
   useEffect(() => {
     if (!signedIn || sessionId === undefined || sessionId === '') {
       setLastQa(null)
@@ -312,6 +313,15 @@ export function CoachApp({ t, sessionId, inputActions }: CoachAppProps): React.R
     },
     [syncStudyContext],
   )
+
+  // 对话流里的引用/最近知识点芯片点击 → 打开/前置右栏并跳转（见 client/jump.ts）。
+  useEffect(() => {
+    if (!signedIn) return undefined
+    return subscribeCoachJump((jump) => {
+      if (jump.kind === 'citation') handleOpenCitation(jump.citation)
+      else handleOpenSection(jump.topic.courseId, jump.topic.sectionId, jump.topic.title)
+    })
+  }, [signedIn, handleOpenCitation, handleOpenSection])
 
   const handleClipProgress = useCallback(
     (section: StudentSection, positionMs: number): void => {

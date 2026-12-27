@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Trend Coach",
-    "description": "Study trend-theory courses in the DSH right sidebar: device-code sign-in, course catalog, published lessons, and quota. Ask questions in DSH's own chat: the plugin registers trend_coach_ask and trend_coach_list_courses, passes the lesson currently open in the sidebar, and retrieves grounded answers with citations from the cloud. Citations from the latest DSH answer can be clicked in the sidebar to revisit the source clip. The plugin has no separate AI chat box. Browsing, playback, and progress are free; only intelligent Q&A is metered. The cloud service must provide the student device-auth, catalog, and Q&A contract."
+    "description": "Study trend-theory courses in the DSH right sidebar: device-code sign-in, course catalog, published lessons, and quota. Ask questions in DSH's own chat: the plugin registers the Trend Coach model (trend-coach / trend-coach-qa, auto-selected on sign-in), streams grounded answers with citations from the cloud, and renders citations, nearby topics, and quota usage as clickable chips — clicking a citation jumps back to the source clip in the sidebar. A trend_coach_list_courses tool covers course navigation. The plugin has no separate AI chat box. Browsing, playback, and progress are free; only intelligent Q&A is metered. The cloud service must provide the student device-auth, catalog, and streaming Q&A contract."
   }
 }

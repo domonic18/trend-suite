@@ -57,7 +57,14 @@ function fakeResponse(): {
   }
 }
 
-function makeHarness(options: { fetchImpl?: typeof fetch; fetchMedia?: typeof fetch } = {}) {
+function makeHarness(
+  options: {
+    fetchImpl?: typeof fetch
+    fetchMedia?: typeof fetch
+    onSignedIn?: () => Promise<void> | void
+    reportError?: (error: unknown) => void
+  } = {},
+) {
   let record: CredentialRecordLike | undefined = {
     kind: 'grant',
     payload: {
@@ -106,6 +113,8 @@ function makeHarness(options: { fetchImpl?: typeof fetch; fetchMedia?: typeof fe
       return input
     },
     ...(options.fetchMedia === undefined ? {} : { fetchMedia: options.fetchMedia }),
+    ...(options.onSignedIn === undefined ? {} : { onSignedIn: options.onSignedIn }),
+    ...(options.reportError === undefined ? {} : { reportError: options.reportError }),
   })
   return { handler, status, credentials, cloud }
 }
@@ -202,6 +211,58 @@ test('BFF: 学习位置只按 session 存在 Host 内存里；状态可读回', 
     after.res,
   )
   assert.deepEqual(after.read().body, {})
+})
+
+test('BFF: 设备授权通过后触发 onSignedIn；pending 不触发；回调抛错不影响轮询结果', async () => {
+  const approvedGrant = {
+    deviceId: 'device-1',
+    accessToken: 'access-1',
+    refreshToken: 'refresh-1',
+    expiresAt: new Date(NOW + 3600_000).toISOString(),
+  }
+  let polls = 0
+  const fetchImpl = (async (_input: string | URL | Request) => {
+    polls += 1
+    const body = polls === 1
+      ? { status: 'pending' }
+      : { status: 'approved', grant: approvedGrant }
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  }) as typeof fetch
+  let called = 0
+  const { handler } = makeHarness({ fetchImpl, onSignedIn: () => { called += 1 } })
+
+  const pending = fakeResponse()
+  await handler(fakeRequest('POST', '/auth/device/poll', { deviceCode: 'dc-1' }), pending.res)
+  assert.equal(pending.read().status, 200)
+  assert.deepEqual(pending.read().body, { status: 'pending' })
+  assert.equal(called, 0)
+
+  const approved = fakeResponse()
+  await handler(fakeRequest('POST', '/auth/device/poll', { deviceCode: 'dc-1' }), approved.res)
+  assert.equal(approved.read().status, 200)
+  assert.deepEqual(approved.read().body, { status: 'approved' })
+  assert.equal(called, 1)
+
+  const errors: unknown[] = []
+  const failing = makeHarness({
+    fetchImpl: (async () =>
+      new Response(JSON.stringify({ status: 'approved', grant: approvedGrant }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })) as typeof fetch,
+    onSignedIn: () => {
+      throw new Error('default model unavailable')
+    },
+    reportError: (error) => errors.push(error),
+  })
+  const stillOk = fakeResponse()
+  await failing.handler(fakeRequest('POST', '/auth/device/poll', { deviceCode: 'dc-1' }), stillOk.res)
+  assert.equal(stillOk.read().status, 200)
+  assert.deepEqual(stillOk.read().body, { status: 'approved' })
+  assert.equal(errors.length, 1)
 })
 
 test('BFF: /playback 把云端相对媒体地址改写成 Host 同源媒体代理地址', async () => {

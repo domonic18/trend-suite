@@ -47,6 +47,7 @@ interface FetchCall {
   method: string
   headers: Record<string, string>
   body: unknown
+  signal: AbortSignal | undefined
 }
 
 function scriptedFetch(
@@ -59,6 +60,7 @@ function scriptedFetch(
       method: init?.method ?? 'GET',
       headers: Object.fromEntries(new Headers(init?.headers).entries()),
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      signal: init?.signal ?? undefined,
     }
     calls.push(call)
     return handler(call, calls.length - 1)
@@ -71,6 +73,66 @@ function json(body: unknown, status = 200): Response {
     status,
     headers: { 'content-type': 'application/json' },
   })
+}
+
+function sseResponse(chunks: string[], status = 200): Response {
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk))
+      controller.close()
+    },
+  })
+  return new Response(stream, {
+    status,
+    headers: { 'content-type': 'text/event-stream' },
+  })
+}
+
+function splitEvery(text: string, size: number): string[] {
+  const parts: string[] = []
+  for (let index = 0; index < text.length; index += size) {
+    parts.push(text.slice(index, index + size))
+  }
+  return parts
+}
+
+async function drain<T>(events: AsyncIterable<T>): Promise<T[]> {
+  const collected: T[] = []
+  for await (const event of events) collected.push(event)
+  return collected
+}
+
+const QA_ANSWER = {
+  requestId: 'qa_1',
+  outcome: 'answered',
+  answer: '趋势是方向。',
+  citations: [
+    {
+      number: 1,
+      segmentId: 'seg_1',
+      label: '原片 00:08',
+      courseId: 'course-1',
+      sectionId: '1-1',
+      sectionTitle: '趋势的定义',
+    },
+  ],
+  nearest: [],
+  usage: { charged: 1, balance: 19, unit: '次' },
+}
+
+function sseBody(options: { includeDone?: boolean } = {}): string {
+  const includeDone = options.includeDone ?? true
+  const frames = [
+    `data: ${JSON.stringify({ type: 'citations', requestId: 'qa_1', citations: QA_ANSWER.citations })}\n\n`,
+    `: keep-alive\n\n`,
+    `data: ${JSON.stringify({ type: 'delta', text: '趋势' })}\n\n`,
+    `data: {not json\n\n`,
+    `data: ${JSON.stringify({ type: 'delta', text: '' })}\n\n`,
+    `data: ${JSON.stringify({ type: 'delta', text: '是方向。' })}\n\n`,
+  ]
+  if (includeDone) frames.push(`data: ${JSON.stringify({ type: 'done', response: QA_ANSWER })}\n\n`)
+  return frames.join('')
 }
 
 function course(id = 'course-1') {
@@ -173,7 +235,7 @@ test('云端错误体只认字符串 code；非 JSON 404 按无码上游错误�
   const store = memoryStore({ kind: 'grant', payload: grant() })
   const { fetchImpl } = scriptedFetch((call) => {
     if (call.url.endsWith('/v1/catalog/courses')) return json({ courses: [] })
-    if (call.url.endsWith('/v1/qa/ask')) {
+    if (call.url.endsWith('/v1/qa/ask/stream')) {
       return json({ error: { code: 'quota_exhausted', message: '额度不足' } }, 409)
     }
     return new Response('<html>not here</html>', { status: 404 })
@@ -181,7 +243,7 @@ test('云端错误体只认字符串 code；非 JSON 404 按无码上游错误�
   const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
 
   await assert.rejects(
-    cloud.ask({ question: '什么是趋势？', idempotencyKey: 'qa-test-0001' }),
+    drain(cloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0001' })),
     (error: unknown) => {
       assert.ok(error instanceof CoachError)
       assert.equal(error.code, 'quota_exhausted')
@@ -197,6 +259,165 @@ test('云端错误体只认字符串 code；非 JSON 404 按无码上游错误�
     assert.match(error.message, /HTTP 404/)
     return true
   })
+})
+
+test('streamAsk：POST 建流带鉴权头，跨分块拼帧，坏帧/注释/契约不符帧跳过', async () => {
+  const store = memoryStore({ kind: 'grant', payload: grant() })
+  const { fetchImpl, calls } = scriptedFetch(() => sseResponse(splitEvery(sseBody(), 13)))
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+
+  const events = await drain(
+    cloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0001' }),
+  )
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ['citations', 'delta', 'delta', 'done'],
+  )
+  assert.deepEqual(events[1], { type: 'delta', text: '趋势' })
+  assert.deepEqual(events[2], { type: 'delta', text: '是方向。' })
+  assert.equal(events[3]?.type === 'done' ? events[3].response.requestId : undefined, 'qa_1')
+
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.url, `${BASE}/v1/qa/ask/stream`)
+  assert.equal(calls[0]?.method, 'POST')
+  assert.equal(calls[0]?.headers.accept, 'text/event-stream')
+  assert.equal(calls[0]?.headers['content-type'], 'application/json')
+  assert.equal(calls[0]?.headers.authorization, 'Bearer access-1')
+  assert.equal(calls[0]?.headers['x-device-id'], 'device-1')
+  assert.deepEqual(calls[0]?.body, { question: '什么是趋势？', idempotencyKey: 'qa-test-0001' })
+})
+
+test('streamAsk：401 续期后重试一次；刷新后仍 401 → auth_expired 并清 grant', async () => {
+  const store = memoryStore({ kind: 'grant', payload: grant() })
+  const next = grant({ accessToken: 'access-2', refreshToken: 'refresh-2' })
+  const { fetchImpl, calls } = scriptedFetch((call) => {
+    if (call.url.endsWith('/v1/auth/refresh')) return json({ grant: next })
+    const authorization = call.headers.authorization
+    return authorization === 'Bearer access-2'
+      ? sseResponse([sseBody()])
+      : json({ error: { code: 'unauthenticated', message: '令牌过期' } }, 401)
+  })
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+  const events = await drain(
+    cloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0002' }),
+  )
+  assert.equal(events.at(-1)?.type, 'done')
+  assert.deepEqual(
+    calls.map((call) => new URL(call.url).pathname),
+    ['/v1/qa/ask/stream', '/v1/auth/refresh', '/v1/qa/ask/stream'],
+  )
+  assert.equal(calls[2]?.headers.authorization, 'Bearer access-2')
+
+  const failingStore = memoryStore({ kind: 'grant', payload: grant() })
+  const failing = scriptedFetch((call) => {
+    if (call.url.endsWith('/v1/auth/refresh')) {
+      return json({ grant: grant({ accessToken: 'access-2' }) })
+    }
+    return json({ error: { code: 'unauthenticated', message: 'still invalid' } }, 401)
+  })
+  const failingCloud = new CloudClient(failingStore, BASE, {
+    fetchImpl: failing.fetchImpl,
+    now: () => NOW,
+  })
+  await assert.rejects(
+    drain(failingCloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0003' })),
+    (error: unknown) => {
+      assert.ok(error instanceof CoachError)
+      assert.equal(error.code, 'auth_expired')
+      assert.equal(error.httpStatus, 401)
+      return true
+    },
+  )
+  assert.equal(failingStore.peek(), undefined)
+  assert.equal(failing.calls.filter((call) => call.url.endsWith('/refresh')).length, 1)
+})
+
+test('streamAsk：403 不续期不重试，清 grant 并报 device_mismatch', async () => {
+  const store = memoryStore({ kind: 'grant', payload: grant() })
+  const { fetchImpl, calls } = scriptedFetch(() => json({ error: { code: 'forbidden', message: 'x' } }, 403))
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+  await assert.rejects(
+    drain(cloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0004' })),
+    (error: unknown) => {
+      assert.ok(error instanceof CoachError)
+      assert.equal(error.code, 'device_mismatch')
+      return true
+    },
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(store.peek(), undefined)
+})
+
+test('streamAsk：调用方中止前不建流，流中中止报 aborted', async () => {
+  const store = memoryStore({ kind: 'grant', payload: grant() })
+  let fetched = 0
+  const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    fetched += 1
+    if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const encoder = new TextEncoder()
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ type: 'delta', text: '趋势' })}\n\n`),
+        )
+        init?.signal?.addEventListener('abort', () => {
+          controller.error(new DOMException('aborted', 'AbortError'))
+        })
+      },
+    })
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+
+  const pre = new AbortController()
+  pre.abort()
+  await assert.rejects(
+    drain(cloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0005' }, pre.signal)),
+    (error: unknown) => {
+      assert.ok(error instanceof CoachError)
+      assert.equal(error.code, 'aborted')
+      return true
+    },
+  )
+
+  const live = new AbortController()
+  const events = cloud.streamAsk(
+    { question: '什么是趋势？', idempotencyKey: 'qa-test-0006' },
+    live.signal,
+  )
+  const first = await events.next()
+  assert.deepEqual(first, { done: false, value: { type: 'delta', text: '趋势' } })
+  live.abort()
+  await assert.rejects(events.next(), (error: unknown) => {
+    assert.ok(error instanceof CoachError)
+    assert.equal(error.code, 'aborted')
+    return true
+  })
+  assert.equal(fetched >= 1, true)
+})
+
+test('streamAsk：流在中途断开（无中止）报 network_error', async () => {
+  const store = memoryStore({ kind: 'grant', payload: grant() })
+  const fetchImpl = (async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(`data: ${JSON.stringify({ type: 'delta', text: '趋势' })}\n\n`),
+        )
+        controller.error(new TypeError('connection reset'))
+      },
+    })
+    return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }) as typeof fetch
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+  await assert.rejects(
+    drain(cloud.streamAsk({ question: '什么是趋势？', idempotencyKey: 'qa-test-0007' })),
+    (error: unknown) => {
+      assert.ok(error instanceof CoachError)
+      assert.equal(error.code, 'network_error')
+      return true
+    },
+  )
 })
 
 test('设备轮询 approved 只把 grant 写入凭据记录，不返回给浏览器半边', async () => {

@@ -1,8 +1,20 @@
 import React, { useState } from 'react'
+import {
+  COACH_CITATIONS_FENCE,
+  COACH_NEAREST_FENCE,
+  COACH_USAGE_FENCE,
+} from '../shared/model.js'
 import { CoachApp } from './App.js'
 import type { Translate } from './errors.js'
+import {
+  CitationsFenceLayer,
+  NearestFenceLayer,
+  UsageFenceLayer,
+} from './fences.js'
 import { TrendGlyph } from './icons.js'
+import { setCoachPanelOpener } from './jump.js'
 import { en, NS, zh } from './locales.js'
+import { COACH_FENCE_CSS } from './styles.js'
 
 const TAB_ID = '@trend-suite/coach/trend-coach'
 const TAB_KIND = 'trend-coach'
@@ -74,6 +86,37 @@ interface CoachClientContext {
 export function apply(ctx: CoachClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }))
   const t: Translate = ctx.locale.bind(NS)
+  setCoachPanelOpener(() => ctx.sidebarRight.openTab(TAB_KIND))
+
+  ctx.effect(() => {
+    if (typeof document === 'undefined') return undefined
+    const style = document.createElement('style')
+    style.setAttribute('data-trend-coach', 'fences')
+    style.textContent = COACH_FENCE_CSS
+    document.head.appendChild(style)
+    return () => {
+      style.remove()
+    }
+  })
+
+  const fenceLayers = [
+    [COACH_CITATIONS_FENCE, CitationsFenceLayer],
+    [COACH_NEAREST_FENCE, NearestFenceLayer],
+    [COACH_USAGE_FENCE, UsageFenceLayer],
+  ] as const
+  for (const [key, Layer] of fenceLayers) {
+    ctx.slots.inject('conversation.chat.markdown.fence', () =>
+      ctx.slots.register(
+        {
+          name: 'conversation.chat.markdown.fence',
+          key,
+          id: `@trend-suite/coach/fence/${key}`,
+          locale: NS,
+        },
+        Layer,
+      ),
+    )
+  }
 
   ctx.effect(() =>
     ctx.sidebarRightTabs.register({
