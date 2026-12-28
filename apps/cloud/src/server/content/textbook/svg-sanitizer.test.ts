@@ -187,6 +187,28 @@ test('双主题：text/tspan 缺 fill 时补主题墨色，根元素补默认字
   assert.match(result.svg, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 720 320"/)
 })
 
+test('贴边文字：估宽越出 viewBox 的 <text> 改锚点收进画布；居中 / 在界内 / 坐标系带 transform 的不碰，并记 note', () => {
+  const result = ok(
+    wrap(
+      '<text x="60" y="40" text-anchor="middle" font-size="14">多头趋势（高低点依次抬升）</text>' +
+        '<text x="660" y="40" text-anchor="middle" font-size="14">空头趋势（高低点依次降低）</text>' +
+        '<text x="360" y="300" text-anchor="middle" font-size="16">趋势示意图</text>' +
+        '<text x="700" y="60" font-size="12">高位</text>' +
+        '<text x="20" y="80" font-size="12">低位</text>' +
+        '<g transform="translate(10 0)"><text x="60" y="100" text-anchor="middle" font-size="14">坐标变换下的标签</text></g>' +
+        '<text x="60" y="120" text-anchor="middle" font-size="14" transform="rotate(10 60 120)">自带变换的标签</text>',
+    ),
+  )
+  assert.ok(result.svg.includes('<text x="4" y="40" text-anchor="start" font-size="14" fill="var(--p-ink)">多头趋势（高低点依次抬升）</text>'), '左缘 middle → start 贴 x=4')
+  assert.ok(result.svg.includes('<text x="716" y="40" text-anchor="end" font-size="14" fill="var(--p-ink)">空头趋势（高低点依次降低）</text>'), '右缘 middle → end 贴 x=716')
+  assert.ok(result.svg.includes('<text x="360" y="300" text-anchor="middle" font-size="16" fill="var(--p-ink)">趋势示意图</text>'), '居中的不动')
+  assert.ok(result.svg.includes('<text x="716" y="60" font-size="12" fill="var(--p-ink)" text-anchor="end">高位</text>'), 'start 越右界 → end，锚点补在末尾')
+  assert.ok(result.svg.includes('<text x="20" y="80" font-size="12" fill="var(--p-ink)">低位</text>'), '界内 start 不动')
+  assert.ok(result.svg.includes('<g transform="translate(10 0)"><text x="60" y="100" text-anchor="middle" font-size="14" fill="var(--p-ink)">'), '祖先带 transform 不碰')
+  assert.ok(result.svg.includes('<text x="60" y="120" text-anchor="middle" font-size="14" transform="rotate(10 60 120)" fill="var(--p-ink)">'), '自身带 transform 不碰')
+  assert.deepEqual(result.notes, ['已把 3 处贴边文字收进画布（估宽越出 viewBox 会被裁）'])
+})
+
 // ---------------------------------------------------------------- 属性白名单
 
 test('属性：几何与路径类属性按形状校验，非法写法直接拒', () => {

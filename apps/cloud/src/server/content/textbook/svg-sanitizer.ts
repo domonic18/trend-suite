@@ -19,6 +19,10 @@ import {
  *    直接拒（附可用变量清单，模型一次即可改对）。
  *
  * 纯函数、无 server-only、无第三方依赖：可脱离数据库单测。
+ *
+ * 另有一处确定性修补（不拒、只改）：贴边 `<text>` 按估宽越出 viewBox 就改锚点收进画布——
+ * 模型惯把边缘标签写成 text-anchor=middle 挂在左右边上，渲染时各裁掉半个
+ * （2026-12-28 试点实案：viewBox 720 宽、标签在 x=60 / x=660）。
  */
 
 export type SvgSanitizeResult =
@@ -28,6 +32,9 @@ export type SvgSanitizeResult =
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const MAX_TEXT_NODE = 400
 const MAX_TEXT_TOTAL = 4_000
+/** 贴边文字收口：离画布左右边缘的留白、缺 font-size 时的估宽字号（SVG 规范缺省 16）。 */
+const EDGE_PAD = 4
+const DEFAULT_FONT_SIZE = 16
 
 /** 元素白名单（arch/06 §3.1）：够画结构/流程/周期/仓位图，不给脚本与外链留门。 */
 const ELEMENTS = new Set([
@@ -147,6 +154,7 @@ class SvgError extends Error {}
 
 type XmlAttr = { name: string; value: string }
 type XmlNode = { name: string; attrs: XmlAttr[]; children: Array<XmlNode | string> }
+type ViewBox = { minX: number; minY: number; w: number; h: number }
 
 type WalkContext = {
   elements: number
@@ -156,6 +164,10 @@ type WalkContext = {
   strippedAttrs: string[]
   droppedTexts: number
   textChars: number
+  reflowedTexts: number
+  /** 祖先链上是否有 transform（坐标系已变，贴边估宽没有意义）。 */
+  inTransform: boolean
+  box: ViewBox
   autoClosedRoot: boolean
 }
 
@@ -196,7 +208,10 @@ export function sanitizeSvg(raw: string): SvgSanitizeResult {
     strippedAttrs: [],
     droppedTexts: 0,
     textChars: 0,
+    reflowedTexts: 0,
+    inTransform: false,
     autoClosedRoot,
+    box,
   }
 
   let svg: string
@@ -418,6 +433,9 @@ function renderNode(node: XmlNode, depth: number, ctx: WalkContext, isRoot: bool
   }
 
   let inner = ''
+  let plainText = ''
+  let hasElementChild = false
+  const transformHere = kept.some(([name]) => name === 'transform')
   for (const child of node.children) {
     if (typeof child === 'string') {
       if (!TEXT_ELEMENTS.has(node.name)) {
@@ -432,9 +450,17 @@ function renderNode(node: XmlNode, depth: number, ctx: WalkContext, isRoot: bool
         throw new SvgError(`全图文字超过 ${MAX_TEXT_TOTAL} 字（示意图只标关键节点，不搬正文）`)
       }
       inner += escapeText(child)
+      if (node.name === 'text') plainText += child
       continue
     }
+    hasElementChild = true
+    const hadTransform = ctx.inTransform
+    if (transformHere) ctx.inTransform = true
     inner += renderNode(child, depth + 1, ctx, false)
+    ctx.inTransform = hadTransform
+  }
+  if (node.name === 'text' && !hasElementChild && !ctx.inTransform && !transformHere && reflowEdgeText(kept, plainText, ctx.box)) {
+    ctx.reflowedTexts += 1
   }
 
   const attrText = kept.map(([name, value]) => ` ${name}="${escapeAttr(value)}"`).join('')
@@ -447,6 +473,62 @@ function renderNode(node: XmlNode, depth: number, ctx: WalkContext, isRoot: bool
   const font = hasFont ? '' : ` font-family="${escapeAttr(DEFAULT_FONT)}"`
   const restText = rest.map(([name, value]) => ` ${name}="${escapeAttr(value)}"`).join('')
   return `<svg xmlns="${SVG_NS}"${viewBoxAttr ? ` viewBox="${escapeAttr(viewBoxAttr[1])}"` : ''}${font}${restText}>${inner}</svg>`
+}
+
+/**
+ * 贴边文字收口：估宽（CJK 1 em、其余 0.55 em）越出 viewBox 左右边缘就改锚点——middle 贴边改
+ * start / end，start 越右界改 end，end 越左界改 start。坐标用了 transform 的（自身或祖先链）
+ * 不碰：坐标系已变，估宽没有意义；x 带 % 或非数字也不碰。返回是否改动。
+ */
+function reflowEdgeText(kept: Array<[string, string]>, text: string, box: ViewBox): boolean {
+  if (text.trim() === '') return false
+  const xIndex = kept.findIndex(([name]) => name === 'x')
+  if (xIndex >= 0 && kept[xIndex]![1].endsWith('%')) return false
+  const x = xIndex >= 0 ? Number.parseFloat(kept[xIndex]![1]) : 0
+  if (!Number.isFinite(x)) return false
+  const anchorIndex = kept.findIndex(([name]) => name === 'text-anchor')
+  const anchor = anchorIndex >= 0 ? kept[anchorIndex]![1] : 'start'
+  const fontSizeAttr = kept.find(([name]) => name === 'font-size')
+  const fontSize = fontSizeAttr ? Number.parseFloat(fontSizeAttr[1]) : DEFAULT_FONT_SIZE
+  const width = estimateTextEm(text) * fontSize
+  const left = box.minX + EDGE_PAD
+  const right = box.minX + box.w - EDGE_PAD
+  let nextAnchor = anchor
+  let nextX = x
+  if (anchor === 'middle') {
+    if (x - width / 2 < left) {
+      nextAnchor = 'start'
+      nextX = left
+    } else if (x + width / 2 > right) {
+      nextAnchor = 'end'
+      nextX = right
+    }
+  } else if (anchor === 'end') {
+    if (x - width < left) {
+      nextAnchor = 'start'
+      nextX = left
+    } else if (x > right) {
+      nextX = right
+    }
+  } else if (x + width > right) {
+    nextAnchor = 'end'
+    nextX = right
+  } else if (x < left) {
+    nextX = left
+  }
+  if (nextAnchor === anchor && nextX === x) return false
+  if (xIndex >= 0) kept[xIndex]![1] = String(nextX)
+  else kept.push(['x', String(nextX)])
+  if (anchorIndex >= 0) kept[anchorIndex]![1] = nextAnchor
+  else if (nextAnchor !== 'start') kept.push(['text-anchor', nextAnchor])
+  return true
+}
+
+/** 估宽（em）：CJK 与全角按 1 em，其余按 0.55 em——只判是否越界，不求精确。 */
+function estimateTextEm(text: string): number {
+  let ems = 0
+  for (const ch of text) ems += (ch.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.55
+  return ems
 }
 
 function validateAttr(name: string, value: string, ctx: WalkContext): string | null {
@@ -574,7 +656,7 @@ function colorError(value: string, ctx: WalkContext): string | null {
   return `颜色「${value}」是硬编码——只用 none / currentColor / url(#本图id) / 主题变量（如 var(--p-ink)、var(--p-pri)、var(--k-up)），否则深色主题下不可读`
 }
 
-function parseViewBox(value: string): { minX: number; minY: number; w: number; h: number } | null {
+function parseViewBox(value: string): ViewBox | null {
   const numbers = [...value.matchAll(/-?(?:\d+(?:\.\d+)?|\.\d+)/g)].map((match) => Number(match[0]))
   if (numbers.length !== 4) return null
   const [minX, minY, w, h] = numbers as [number, number, number, number]
@@ -599,6 +681,9 @@ function buildNotes(ctx: WalkContext): string[] {
   }
   if (ctx.autoClosedRoot) {
     notes.push('已自动补齐根元素闭合标签 </svg>')
+  }
+  if (ctx.reflowedTexts > 0) {
+    notes.push(`已把 ${ctx.reflowedTexts} 处贴边文字收进画布（估宽越出 viewBox 会被裁）`)
   }
   return notes.slice(0, 3)
 }
