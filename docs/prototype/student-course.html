@@ -225,7 +225,6 @@
 .cw .lab-head{display:flex;align-items:center;gap:9px;padding:9px 15px;border-bottom:1px solid var(--c-line);background:linear-gradient(90deg,var(--c-brand-soft),transparent 72%)}
 .cw .lab-head .lb-tag{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:2px 8px;border-radius:5px;background:var(--c-brand);color:#0b1512}
 .cw .lab-head .title{font-size:13.5px;font-weight:650;color:var(--c-text)}
-.cw .lab-head .src{margin-left:auto;font-size:11px;color:var(--c-text3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .cw .lab-body{padding:18px}
 .cw .lab-grid{display:grid;grid-template-columns:1fr 196px;gap:18px;align-items:start}
 .cw .lab-chart svg{display:block;width:100%;height:auto}
@@ -495,7 +494,6 @@
        <div class="lab-head">
         <span class="lb-tag">LAB</span>
         <span class="title">阻尼衰减实验室</span>
-        <span class="src">:::lab key="damping-lab" caption="阻尼衰减实验室"</span>
        </div>
        <div class="lab-body">
         <div class="lab-grid">
@@ -1378,11 +1376,12 @@
     }
     var env1 = envelope(-1, false), env2 = envelope(1, true);
     /* 回撤深度：按画出来的（含噪声）曲线，每个完整摆动取峰谷幅度——学员看到的正是这条线 */
-    var retr = [], k, j;
+    var retr = [], bounds = [], k, j;
     for (k = 0; k < 3; k++) {
       var lo = Infinity, hi = -Infinity;
       for (j = k * PER; j < (k + 1) * PER && j <= N; j++) { lo = Math.min(lo, pts[j][1]); hi = Math.max(hi, pts[j][1]); }
       retr.push(hi - lo);
+      bounds.push({ lo: lo, hi: hi });
     }
     ['labR1', 'labR2', 'labR3'].forEach(function (id, k2) { document.getElementById(id).textContent = retr[k2].toFixed(0) + ' 点'; });
     var mono = retr[0] > retr[1] && retr[1] > retr[2];
@@ -1397,7 +1396,8 @@
       '<path d="' + path + '" fill="none" stroke="var(--c-brand)" stroke-width="2.2" stroke-linejoin="round"/>' +
       '<g font-size="10" fill="var(--c-text3)" font-family="sans-serif"><text x="14" y="18">推进</text><text x="' + (W - 60) + '" y="18">趋于平衡 →</text>' +
       '<text x="' + (W - 14) + '" y="' + (mid - 6) + '" text-anchor="end">平衡位</text></g>' +
-      retr.map(function (r, k3) { var cx = 12 + (k3 + .5) * PER * ((W - 24) / N); return '<circle cx="' + cx.toFixed(1) + '" cy="' + (mid + r * .5 - 4).toFixed(1) + '" r="3.5" fill="var(--c-warn)"/>' +
+      retr.map(function (r, k3) { var cx = 12 + (k3 + .5) * PER * ((W - 24) / N), b = bounds[k3]; return '<path d="M' + cx.toFixed(1) + ' ' + b.hi.toFixed(1) + ' V' + b.lo.toFixed(1) + '" fill="none" stroke="var(--c-warn)" stroke-width="2" opacity=".55"/>' +
+        '<circle cx="' + cx.toFixed(1) + '" cy="' + ((b.lo + b.hi) / 2).toFixed(1) + '" r="3.5" fill="var(--c-warn)"/>' +
         '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="10" fill="var(--c-text2)" font-family="sans-serif">第 ' + (k3 + 1) + ' 次回撤 ' + r.toFixed(0) + '</text>'; }).join('') +
       [1, 2].map(function (s) { var x = (12 + s * PER * ((W - 24) / N)).toFixed(1); return '<path d="M' + x + ' 20 V' + (H - 26) + '" fill="none" stroke="var(--c-line)" stroke-dasharray="2 4"/>'; }).join('');
   }
