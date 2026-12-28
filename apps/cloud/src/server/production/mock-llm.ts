@@ -19,7 +19,7 @@ import { DEFERRED_TOOLS, LOAD_TOOLS_NAME } from './tool-directory'
  * - rejectFor：该节该工具前 times 次调用给「过 schema、过不了复检」的坏产物
  *   （可自定义产物）→ 服务端 REJECTED → 模型同对话自纠；times 拉满即三连拒 FATAL。
  * - delayMs：每次调用人为延迟（拉开停止/崩溃窗口）。
- * - qualityReplies：质量复核员（submit_review 质量门禁触发的 runLlmText）的产出队列，
+ * - qualityReplies：质量复核员（submit_review 质量门禁触发的流式 runLlmTextStream）的产出队列，
  *   按调用次序弹出；耗尽回落到默认达标 JSON（不注入时门禁一次放行）。
  * - 重试的对账清单（kickoff.resync 的「- 产物：已写」行）视作已成功：换新对话的
  *   重试没有旧对话可数，真模型按清单跳过已落库产物，mock 同样。
@@ -633,10 +633,16 @@ export async function startMockLlm(): Promise<MockLlm> {
       return
     }
 
-    // 质量复核员调用（非流式 runLlmText，系统提示词是课程主编——submit_review 的质量门禁
-    // 触发）：回复队列按调用次序弹出（不达标→达标的返工注入），耗尽回落到默认达标 JSON。
-    if (!streaming && transcript.includes('你是课程主编')) {
-      const json = state.qualityReplies.length > 0 ? state.qualityReplies.shift() : MOCK_QUALITY_PASS
+    // 质量复核员调用（流式 runLlmTextStream——非流式会撞 undici headersTimeout 300s；系统
+    // 提示词是课程主编，submit_review 的质量门禁触发）：回复队列按调用次序弹出
+    // （不达标→达标的返工注入），耗尽回落到默认达标 JSON。只认 system 消息里的身份句，
+    // 不扫整段对话（节 Agent 的工具回执里可能引用复核结论）。
+    if (messages.some((message) => message.role === 'system' && textOf(message.content).includes('你是课程主编'))) {
+      const json = state.qualityReplies.shift() ?? MOCK_QUALITY_PASS
+      if (streaming) {
+        streamReply({ text: json })
+        return
+      }
       reply({
         choices: [{ message: { content: json } }],
         usage: { prompt_tokens: 300, completion_tokens: 120 },

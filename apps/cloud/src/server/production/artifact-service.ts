@@ -177,7 +177,7 @@ export async function generateAndPersistArtifacts(input: {
     let passed = false
 
     for (let attempt = 1; attempt <= ARTIFACT_ATTEMPTS && !passed; attempt += 1) {
-      const user =
+      const userBody =
         feedback === null
           ? promptText('production.artifact.user', {
               title: brief.title,
@@ -195,6 +195,8 @@ export async function generateAndPersistArtifacts(input: {
               stocks: stocksBlock,
               sizeHint,
             })
+      // 思考纪律置尾（与节提示词 section.discipline 同一发现：写在 system 里约束力弱、user 尾部最紧）。
+      const user = `${userBody}\n\n${promptText('production.artifact.discipline')}`
       let text: string
       try {
         ;({ text } = await runLlmTextStream({
