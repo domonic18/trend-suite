@@ -38,7 +38,8 @@ fi
 # ---- 源码同步：CI 从 runner 检出取（PR 事件检出的是合并提交）；本机从 origin 取
 if [ -n "${GITHUB_WORKSPACE:-}" ]; then
   if [ -d "$STAGING_DIR/.git" ]; then
-    git -C "$STAGING_DIR" fetch -q "$GITHUB_WORKSPACE" HEAD
+    # runner 检出的 workspace 是浅克隆；向完整克隆导入新的 shallow 边界默认被 git 拒绝
+    git -C "$STAGING_DIR" fetch -q --update-shallow "$GITHUB_WORKSPACE" HEAD
     git -C "$STAGING_DIR" reset -q --hard FETCH_HEAD
   else
     mkdir -p "$(dirname "$STAGING_DIR")"
