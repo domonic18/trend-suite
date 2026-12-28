@@ -10,6 +10,8 @@
 .steps i.on{background:var(--s-brand)}
 .steps span{font-size:11.5px;color:var(--s-ink4);margin-left:4px}
 .code-card{background:var(--s-elev);border:1px solid var(--s-line);border-radius:var(--s-r-md);padding:22px 24px}
+.qr-box{width:172px;height:172px;background:#fff;border:1px solid var(--s-line);border-radius:10px;padding:10px;display:grid;place-items:center}
+.qr-box svg{width:100%;height:100%;display:block}
 .brand-mark{width:56px;height:56px;border-radius:16px;background:linear-gradient(135deg,#2fa383,#3DBE9B);display:grid;place-items:center;color:var(--s-brand-ink);font-size:26px;font-weight:800;margin:0 auto}
 </style></head><body class="dsh-light"><div class="dsh">
 <div class="dsh-row has-right">
@@ -62,16 +64,19 @@
     <div class="steps"><i class="on"></i><i></i><span>登录并绑定设备</span></div>
 
     <div class="code-card">
-     <div style="display:flex;gap:18px;align-items:center">
-      <div>
-       <div style="font:600 30px var(--s-mono);letter-spacing:10px;color:var(--s-ink)">8427</div>
-       <div class="dim" style="margin-top:2px;text-align:center">用户码</div>
+     <div style="display:flex;gap:22px;align-items:center">
+      <div style="display:flex;flex-direction:column;align-items:center;gap:8px;flex:none">
+       <div class="qr-box" data-qr="扫码登录" aria-label="登录二维码" role="img"></div>
+       <div class="dim" style="font-size:12px">手机扫码 · 登录学员账号后批准</div>
       </div>
-      <div style="width:1px;height:52px;background:var(--s-line)"></div>
-      <div class="dim" style="flex:1">已在浏览器自动打开授权页，核对页面显示的数字后点击「批准」。授权码 10 分钟内有效。</div>
+      <div style="flex:1">
+       <div style="font:600 26px var(--s-mono);letter-spacing:8px;color:var(--s-ink)">8427</div>
+       <div class="dim" style="margin-top:2px">用户码 · 备用</div>
+       <div class="dim" style="margin-top:12px;line-height:1.7">用手机扫描左侧二维码打开授权页，核对四位数字后，输入学员账号（用户名 + 密码）并点击「批准」。<br>提示「账号未授权」请联系管理员在运营控制台授权。</div>
+      </div>
      </div>
      <div class="kv" style="margin-top:16px;border-top:1px solid var(--s-line2);padding-top:10px">
-      <span class="k">授权页</span><a class="lnk" style="font:500 11.5px var(--s-mono)" href="portal-device-auth.html">trend.example.com/device · 已打开</a>
+      <span class="k">授权页</span><a class="lnk" style="font:500 11.5px var(--s-mono)" href="portal-device-auth.html">trend.example.com/activate?user_code=8427 · 备用</a>
      </div>
     </div>
 
@@ -129,11 +134,32 @@
  <div class="bt-body">
   <pre class="term"><span class="t">11:02:01</span> [dsh] 运行时启动 · 平台模型通道就绪（云端供给 · 零配置）
 <span class="t">11:02:02</span> [dsh] 等待插件：trend-student（登录后加载）
-<span class="t">11:02:03</span> [auth] 设备码已生成（8427）· 授权页已拉起 · 10 分钟内有效
+<span class="t">11:02:03</span> [auth] 设备码已生成（8427）· 登录向导已显示授权二维码 · 10 分钟内有效
 <span class="t">11:02:03</span> [auth] 等待批准…… grant 只存本机凭据库</pre>
  </div>
 </section>
 
 </div>
 <script src="assets/dsh-right.js"></script>
+<script>
+(function () {
+  // 原型示意：本机渲染二维码（真实实现用 uqr 把授权页链接画成 SVG）
+  var els = document.querySelectorAll('[data-qr]');
+  for (var k = 0; k < els.length; k++) (function (el, seed) {
+    var n = 25, s = '', q = seed;
+    function rnd() { q = (q * 1103515245 + 12345) & 0x7fffffff; return q / 0x7fffffff; }
+    function finder(x, y) {
+      s += '<rect x="' + x + '" y="' + y + '" width="7" height="7" fill="#111"/>';
+      s += '<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="5" height="5" fill="#fff"/>';
+      s += '<rect x="' + (x + 2) + '" y="' + (y + 2) + '" width="3" height="3" fill="#111"/>';
+    }
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      var inFinder = (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
+      if (!inFinder && rnd() > 0.52) s += '<rect x="' + x + '" y="' + y + '" width="1" height="1" fill="#111"/>';
+    }
+    finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
+    el.innerHTML = '<svg viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges" aria-hidden="true"><rect width="' + n + '" height="' + n + '" fill="#fff"/>' + s + '</svg>';
+  })(els[k], 7 + k * 13);
+})();
+</script>
 </body></html>
