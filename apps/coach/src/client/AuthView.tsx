@@ -8,6 +8,7 @@ import { errorText, isUnavailable } from './errors.js'
 import type { Translate } from './errors.js'
 import { ErrorPanel } from './ui.js'
 import { ExternalLinkIcon, SettingsIcon } from './icons.js'
+import { qrSvg } from './qr.js'
 
 class AuthFlowNotice extends Error {
   constructor(readonly kind: 'expired' | 'denied') {
@@ -181,6 +182,15 @@ export function AuthView({
         ) : (
           <div className="tc-authCard" aria-live="polite">
             <h2>{t('login.waiting')}</h2>
+            <div
+              className="tc-authQr"
+              role="img"
+              aria-label={t('login.qrAlt')}
+              dangerouslySetInnerHTML={{
+                __html: qrSvg(device.verificationUriComplete ?? device.verificationUri),
+              }}
+            />
+            <p>{t('login.qrHint')}</p>
             <div className="tc-authCode" aria-label={t('login.codeHint')}>{device.userCode}</div>
             <p>{t('login.codeHint')}</p>
             <div className="tc-authMeta">

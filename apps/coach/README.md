@@ -4,7 +4,7 @@
 
 ## 能做什么
 
-- **设备码登录**：一次点击发起设备授权；grant 只存 DSH 本机凭据库。访问令牌过期前 30 秒自动轮换；`401` 只刷新重试一次，`403` 设备不匹配不重试。
+- **扫码登录**：登录向导把云端下发的授权页链接在本机渲染成二维码（`uqr`，白底深色，深色主题下也可扫），手机扫码登录学员账号并批准；同时保留数字码与「打开授权页」链接作备用。账号未授权时授权页提示「账号未授权，请联系管理员」，插件侧也映射为可读提示。授权完成后 grant 只存 DSH 本机凭据库；访问令牌过期前 30 秒自动轮换；`401` 只刷新重试一次，`403` 设备不匹配不重试。
 - **课程学习主面板**：三列布局（目录树 / 阅读区 / 本节栏；窄屏收成单列 + 目录抽屉）。目录树按 课程 → 章节 → 节 展示进度与完成勾；阅读区把正文 DSL（`@trend-suite/dsl`）、内嵌片段播放器（到片段终点自动暂停并上报进度）、12 类互动课件与随堂测验装在一起——正文 `:::replay` 内联回放，其余课件单列，测验题号连续、只在本机判分（不作答上送）；本节栏给出大纲锚点、向伴学问本节与本节进度。
 - **直接在 DSH 对话里答疑**：插件不自绘 AI 消息流或问答输入框。它经 `ctx.llm.registerAdapter` 向 DSH 注册 `trend-coach` provider 的 `trend-coach-qa` 模型；设备授权通过后自动把它设为 DSH 默认模型。课程主面板把当前课程、节、播放位置与选中文本写入 Host 进程内的学习位置（全局活动上下文，DSH 会话自己同步的上下文优先），适配器回答时自动带上它，调用云端 `POST /v1/qa/ask/stream`（SSE）并把正文增量逐片转成 DSH 的 `text-delta`。回答完成后在末尾追加三个围栏块（`trend-citations` / `trend-nearest` / `trend-usage`），客户端经 `conversation.chat.markdown.fence` slot 渲染成可点引用芯片、最近知识点「课程未覆盖」提示与额度条。幂等键按会话 + 用户消息 id 生成，模型重试不重复扣费。另有 `trend_coach_list_courses` 工具回答「有哪些课 / 学到哪」。
 - **向伴学问 / 选中即问**：主面板头部「向伴学问本节」与阅读区选区浮出的「选中即问」把问题预填进新的 DSH 会话输入框（不自动发送）；选中原文只在本机内存作为上下文。
@@ -49,7 +49,7 @@ dsh plugin --profile web add -w /tmp/coach-pack/trend-suite-coach-0.3.0.tgz
 1. 左侧栏点 **课程学习**（图标 + `课程学习`）切到课程主面板；
 2. 右侧栏点指南/加号选 **趋势伴学**，或在会话输入框右侧的工具栏点 **伴学**（用量账本与最近引用）。
 
-首次打开会进入登录向导；不需要在 DSH 里填写任何模型密钥。进入某一节后学习位置会同步到 Host，此时切到 DSH 对话框直接提问即可；主面板里的「向伴学问本节」/「选中即问」会打开新会话草稿并预填问题，不会自动发送。
+首次打开会进入登录向导：用手机扫描界面上的二维码，用学员账号登录授权页并批准即可（账号未授权请联系管理员）；无法扫码时可用数字码或「打开授权页」链接。不需要在 DSH 里填写任何模型密钥。进入某一节后学习位置会同步到 Host，此时切到 DSH 对话框直接提问即可；主面板里的「向伴学问本节」/「选中即问」会打开新会话草稿并预填问题，不会自动发送。
 
 ### 测试环境（mini 常驻）
 
@@ -107,7 +107,7 @@ pnpm --filter @trend-suite/coach build
 `build` 产出：
 
 - `dist/index.js`：Host（Node ESM）。打包共享契约与校验，不依赖 `@deepseek-ai/*` 运行时包。
-- `dist/client.js`：浏览器单文件，`window.__ModuleLoader__` 包装；`react` 从 DSH 模块表取，`hls.js` 内联。`dsh.client.inject` 只排列激活依赖，不导入 DSH Client 实现。
+- `dist/client.js`：浏览器单文件，`window.__ModuleLoader__` 包装；`react` 从 DSH 模块表取，`hls.js` 与 `uqr` 内联。`dsh.client.inject` 只排列激活依赖，不导入 DSH Client 实现。
 
 发布（`.github/workflows/release-coach.yml`）：把 `apps/coach/package.json` 的 `version` 升到新版本并合入 main，打 tag `coach-v<版本>`（如 `coach-v0.3.0`）推送，或手动触发该 workflow 并给出已有 tag；CI 校验 tag 与 `package.json` 版本一致后构建、打包并创建/更新 GitHub Release。
 

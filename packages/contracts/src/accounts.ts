@@ -3,11 +3,18 @@ import { accountPassword, username } from './auth'
 import { userRole, userStatus } from './enums'
 import { idShape } from './ids'
 
+/** 手机号：11 位大陆手机号，前后空白归一后校验。 */
+export const accountPhone = z
+  .string()
+  .trim()
+  .regex(/^1[3-9]\d{9}$/, '手机号格式不正确')
+
 export const createAccountRequest = z.object({
   username,
   password: accountPassword,
   role: userRole,
   displayName: z.string().min(1).max(64).optional(),
+  phone: accountPhone.optional(),
 })
 
 export const accountView = z.object({
@@ -16,21 +23,26 @@ export const accountView = z.object({
   role: userRole,
   status: userStatus,
   displayName: z.string().nullable(),
+  phone: z.string().nullable(),
   createdAt: z.string(),
 })
 
 export const createAccountResponse = z.object({ account: accountView })
 
-/** 账号编辑：至少改一项；displayName 传 null 清空。 */
+/** 账号编辑：至少改一项；displayName / phone 传 null 清空。 */
 export const updateAccountRequest = z
   .object({
     displayName: z.string().min(1, '显示名至少 1 个字符').max(64).nullable().optional(),
     role: userRole.optional(),
     status: userStatus.optional(),
+    phone: accountPhone.nullable().optional(),
   })
   .refine(
     (value) =>
-      value.displayName !== undefined || value.role !== undefined || value.status !== undefined,
+      value.displayName !== undefined ||
+      value.role !== undefined ||
+      value.status !== undefined ||
+      value.phone !== undefined,
     { message: '至少修改一项' },
   )
 

@@ -942,3 +942,107 @@ test('检索阶梯：旧模板问法本节命中；本节未命中放宽到全�
   }
 })
 
+async function newDeviceCodeForTest(): Promise<{ deviceCode: string; userCode: string }> {
+  const deviceCode = `devcode_test_${randomBytes(8).toString('hex')}`
+  const userCode = `TST-${randomBytes(2).toString('hex').toUpperCase()}`
+  await repo.insertDeviceCode({
+    deviceCode,
+    userCode,
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+  })
+  return { deviceCode, userCode }
+}
+
+test('未授权账号批准设备：禁用学员 / 非学员 → account_not_authorized；口令错仍报口令错误；路由返回 HTML 结果页', { skip }, async () => {
+  const { HttpError } = await import('@/server/lib/http')
+  const { POST: approveRoute } = await import('@/app/api/v1/auth/device/approve/route')
+
+  const disabled = await createAccount({
+    username: 'stu_disabled',
+    password: 'Passw0rd!dis',
+    role: 'student',
+  })
+  await query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [disabled.id])
+
+  const approveReq = (ip: string) =>
+    new Request('http://student.test/v1/auth/device/approve', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': ip },
+    })
+
+  // 禁用学员 + 正确口令 → account_not_authorized
+  const code1 = await newDeviceCodeForTest()
+  await assert.rejects(
+    () =>
+      approveDeviceCode(approveReq('10.9.0.1'), {
+        user_code: code1.userCode,
+        username: 'stu_disabled',
+        password: 'Passw0rd!dis',
+      }),
+    (err: unknown) =>
+      err instanceof HttpError &&
+      err.code === 'account_not_authorized' &&
+      err.status === 403 &&
+      err.message === '账号未授权，请联系管理员',
+  )
+  assert.equal((await repo.findDeviceCode(code1.deviceCode))?.status, 'pending')
+
+  // 禁用学员 + 错误口令 → 仍是口令错误（不暴露账号状态）
+  await assert.rejects(
+    () =>
+      approveDeviceCode(approveReq('10.9.0.1'), {
+        user_code: code1.userCode,
+        username: 'stu_disabled',
+        password: 'wrong-pass',
+      }),
+    (err: unknown) =>
+      err instanceof HttpError && err.code === 'forbidden' && err.message === '用户名或口令不正确',
+  )
+
+  // 非学员（producer）+ 正确口令 → account_not_authorized
+  const code2 = await newDeviceCodeForTest()
+  await assert.rejects(
+    () =>
+      approveDeviceCode(approveReq('10.9.0.1'), {
+        user_code: code2.userCode,
+        username: 'stu_producer',
+        password: 'Passw0rd!pro',
+      }),
+    (err: unknown) => err instanceof HttpError && err.code === 'account_not_authorized',
+  )
+
+  // 路由层：表单 POST 返回 HTML 403 结果页（表单无 JS，业务失败不返回 JSON）
+  const form = new FormData()
+  form.set('user_code', code2.userCode)
+  form.set('username', 'stu_producer')
+  form.set('password', 'Passw0rd!pro')
+  const res = await approveRoute(
+    new Request('http://student.test/v1/auth/device/approve', {
+      method: 'POST',
+      body: form,
+      headers: { 'x-forwarded-for': '10.9.0.2' },
+    }),
+  )
+  assert.equal(res.status, 403)
+  assert.match(res.headers.get('content-type') ?? '', /text\/html/)
+  const html = await res.text()
+  assert.match(html, /授权失败/)
+  assert.match(html, /账号未授权，请联系管理员/)
+  assert.ok(html.includes(`/activate?user_code=${code2.userCode}`))
+  assert.equal((await repo.findDeviceCode(code2.deviceCode))?.status, 'pending')
+
+  // 路由层：口令错误同样返回 HTML 结果页（带回退链接）
+  const form2 = new FormData()
+  form2.set('user_code', code2.userCode)
+  form2.set('username', 'stu_zhang')
+  form2.set('password', 'not-the-password')
+  const res2 = await approveRoute(
+    new Request('http://student.test/v1/auth/device/approve', {
+      method: 'POST',
+      body: form2,
+      headers: { 'x-forwarded-for': '10.9.0.2' },
+    }),
+  )
+  assert.equal(res2.status, 403)
+  assert.match(await res2.text(), /用户名或口令不正确/)
+})

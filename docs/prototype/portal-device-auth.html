@@ -8,6 +8,16 @@
   display:grid;place-items:center;font:650 27px var(--font-mono);color:var(--p-ink);
 }
 .dev-src{text-align:center;font-size:13px;color:var(--p-mut);margin-bottom:18px}
+.auth-err{margin-top:18px;padding:14px 16px;border-radius:10px;background:#fdeeee;border:1px solid #f3c4c0;color:#8f2b23}
+.auth-err b{display:block;font-size:14.5px;margin-bottom:4px}
+.auth-err span{font-size:13px;color:#a4493f;line-height:1.6}
+.auth-note{text-align:center;color:var(--p-mut);font-size:12.5px;margin-top:14px}
+@media (max-width:640px){
+  .auth-card{padding:20px 16px}
+  .fi{font-size:16px;height:44px}
+  .dev-code b{width:46px;height:54px;font-size:23px}
+  .btn.lg{height:46px;font-size:16px}
+}
 </style></head><body>
 <div class="portal-shell">
 <header class="portal-header"><div class="portal-header-inner">
@@ -28,7 +38,7 @@
 <section class="page-hero"><div class="page-hero-inner">
  <span class="page-kicker">设备授权</span>
  <h1>确认设备登录</h1>
- <div class="page-hero-description"><p>正在为你的本机客户端（趋势伴学）申请登录授权。令牌只保存在这台设备的凭据库中，可随时在<a href="portal-account.html">个人中心</a>解绑；仅在数字与客户端显示一致时批准，授权码 10 分钟内有效。</p></div>
+ <div class="page-hero-description"><p>用手机扫描客户端登录向导上的二维码打开本页，核对四位数字一致后，用学员账号（用户名 + 密码）登录并批准。令牌只保存在这台设备的凭据库中，可随时在<a href="portal-account.html">个人中心</a>解绑；授权码 10 分钟内有效。</p></div>
  <div class="page-hero-actions">
   <a class="btn" href="student-setup.html">查看客户端首启原型</a>
  </div>
@@ -36,10 +46,10 @@
 <section class="content-section content-section-narrow">
  <div class="auth-card">
   <div class="dev-code"><b>8</b><b>4</b><b>2</b><b>7</b></div>
-  <div class="dev-src">来源：trend-student · macOS · 首次登录 · 请核对客户端显示的四个数字</div>
+  <div class="dev-src">来源：趋势伴学 · macOS · 请核对客户端登录向导显示的四个数字</div>
   <div class="fitem">
    <label class="flabel" for="d-user">用户名</label>
-   <input class="fi" id="d-user" type="text" autocomplete="username" value="xiaoming">
+   <input class="fi" id="d-user" type="text" autocomplete="username" placeholder="学员用户名" value="xiaoming">
   </div>
   <div class="fitem">
    <label class="flabel" for="d-pass">密码</label>
@@ -47,7 +57,12 @@
   </div>
   <a class="btn pri lg blk" href="student-setup.html">登录并批准此设备</a>
   <p class="auth-hint">数字不一致？请勿批准，回到客户端重新发起。</p>
+  <div class="auth-err" role="alert">
+   <b>授权失败：账号未授权，请联系管理员</b>
+   <span>账号尚未授权（被禁用）或不是学员账号时无法批准设备；请联系管理员在运营控制台启用（授权）后重试。用户名或密码错误则提示「用户名或口令不正确」。</span>
+  </div>
  </div>
+ <p class="auth-note">错误态示意：真实页面以结果页展示失败原因，并保留返回重试链接。</p>
 </section>
 </main>
 

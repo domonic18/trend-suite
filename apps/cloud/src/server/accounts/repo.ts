@@ -7,6 +7,7 @@ export type UserRow = {
   username: string
   password_hash: string
   display_name: string | null
+  phone: string | null
   role: string
   status: string
   created_at: Date
@@ -20,7 +21,7 @@ export type SessionRow = {
   revoked_at: Date | null
 }
 
-const USER_COLUMNS = 'id, username, password_hash, display_name, role, status, created_at'
+const USER_COLUMNS = 'id, username, password_hash, display_name, phone, role, status, created_at'
 
 export function findUserByUsername(username: string): Promise<UserRow | null> {
   return queryOne<UserRow>(`SELECT ${USER_COLUMNS} FROM users WHERE username = $1`, [username])
@@ -39,13 +40,14 @@ export async function insertUser(input: {
   username: string
   passwordHash: string
   displayName: string | null
+  phone: string | null
   role: string
 }): Promise<UserRow> {
   const row = await queryOne<UserRow>(
-    `INSERT INTO users (id, username, password_hash, display_name, role)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO users (id, username, password_hash, display_name, phone, role)
+     VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING ${USER_COLUMNS}`,
-    [input.id, input.username, input.passwordHash, input.displayName, input.role],
+    [input.id, input.username, input.passwordHash, input.displayName, input.phone, input.role],
   )
   if (!row) throw new Error('用户写入失败')
   return row
@@ -91,13 +93,22 @@ export async function lockUserForUpdate(client: PoolClient, id: string): Promise
 export async function updateUser(
   client: PoolClient,
   id: string,
-  patch: { displayName?: string | null; role?: string; status?: string },
+  patch: {
+    displayName?: string | null
+    phone?: string | null
+    role?: string
+    status?: string
+  },
 ): Promise<UserRow | null> {
   const sets: string[] = []
   const values: unknown[] = [id]
   if (patch.displayName !== undefined) {
     values.push(patch.displayName)
     sets.push(`display_name = $${values.length}`)
+  }
+  if (patch.phone !== undefined) {
+    values.push(patch.phone)
+    sets.push(`phone = $${values.length}`)
   }
   if (patch.role !== undefined) {
     values.push(patch.role)

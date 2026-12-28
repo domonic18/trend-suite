@@ -37,6 +37,7 @@ import { check, hit } from '@/server/lib/rate-limit'
 import { findUserByUsername, type UserRow } from '@/server/accounts/repo'
 import { signHlsPlaybackUrl } from '@/server/pipeline/processing/hls-url'
 import { outlineChapters, sectionOrderOf } from './outline'
+import { htmlPage } from './activate-html'
 import * as repo from './repo'
 
 /**
@@ -140,10 +141,13 @@ export async function approveDeviceCode(
   }
 
   const user = await findUserByUsername(username)
-  const ok = user !== null && user.status === 'active' && (await verifyPassword(password, user.password_hash))
-  if (!ok) {
+  if (user === null || !(await verifyPassword(password, user.password_hash))) {
     hit(rlKey, RATE_LIMIT_DEVICE_APPROVE_PER_MINUTE, 60_000)
     throw forbidden('用户名或口令不正确')
+  }
+  if (user.role !== 'student' || user.status !== 'active') {
+    hit(rlKey, RATE_LIMIT_DEVICE_APPROVE_PER_MINUTE, 60_000)
+    throw new HttpError(403, 'account_not_authorized', '账号未授权，请联系管理员')
   }
   const attempt = await repo.findDeviceCodeByUserCode(userCode)
   if (attempt === null) throw notFound('授权码不存在')
@@ -155,15 +159,6 @@ export async function approveDeviceCode(
 
   await repo.markDeviceCode(attempt.device_code, 'approved', user.id)
   return htmlPage('已批准', '设备授权成功，可以回到趋势伴学继续学习。')
-}
-
-function htmlPage(title: string, body: string): Response {
-  return new Response(
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${title}</title>` +
-      `<body style="font-family:system-ui;max-width:480px;margin:60px auto;padding:24px;line-height:1.7">` +
-      `<h1>${title}</h1><p>${body}</p></body></html>`,
-    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
-  )
 }
 
 /** 事务边界：建设备 + access/refresh 两个令牌行，一次提交。 */
@@ -278,7 +273,7 @@ export async function requireDeviceUser(req: Request): Promise<DeviceIdentity> {
     throw new HttpError(403, 'device_mismatch', '设备已解绑，请重新登录')
   }
   const user = await queryOne<UserRow>(
-    'SELECT id, username, password_hash, display_name, role, status, created_at FROM users WHERE id = $1',
+    'SELECT id, username, password_hash, display_name, phone, role, status, created_at FROM users WHERE id = $1',
     [session.user_id],
   )
   if (user === null || user.status !== 'active') throw unauthenticated('账号不可用，请重新登录')
