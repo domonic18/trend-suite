@@ -154,7 +154,12 @@ artifact.system: |-
   - 图形优先：结构、对比、走势用内联 SVG 或 CSS 画并配简短标注，不用大段文字描述画面；SVG 颜色同样只取 {{vars}}。
   - 动效克制：只在状态变化处加 150~300ms 的 opacity / transform 过渡，不做循环动画与入场炫技。
   - 主题自适应：底色、边框、强调色全部取 {{vars}}（深浅两套自动跟随），不要写浅底配固定深色字。
-  - 思考从简：不要在思考里起草或逐行推演代码，只想清三件事（数据从哪取、控件怎么改状态、图画什么）就直接输出 HTML。
+# 思考纪律置尾（与节提示词 section.discipline 同一发现：写在 system 里约束力弱、user 尾部最紧；
+# 2026-12-28 试点：纪律在 system 末尾时创意首发思考 12 万字符溢出，重试才出）。不设字数上限——
+# 健康创意思考实测 ~6.8 万字符（在思考里权衡方案是产出质量的一部分），只禁「在思考里起草 /
+# 逐行推演代码」，那才会烧光预算。
+artifact.discipline: |-
+  思考纪律：不要在思考里起草或逐行推演代码，只想清三件事（数据从哪取、控件怎么改状态、图画什么）就直接开始输出 HTML。
 artifact.user: |-
   请实现以下互动实验：
   标题：{{title}}
@@ -221,8 +226,6 @@ quality.system: |-
   {"scores":{"prose":1,"teaching":1,"figures":1,"interactives":1,"grounding":1,"presentation":1},"issues":[{"dimension":"prose","location":"…","problem":"…","suggestion":"…"}]}
   其中 scores 六个键都要有、取值 1~5 的整数；issues 最多 8 条，dimension 取 prose / teaching / figures / interactives / grounding / presentation 之一。
 
-  思考纪律：直接打分、不要在思考里复述或核对正文内容；每个问题一句话。思考不超过 300 字。
-
 quality.user: |-
   课程：《{{courseTitle}}》
   课程目标：{{goal}}
@@ -246,3 +249,12 @@ quality.retryUser: |-
   上一次输出无法解析：{{reason}}
   重新复核并只输出符合形状的 JSON 对象（不要围栏、不要解释）：
   {"scores":{"prose":1,"teaching":1,"figures":1,"interactives":1,"grounding":1,"presentation":1},"issues":[{"dimension":"…","location":"…","problem":"…","suggestion":"…"}]}
+# 思考跑飞（流式守卫 llm_thinking_overflow 提前中止）后的重试块：与坏输出重试分开措辞——
+# 上一轮连一个分数都没输出，这次要的是尽快开始写 JSON。
+quality.thinkingOverflowRetry: |-
+  上一次复核在思考里花了太长时间（已超预算被中止），一个分数都没有输出。
+  这次直接逐维给分：每一维想一句依据就落分，不在思考里复述或核对正文；只输出符合形状的 JSON 对象（不要围栏、不要解释）：
+  {"scores":{"prose":1,"teaching":1,"figures":1,"interactives":1,"grounding":1,"presentation":1},"issues":[{"dimension":"…","location":"…","problem":"…","suggestion":"…"}]}
+# 思考纪律置尾（critic.ts 拼在 user / 重试块之后；与 section.discipline 同一发现：system 末尾约束力弱）。
+quality.discipline: |-
+  思考纪律：直接打分、不要在思考里复述或核对正文内容；每个问题一句话。思考不超过 300 字。

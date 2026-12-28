@@ -1,16 +1,22 @@
 import 'server-only'
 import { z } from 'zod'
 import { QUALITY_DIMENSIONS, type SectionQuality } from '@trend-suite/contracts'
-import { type FetchLike, resolveTaskChannel, runLlmText } from '@/server/llm/gateway'
+import { type FetchLike, resolveTaskChannel, runLlmTextStream } from '@/server/llm/gateway'
+import { LlmError } from '@/server/llm/errors'
 import { promptText } from '@/server/prompts/catalog'
 import { RUBRIC_VERSION, meanOf, passedOf, type QualityScores } from './rubric'
 
 /**
  * 质量复核员（arch/05 §7.1）：拿一份节的纯数据快照，按六维量表打分并给出问题清单。
  * 槽位 rubric_review（运营台可绑独立评委），未绑定回落节制作 Agent 的绑定——与创意
- * 槽位同一口径。纯文本调用 + 本地 zod 解析：坏输出带反馈重试一次，仍坏抛错由调用方
+ * 槽位同一口径。纯文本流式调用 + 本地 zod 解析：坏输出带反馈重试一次，仍坏抛错由调用方
  * 按「复核员出错」处理（软门禁绝不因此挂节）。
  * 离线评测（基线 / 对照课）与在线门禁共用这一份实现，分数口径一致。
+ *
+ * 必须走流式（runLlmTextStream）：非流式调用要等思考全部结束才回头部，M4 思考
+ * 动辄 200s+，撞上 undici 全局 fetch 默认 headersTimeout 300s 就 `fetch failed`
+ * → llm_network（2026-12-28 试点实案 300.24s，480s 超时预算形同虚设）。
+ * 流式首帧立刻到、思考以增量到达，不受头部超时约束。
  */
 
 export const QUALITY_TASK = 'rubric_review'
@@ -19,14 +25,22 @@ const QUALITY_BINDING_FALLBACK = 'content.section_agent'
  * 输出上限与超时按真实节提示词直连实测给档（2026-12-17，容器内探针）：MiniMax-M4
  * 自适应思考不可关（thinking.type=disabled → 400/2013）、budget_tokens 被无视、
  * temperature 无关——不约束时思考自然收在 ~18.7k，16k 档生产 13 次全部烧满即
- * llm_truncated。两层修法：quality.system 末尾的思考纪律把思考压到 6k~16k
- * （实测随措辞与样本波动，136~280s）；32k / 480s 档保证纪律失守时也能出正文
- * （自然收口 ~18.7k / ~230s）。两处实测都 end_turn + 可解析 JSON。
+ * llm_truncated。两层修法：user 尾部的思考纪律把思考压到 6k~16k（实测随措辞与
+ * 样本波动，136~280s）；32k / 480s 档保证纪律失守时也能出正文（自然收口 ~18.7k /
+ * ~230s）。两处实测都 end_turn + 可解析 JSON。
  */
 const QUALITY_MAX_TOKENS = 32_000
 const QUALITY_TIMEOUT_MS = 480_000
 const QUALITY_TEMPERATURE = 0
 const QUALITY_ATTEMPTS = 2
+/**
+ * 思考守卫（流式专用）：正文未开始时思考累计超过它即提前中止（llm_thinking_overflow），
+ * 带反馈重试一次。按容器内直连实测标定（2026-12-28，n7 真实快照）：纪律置尾时思考
+ * 1.35 万 token ≈ 4.9 万字符 / 227s，不约束时 ~18.7k token ≈ 7 万字符；M4 中文思考
+ * ≈ 3.75 字符/token，32k 预算 ≈ 12 万字符。7.2 万字符 ≈ 1.9 万 token（预算 60%）——
+ * 超过它就是纪律失守的失控推演，再等只会等到 llm_timeout（按 ~230 字符/s 要 ~520s）/ llm_truncated。
+ */
+const QUALITY_THINKING_MAX_CHARS = 72_000
 
 /** 节的纯数据快照：service 从库里装配，critic 只看这些（没有图片像素）。 */
 export type QualitySnapshot = {
@@ -244,7 +258,7 @@ export async function runQualityCritic(input: { snapshot: QualitySnapshot; refId
   const model = `${channel.provider}/${channel.model}`
   const system = promptText('production.quality.system')
   const { snapshot } = input
-  const user = promptText('production.quality.user', {
+  const userBody = promptText('production.quality.user', {
     courseTitle: snapshot.courseTitle,
     goal: snapshot.goal.trim() || '（未填写）',
     sectionTitle: snapshot.sectionTitle,
@@ -255,26 +269,38 @@ export async function runQualityCritic(input: { snapshot: QualitySnapshot; refId
     widgets: renderWidgets(snapshot.widgets),
     stocks: renderStocks(snapshot.stocks),
   })
-  let attemptUser = user
+  // 思考纪律置尾（与节提示词 section.discipline 同一发现：写在 system 末尾约束力弱、user 尾部最紧）。
+  const discipline = promptText('production.quality.discipline')
+  const compose = (retry: string | null): string => (retry === null ? `${userBody}\n\n${discipline}` : `${userBody}\n\n${retry}\n\n${discipline}`)
+  let attemptUser = compose(null)
   for (let attempt = 1; attempt <= QUALITY_ATTEMPTS; attempt += 1) {
-    const { text } = await runLlmText({
-      task: QUALITY_TASK,
-      purpose: 'llm',
-      bindingTask: QUALITY_BINDING_FALLBACK,
-      refType: 'production_section',
-      refId: input.refId,
-      system,
-      user: attemptUser,
-      maxTokens: QUALITY_MAX_TOKENS,
-      temperature: QUALITY_TEMPERATURE,
-      timeoutMs: QUALITY_TIMEOUT_MS,
-      phase: 'quality',
-      ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
-    })
+    let text: string
+    try {
+      ;({ text } = await runLlmTextStream({
+        task: QUALITY_TASK,
+        purpose: 'llm',
+        bindingTask: QUALITY_BINDING_FALLBACK,
+        refType: 'production_section',
+        refId: input.refId,
+        system,
+        user: attemptUser,
+        maxTokens: QUALITY_MAX_TOKENS,
+        temperature: QUALITY_TEMPERATURE,
+        timeoutMs: QUALITY_TIMEOUT_MS,
+        thinkingMaxChars: QUALITY_THINKING_MAX_CHARS,
+        phase: 'quality',
+        ...(input.fetchImpl ? { fetchImpl: input.fetchImpl } : {}),
+      }))
+    } catch (err) {
+      // 思考跑飞（流式守卫提前中止）与坏输出同一口径：带反馈重试一次，仍失败由调用方按「复核员出错」记录。
+      if (!(err instanceof LlmError) || err.code !== 'llm_thinking_overflow' || attempt === QUALITY_ATTEMPTS) throw err
+      attemptUser = compose(promptText('production.quality.thinkingOverflowRetry'))
+      continue
+    }
     const parsed = parseCriticOutput(text)
     if (parsed.ok) return qualityOf(parsed.value, model)
     if (attempt === QUALITY_ATTEMPTS) throw new QualityCriticError(`复核输出两次都无法解析：${parsed.reason}`)
-    attemptUser = `${user}\n\n${promptText('production.quality.retryUser', { reason: parsed.reason })}`
+    attemptUser = compose(promptText('production.quality.retryUser', { reason: parsed.reason }))
   }
   throw new QualityCriticError('复核未执行')
 }

@@ -198,23 +198,29 @@
   "production.artifact.condenseHint": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 234
+      "line": 236
     },
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 246
+      "line": 248
+    }
+  ],
+  "production.artifact.discipline": [
+    {
+      "file": "src/server/production/artifact-service.ts",
+      "line": 199
     }
   ],
   "production.artifact.modelError": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 240
+      "line": 242
     }
   ],
   "production.artifact.noHtml": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 253
+      "line": 255
     }
   ],
   "production.artifact.retryUser": [
@@ -268,13 +274,13 @@
   "production.artifact.thinkingOverflowFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 233
+      "line": 235
     }
   ],
   "production.artifact.truncatedFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 239
+      "line": 241
     }
   ],
   "production.artifact.user": [
@@ -299,22 +305,34 @@
       "line": 90
     }
   ],
+  "production.quality.discipline": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 273
+    }
+  ],
   "production.quality.retryUser": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 277
+      "line": 303
     }
   ],
   "production.quality.system": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 245
+      "line": 259
+    }
+  ],
+  "production.quality.thinkingOverflowRetry": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 297
     }
   ],
   "production.quality.user": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 247
+      "line": 261
     }
   ],
   "production.section.brief": [

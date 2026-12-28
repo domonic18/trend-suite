@@ -21,9 +21,11 @@ import {
 import { RUBRIC_VERSION } from './rubric'
 
 /**
- * 质量复核员（arch/05 §7.1）：纯文本调用 + 本地 zod 解析；坏输出带反馈重试一次，
- * 仍坏抛 QualityCriticError（调用方按「复核员出错」记录，绝不挂节）。槽位
+ * 质量复核员（arch/05 §7.1）：纯文本流式调用 + 本地 zod 解析；坏输出 / 思考跑飞都带反馈
+ * 重试一次，仍坏抛 QualityCriticError（调用方按「复核员出错」记录，绝不挂节）。槽位
  * rubric_review 未绑定时回落节制作 Agent 的绑定——与创意槽位同一口径。
+ * 流式是硬要求：非流式调用等全部思考结束才回头部，撞 undici 全局 fetch 默认
+ * headersTimeout 300s 就 llm_network（2026-12-28 试点实案 300.24s）。
  */
 
 const url = testDatabaseUrl()
@@ -68,17 +70,26 @@ const snapshot: QualitySnapshot = {
   stocks: [{ code: '600036', name: '招商银行', period: '1w', windowStart: '2023-01-01', windowEnd: '2023-12-31' }],
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-}
+type Step = string | { reasoning?: string; content?: string }
 
-function scriptedFetch(steps: string[]) {
+/** 复核员走流式（runLlmTextStream）：字符串 / 对象步进回 SSE 帧（思考帧在前、正文拆两片喂解析器）。 */
+function scriptedFetch(steps: Step[]) {
   const calls: { url: string; body: string }[] = []
   const fetchImpl = async (reqUrl: string, init: RequestInit) => {
     calls.push({ url: reqUrl, body: String(init.body) })
     const step = steps.shift()
     if (step === undefined) throw new Error('脚本耗尽：出现未预期的模型调用')
-    return jsonResponse({ choices: [{ message: { content: step }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
+    const content = typeof step === 'string' ? step : step.content
+    const frames: unknown[] = []
+    if (typeof step !== 'string' && step.reasoning !== undefined) frames.push({ choices: [{ delta: { reasoning_content: step.reasoning } }] })
+    if (content !== undefined) {
+      const mid = Math.ceil(content.length / 2)
+      frames.push({ choices: [{ delta: { content: content.slice(0, mid) } }] })
+      frames.push({ choices: [{ delta: { content: content.slice(mid) } }] })
+    }
+    frames.push({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
+    const body = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
   return { calls, fetchImpl }
 }
@@ -197,18 +208,22 @@ test('复核：正常输出 → 六维分数落 SectionQuality；调用记 ai_ru
   assert.equal(calls.length, 1)
   assert.ok(calls[0]?.url.startsWith(SECTION_BASE), 'rubric_review 未绑定 → 回落节模型')
   const body = JSON.parse(calls[0]!.body) as {
+    stream?: boolean
     messages: { role: string; content: string }[]
     max_tokens: number
     thinking?: unknown
     temperature?: number
   }
+  assert.equal(body.stream, true, '复核走流式——非流式等全部思考结束才回头部，撞 undici headersTimeout 300s 即 llm_network')
   assert.ok(body.max_tokens >= 32_000, '输出上限要容纳真实节的自然思考量（实测 ~18.7k）：16k 档生产 13 次全部烧满即 llm_truncated')
-  assert.equal(body.thinking, undefined, 'MiniMax-M4 无视 budget_tokens、拒绝 disabled（400/2013）——不发 thinking 参数，思考量靠 system 的思考纪律收口')
+  assert.equal(body.thinking, undefined, 'MiniMax-M4 无视 budget_tokens、拒绝 disabled（400/2013）——不发 thinking 参数，思考量靠 user 尾部的思考纪律收口')
   assert.equal(body.temperature, 0, '打分要稳定：temperature 0（MiniMax 思考模式下实测接受）')
   const system = body.messages.find((m) => m.role === 'system')?.content ?? ''
   const user = body.messages.find((m) => m.role === 'user')?.content ?? ''
   assert.ok(system.includes('六维量表'))
-  assert.ok(system.includes('思考纪律'), '推理模型思考与正文共用输出上限——没有纪律就烧满截断')
+  assert.ok(!system.includes('思考纪律'), '纪律不在 system（末尾约束力弱——探针与试点实案）')
+  assert.ok(user.trimEnd().endsWith('思考不超过 300 字。'), '思考纪律置尾：推理模型思考与正文共用输出上限，没有纪律就烧满截断')
+  assert.equal(user.split('思考纪律').length - 1, 1, '纪律只出现一处')
   assert.ok(system.includes('interactives'))
   assert.ok(system.includes('presentation'), '第 6 维：富内容呈现（harness 打薄后由量表软门禁承接）')
   assert.ok(user.includes('趋势理论入门'))
@@ -263,10 +278,39 @@ test('复核：坏 JSON 带反馈重试一次，第二次可解析则通过', { 
   const retryUser = retryBody.messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''
   assert.ok(retryUser.includes('上一次输出无法解析'))
   assert.ok(retryUser.includes('L1: # 1. 趋势的定义'), '重试保留原始快照')
+  assert.ok(retryUser.trimEnd().endsWith('思考不超过 300 字。'), '重试块之后思考纪律仍在尾部')
   assert.equal(quality.passed, true)
 
   const runs = await query<{ n: string }>(`SELECT COUNT(*)::int AS n FROM ai_runs WHERE ref_id = 'sec_quality_retry'`)
   assert.equal(Number(runs[0]?.n), 2, '两次调用都入账本')
+})
+
+test('复核：思考跑飞（流式守卫 llm_thinking_overflow 提前中止）→ 带反馈重试一次，第二次正常输出则通过', { skip }, async () => {
+  const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
+  const { calls, fetchImpl } = scriptedFetch([{ reasoning: '思'.repeat(72_001) }, GOOD_OUTPUT])
+
+  const quality = await runQualityCritic({ snapshot, refId: 'sec_quality_thinking', fetchImpl })
+
+  assert.equal(calls.length, 2)
+  const retryBody = JSON.parse(calls[1]!.body) as { messages: { role: string; content: string }[] }
+  const retryUser = retryBody.messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''
+  assert.ok(retryUser.includes('在思考里花了太长时间'), '重试块点明上一轮是思考跑飞，不是坏 JSON')
+  assert.ok(!retryUser.includes('上一次输出无法解析'))
+  assert.ok(retryUser.trimEnd().endsWith('思考不超过 300 字。'), '纪律仍在尾部')
+  assert.equal(quality.passed, true)
+})
+
+test('复核：思考两次都跑飞 → 抛 llm_thinking_overflow（调用方按复核员出错记录），不发第三次', { skip }, async () => {
+  const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
+  await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
+  const { calls, fetchImpl } = scriptedFetch([{ reasoning: '思'.repeat(72_001) }, { reasoning: '考'.repeat(72_001) }])
+
+  await assert.rejects(
+    () => runQualityCritic({ snapshot, refId: 'sec_quality_thinking_x2', fetchImpl }),
+    (err: unknown) => err instanceof LlmError && err.code === 'llm_thinking_overflow',
+  )
+  assert.equal(calls.length, 2)
 })
 
 test('复核：两次都无法解析 → 抛 QualityCriticError，不再有第三次调用', { skip }, async () => {

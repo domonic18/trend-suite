@@ -41,15 +41,19 @@ const PASS_OUTPUT = JSON.stringify({ scores: { prose: 5, teaching: 5, figures: 5
 
 const bodyOf = (unitId: string): string => ['# 1. 趋势的定义', '', `趋势是价格运行的方向 [[unit:${unitId}|原片演示]]。`].join('\n')
 
-function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
-}
-
+/** 复核员走流式（runLlmTextStream）：脚本步进回 SSE 帧（正文拆两片喂解析器）。 */
 function scriptedFetch(steps: string[]) {
   const fetchImpl = async (_reqUrl: string, _init: RequestInit) => {
     const step = steps.shift()
     if (step === undefined) throw new Error('脚本耗尽：出现未预期的模型调用')
-    return jsonResponse({ choices: [{ message: { content: step }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } })
+    const mid = Math.ceil(step.length / 2)
+    const frames = [
+      { choices: [{ delta: { content: step.slice(0, mid) } }] },
+      { choices: [{ delta: { content: step.slice(mid) } }] },
+      { choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } },
+    ]
+    const body = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n'
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
   return { fetchImpl }
 }
