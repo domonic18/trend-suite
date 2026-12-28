@@ -224,6 +224,38 @@ test('复核：结果落 sections.quality，工作区节行带 quality（右栏�
   assert.equal(sectionRow?.quality?.passed, false)
 })
 
+test('存量量表记录（≤ v7 五维）工作区照常带出——升维后已评分的节不能变「未复核」', { skip }, async () => {
+  const seeded = await seedCourse('存量量表课', { body: true })
+  await query(
+    `UPDATE sections SET quality = $3::jsonb WHERE course_id = $1 AND section_id = $2`,
+    [
+      seeded.courseId,
+      SECTION_ID,
+      JSON.stringify({
+        result: {
+          rubricVersion: 7,
+          model: 'Mock/mock-quality',
+          scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+          mean: 3.6,
+          passed: true,
+          flagged: false,
+          reviseRounds: 0,
+          issues: [],
+          judgedAt: '2026-12-24T02:16:00.000Z',
+        },
+        error: null,
+      }),
+    ],
+  )
+
+  const workspace = await getProductionWorkspaceInternal(seeded.courseId)
+  const sectionRow = workspace.sections.find((s) => s.sectionId === SECTION_ID)
+  assert.equal(sectionRow?.quality?.rubricVersion, 7)
+  assert.equal(sectionRow?.quality?.mean, 3.6)
+  assert.equal(sectionRow?.quality?.scores.presentation, undefined)
+  assert.equal(sectionRow?.quality?.scores.grounding, 4)
+})
+
 test('复核：复评覆盖最新一次', { skip }, async () => {
   const seeded = await seedCourse('复评覆盖课', { body: true })
   const first = await evaluateSectionQualityInternal(seeded.courseId, SECTION_ID, { fetchImpl: scriptedFetch([GOOD_OUTPUT]).fetchImpl })

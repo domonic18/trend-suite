@@ -39,9 +39,13 @@ export const sectionQuality = z.object({
     figures: qualityScore,
     interactives: qualityScore,
     grounding: qualityScore,
-    presentation: qualityScore,
+    /**
+     * 第 6 维（量表 v8 起）。读侧可缺：量表升维前复核的存量记录只有五维，整条判坏会让
+     * 看板把已评分的节全显示成「未复核」。新写入由复核员输出解析保证六维必填。
+     */
+    presentation: qualityScore.optional(),
   }),
-  /** 六维均分（保留一位小数）。 */
+  /** 各维均分（保留一位小数；历史记录按当时维度的均分）。 */
   mean: z.number().min(1).max(5),
   passed: z.boolean(),
   /** 返工后仍不达标、已放行：教师面「质量待改」。 */

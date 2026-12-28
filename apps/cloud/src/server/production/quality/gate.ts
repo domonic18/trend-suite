@@ -28,7 +28,7 @@ export function reviseRoundOf(previous: SectionQuality | null): number {
 /** 喂回 Agent 的问题清单：按维度分数从低到高，最多 5 条，每条「位置：问题 → 建议」。 */
 export function renderGateIssues(quality: SectionQuality): string {
   const sorted = [...quality.issues].sort(
-    (a, b) => quality.scores[a.dimension] - quality.scores[b.dimension],
+    (a, b) => (quality.scores[a.dimension] ?? 0) - (quality.scores[b.dimension] ?? 0),
   )
   const shown = sorted.slice(0, 5)
   const lines = shown.map(
