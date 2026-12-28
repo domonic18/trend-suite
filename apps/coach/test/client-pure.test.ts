@@ -1,13 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { buildAskPrompt } from '../src/client/ask-prompt.js'
+import type { Translate } from '../src/client/errors.js'
 import { formatClock, formatLocalTime } from '../src/client/format.js'
 import { parseCoachFence } from '../src/client/fence-model.js'
 import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/jump.js'
+import { en, zh } from '../src/client/locales.js'
 import {
   COACH_CITATIONS_FENCE,
   COACH_NEAREST_FENCE,
   COACH_USAGE_FENCE,
 } from '../src/shared/model.js'
+
+function translator(dict: Record<string, string>): Translate {
+  return (key, params) =>
+    (dict[key] ?? key).replace(/\{(\w+)\}/g, (_match, name: string) => String(params?.[name] ?? ''))
+}
+
+test('预填模板：只留短引导语、不拼节标题（范围走结构化上下文）；中英四个模板与云端规范化口径一致', () => {
+  const text = '趋势的本质是什么'
+  for (const dict of [zh, en]) {
+    for (const prompt of [buildAskPrompt(translator(dict), null), buildAskPrompt(translator(dict), text)]) {
+      assert.ok(!prompt.includes('{title}'), '模板不再有标题占位')
+      assert.ok(!/《|》|"about this/i.test(prompt), '模板不带标题或旧版长引导语')
+    }
+    assert.ok(buildAskPrompt(translator(dict), text).includes(text), '选中原文进预填')
+  }
+  assert.equal(buildAskPrompt(translator(zh), null), '本节：\n')
+  assert.equal(buildAskPrompt(translator(zh), text), '这段内容：\n“趋势的本质是什么”\n')
+  assert.equal(buildAskPrompt(translator(en), null), 'This section:\n')
+  assert.equal(buildAskPrompt(translator(en), text), 'This passage:\n"趋势的本质是什么"\n')
+})
 
 test('学习时间：毫秒转 mm:ss / h:mm:ss，负数与非法值显示为 00:00', () => {
   assert.equal(formatClock(0), '00:00')

@@ -16,6 +16,7 @@ import { parseDsl } from '@trend-suite/dsl'
 import { WidgetHost } from '@trend-suite/widgets'
 import type { CoachStatus } from '../shared/model.js'
 import { apiRequest } from './api.js'
+import { buildAskPrompt } from './ask-prompt.js'
 import { AuthView } from './AuthView.js'
 import { ClipPlayer } from './ClipPlayer.js'
 import {
@@ -668,11 +669,7 @@ export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
     const text = selectionRef.current
     const position = getStoredPosition(current.courseId, current.id) ?? 0
     postStudyContext(buildQaContext(current, position, text))
-    const prompt =
-      text !== null
-        ? t('course.selectionPrompt', { title: current.title, text })
-        : t('section.askPrompt', { title: current.title })
-    if (!ask(prompt)) notifyAskFailed()
+    if (!ask(buildAskPrompt(t, text))) notifyAskFailed()
     selectionRef.current = null
     setSelection(null)
   }
@@ -683,8 +680,7 @@ export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
     if (current === null || text === null) return
     const position = getStoredPosition(current.courseId, current.id) ?? 0
     postStudyContext(buildQaContext(current, position, text))
-    const prompt = t('course.selectionPrompt', { title: current.title, text })
-    if (!ask(prompt)) notifyAskFailed()
+    if (!ask(buildAskPrompt(t, text))) notifyAskFailed()
     selectionRef.current = null
     setSelection(null)
     window.getSelection()?.removeAllRanges()

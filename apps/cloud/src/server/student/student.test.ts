@@ -821,3 +821,124 @@ test('流式问答：客户端断开中止上游，不落库不扣费', { skip }
   }
 })
 
+test('检索阶梯：旧模板问法本节命中；本节未命中放宽到全课（引用跨节）；全课未命中用本节教材兜底作答计 1 次', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const identity = await requireDeviceUser(deviceReq('/v1/qa/ask/stream', grant))
+  const originalFetch = globalThis.fetch
+  const calls: { body: Record<string, unknown> }[] = []
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+    return new Response(anthropicStreamSse(), {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    })
+  }) as typeof fetch
+  const bodyText = (index: number): string => JSON.stringify(calls[index]?.body ?? {})
+  try {
+    // 第二节补全：正文引用一段只属于它的证据单元（全课档才有、本节 1-1 没有）。
+    const [asset] = await query<{ id: string }>('SELECT id FROM media_assets WHERE course_id = $1 LIMIT 1', [
+      courseId,
+    ])
+    const dampingUnitId = newId('sourceUnit')
+    await query(
+      `INSERT INTO source_units (id, course_id, asset_id, start_ms, end_ms, text)
+       VALUES ($1, $2, $3, 70000, 95000, '阻尼运动是能量逐波衰减的过程，每一波推动都比前一波弱。')`,
+      [dampingUnitId, courseId, asset!.id],
+    )
+    await query(
+      `UPDATE sections SET status = 'complete', body = $2, body_status = 'none', dsl_version = 2
+       WHERE course_id = $1 AND section_id = '1-2'`,
+      [courseId, `# 阻尼运动的节奏\n\n[[unit:${dampingUnitId}|原片 01:10]]`],
+    )
+
+    // ① 旧版插件的预填模板（节标题拼进问题文本）+ 节上下文：规范化后本节命中，不再误判未覆盖。
+    const templated = await readStreamEvents(
+      await askStudentQuestionStream(identity, {
+        question: '关于这一节《趋势的定义》：\n趋势的高低点怎么看',
+        idempotencyKey: 'qa-cascade-section-01',
+        context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
+      }),
+    )
+    assert.deepEqual(
+      templated.map((event) => event.type),
+      ['citations', 'delta', 'delta', 'done'],
+    )
+    const templatedFirst = templated[0]!
+    if (templatedFirst.type === 'citations') assert.equal(templatedFirst.citations[0]?.segmentId, unitId)
+    const templatedDone = templated[templated.length - 1]!
+    if (templatedDone.type === 'done') {
+      assert.equal(templatedDone.response.outcome, 'answered')
+      assert.equal(templatedDone.response.usage.charged, 1)
+      assert.equal(templatedDone.response.usage.balance, 18)
+    }
+    assert.ok(bodyText(0).includes('关于这一节《趋势的定义》'), '生成仍拿学员原文（含格式化要求）')
+    assert.ok(bodyText(0).includes('趋势是高低点同向抬高的持续过程'), '命中片段进 grounding')
+
+    // ② 本节无命中 → 放宽到全课：引用落在第二节，教材正文也取第二节的。
+    const widened = await readStreamEvents(
+      await askStudentQuestionStream(identity, {
+        question: '阻尼运动里能量是怎么衰减的',
+        idempotencyKey: 'qa-cascade-course-01',
+        context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
+      }),
+    )
+    const widenedFirst = widened[0]!
+    if (widenedFirst.type === 'citations') {
+      assert.equal(widenedFirst.citations[0]?.segmentId, dampingUnitId)
+      assert.equal(widenedFirst.citations[0]?.sectionId, '1-2', '引用可跨节')
+    }
+    const widenedDone = widened[widened.length - 1]!
+    if (widenedDone.type === 'done') {
+      assert.equal(widenedDone.response.outcome, 'answered')
+      assert.equal(widenedDone.response.usage.charged, 1)
+      assert.equal(widenedDone.response.usage.balance, 17)
+    }
+    assert.ok(bodyText(1).includes('《阻尼运动的节奏》'), '教材正文取引用所在节')
+
+    // ③ 本节与全课都无命中（泛问零词条）→ 本节教材兜底作答：无编号引用，成功同样计 1 次。
+    const fallback = await readStreamEvents(
+      await askStudentQuestionStream(identity, {
+        question: '请讲解本节要点',
+        idempotencyKey: 'qa-cascade-fallback-1',
+        context: { courseId, sectionId: '1-1', sectionTitle: '趋势的定义' },
+      }),
+    )
+    assert.deepEqual(
+      fallback.map((event) => event.type),
+      ['citations', 'delta', 'delta', 'done'],
+    )
+    const fallbackFirst = fallback[0]!
+    if (fallbackFirst.type === 'citations') assert.deepEqual(fallbackFirst.citations, [])
+    const fallbackDone = fallback[fallback.length - 1]!
+    if (fallbackDone.type === 'done') {
+      assert.equal(fallbackDone.response.outcome, 'answered')
+      assert.equal(fallbackDone.response.usage.charged, 1)
+      assert.equal(fallbackDone.response.usage.balance, 16)
+    }
+    assert.ok(bodyText(2).includes('《趋势的定义》'), '兜底资料面是本节教材全文')
+    assert.ok(!bodyText(2).includes('趋势是高低点同向抬高的持续过程'), '无命中不给字幕片段（无可标注编号）')
+
+    // ④ 节上下文不可读（节不存在）且全课无命中 → 课程未覆盖，0 扣费。
+    const uncovered = await readStreamEvents(
+      await askStudentQuestionStream(identity, {
+        question: '量子力学的波函数是什么',
+        idempotencyKey: 'qa-cascade-uncover-1',
+        context: { courseId, sectionId: '9-9' },
+      }),
+    )
+    assert.deepEqual(
+      uncovered.map((event) => event.type),
+      ['done'],
+    )
+    const uncoveredDone = uncovered[0]!
+    if (uncoveredDone.type === 'done') {
+      assert.equal(uncoveredDone.response.outcome, 'not_covered')
+      assert.equal(uncoveredDone.response.usage.charged, 0)
+      assert.equal(uncoveredDone.response.usage.balance, 16)
+    }
+    assert.equal(calls.length, 3, '未覆盖不调模型')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
