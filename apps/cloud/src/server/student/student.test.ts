@@ -121,10 +121,11 @@ before(async () => {
   )
   await query('UPDATE courses SET plan_asset_ids = ARRAY[$1] WHERE id = $2', [libraryAssetId, courseId])
 
-  // 两节：1-1 完整（正文引用证据单元），1-2 占位未完成（学员不可见）
+  // 两节：1-1 完整（正文引用证据单元），1-2 占位未完成（学员不可见）。
+  // sort_order 是批准播种写的课程全局 0 起排序键（生产口径），不是节号。
   await query(
     `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
-     VALUES ($1, $2, '1-1', '趋势的定义', 1, 'complete', $3, 'none', 2)`,
+     VALUES ($1, $2, '1-1', '趋势的定义', 0, 'complete', $3, 'none', 2)`,
     [
       newId('section'),
       courseId,
@@ -133,7 +134,7 @@ before(async () => {
   )
   await query(
     `INSERT INTO sections (id, course_id, section_id, title, sort_order, status)
-     VALUES ($1, $2, '1-2', '阻尼运动的节奏', 2, 'pending')`,
+     VALUES ($1, $2, '1-2', '阻尼运动的节奏', 1, 'pending')`,
     [newId('section'), courseId],
   )
 
@@ -318,6 +319,10 @@ test('课程目录：只列已发布课程；节视图只读 complete 且带片�
   )
   const section = (await sectionRes.json()).section
   assert.equal(section.title, '趋势的定义')
+  // 节号与目录同源：章内顺序 1 起（生产事故——sort_order 为 0 时曾把排序键直接下发 → 契约 400）
+  assert.equal(section.order, 1)
+  assert.equal(section.order, outline.chapters[0].sections[0].order)
+  assert.equal(outline.chapters[0].sections[0].order, 1)
   assert.match(section.body, new RegExp(unitId))
   assert.equal(section.clips.length, 2, '本课与 plan_asset_ids 挂接素材的单元都算片段')
   assert.deepEqual(
@@ -354,6 +359,37 @@ test('课程目录：只列已发布课程；节视图只读 complete 且带片�
       return true
     },
   )
+})
+
+test('节序号：无已批准方案骨架的课程回退课程全局 sort_order + 1（恒 ≥ 1）', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const bare = await createCourse(producerId, '无骨架课程（序号回退）')
+  await query("UPDATE courses SET status = 'published' WHERE id = $1", [bare.id])
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
+     VALUES ($1, $2, 'n7', '回退序号节', 3, 'complete', '# 回退序号节\n\n正文。', 'none', 2)`,
+    [newId('section'), bare.id],
+  )
+  const res = await getStudentSection(
+    await requireDeviceUser(deviceReq('/v1/catalog/sections/n7', grant)),
+    'n7',
+    bare.id,
+  )
+  const section = (await res.json()).section
+  assert.equal(section.order, 4)
+
+  // 骨架里找不到的节（节在骨架批准后又被手工加进来）也走同一回退
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
+     VALUES ($1, $2, 'n8', '骨架外补的节', 0, 'complete', '# 骨架外补的节\n\n正文。', 'none', 2)`,
+    [newId('section'), courseId],
+  )
+  const extra = await getStudentSection(
+    await requireDeviceUser(deviceReq('/v1/catalog/sections/n8', grant)),
+    'n8',
+    courseId,
+  )
+  assert.equal((await extra.json()).section.order, 1)
 })
 
 test('播放签发：窗内成功、越窗 409、片段不属于本节 404', { skip }, async () => {
@@ -526,7 +562,7 @@ test('检索去噪与近邻扩展：条件一/二/三入选引用（弱命中邻
   }
   await query(
     `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
-     VALUES ($1, $2, 'm60', '有效跌破M60的三个条件', 1, 'complete', $3, 'none', 2)`,
+     VALUES ($1, $2, 'm60', '有效跌破M60的三个条件', 0, 'complete', $3, 'none', 2)`,
     [
       newId('section'),
       retrievalCourse.id,

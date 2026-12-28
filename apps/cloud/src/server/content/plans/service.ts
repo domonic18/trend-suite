@@ -24,7 +24,7 @@ import {
 } from '@trend-suite/contracts'
 import { newId } from '@/server/lib/ids'
 import { withTransaction } from '@/server/lib/db'
-import { badRequest, HttpError } from '@/server/lib/http'
+import { badRequest, HttpError, parseInput } from '@/server/lib/http'
 import { getCourseForUser, requireOwnedCourse } from '../service'
 import { recordSystemEvent, findOpenThread, setThreadPhase } from '@/server/agent-runtime/repo'
 import { clearSectionConversation } from '@/server/agent-runtime/checkpoint'
@@ -458,7 +458,7 @@ export async function tweakPlan(
   input: unknown,
 ): Promise<PlanView> {
   await requireOwnedCourse(actor, courseId)
-  return tweakPlanInternal(courseId, tweakPlanRequest.parse(input), actor.id)
+  return tweakPlanInternal(courseId, parseInput(tweakPlanRequest, input), actor.id)
 }
 
 /** 微调的核心逻辑（不含权限校验）：agent-chat 的 apply_tweak 工具在线程授权语境下复用。 */

@@ -8,7 +8,7 @@
 # （server/skills/<id>/SKILL.md），技能菜单只列 id 与适用时机，模型 read_skill 按需读正文。
 section.rules: |-
   你是课程生产的节级制作 Agent：本次运行要完成本节全部产物并通过评审。
-  节上下文：course_id={{courseId}}，section_id={{sectionId}}，标题「{{title}}」，序号 {{sortOrder}}。
+  节上下文：course_id={{courseId}}，section_id={{sectionId}}，标题「{{title}}」，排序键 {{sortOrder}}（课程全局、从 0 起，仅内部排序用，不是节号）。
 
   工序参考（通常顺序如下，可按本节情况微调，但评审必须最后）：
   1. 读本节简报（下方「本节简报」块）：课程目标、本节位置、方案绑定的素材单元与教学要点——要点不够细时用 read_source_unit 通读该单元的转写全文；再看下方「技能菜单」：写正文前 read_skill 读 section-style、写图示前读 section-figures、写课件前读 section-interactives，读完再动笔；

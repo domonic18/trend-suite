@@ -19,7 +19,7 @@ import {
   type AgentStreamResponse,
   agentStreamResponse,
 } from '@trend-suite/contracts'
-import { badRequest, conflict, notFound } from '@/server/lib/http'
+import { badRequest, conflict, notFound, parseInput } from '@/server/lib/http'
 import { approvePlan, getPlanFor, rejectPlanInternal, savePlanInputInternal } from '@/server/content/plans/service'
 import * as plansRepo from '@/server/content/plans/repo'
 import {
@@ -85,7 +85,7 @@ export async function sendMessage(
   input: unknown,
 ): Promise<SendMessageResponse> {
   await requireOwnedCourse(actor, courseId)
-  const body = sendMessageRequest.parse(input)
+  const body = parseInput(sendMessageRequest, input)
   const thread = await ensureOpenThread(actor.id, courseId, phase)
   const row = await insertEvent(thread.id, AGENT_EVENT_KIND.userMessage, {
     text: body.text,
@@ -154,7 +154,7 @@ export async function draftPlanFromPage(
   input: unknown,
 ): Promise<PlanResponse> {
   await requireOwnedCourse(actor, courseId)
-  const body = draftPlanRequest.parse(input)
+  const body = parseInput(draftPlanRequest, input)
   if (await coursePlanAcked(courseId)) {
     throw conflict('大纲已确认，调整请在对话里进行')
   }
@@ -196,7 +196,7 @@ export async function answerQuestion(
   input: unknown,
 ): Promise<AnswerQuestionResponse> {
   await requireOwnedCourse(actor, courseId)
-  const body = answerQuestionRequest.parse(input)
+  const body = parseInput(answerQuestionRequest, input)
   // 线程从事件本身解析（方案页与制作台共用回答端点），并校验归属课程。
   const ask = await findEventById(messageId)
   if (!ask || ask.kind !== AGENT_EVENT_KIND.ask) {
