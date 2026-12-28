@@ -155,6 +155,11 @@ export const COACH_CSS = `
 }
 .tc-authCard h2 { margin: 0 0 6px; font-size: 17px; line-height: 1.35; font-weight: 650; }
 .tc-authCard p { margin: 0; color: var(--dsw-alias-label-secondary); line-height: 1.7; font-size: 12.5px; }
+.tc-authQr {
+  inline-size: 200px; max-inline-size: 100%; margin: 14px auto 8px; padding: 12px;
+  background: #ffffff; border-radius: 12px; display: grid; place-items: center;
+}
+.tc-authQr svg { display: block; inline-size: 100%; block-size: auto; }
 .tc-authCode {
   margin: 16px 0 8px; padding: 13px 10px; border-radius: var(--tc-radius);
   border: 1px dashed var(--dsw-alias-border-l2);

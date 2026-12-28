@@ -9,6 +9,8 @@ export function errorText(error: unknown, t: Translate): string {
         return t('error.auth_expired')
       case 'device_mismatch':
         return t('error.device_mismatch')
+      case 'account_not_authorized':
+        return t('error.account_not_authorized')
       case 'not_signed_in':
         return t('error.not_signed_in')
       case 'network_error':
