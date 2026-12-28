@@ -19,10 +19,11 @@ export function parseArtifactResize(data: unknown): { height: number } | null {
   return { height }
 }
 
-/** 宿主主题：最近 [data-wb-theme] 祖先的值（挂在 <html> 上）；没有则按浅色。 */
-export function hostThemeOf(el: Element | null): string {
+/** 宿主主题：最近 [data-wb-theme] 祖先的值；没有该属性时退回系统明暗偏好，仍无则按浅色。 */
+export function hostThemeOf(el: Element | null, prefersDark = false): string {
   const value = el?.closest('[data-wb-theme]')?.getAttribute('data-wb-theme')
-  return value === 'dark' ? 'dark' : 'light'
+  if (value === 'dark' || value === 'light') return value
+  return prefersDark ? 'dark' : 'light'
 }
 
 /** 按 ARTIFACT_THEME_VARS 从宿主元素的计算样式取非空值：缺失变量跳过，不造默认色。 */

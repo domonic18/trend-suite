@@ -6,6 +6,8 @@ import { Fragment, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   DSL_VERSION,
   dslAnnotationBody,
+  dslLabAttrs,
+  normalizeArtifactKey,
   parseJsonLenient,
   resolveClipWindow,
   type CaseStockView,
@@ -16,12 +18,11 @@ import {
   type SourceUnitView,
   type WidgetView,
 } from '@trend-suite/contracts'
-import { parseDsl, stripAnchors, stripInline, type SpanAttrs } from '@trend-suite/dsl'
+import { parseDsl, parseInline, parseProse, stripAnchors, stripInline, type InlineToken, type SpanAttrs } from '@trend-suite/dsl'
 import { bignumView, cardsView, cmpView, timelineView } from './blockView'
 import { AnnotationCard } from './AnnotationCard'
 import { ClipCard } from './ClipCard'
 import { FigureCard } from './FigureCard'
-import { parseInline, parseProse, type InlineToken } from './proseBlocks'
 import { StockAnchor } from './StockAnchor'
 import { UnitAnchorCard } from './UnitAnchorCard'
 import { WidgetHost } from '@trend-suite/widgets'
@@ -30,7 +31,7 @@ import { WidgetHost } from '@trend-suite/widgets'
  * 正文 DSL 渲染器（arch/06 §10：渲染在客户端现场完成，绝不存渲染后 HTML）。
  * 解析与云端复检同源（同一个 parseDsl）；散文段展开 Markdown 子集
  * （标题/段落/无序与有序列表/任务列表/引用/表格/粗斜体与行内代码，
- * 节点解析在 proseBlocks.ts 纯函数里）与 [[unit:]]/[[stock:]] 内联锚；
+ * 节点解析在 packages/dsl 的 prose-blocks.ts 纯函数里）与 [[unit:]]/[[stock:]] 内联锚；
  * 容器块按白名单分发。
  * 版本门禁按正文的 dslVersion 走（v1 正文不渲染 v2 溯源块）。
  * 可见面零内部码：容器块正文与散文段同权解析内联锚（生产实案 2026-12：
@@ -103,7 +104,12 @@ export function DslRenderer({
   const stocksByCode = new Map(content.caseStocks.map((stock) => [stock.code, stock]))
   const figuresById = new Map(content.figures.map((figure) => [figure.id, figure]))
   const widgetsByCode = new Map(
-    content.widgets.filter((widget) => widget.code).map((widget) => [widget.code!, widget]),
+    content.widgets.filter((widget) => widget.type === 'bar-replay-decision' && widget.code).map((widget) => [widget.code!, widget]),
+  )
+  const artifactsByKey = new Map(
+    content.widgets
+      .filter((widget) => widget.type === 'interactive-artifact' && widget.code)
+      .map((widget) => [normalizeArtifactKey(widget.code!), widget]),
   )
 
   const proseOf = (segment: { line: number; text: string }, index: number) => {
@@ -142,6 +148,7 @@ export function DslRenderer({
             stocksByCode={stocksByCode}
             figuresById={figuresById}
             widgetsByCode={widgetsByCode}
+            artifactsByKey={artifactsByKey}
             edit={edit}
           />
         ),
@@ -434,6 +441,7 @@ function BlockView({
   stocksByCode,
   figuresById,
   widgetsByCode,
+  artifactsByKey,
   edit,
 }: {
   block: DslBlock
@@ -444,6 +452,7 @@ function BlockView({
   stocksByCode: Map<string, CaseStockView>
   figuresById: Map<string, FigureView>
   widgetsByCode: Map<string, WidgetView>
+  artifactsByKey: Map<string, WidgetView>
   edit?: DslEditChrome | undefined
 }) {
   const anchors = { courseId, sectionId, unitsById, stocksByCode }
@@ -602,6 +611,33 @@ function BlockView({
         )
       }
       return editable('replay', 'K 线', <WidgetHost widget={widget} figures={figuresById} />)
+    }
+    case 'lab': {
+      if (version < 3) return <UnknownBlock block={block} />
+      const parsed = dslLabAttrs.safeParse({
+        key: block.attrs.key,
+        ...(block.attrs.caption !== undefined ? { caption: block.attrs.caption } : {}),
+      })
+      if (!parsed.success) return <UnknownBlock block={block} />
+      const widget = artifactsByKey.get(normalizeArtifactKey(parsed.data.key))
+      if (!widget) {
+        return (
+          <Alert variant="destructive" className="mb-3.5">
+            <AlertDescription>本节没有 key={parsed.data.key} 的互动实验（正文 :::lab 只认已落库的 interactive-artifact）。</AlertDescription>
+          </Alert>
+        )
+      }
+      const title = parsed.data.caption ?? (widget.spec.type === 'interactive-artifact' ? widget.spec.title : '互动实验')
+      return (
+        <div className="widget-lab doc-lab">
+          <div className="widget-lab-head">
+            <b>{title}</b>
+          </div>
+          <div className="widget-lab-body">
+            <WidgetHost widget={widget} figures={figuresById} frameless />
+          </div>
+        </div>
+      )
     }
     default:
       return <UnknownBlock block={block} />

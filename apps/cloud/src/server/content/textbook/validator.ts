@@ -3,13 +3,16 @@ import {
   dslBignumBody,
   dslCardsBody,
   dslCmpBody,
+  dslLabAttrs,
   dslQuotas,
   dslTimelineBody,
   directiveAllowedInVersion,
   nearestId,
+  normalizeArtifactKey,
   parseJsonLenient,
   resolveClipWindow,
   V2_DIRECTIVES,
+  V3_DIRECTIVES,
   type DslAst,
   type DslIssue,
 } from '@trend-suite/contracts'
@@ -40,6 +43,8 @@ export type ValidatorDeps = {
   tradingDays: ReadonlyMap<string, ReadonlySet<string>>
   /** 本节已落库的回放课件 code → 份数（0 = 无，>1 = 定位不唯一）。 */
   replayCodes: ReadonlyMap<string, number>
+  /** 本节已落库的 interactive-artifact 归一化 code → 份数（只在 artifact 桶内，不与 stock 课件混桶）。 */
+  labKeys: ReadonlyMap<string, number>
 }
 
 const TEXT_LIMITS: Record<string, number> = { think: 800, sidenote: 500, warn: 500, board: 500 }
@@ -57,12 +62,15 @@ export function validateDsl(ast: DslAst, deps: ValidatorDeps, notes?: string[]):
 
     if (!directiveAllowedInVersion(block.directive, ast.version)) {
       const isV2 = V2_DIRECTIVES.includes(block.directive as (typeof V2_DIRECTIVES)[number])
+      const isV3 = V3_DIRECTIVES.includes(block.directive as (typeof V3_DIRECTIVES)[number])
       issues.push({
         code: 'directive_not_in_version',
         line: block.line,
-        message: isV2
-          ? `:::${block.directive} 是 v2 溯源块，当前 dslVersion=${ast.version} 不启用`
-          : `未知容器块 :::${block.directive}（白名单外）`,
+        message: isV3
+          ? `:::${block.directive} 是 v3 富内容块，当前 dslVersion=${ast.version} 不启用`
+          : isV2
+            ? `:::${block.directive} 是 v2 溯源块，当前 dslVersion=${ast.version} 不启用`
+            : `未知容器块 :::${block.directive}（白名单外）`,
       })
       continue
     }
@@ -258,6 +266,9 @@ function validateBlockBody(
     case 'replay':
       validateReplay(block, deps, issues)
       return
+    case 'lab':
+      validateLab(block, deps, issues)
+      return
     default:
       return
   }
@@ -399,6 +410,40 @@ function validateReplay(block: DslBlock, deps: ValidatorDeps, issues: DslIssue[]
       code: 'replay_widget_ambiguous',
       line: block.line,
       message: `:::replay code=${code} 匹配到 ${count} 份回放课件，定位不唯一`,
+    })
+  }
+}
+
+/**
+ * :::lab（arch/06 §2.5）：正文内联富内容块，按 key 解析本节唯一的 interactive-artifact
+ * 课件（只在 artifact 桶内找，归一化后与课件 code 列比对）。
+ */
+function validateLab(block: DslBlock, deps: ValidatorDeps, issues: DslIssue[]): void {
+  const parsed = dslLabAttrs.safeParse({
+    key: block.attrs.key,
+    ...(block.attrs.caption !== undefined ? { caption: block.attrs.caption } : {}),
+  })
+  if (!parsed.success) {
+    issues.push({
+      code: 'body_schema_failed',
+      line: block.line,
+      message: ':::lab key 必填且 1~40 字符；caption 可选且 1~200 字',
+    })
+    return
+  }
+  const key = normalizeArtifactKey(parsed.data.key)
+  const count = deps.labKeys.get(key) ?? 0
+  if (count === 0) {
+    issues.push({
+      code: 'lab_widget_unknown',
+      line: block.line,
+      message: `:::lab key=${parsed.data.key} 在本节没有已落库的互动实验（interactive-artifact）`,
+    })
+  } else if (count > 1) {
+    issues.push({
+      code: 'lab_widget_ambiguous',
+      line: block.line,
+      message: `:::lab key=${parsed.data.key} 匹配到 ${count} 份互动实验，定位不唯一`,
     })
   }
 }

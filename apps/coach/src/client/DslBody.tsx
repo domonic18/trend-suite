@@ -1,11 +1,11 @@
 import React from 'react'
-import { parseJsonLenient } from '@trend-suite/contracts'
-import type { DslAst, DslBlock, StudentClip, StudentFigure, WidgetView } from '@trend-suite/contracts'
-import { parseDsl } from '@trend-suite/dsl'
+import { dslLabAttrs, normalizeArtifactKey, parseJsonLenient } from '@trend-suite/contracts'
+import type { DslAlign, DslAst, DslBlock, StudentClip, StudentFigure, WidgetView } from '@trend-suite/contracts'
+import { parseDsl, parseInline, parseProse, type InlineToken, type SpanAttrs } from '@trend-suite/dsl'
 import { WidgetHost, type WidgetFigure } from '@trend-suite/widgets'
 import { countHeadings, headingId } from './course.js'
 import type { Translate } from './errors.js'
-import { replayWidgetsByCode, widgetFiguresOf } from './widgets.js'
+import { labWidgetsByKey, replayWidgetsByCode, widgetFiguresOf } from './widgets.js'
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -21,143 +21,159 @@ function arrayOf(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-/** `[[unit:...|标签]]` / `[[stock:...|名称]]` 只露可读标签，不露出内部 id。 */
-export function inlineText(
-  text: string,
-  keyPrefix = 'i',
-  activeSegmentId?: string,
-): React.ReactNode[] {
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[\[(?:unit|stock):[^|\]]+\|[^\]]+\]\])/g
-  const pieces = text.split(pattern)
-  return pieces.map((piece, index) => {
-    const key = `${keyPrefix}-${index}`
-    if (piece.startsWith('**') && piece.endsWith('**') && piece.length > 4) {
-      return <strong key={key}>{piece.slice(2, -2)}</strong>
-    }
-    if (piece.startsWith('`') && piece.endsWith('`') && piece.length > 2) {
-      return <code key={key}>{piece.slice(1, -1)}</code>
-    }
-    const anchor = /^\[\[(unit|stock):([^|\]]+)\|([^\]]+)\]\]$/.exec(piece)
-    if (anchor !== null) {
-      const active = anchor[1] === 'unit' && anchor[2] === activeSegmentId
+function alignStyle(align: DslAlign | undefined): React.CSSProperties | undefined {
+  return align ? { textAlign: align } : undefined
+}
+
+function spanClassName(attrs: SpanAttrs): string {
+  return [
+    'tc-span',
+    attrs.c ? `tc-span-c-${attrs.c}` : '',
+    attrs.s ? `tc-span-s-${attrs.s}` : '',
+    attrs.u ? 'tc-span-u' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+function emphasis(token: Extract<InlineToken, { type: 'text' | 'bold' | 'italic' | 'code' }>): React.ReactNode {
+  switch (token.type) {
+    case 'text':
+      return token.text
+    case 'bold':
+      return <strong>{token.text}</strong>
+    case 'italic':
+      return <em>{token.text}</em>
+    case 'code':
+      return <code>{token.text}</code>
+  }
+}
+
+function inlineNode(
+  token: InlineToken,
+  key: React.Key,
+  activeSegmentId: string | undefined,
+): React.ReactNode {
+  switch (token.type) {
+    case 'text':
+    case 'bold':
+    case 'italic':
+    case 'code':
+      return <React.Fragment key={key}>{emphasis(token)}</React.Fragment>
+    case 'span':
+      return (
+        <span key={key} className={spanClassName(token.attrs)}>
+          {token.children.map((child, index) => inlineNode(child, index, activeSegmentId))}
+        </span>
+      )
+    case 'anchor': {
+      const active = token.kind === 'unit' && token.ref === activeSegmentId
       return (
         <span
           key={key}
           className={`tc-anchor${active ? ' tc-anchorOn' : ''}`}
-          data-anchor-kind={anchor[1]}
+          data-anchor-kind={token.kind}
           {...(active ? { 'data-anchor-active': 'true' } : {})}
         >
-          {anchor[3]}
+          {token.label}
         </span>
       )
     }
-    return <React.Fragment key={key}>{piece}</React.Fragment>
-  })
+  }
 }
 
-/** 渲染教材的 Markdown 子集；DSL 容器块单独由 DslBody 映射。 */
+/** `[[unit:...|标签]]` / `[[stock:...|名称]]` 只露可读标签，不露出内部 id（与正文块同源解析）。 */
+export function inlineText(text: string, activeSegmentId?: string): React.ReactNode[] {
+  return parseInline(text).map((token, index) => inlineNode(token, index, activeSegmentId))
+}
+
+/** 渲染散文段的 Markdown 子集（共享解析器 @trend-suite/dsl 的 parseProse）；DSL 容器块由 DslBody 映射。 */
 export function Prose({
   text,
-  prefix = 'p',
   headingStart = 0,
   activeSegmentId,
 }: {
   text: string
-  prefix?: string
   /** 本段第一个标题在整节里的序号（id 与右栏大纲共用）。 */
   headingStart?: number
   activeSegmentId?: string | undefined
 }): React.ReactElement {
-  const lines = text.split('\n')
-  const nodes: React.ReactNode[] = []
-  let paragraph: string[] = []
-  let item: { kind: 'ul' | 'ol'; lines: string[] } | undefined
   let headingCursor = headingStart
-
-  const flushParagraph = (): void => {
-    if (paragraph.length === 0) return
-    nodes.push(
-      <p key={`${prefix}-p-${nodes.length}`}>
-        {inlineText(paragraph.join('\n'), `${prefix}-p-${nodes.length}`, activeSegmentId)}
-      </p>,
-    )
-    paragraph = []
-  }
-  const flushList = (): void => {
-    if (item === undefined) return
-    const items = item.lines.map((line, index) => (
-      <li key={`${prefix}-li-${nodes.length}-${index}`}>
-        {inlineText(line, `${prefix}-li-${nodes.length}-${index}`, activeSegmentId)}
-      </li>
-    ))
-    nodes.push(
-      item.kind === 'ul' ? (
-        <ul key={`${prefix}-list-${nodes.length}`}>{items}</ul>
-      ) : (
-        <ol key={`${prefix}-list-${nodes.length}`}>{items}</ol>
-      ),
-    )
-    item = undefined
-  }
-
-  for (const raw of lines) {
-    const line = raw.replace(/\s+$/, '')
-    const heading = /^(#{1,3})\s+(.+)$/.exec(line)
-    if (heading !== null) {
-      flushParagraph()
-      flushList()
-      const level = heading[1]!.length
-      const content = inlineText(heading[2]!, `${prefix}-h-${nodes.length}`, activeSegmentId)
-      const id = headingId(headingCursor)
-      headingCursor += 1
-      nodes.push(
-        level === 1 ? (
-          <h2 key={`${prefix}-h-${nodes.length}`} id={id}>{content}</h2>
-        ) : level === 2 ? (
-          <h3 key={`${prefix}-h-${nodes.length}`} id={id}>{content}</h3>
-        ) : (
-          <h4 key={`${prefix}-h-${nodes.length}`} id={id}>{content}</h4>
-        ),
-      )
-      continue
-    }
-    const bullet = /^\s*[-*]\s+(.+)$/.exec(line)
-    const ordered = /^\s*\d+[.)]\s+(.+)$/.exec(line)
-    if (bullet !== null || ordered !== null) {
-      flushParagraph()
-      const kind = bullet === null ? 'ol' : 'ul'
-      if (item !== undefined && item.kind !== kind) flushList()
-      if (item === undefined) item = { kind, lines: [] }
-      item.lines.push((bullet?.[1] ?? ordered?.[1])!)
-      continue
-    }
-    const quote = /^>\s?(.*)$/.exec(line)
-    if (quote !== null) {
-      flushParagraph()
-      flushList()
-      nodes.push(
-        <blockquote key={`${prefix}-q-${nodes.length}`}>
-          {inlineText(quote[1]!, `${prefix}-q-${nodes.length}`, activeSegmentId)}
-        </blockquote>,
-      )
-      continue
-    }
-    if (/^---+\s*$/.test(line)) {
-      flushParagraph()
-      flushList()
-      nodes.push(<hr key={`${prefix}-hr-${nodes.length}`} />)
-      continue
-    }
-    if (line.trim() === '') {
-      flushParagraph()
-      flushList()
-      continue
-    }
-    paragraph.push(line)
-  }
-  flushParagraph()
-  flushList()
-  return <>{nodes}</>
+  return (
+    <>
+      {parseProse(text).map((node, index) => {
+        switch (node.type) {
+          case 'heading': {
+            const level = Math.min(4, Math.max(1, node.level))
+            const Tag = (['h2', 'h3', 'h4', 'h5'] as const)[level - 1]!
+            const id = headingId(headingCursor)
+            headingCursor += 1
+            return (
+              <Tag key={index} id={id} style={alignStyle(node.align)}>
+                {inlineText(node.text, activeSegmentId)}
+              </Tag>
+            )
+          }
+          case 'paragraph':
+            return (
+              <p key={index} style={alignStyle(node.align)}>
+                {inlineText(node.text, activeSegmentId)}
+              </p>
+            )
+          case 'quote':
+            return <blockquote key={index}>{inlineText(node.text, activeSegmentId)}</blockquote>
+          case 'list': {
+            const Tag = node.ordered ? 'ol' : 'ul'
+            return (
+              <Tag key={index}>
+                {node.items.map((item, itemIndex) => (
+                  <li key={itemIndex} className={item.checked === null ? undefined : 'tc-task'}>
+                    {item.checked === null ? null : (
+                      <input
+                        type="checkbox"
+                        checked={item.checked}
+                        readOnly
+                        tabIndex={-1}
+                        aria-label={item.checked ? '已完成' : '未完成'}
+                      />
+                    )}
+                    {inlineText(item.text, activeSegmentId)}
+                  </li>
+                ))}
+              </Tag>
+            )
+          }
+          case 'table':
+            return (
+              <div className="tc-tableWrap" key={index}>
+                <table className="tc-table">
+                  <thead>
+                    <tr>
+                      {node.header.map((cell, cellIndex) => (
+                        <th key={cellIndex} style={alignStyle(node.align[cellIndex] ?? undefined)}>
+                          {inlineText(cell, activeSegmentId)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {node.rows.map((row, rowIndex) => (
+                      <tr key={rowIndex}>
+                        {row.map((cell, cellIndex) => (
+                          <td key={cellIndex} style={alignStyle(node.align[cellIndex] ?? undefined)}>
+                            {inlineText(cell, activeSegmentId)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+        }
+      })}
+    </>
+  )
 }
 
 function JSONBody(block: DslBlock): Record<string, unknown> | undefined {
@@ -172,8 +188,8 @@ function Cards({ block, t }: { block: DslBlock; t: Translate }): React.ReactElem
   const items = arrayOf(JSONBody(block)?.items).map(objectOf).filter((item) => item !== undefined)
   if (items.length === 0) return <SimpleBlock block={block} title={block.attrs.title ?? t('block.cards')} />
   return (
-    <div className="tc-directive">
-      <p className="tc-directiveTitle">{block.attrs.title ?? t('block.cards')}</p>
+    <div className="tc-directive tc-directiveCards">
+      {block.attrs.title ? <p className="tc-directiveTitle">{block.attrs.title}</p> : null}
       <div className="tc-cardsMini">
         {items.map((item, index) => (
           <div className="tc-miniCard" key={index}>
@@ -190,13 +206,16 @@ function BigNumbers({ block, t }: { block: DslBlock; t: Translate }): React.Reac
   const items = arrayOf(JSONBody(block)?.items).map(objectOf).filter((item) => item !== undefined)
   if (items.length === 0) return <SimpleBlock block={block} title={block.attrs.title ?? t('block.bignum')} />
   return (
-    <div className="tc-directive">
-      <p className="tc-directiveTitle">{block.attrs.title ?? t('block.bignum')}</p>
-      <div className="tc-cardsMini">
+    <div className="tc-directive tc-directiveBignum">
+      {block.attrs.title ? <p className="tc-directiveTitle">{block.attrs.title}</p> : null}
+      <div className="tc-bignumGrid">
         {items.map((item, index) => (
-          <div className="tc-miniCard" key={index}>
+          <div className="tc-bignumItem" key={index}>
             <b>{str(item?.value)}</b>
-            <span>{str(item?.label)}{item?.note ? ` · ${str(item.note)}` : ''}</span>
+            <span>
+              {str(item?.label)}
+              {item?.note ? ` · ${str(item.note)}` : ''}
+            </span>
           </div>
         ))}
       </div>
@@ -212,16 +231,24 @@ function Compare({ block, t }: { block: DslBlock; t: Translate }): React.ReactEl
     return <SimpleBlock block={block} title={block.attrs.title ?? t('block.compare')} />
   }
   return (
-    <div className="tc-directive">
+    <div className="tc-directive tc-directiveCmp">
       <p className="tc-directiveTitle">{str(body?.title) || block.attrs.title || t('block.compare')}</p>
-      <div className="tc-cardsMini">
-        <div className="tc-miniCard">
+      <div className="tc-cmp">
+        <div>
           <b>{str(left.head)}</b>
-          <span>{arrayOf(left.items).map(str).join(' · ')}</span>
+          <ul>
+            {arrayOf(left.items).map(str).map((point, index) => (
+              <li key={index}>{point}</li>
+            ))}
+          </ul>
         </div>
-        <div className="tc-miniCard">
+        <div>
           <b>{str(right.head)}</b>
-          <span>{arrayOf(right.items).map(str).join(' · ')}</span>
+          <ul>
+            {arrayOf(right.items).map(str).map((point, index) => (
+              <li key={index}>{point}</li>
+            ))}
+          </ul>
         </div>
       </div>
     </div>
@@ -232,9 +259,9 @@ function Timeline({ block, t }: { block: DslBlock; t: Translate }): React.ReactE
   const events = arrayOf(JSONBody(block)?.events).map(objectOf).filter((event) => event !== undefined)
   if (events.length === 0) return <SimpleBlock block={block} title={block.attrs.title ?? t('block.timeline')} />
   return (
-    <div className="tc-directive">
-      <p className="tc-directiveTitle">{block.attrs.title ?? t('block.timeline')}</p>
-      <ul className="tc-miniTimeline">
+    <div className="tc-directive tc-directiveTimeline">
+      {block.attrs.title ? <p className="tc-directiveTitle">{block.attrs.title}</p> : null}
+      <ul className="tc-timeline">
         {events.map((event, index) => (
           <li key={index}>
             <span className="tc-timelineDate">{str(event?.date)}</span>
@@ -263,9 +290,7 @@ function SimpleBlock({
   return (
     <div className={`tc-directive${tone === '' ? '' : ` tc-directive${tone}`}`}>
       <p className="tc-directiveTitle">{title}</p>
-      {block.body.trim() !== '' ? (
-        <Prose text={block.body} prefix={`d-${block.line}`} activeSegmentId={activeSegmentId} />
-      ) : null}
+      {block.body.trim() !== '' ? <Prose text={block.body} activeSegmentId={activeSegmentId} /> : null}
     </div>
   )
 }
@@ -284,6 +309,8 @@ function directiveFallbackTitle(block: DslBlock, t: Translate): string {
       return block.attrs.title ?? t('block.annotation')
     case 'replay':
       return block.attrs.title ?? t('block.replay')
+    case 'lab':
+      return block.attrs.caption ?? t('block.lab')
     default:
       return block.attrs.title ?? block.directive
   }
@@ -291,18 +318,22 @@ function directiveFallbackTitle(block: DslBlock, t: Translate): string {
 
 function BlockView({
   block,
+  version,
   figures,
   figuresById,
   replayByCode,
+  labByKey,
   clips,
   onPlayClip,
   activeSegmentId,
   t,
 }: {
   block: DslBlock
+  version: number
   figures: readonly StudentFigure[]
   figuresById: ReadonlyMap<string, WidgetFigure>
   replayByCode: ReadonlyMap<string, WidgetView>
+  labByKey: ReadonlyMap<string, WidgetView>
   clips: readonly StudentClip[]
   onPlayClip: ((clip: StudentClip) => void) | undefined
   activeSegmentId?: string | undefined
@@ -322,9 +353,11 @@ function BlockView({
     case 'warn':
       return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Warn" activeSegmentId={activeSegmentId} />
     case 'sidenote':
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Note" activeSegmentId={activeSegmentId} />
     case 'board':
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Board" activeSegmentId={activeSegmentId} />
     case 'annotation':
-      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} activeSegmentId={activeSegmentId} />
+      return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} tone="Annotation" activeSegmentId={activeSegmentId} />
     case 'replay': {
       const widget = block.attrs.code === undefined ? undefined : replayByCode.get(block.attrs.code)
       if (widget !== undefined) {
@@ -332,14 +365,49 @@ function BlockView({
       }
       return <SimpleBlock block={block} title={directiveFallbackTitle(block, t)} />
     }
+    case 'lab': {
+      if (version < 3) {
+        return <SimpleBlock block={{ ...block, body: '' }} title={directiveFallbackTitle(block, t)} />
+      }
+      const parsed = dslLabAttrs.safeParse({
+        key: block.attrs.key,
+        ...(block.attrs.caption !== undefined ? { caption: block.attrs.caption } : {}),
+      })
+      const widget = parsed.success ? labByKey.get(normalizeArtifactKey(parsed.data.key)) : undefined
+      if (!parsed.success || widget === undefined) {
+        return (
+          <SimpleBlock
+            block={{ ...block, body: '' }}
+            title={block.attrs.caption ?? t('block.labMissing')}
+          />
+        )
+      }
+      const title =
+        (parsed.data.caption ?? (widget.spec.type === 'interactive-artifact' ? widget.spec.title : '')) ||
+        t('block.lab')
+      return (
+        <div className="widget-lab tc-lab">
+          <div className="widget-lab-head">
+            <b>{title}</b>
+          </div>
+          <div className="widget-lab-body">
+            <WidgetHost widget={widget} figures={figuresById} frameless />
+          </div>
+        </div>
+      )
+    }
     case 'figure': {
       const figure = figures.find((candidate) => candidate.id === block.attrs.figureId)
-      if (figure === undefined) {
+      if (figure === undefined || (figure.svg === null && figure.url === null)) {
         return <SimpleBlock block={{ ...block, body: '' }} title={block.attrs.caption ?? t('block.figureMissing')} />
       }
       return (
         <figure className="tc-figure">
-          <img src={figure.url} alt={figure.alt} loading="lazy" referrerPolicy="no-referrer" />
+          {figure.svg !== null ? (
+            <div className="tc-figureSvg" dangerouslySetInnerHTML={{ __html: figure.svg }} />
+          ) : (
+            <img src={figure.url!} alt={figure.alt} loading="lazy" referrerPolicy="no-referrer" />
+          )}
           {figure.caption ? <figcaption>{figure.caption}</figcaption> : null}
         </figure>
       )
@@ -400,11 +468,13 @@ export function DslBody({
   if (ast === null) {
     return (
       <div className="tc-prose">
-        <Prose text={body} prefix="raw" activeSegmentId={activeSegmentId} />
+        <Prose text={body} activeSegmentId={activeSegmentId} />
       </div>
     )
   }
   const replayByCode = replayWidgetsByCode(ast, widgets)
+  const labByKey = labWidgetsByKey(ast, widgets)
+  const bodyVersion = version ?? ast.version
   let headingStart = 0
   return (
     <div className="tc-prose">
@@ -416,7 +486,6 @@ export function DslBody({
             <Prose
               key={`s-${index}`}
               text={segment.text}
-              prefix={`s-${index}`}
               headingStart={start}
               activeSegmentId={activeSegmentId}
             />
@@ -426,9 +495,11 @@ export function DslBody({
           <BlockView
             key={`b-${index}-${segment.block.line}`}
             block={segment.block}
+            version={bodyVersion}
             figures={figures}
             figuresById={figuresById}
             replayByCode={replayByCode}
+            labByKey={labByKey}
             clips={clips}
             onPlayClip={onPlayClip}
             activeSegmentId={activeSegmentId}

@@ -1,4 +1,5 @@
 import 'server-only'
+import { normalizeArtifactKey } from '@trend-suite/contracts'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import * as widgetsRepo from '@/server/content/widgets/repo'
 import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
@@ -34,9 +35,15 @@ export async function loadValidatorBundle(courseId: string, sectionId: string): 
   }
   const widgets = await widgetsRepo.listWidgets(courseId, sectionId)
   const replayCodes = new Map<string, number>()
+  const labKeys = new Map<string, number>()
   for (const row of widgets) {
-    if (row.type !== 'bar-replay-decision' || !row.code) continue
-    replayCodes.set(row.code, (replayCodes.get(row.code) ?? 0) + 1)
+    if (!row.code) continue
+    if (row.type === 'bar-replay-decision') {
+      replayCodes.set(row.code, (replayCodes.get(row.code) ?? 0) + 1)
+    } else if (row.type === 'interactive-artifact') {
+      const key = normalizeArtifactKey(row.code)
+      labKeys.set(key, (labKeys.get(key) ?? 0) + 1)
+    }
   }
   return {
     deps: {
@@ -52,6 +59,7 @@ export async function loadValidatorBundle(courseId: string, sectionId: string): 
       caseWindows,
       tradingDays,
       replayCodes,
+      labKeys,
     },
     widgets,
   }

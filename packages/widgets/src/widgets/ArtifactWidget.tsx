@@ -19,6 +19,12 @@ import { clampArtifactHeight, hostThemeOf, parseArtifactResize, readArtifactVars
 const RELOAD_LIMIT = 3
 const RESIZE_DEBOUNCE_MS = 120
 
+function systemPrefersDark(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)').matches
+    : false
+}
+
 export function ArtifactWidget({ widget }: { widget: WidgetView }) {
   const spec = widget.spec
   const hostRef = useRef<HTMLDivElement>(null)
@@ -37,7 +43,7 @@ export function ArtifactWidget({ widget }: { widget: WidgetView }) {
       assembleArtifactDoc({
         html: spec.html,
         title: spec.title,
-        theme: hostThemeOf(host),
+        theme: hostThemeOf(host, systemPrefersDark()),
         vars: readArtifactVars(host),
         stocks: widget.stockBars ?? [],
       }),
@@ -64,7 +70,8 @@ export function ArtifactWidget({ widget }: { widget: WidgetView }) {
     }
   }, [])
 
-  // 主题同步：<html data-wb-theme>（明暗）与最近 .theme-scope 的 class（课程色）变化 → 重读变量、只发消息。
+  // 主题同步：宿主主题节点（最近 [data-wb-theme] 与 <html> 的明暗 / class）、最近 .theme-scope 的
+  // class（课程色）变化，以及系统明暗偏好变化 → 重读变量、只发消息，不重载 srcdoc。
   useEffect(() => {
     const host = hostRef.current
     if (!host || doc === null) return
@@ -72,15 +79,23 @@ export function ArtifactWidget({ widget }: { widget: WidgetView }) {
       const frame = frameRef.current
       if (!frame?.contentWindow) return
       frame.contentWindow.postMessage(
-        { type: 'artifact:theme', theme: hostThemeOf(host), vars: readArtifactVars(host) },
+        { type: 'artifact:theme', theme: hostThemeOf(host, systemPrefersDark()), vars: readArtifactVars(host) },
         '*',
       )
     }
     const observer = new MutationObserver(push)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-wb-theme'] })
+    const themeEl = host.closest('[data-wb-theme]')
+    if (themeEl) observer.observe(themeEl, { attributes: true, attributeFilter: ['data-wb-theme', 'class'] })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-wb-theme', 'class'] })
     const scope = host.closest('.theme-scope')
     if (scope) observer.observe(scope, { attributes: true, attributeFilter: ['class'] })
-    return () => observer.disconnect()
+    const media =
+      typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+    media?.addEventListener('change', push)
+    return () => {
+      observer.disconnect()
+      media?.removeEventListener('change', push)
+    }
   }, [doc])
 
   if (spec.type !== 'interactive-artifact') return null

@@ -55,7 +55,7 @@ import {
   SparkIcon,
 } from './icons.js'
 import { COACH_CSS } from './styles.js'
-import { ErrorPanel, Footer, LoadingLine } from './ui.js'
+import { ErrorPanel, Footer, LoadingLine, useHostTheme } from './ui.js'
 import { widgetFiguresOf } from './widgets.js'
 
 const WIDGETS_ANCHOR_ID = 'tc-widgets'
@@ -115,6 +115,7 @@ export interface CoursePanelProps {
  */
 export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
   const { openRequest, authEpoch } = useCourseStore()
+  const hostTheme = useHostTheme()
 
   const [reloadToken, setReloadToken] = useState(0)
   const [status, setStatus] = useState<CoachStatus | null>(null)
@@ -760,7 +761,7 @@ export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
   const hasBody = section !== null && section.body !== null && section.body.trim() !== ''
 
   return (
-    <div className="tc-root tc-course">
+    <div className="tc-root tc-course" data-wb-theme={hostTheme}>
       <style>{COACH_CSS}</style>
       <header className="tc-courseBar">
         <div className="tc-courseBarBrand">

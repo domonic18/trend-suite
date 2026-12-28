@@ -492,9 +492,9 @@ export async function getStudentSection(
   }
   const refs = collectUnitRefsFromBody(section.body)
   const units = await unitsOfSection(section, refs)
-  const figures = await query<{ id: string; caption: string }>(
-    `SELECT id, caption FROM figures
-      WHERE course_id = $1 AND section_id = $2 AND path IS NOT NULL
+  const figures = await query<{ id: string; kind: string; caption: string; svg: string | null; path: string | null }>(
+    `SELECT id, kind, caption, svg, path FROM figures
+      WHERE course_id = $1 AND section_id = $2
       ORDER BY created_at ASC`,
     [section.course_id, section.section_id],
   )
@@ -522,12 +522,17 @@ export async function getStudentSection(
       toMs: unit.end_ms,
       playable: unit.hls_ready,
     })),
-    figures: figures.map((figure) => ({
-      id: figure.id,
-      url: signFigureUrl({ figureId: figure.id }),
-      alt: figure.caption,
-      caption: figure.caption,
-    })),
+    figures: figures.map((figure) => {
+      const inlineSvg = (figure.kind === 'diagram' || figure.kind === 'svg') ? figure.svg : null
+      const url = figure.path !== null ? signFigureUrl({ figureId: figure.id }) : null
+      return {
+        id: figure.id,
+        url,
+        svg: inlineSvg,
+        alt: figure.caption,
+        caption: figure.caption,
+      }
+    }),
     widgets,
     updatedAt: section.updated_at.toISOString(),
   }

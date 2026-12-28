@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseInline, parseProse } from './proseBlocks'
+import { parseInline, parseProse } from '../src/prose-blocks'
 
 /**
  * 散文段 Markdown 子集（arch/06 §2.1 / §10）：解析是纯函数，渲染器只做映射——

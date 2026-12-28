@@ -18,6 +18,7 @@ const DEPS = {
   caseWindows: new Map(),
   tradingDays: new Map(),
   replayCodes: new Map(),
+  labKeys: new Map(),
 }
 
 function issuesOf(body: string) {

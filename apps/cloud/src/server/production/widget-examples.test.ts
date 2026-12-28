@@ -85,6 +85,7 @@ const DSL_DEPS = {
   caseWindows: new Map([['600519', { from: '2024-01-02', to: '2024-03-01' }]]),
   tradingDays: new Map([['600519', new Set(['2024-01-05'])]]),
   replayCodes: new Map<string, number>(),
+  labKeys: new Map<string, number>(),
 }
 
 test('write_section_draft 正例：JSON 块 / annotation / board 范文过真实 DSL 校验器且进了描述', () => {
