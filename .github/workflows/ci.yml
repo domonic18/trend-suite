@@ -51,7 +51,8 @@ concurrency:
 #   单主干发布线（main 为主干，feature/fix 分支经 PR 合入 main）：
 #     push main → 构建镜像（tag main-<sha>，不可变）
 #               → 部署 environment `production`（人工审批后）
-#   本项目无测试环境（无 develop / staging），合入 main 只触发生产部署。
+#   云端无测试环境（无 develop / staging），合入 main 只触发生产部署；
+#   学员端插件另有 mini 常驻测试环境（deploy-coach-staging，PR / main / 手动都部署，arch/02 §8.4）。
 #   生产不由 git tag 驱动（家族统一模型：hub / portal / invest / studio 同款）。
 # ============================================================
 env:
@@ -545,8 +546,32 @@ jobs:
             echo "[FAIL] 镜像推送失败（重试耗尽）" >&2
             exit 1
           fi
+
+  # ---------------------------------------------------------------- 伴学插件测试环境（mini 常驻）
+  # 云端仍单主干（push main → production 人工审批）；学员端插件另有一条测试环境线：
+  # mini 的 self-hosted runner 构建插件并装进常驻 DSH，固定入口经跳转门指向当前 token URL
+  #（arch/02 §8.4）。PR / push main / 手动都部署；concurrency 串行，不抢占进行中的部署。
+  # 仓库为 public：fork PR 绝不在自托管机上执行仓库代码——只跑同仓分支的 PR。
+  deploy-coach-staging:
+    name: Deploy / 伴学插件测试环境（mini）
+    runs-on: [self-hosted, macOS, ARM64]
+    needs: [lint, check]
+    if: |
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    concurrency:
+      group: deploy-coach-staging
+      cancel-in-progress: false
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Deploy / 构建插件并重启 mini 常驻服务
+        run: apps/coach/scripts/deploy-staging.sh
+
   # ---------------------------------------------------------------- 部署（production，单环境）
-  # 本项目无测试环境（无 develop / staging）：push main 构建镜像后只进
+  # 云端无测试环境（无 develop / staging）：push main 构建镜像后只进
   #   production：environment: production 带人工审批闸门，审批通过才发布
   # 镜像 tag 用 main-<sha7>（短 sha 不可变）。生产不由 git tag 驱动：
   # tag 驱动会让「发布」与「版本号」两件事耦合，镜像 tag 也被迫用版本串

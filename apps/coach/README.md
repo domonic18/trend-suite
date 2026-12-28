@@ -51,6 +51,18 @@ dsh plugin --profile web add -w /tmp/coach-pack/trend-suite-coach-0.3.0.tgz
 
 首次打开会进入登录向导；不需要在 DSH 里填写任何模型密钥。进入某一节后学习位置会同步到 Host，此时切到 DSH 对话框直接提问即可；主面板里的「向伴学问本节」/「选中即问」会打开新会话草稿并预填问题，不会自动发送。
 
+### 测试环境（mini 常驻）
+
+CI 在 PR（同仓分支）/ push main / 手动触发时自动构建插件并部署到开发机（Mac mini）上常驻的隔离 DSH，供远程体验当前分支的效果（细节见 [`docs/arch/02云端服务架构.md`](../../docs/arch/02云端服务架构.md) §8.4）：
+
+```bash
+# MacBook 上建隧道（两个端口都要转发：8890 固定入口、8891 DSH 本体）
+ssh -N -L 8890:127.0.0.1:8890 -L 8891:127.0.0.1:8891 <mini-ssh-alias>
+# 然后浏览器打开 http://127.0.0.1:8890/ —— 跳转门会 302 到当前的 token URL（每次重启轮换，书签不变）
+```
+
+也可在 MacBook 的 `~/.ssh/config` 里给 `<mini-ssh-alias>` 加 `LocalForward 8890 127.0.0.1:8890` 与 `LocalForward 8891 127.0.0.1:8891`，之后 `ssh <mini-ssh-alias>` 即带上隧道。测试环境直连生产云端：用真实学员账号登录，问答真实扣额度；每次部署会重启 DSH（运行中的会话被杀），后一次部署覆盖前一次。
+
 ## 云端依赖与接口契约
 
 学员端接口的跨端单一真相源是 [`packages/contracts/src/student.ts`](../../packages/contracts/src/student.ts)。云端尚未提供某个接口时，插件会停在明确的错误态，不会伪造课程、答案或额度。
