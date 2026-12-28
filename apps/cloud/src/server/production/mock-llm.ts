@@ -33,19 +33,20 @@ export function mockUnitIdFor(courseId: string): string {
   return `su_${createHash('sha256').update(courseId).digest('hex').slice(0, 16)}`
 }
 
-/** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。list_figures 是只读查证步：
- *  正文动笔前看一眼已落库图示，正文才能逐张补 :::figure 引用（好模型行为）；
- *  read_skill 同理：写正文前读文风技能（技能包与 read_skill 走真实工具面）。 */
+/** 建议工作顺序（与 agent.ts 系统提示词一致；评审必须最后）。互动实验先于正文：正文要
+ *  用 :::lab key= 内联已落库的实验。list_figures 是只读查证步：正文动笔前看一眼已落库
+ *  图示，正文才能逐张补 :::figure 引用（好模型行为）；read_skill 同理：写正文前读文风
+ *  技能（技能包与 read_skill 走真实工具面）。 */
 const SCRIPT_ORDER = [
   'write_section_design',
   'write_case_stocks',
   'write_figure_spec',
   'write_replay_widget',
+  'write_widgets',
+  'write_interactive_artifact',
   'list_figures',
   'read_skill',
   'write_section_draft',
-  'write_widgets',
-  'write_interactive_artifact',
   'submit_review',
 ] as const
 
@@ -101,9 +102,9 @@ export type MockLlm = {
   close(): Promise<void>
 }
 
-/** mock 复核员默认产出：五维全 4 分、无问题——门禁一次放行。 */
+/** mock 复核员默认产出：六维全 4 分、无问题——门禁一次放行。 */
 const MOCK_QUALITY_PASS = JSON.stringify({
-  scores: { prose: 4, teaching: 4, figures: 4, interactives: 4, grounding: 4 },
+  scores: { prose: 4, teaching: 4, figures: 4, interactives: 4, grounding: 4, presentation: 4 },
   issues: [],
 })
 
@@ -112,6 +113,9 @@ const MOCK_UNIT_TOKEN = '__MOCK_UNIT__'
 
 /** mock 正文里的图示引用占位：正文步响应前按 list_figures 结果替换为逐张 :::figure 块。 */
 const MOCK_FIGURE_BLOCKS_TOKEN = '__MOCK_FIGURE_BLOCKS__'
+
+/** mock 正文里的互动实验内联占位：正文步响应前按 write_interactive_artifact 是否落库替换。 */
+const MOCK_LAB_BLOCK_TOKEN = '__MOCK_LAB_BLOCK__'
 
 /** mock 正文：五段骨架 + 证据锚 + 个股锚 + 术语边注，全部过 validator。 */
 const MOCK_DRAFT_MARKDOWN = [
@@ -128,6 +132,8 @@ const MOCK_DRAFT_MARKDOWN = [
   `:::`,
   ``,
   `实例：[[stock:600519|贵州茅台]] 2023 年周线重心逐级上移，回调不破前低，是教科书式的多头趋势样本。`,
+  ``,
+  MOCK_LAB_BLOCK_TOKEN,
   ``,
   `:::sidenote title=趋势`,
   `价格的运行方向，由高低点序列刻画，而不是主观感受。`,
@@ -413,6 +419,30 @@ function figureBlocksFrom(messages: { role?: string; content?: unknown; tool_cal
     }
   }
   return blocks.join('\n\n')
+}
+
+/**
+ * 从对话历史里取 write_interactive_artifact 的落库回执，成功才渲染 :::lab 块——好模型的
+ * 正文写作行为：实验先落库、正文把它内联到讲对应内容的地方。创意模型不可用（SKIPPED）
+ * 或被拒时正文不带 lab：引用不存在的 key 会被校验器整体拒。
+ */
+function labBlockFrom(messages: { role?: string; content?: unknown; tool_calls?: unknown }[]): string {
+  const pending: string[] = []
+  let block = ''
+  for (const message of messages) {
+    const calls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    for (const call of calls) {
+      const name = (call as { function?: { name?: string } }).function?.name
+      if (typeof name === 'string') pending.push(name)
+    }
+    if (message.role === 'tool' && pending.length > 0) {
+      if (pending.shift() !== 'write_interactive_artifact') continue
+      if (/互动实验 \d+ 份已落库/.test(textOf(message.content))) {
+        block = ':::lab key=position-lab caption="仓位与回撤实验"\n:::'
+      }
+    }
+  }
+  return block
 }
 
 /** 对账清单（production/resync.ts）的产物名 → 工具名。 */
@@ -717,10 +747,15 @@ export async function startMockLlm(): Promise<MockLlm> {
       for (const artifact of (product as { artifacts: Record<string, unknown>[] }).artifacts) delete artifact.stockCodes
     }
 
-    // 好模型行为：正文步动笔前已按脚本顺序 list_figures 查过落库图示，正文逐张引用进来。
+    // 好模型行为：正文步动笔前已按脚本顺序 list_figures 查过落库图示，正文逐张引用进来；
+    // 互动实验先于正文落库，正文用 :::lab key= 把它内联到讲对应内容的地方。
     if (next === 'write_section_draft' && product && typeof product === 'object' && 'markdown' in product) {
       const draft = product as { markdown?: unknown }
-      if (typeof draft.markdown === 'string') draft.markdown = draft.markdown.replace(MOCK_FIGURE_BLOCKS_TOKEN, figureBlocksFrom(messages))
+      if (typeof draft.markdown === 'string') {
+        draft.markdown = draft.markdown
+          .replace(MOCK_FIGURE_BLOCKS_TOKEN, figureBlocksFrom(messages))
+          .replace(MOCK_LAB_BLOCK_TOKEN, labBlockFrom(messages))
+      }
     }
 
     emitToolCall({

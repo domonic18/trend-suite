@@ -44,7 +44,7 @@ const SECTION_BASE = 'https://section.example.com'
 const CRITIC_BASE = 'https://critic.example.com'
 
 const GOOD_OUTPUT = JSON.stringify({
-  scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5 },
+  scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5, presentation: 4 },
   issues: [{ dimension: 'prose', location: 'L12', problem: '口语碎片', suggestion: '改成完整陈述句' }],
 })
 
@@ -102,13 +102,13 @@ test('解析：围栏包裹 / 前后带解释文字 / 分数为字符串 都能�
   const fenced = parseCriticOutput(`好的，复核结果如下：\n\`\`\`json\n${GOOD_OUTPUT}\n\`\`\`\n以上。`)
   assert.equal(fenced.ok, true)
   if (!fenced.ok) return
-  assert.deepEqual(fenced.value.scores, { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5 })
+  assert.deepEqual(fenced.value.scores, { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5, presentation: 4 })
   assert.equal(fenced.value.issues.length, 1)
 })
 
 test('解析：分数越界 / 缺维 / 不是 JSON → ok:false 带 reason', () => {
-  assert.equal(parseCriticOutput(JSON.stringify({ scores: { prose: 6, teaching: 3, figures: 3, interactives: 3, grounding: 3 }, issues: [] })).ok, false)
-  assert.equal(parseCriticOutput(JSON.stringify({ scores: { prose: 4, teaching: 3, figures: 3, interactives: 3 }, issues: [] })).ok, false)
+  assert.equal(parseCriticOutput(JSON.stringify({ scores: { prose: 6, teaching: 3, figures: 3, interactives: 3, grounding: 3, presentation: 3 }, issues: [] })).ok, false)
+  assert.equal(parseCriticOutput(JSON.stringify({ scores: { prose: 4, teaching: 3, figures: 3, interactives: 3, grounding: 3 }, issues: [] })).ok, false, '缺 presentation 维')
   assert.equal(parseCriticOutput('这不是 JSON').ok, false)
   const bad = parseCriticOutput('{"scores":')
   assert.equal(bad.ok, false)
@@ -118,7 +118,7 @@ test('解析：分数越界 / 缺维 / 不是 JSON → ok:false 带 reason', () 
 test('qualityOf：按量表判达标，缺省字段补齐，issues 截到 8 条', () => {
   const parsed = parseCriticOutput(
     JSON.stringify({
-      scores: { prose: 4, teaching: 4, figures: 4, interactives: 4, grounding: 4 },
+      scores: { prose: 4, teaching: 4, figures: 4, interactives: 4, grounding: 4, presentation: 4 },
       issues: Array.from({ length: 10 }, () => ({ dimension: 'teaching', problem: '停在罗列' })),
     }),
   )
@@ -187,7 +187,7 @@ test('spec 深度遍历：citations、annotations[].unitId、decisions[].unitId 
 
 // ---------------------------------------------------------------- 集成：模型调用
 
-test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_runs（rubric_review + quality 阶段）', { skip }, async () => {
+test('复核：正常输出 → 六维分数落 SectionQuality；调用记 ai_runs（rubric_review + quality 阶段）', { skip }, async () => {
   const sectionModelId = await seedModel('节制作占位模型', SECTION_BASE)
   await updateTaskBinding({ task: 'content.section_agent', primaryModelId: sectionModelId, backupModelId: null })
   const { calls, fetchImpl } = scriptedFetch([GOOD_OUTPUT])
@@ -207,9 +207,10 @@ test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_ru
   assert.equal(body.temperature, 0, '打分要稳定：temperature 0（MiniMax 思考模式下实测接受）')
   const system = body.messages.find((m) => m.role === 'system')?.content ?? ''
   const user = body.messages.find((m) => m.role === 'user')?.content ?? ''
-  assert.ok(system.includes('五维量表'))
+  assert.ok(system.includes('六维量表'))
   assert.ok(system.includes('思考纪律'), '推理模型思考与正文共用输出上限——没有纪律就烧满截断')
   assert.ok(system.includes('interactives'))
+  assert.ok(system.includes('presentation'), '第 6 维：富内容呈现（harness 打薄后由量表软门禁承接）')
   assert.ok(user.includes('趋势理论入门'))
   assert.ok(user.includes('L1: # 1. 趋势的定义'))
   assert.ok(user.includes('高点低点依次抬升为多头'))
@@ -221,7 +222,7 @@ test('复核：正常输出 → 五维分数落 SectionQuality；调用记 ai_ru
 
   assert.equal(quality.rubricVersion, RUBRIC_VERSION)
   assert.equal(quality.model, 'Test/test-model')
-  assert.deepEqual(quality.scores, { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5 })
+  assert.deepEqual(quality.scores, { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 5, presentation: 4 })
   assert.equal(quality.mean, 3.8)
   assert.equal(quality.passed, true)
   assert.equal(quality.flagged, false)

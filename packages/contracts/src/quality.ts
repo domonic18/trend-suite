@@ -1,12 +1,12 @@
 import { z } from 'zod'
 
 /**
- * 课件质量复核（教师端需求 T12 / arch/05 §7.1）：复核员按五维量表给一节打分。
+ * 课件质量复核（教师端需求 T12 / arch/05 §7.1）：复核员按六维量表给一节打分。
  * 硬门禁守「对不对」（接地校验 + 产物齐备），质量复核守「好不好」——软门禁：
  * 不过最多返工一轮，绝不挂节。分数只在同一 RUBRIC_VERSION 内可比。
  */
 
-export const QUALITY_DIMENSIONS = ['prose', 'teaching', 'figures', 'interactives', 'grounding'] as const
+export const QUALITY_DIMENSIONS = ['prose', 'teaching', 'figures', 'interactives', 'grounding', 'presentation'] as const
 export type QualityDimension = (typeof QUALITY_DIMENSIONS)[number]
 
 export const QUALITY_DIMENSION_LABEL: Record<QualityDimension, string> = {
@@ -15,6 +15,7 @@ export const QUALITY_DIMENSION_LABEL: Record<QualityDimension, string> = {
   figures: '图示对题与选型',
   interactives: '互动课件教学价值',
   grounding: '接地与一致性',
+  presentation: '富内容呈现',
 }
 
 export const qualityScore = z.number().int().min(1).max(5)
@@ -38,8 +39,9 @@ export const sectionQuality = z.object({
     figures: qualityScore,
     interactives: qualityScore,
     grounding: qualityScore,
+    presentation: qualityScore,
   }),
-  /** 五维均分（保留一位小数）。 */
+  /** 六维均分（保留一位小数）。 */
   mean: z.number().min(1).max(5),
   passed: z.boolean(),
   /** 返工后仍不达标、已放行：教师面「质量待改」。 */

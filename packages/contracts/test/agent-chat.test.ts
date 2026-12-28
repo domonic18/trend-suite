@@ -337,8 +337,8 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
     productionSectionRow.safeParse({
       ...row,
       quality: {
-        rubricVersion: 1, model: 'Test/m', scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
-        mean: 3.6, passed: true, flagged: false, reviseRounds: 0, issues: [], judgedAt: new Date().toISOString(),
+        rubricVersion: 1, model: 'Test/m', scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4, presentation: 4 },
+        mean: 3.7, passed: true, flagged: false, reviseRounds: 0, issues: [], judgedAt: new Date().toISOString(),
       },
     }).success,
     true,

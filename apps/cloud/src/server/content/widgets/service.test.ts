@@ -16,7 +16,7 @@ import * as repo from './repo'
  * - **按份独立证明与落库**：合法份先落库保留，失败份返回精确定位；全败不触库；
  * - **重跑不增殖 + 增量补交**：默认整批替换，merge='append' 保留既有并追加；
  * - **回放按覆盖键**：(节, code) 覆盖写，widgetId 不变、version+1；
- * - **互动实验（L3）**：按 (节, key) 覆盖、每节 ≤2、整批替换不触及、断言层兜底安检；
+ * - **互动实验（L3）**：按 (节, key) 覆盖、每节 ≤4、整批替换不触及、断言层兜底安检；
  * - **步与类型绑定**：回放步只收 bar-replay-decision，其余步只收别的类型；
  * - **只存程序证明**：widget_validations 无任何学员作答列。
  */
@@ -399,27 +399,32 @@ test('互动实验落库：三条断言证明、code=归一化 key、同 key 覆
   assert.equal((await repo.listValidations([row.id])).length, 3, '证明整体替换不增殖')
 })
 
-test('互动实验配额：每节 ≤2 份，第三个新 key 拒绝并提示复用旧 key', { skip }, async () => {
+test('互动实验配额：每节 ≤4 份，第五个新 key 拒绝并提示复用旧 key', { skip }, async () => {
   await resetTestDatabase()
   const { courseId, unitId } = await seedCourse('实验配额课')
 
-  const two = await persistArtifacts({
+  const four = await persistArtifacts({
     courseId,
     sectionId: SECTION_ID,
-    drafts: [artifactDraft(unitId, { key: 'lab-a' }), artifactDraft(unitId, { key: 'lab-b' })] as never,
+    drafts: [
+      artifactDraft(unitId, { key: 'lab-a' }),
+      artifactDraft(unitId, { key: 'lab-b' }),
+      artifactDraft(unitId, { key: 'lab-c' }),
+      artifactDraft(unitId, { key: 'lab-d' }),
+    ] as never,
   })
-  assert.deepEqual(two.issues, [])
-  assert.equal(two.persisted, 2)
+  assert.deepEqual(four.issues, [])
+  assert.equal(four.persisted, 4)
 
-  const third = await persistArtifacts({
+  const fifth = await persistArtifacts({
     courseId,
     sectionId: SECTION_ID,
-    drafts: [artifactDraft(unitId, { key: 'lab-c' })] as never,
+    drafts: [artifactDraft(unitId, { key: 'lab-e' })] as never,
   })
-  assert.equal(third.persisted, 0)
-  assert.equal(third.issues[0]?.code, 'artifact_quota_exceeded')
-  assert.match(third.issues[0]?.message ?? '', /lab-a、lab-b/)
-  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 2)
+  assert.equal(fifth.persisted, 0)
+  assert.equal(fifth.issues[0]?.code, 'artifact_quota_exceeded')
+  assert.match(fifth.issues[0]?.message ?? '', /lab-a、lab-b、lab-c、lab-d/)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 4)
 
   // 覆盖已有 key 不占新配额。
   const overwrite = await persistArtifacts({
@@ -429,7 +434,7 @@ test('互动实验配额：每节 ≤2 份，第三个新 key 拒绝并提示复
   })
   assert.deepEqual(overwrite.issues, [])
   assert.equal(overwrite.persisted, 1)
-  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 2)
+  assert.equal((await repo.listWidgets(courseId, SECTION_ID)).length, 4)
 })
 
 test('互动实验引用关：stockCodes 须是本节有行情的案例股、citations 须真实', { skip }, async () => {
@@ -523,9 +528,15 @@ test('checkArtifactRefs：覆盖已有 key 不占新配额、本批新 key 按�
   const fresh = checkArtifactRefs({
     deps,
     existingKeys: new Set(),
-    items: [base, { ...base, label: '第 2 份实验', key: 'Lab_2' }, { ...base, label: '第 3 份实验', key: 'lab-3' }],
+    items: [
+      base,
+      { ...base, label: '第 2 份实验', key: 'Lab_2' },
+      { ...base, label: '第 3 份实验', key: 'lab-3' },
+      { ...base, label: '第 4 份实验', key: 'lab-4' },
+      { ...base, label: '第 5 份实验', key: 'lab-5' },
+    ],
   })
-  assert.deepEqual(fresh.failed, [2])
+  assert.deepEqual(fresh.failed, [4])
   assert.equal(fresh.issues[0]?.code, 'artifact_quota_exceeded')
 
   const overwrite = checkArtifactRefs({

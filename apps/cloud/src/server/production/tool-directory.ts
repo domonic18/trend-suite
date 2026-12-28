@@ -51,7 +51,7 @@ export const TOOL_DIRECTORY: Record<string, ToolDirectoryMeta> = {
   drop_figures: { group: 'write', when: '删除本节未被正文 / 课件引用的已落库图示' },
   write_section_draft: { group: 'write', when: '写本节教材正文（DSL 成篇）' },
   write_widgets: { group: 'write', when: '写其余 10 类互动课件（批量）' },
-  write_interactive_artifact: { group: 'write', when: '写互动实验脚本（可选产物，沙箱内运行）' },
+  write_interactive_artifact: { group: 'write', when: '写互动实验脚本（富内容块，可选产物，沙箱内运行）' },
 }
 
 export const CORE_TOOLS: ReadonlySet<string> = new Set(
@@ -157,7 +157,7 @@ const CONCEPTS: [RegExp, string[]][] = [
   [/回放|逐根|K\s*线回放|bar-replay|replay/, ['write_replay_widget']],
   [/正文|教材|成文|写.{0,4}(?:文章|文本|课文)|draft/, ['write_section_draft']],
   [/课件|选择题|练习题|测验|互动题|widget|quiz|flashcard|checklist|calc/, ['write_widgets']],
-  [/互动实验|实验|模拟器|沙箱|artifact|lab/, ['write_interactive_artifact']],
+  [/互动实验|富内容块|实验|模拟器|沙箱|artifact|lab/, ['write_interactive_artifact']],
   [/删.{0,4}图|清理.{0,4}图|不要的图|孤儿图/, ['drop_figures']],
   [/检索|搜素材|找证据|素材单元|证据/, ['search_source_units']],
   [/通读|读原文|读全文|转写|原话全文/, ['read_source_unit']],

@@ -541,10 +541,11 @@ export function buildSectionTools(
   const writeInteractiveArtifact = write(
     'write_interactive_artifact',
     [
-      `生成本节互动实验（可选产物，每节 ≤${ARTIFACTS_PER_SECTION_MAX} 个）：你只写实验脚本（brief），HTML 由创意模型按脚本生成、在沙箱 iframe 里运行——不要自己写 HTML/CSS/JS。实验脚本口径按技能 section-interactives 的互动实验条执行（动笔前先 read_skill 读它）：只为「控件操作才讲得清」的内容写实验（仓位回撤模拟、周期对照、参数实验等），声明式课件能表达的就走 write_widgets；要有明确的变量、即时的反馈和一句可带走的结论。动笔前 search_source_units 查 citations、list_case_stocks 查案例股。规矩：`,
+      `生成本节互动实验 / 富内容块（可选产物，每节 ≤${ARTIFACTS_PER_SECTION_MAX} 个）：你只写实验脚本（brief），HTML 由创意模型按脚本生成、在沙箱 iframe 里运行——不要自己写 HTML/CSS/JS。脚本工艺与范例按技能 section-interactives 的富内容块条执行（动笔前先 read_skill 读它）：只为「控件操作才讲得清」的内容写实验（仓位回撤模拟、周期对照、参数实验等），声明式课件能表达的就走 write_widgets；要有明确的变量、即时的反馈和一句可带走的结论。动笔前 search_source_units 查 citations、list_case_stocks 查案例股。规矩：`,
       '- key：小写字母/数字/连字符（如 position-lab）；同 key 重交即覆盖更新（list_widgets 可查已有 key，覆盖不占配额）；title ≤40 字。',
-      `- goal 是学员实验目标（≤300 字）；design 是交互设计脚本（≤${ARTIFACT_DESIGN_MAX_CHARS} 字）：一个实验只练一个判断——控件 ≤2 个（另可加一个「跑一遍」动作按钮）、主图 1 张、结论 1 句，写清学员操作后看到什么、反馈文案（讲「为什么」）、引用哪些真实数据；脚本越大创意实现越容易失败，宁可砍功能别加功能。`,
+      `- goal 是学员实验目标（≤300 字）；design 是交互设计脚本（≤${ARTIFACT_DESIGN_MAX_CHARS} 字）：写清画面分区、控件与取值范围、每次操作后学员看到什么、反馈文案（讲「为什么」）、引用哪些真实数据、结束时的结论句——只写意图，不写代码，也不要规定行数 / 控件个数这类实现细节（创意槽位按排版与视觉指引自行实现）。`,
       '- stockCodes 可选（≤3 只，只能取自 list_case_stocks）：只有实验需要真实行情时才给，行情由沙箱只读桥注入、创意模型不会手编股价。',
+      '- 落库后正文用 :::lab key=<key> caption="标题" 把它内联到讲对应内容的地方（正文在互动实验之后写）；本节没有实验就不要写 :::lab。',
       '- 服务端静态安检 + 脚本语法校验：首版不过会自动带反馈重试一次，仍不过才 REJECTED（附逐条原因，修正脚本后重交）；创意模型不可用时返回 SKIPPED（不算失败，继续其余产物）。',
       FORMAT_RULES,
     ].join('\n'),
@@ -582,10 +583,10 @@ export function buildSectionTools(
   const writeSectionDraft = write(
     'write_section_draft',
     [
-      '写入本节教材正文：一篇读得下去的教材级教学长文，1200~3000 字，DSL v2 成篇。文风按技能 section-style 执行（动笔前先 read_skill 读它：结论先行、一段一个意思、术语首现即定义、判断句必带依据、讲—示—练、不搬运转写、不写口语过场）；讲授顺序按教学设计的 flow。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。结构按课型自定（参考骨架：概念 → 判断依据 → 实例（[[stock:代码|名称]] 锚案例股讲透）→ 检查清单 → 常见误用），不必五段全写、也不必按此顺序——讲清一件事比凑齐段落重要；定义与判断依据必须有、实例与误用视课型取舍。DSL 规矩：',
+      '写入本节教材正文：一篇读得下去的教材级教学长文，1200~3000 字，DSL v3 成篇。文风按技能 section-style 执行（动笔前先 read_skill 读它：结论先行、一段一个意思、术语首现即定义、判断句必带依据、讲—示—练、不搬运转写、不写口语过场）；讲授顺序按教学设计的 flow。动笔前 search_source_units 查证据、list_concepts 查术语、list_case_stocks 查案例股、list_figures 查已落库图示。结构按课型自定（参考骨架：概念 → 判断依据 → 实例（[[stock:代码|名称]] 锚案例股讲透）→ 检查清单 → 常见误用），不必五段全写、也不必按此顺序——讲清一件事比凑齐段落重要；定义与判断依据必须有、实例与误用视课型取舍。DSL 规矩：',
       '- 事实段必带证据锚 [[unit:素材单元id|标签]]（id 来自 search_source_units，不可编造）。',
       '- 散文段支持 Markdown 子集：标题（##~####）、段落、无序/有序列表、任务列表（- [ ] / - [x]）、引用（>）、GFM 表格（表头下必须有 | --- | 对齐行）、**粗体**、*斜体*、`行内代码`；表格适合对照（如「位置 / 信号 / 力度」），引用适合老师原话。',
-      '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤16、cards≤4、figure≤8、clip≤3。',
+      '- 容器块白名单 :::cards :::think :::sidenote :::warn :::board :::bignum :::cmp :::timeline :::figure :::clip :::lab；写法首行 `:::指令 属性="值"`、末行 `:::`，正文写在两行之间；配额 think≤3、sidenote≤16、cards≤4、figure≤8、clip≤3、lab≤4。',
       '- :::think / :::warn 必带 title（1~50 字），:::warn 另带 variant（def/rule/misuse/risk 之一）；正文上限：:::think 1~800 字，:::warn / :::sidenote / :::board 1~500 字；:::sidenote 必带 title（优先用 list_concepts 中的术语，也允许解释本节衍生词）；:::board 必带 unitId 且正文 1~500 字（不能只有属性没有正文）。:::board 正例：',
       SECTION_DRAFT_BOARD_EXAMPLE,
       '- JSON 块（:::cards / :::bignum / :::cmp / :::timeline）与 :::annotation 的 JSON 一律写在首行指令与末行 ::: 之间的正文位置，绝不能写在指令行上（写在指令行上 body 为空，整篇会被拒）。cards → {"items":[{"num":"1","title":"…","desc":"…"}]}（1~6 条）；bignum → {"items":[{"label":"…","value":"…","note":"…"}]}（1~3 条）；cmp → {"title":"…","left":{"head":"…","items":["…"]},"right":{"head":"…","items":["…"]}}；timeline → {"events":[{"date":"YYYY-MM-DD","title":"…","desc":"…"}]}（3~8 条）。:::cmp 正例：',
@@ -596,6 +597,7 @@ export function buildSectionTools(
       '- v2 溯源块：:::annotation 老师标注卡——unitId/assetId/code/kind（structure/invalidation/rhythm）/atMs（毫秒，落在该素材单元时间窗内）必填，body 是写在两行之间的 JSON {"d":"YYYY-MM-DD","label":"…","quote":"老师原话","glossary":["术语"]}，d 必须是该股案例窗内的真实交易日、glossary 术语出自 list_concepts；:::annotation 正例：',
       SECTION_DRAFT_ANNOTATION_EXAMPLE,
       '- :::replay 正文内嵌逐根回放入口——code 与 caption 必填，code 只能取你用 write_replay_widget 已落库课件的 code（没有回放课件就别写 :::replay）。',
+      '- :::lab 正文内联互动实验（富内容块）——key 必填（1~40 字符，小写字母/数字/连字符），caption 可选（1~200 字）；key 只能取你用 write_interactive_artifact 已落库实验的 key（没有实验就别写 :::lab），写在讲对应内容的地方、别全堆到文末。',
       '- 全过校验才整体落库，任一容器块/锚点不合法都会被整体拒绝并指名问题。',
     ].join('\n'),
     sectionDraftProduct,

@@ -24,17 +24,18 @@ export const SECTION_WALL_CLOCK_MS = 45 * 60 * 1000
  * 互动实验创意槽位（content.courseware_creative）的单次调用档位：创意模型强制
  * 思考且厂商不允许关闭/封顶（思考与正文共用 max_tokens，实测思考 7~10 万字符、
  * 正文不足 3k token），预算必须按「思考 + 正文」合计给；超时按实测最低吞吐
- * ~80 tok/s 兜（arch/06 §12）。脚本收敛（ARTIFACT_DESIGN_MAX_CHARS + 篇幅纪律
- * 提示词）才是治本，这里的档位只是安全阀——脚本失控时加预算只是把超时变成等待。
+ * ~80 tok/s 兜（arch/06 §12）。富内容块迭代放宽了篇幅纪律（控件数 / 主图数 /
+ * 行数不再硬限），档位同步上调；脚本与提示词两侧仍须同口径——脚本失控时加预算
+ * 只是把超时变成等待。
  */
-export const ARTIFACT_LLM_MAX_TOKENS = 48_000
-export const ARTIFACT_LLM_TIMEOUT_MS = 600_000
+export const ARTIFACT_LLM_MAX_TOKENS = 64_000
+export const ARTIFACT_LLM_TIMEOUT_MS = 900_000
 /**
  * 创意槽位思考守卫（流式调用 runLlmTextStream 专用）：正文未开始时思考累计字符超过它
  * 即提前中止（llm_thinking_overflow）。标定：健康思考实测 ~6.8 万字符，指令与脚本矛盾
- * 引发的失控推演 >9 万——取两者之间，触发即止损，不陪跑完整个输出预算。
+ * 引发的失控推演 >9 万——预算放宽后取其上，触发即止损，不陪跑完整个输出预算。
  */
-export const ARTIFACT_THINKING_MAX_CHARS = 90_000
+export const ARTIFACT_THINKING_MAX_CHARS = 120_000
 /**
  * 课程级创意熔断阈值（进程内、尽力而为）：同一课程连续 N 次创意槽位不可用 → 余下节
  * 直接跳过。创意模型一旦瘫痪，逐节陪跑一次超时就是整门课每节白等 ARTIFACT_LLM_TIMEOUT_MS。

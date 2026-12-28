@@ -8,7 +8,7 @@ import { clampArtifactHeight, hostThemeOf, parseArtifactResize, readArtifactVars
  * ArtifactWidget 只做接线，判定逻辑全在这里。
  */
 
-test('clampArtifactHeight：限幅 180~960，非有限值回落初始高度，向上取整', () => {
+test('clampArtifactHeight：限幅 180~1280，非有限值回落初始高度，向上取整', () => {
   assert.equal(clampArtifactHeight(100), ARTIFACT_HEIGHT_MIN)
   assert.equal(clampArtifactHeight(5000), ARTIFACT_HEIGHT_MAX)
   assert.equal(clampArtifactHeight(417.2), 418)

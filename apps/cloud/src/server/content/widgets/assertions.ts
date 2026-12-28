@@ -589,7 +589,7 @@ function checkAnnotationTermsGrounded(spec: WidgetSpec, deps: WidgetAssertionDep
 
 // ---------------------------------------------------------------- 互动实验（轨道 B）
 
-/** 体积 ≤ 64KB（UTF-8 字节；与契约包 ARTIFACT_MAX_BYTES 同口径）。 */
+/** 体积 ≤ 96KB（UTF-8 字节；与契约包 ARTIFACT_MAX_BYTES 同口径）。 */
 function checkArtifactWithinSize(spec: WidgetSpec): Verdict {
   if (spec.type !== 'interactive-artifact') return fail('断言不适用该组件类型')
   const bytes = new TextEncoder().encode(spec.html).length
