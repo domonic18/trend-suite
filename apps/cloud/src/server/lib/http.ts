@@ -56,6 +56,17 @@ export function firstIssueOf(error: z.ZodError): FirstIssue {
   return { path: issue?.path.join('.') ?? '', message: issue?.message ?? '参数不合法' }
 }
 
+/**
+ * 请求入参的唯一解析口：失败 → 400 invalid_request（带首个问题）。
+ * 请求侧一律走这里，不要对 unknown 入参直接 .parse()——裸 ZodError 到了 errorResponse 会按
+ * 「响应契约不符」当服务端错误处理（500）。
+ */
+export function parseInput<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): T {
+  const parsed = schema.safeParse(input)
+  if (!parsed.success) throw badRequest('参数不合法', firstIssueOf(parsed.error))
+  return parsed.data
+}
+
 export function errorResponse(err: unknown): Response {
   if (err instanceof HttpError) {
     const error: { code: ErrorCode; message: string; firstIssue?: FirstIssue } = {
@@ -69,13 +80,10 @@ export function errorResponse(err: unknown): Response {
     return json({ error: { code: 'internal_error', message: '媒体存储未启用：COS 尚未接入' } }, 503)
   }
   if (err instanceof z.ZodError) {
-    // 走到这里的 ZodError 基本都是「响应体不符合契约」——请求入参的校验失败
-    // 各路由都显式 throw badRequest 了。契约漂移要能查得到，所以落日志。
-    console.error('[http] 契约校验失败', err.issues)
-    return json(
-      { error: { code: 'invalid_request', message: '参数不合法', firstIssue: firstIssueOf(err) } },
-      400,
-    )
+    // 走到这里的 ZodError 都是「响应体不符合契约」（请求入参走 parseInput / safeParse + badRequest）
+    // ——这是服务端缺陷，不是客户端错误：按 500 对外，契约漂移落日志便于追查。
+    console.error('[http] 响应契约校验失败', err.issues)
+    return json({ error: { code: 'internal_error', message: '服务内部错误' } }, 500)
   }
   console.error('[http] 未预期的错误', err)
   return json({ error: { code: 'internal_error', message: '服务内部错误' } }, 500)

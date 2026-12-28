@@ -1,7 +1,7 @@
-import { applyMaterialAppendRequest, applyMaterialAppendResponse, workbenchRoles } from '@trend-suite/contracts'
+import { applyMaterialAppendResponse, workbenchRoles } from '@trend-suite/contracts'
 import { applyMaterialAppend } from '@/server/production/append/service'
 import { requireUser } from '@/server/lib/auth'
-import { errorResponse, json } from '@/server/lib/http'
+import { badRequest, errorResponse, json } from '@/server/lib/http'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -14,7 +14,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const user = await requireUser(req, workbenchRoles)
     const { id } = await params
-    const body = applyMaterialAppendRequest.parse(await req.json())
+    let body: unknown
+    try {
+      body = await req.json()
+    } catch {
+      throw badRequest('请求体不是合法 JSON')
+    }
     const result = await applyMaterialAppend(user, id, body)
     return json(applyMaterialAppendResponse.parse(result))
   } catch (err) {

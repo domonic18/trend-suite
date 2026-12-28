@@ -10,7 +10,7 @@ import {
   type MaterialAppendPreviewResponse,
   type SessionUser,
 } from '@trend-suite/contracts'
-import { badRequest, forbidden, HttpError, notFound } from '@/server/lib/http'
+import { badRequest, forbidden, HttpError, notFound, parseInput } from '@/server/lib/http'
 import { withTransaction } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
 import { getCourseForUser, requireOwnedCourse } from '@/server/content/service'
@@ -193,7 +193,7 @@ export async function applyMaterialAppend(
   courseId: string,
   input: unknown,
 ): Promise<ApplyMaterialAppendResponse> {
-  const body = applyMaterialAppendRequest.parse(input)
+  const body = parseInput(applyMaterialAppendRequest, input)
   if (body.disposition === 'patch_section' && !body.sectionId) {
     throw badRequest('请指定要补的节', { path: 'sectionId', message: '选择目标节' })
   }

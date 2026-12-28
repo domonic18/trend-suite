@@ -14,11 +14,17 @@ const devDatabaseUrl = process.env.DATABASE_URL
 
 /**
  * 测试库守卫（arch/01 §2.4）：测试库必须与开发库不同——测试会清空目标库，
- * 同库即拦截。没配 TEST_DATABASE_URL 时返回 null，由调用方跳过数据库用例。
+ * 同库即拦截。没配 TEST_DATABASE_URL 时返回 null，由调用方跳过数据库用例；
+ * 但 CI 里不允许跳过——漏配会让整批数据库用例静默全绿，直接让测试进程起不来。
  */
 export function testDatabaseUrl(): string | null {
   const url = process.env.TEST_DATABASE_URL
-  if (!url) return null
+  if (!url) {
+    if (process.env.CI) {
+      throw new Error('CI 必须提供 TEST_DATABASE_URL：数据库用例不允许在 CI 里静默跳过')
+    }
+    return null
+  }
   if (devDatabaseUrl && devDatabaseUrl === url) {
     throw new Error('TEST_DATABASE_URL 与 DATABASE_URL 指向同一个库——测试会清空目标库，拒绝执行')
   }
