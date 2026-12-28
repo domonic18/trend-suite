@@ -152,6 +152,7 @@ export const studentSection = z.object({
   courseId: z.string().min(1),
   courseTitle: z.string().min(1),
   title: z.string().min(1),
+  /** 节在章内的顺序（1 起），与 studentOutlineSection.order 同源；无已批准方案骨架时回退课程全局 sort_order + 1。 */
   order: z.number().int().min(1),
   body: z.string().nullable(),
   dslVersion: z.number().int().min(1).nullable(),

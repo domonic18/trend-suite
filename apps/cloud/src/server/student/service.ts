@@ -2,7 +2,6 @@ import 'server-only'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createHash } from 'node:crypto'
 import {
-  planSkeletonView,
   studentBillingEntry,
   studentBillingSummaryResponse,
   studentCourseListResponse,
@@ -37,6 +36,7 @@ import { newId } from '@/server/lib/ids'
 import { check, hit } from '@/server/lib/rate-limit'
 import { findUserByUsername, type UserRow } from '@/server/accounts/repo'
 import { signHlsPlaybackUrl } from '@/server/pipeline/processing/hls-url'
+import { outlineChapters, sectionOrderOf } from './outline'
 import * as repo from './repo'
 
 /**
@@ -400,30 +400,21 @@ export async function getStudentCourseOutline(
     chapters: [],
     updatedAt: course.created_at.toISOString(),
   }
-  if (plan !== null) {
-    const parsed = planSkeletonView.safeParse(plan.skeleton)
-    if (parsed.success) {
-      const nodes = parsed.data.nodes
-      const chapters = nodes
-        .filter((node) => node.level === 1)
-        .map((chapter, index) => ({
-          id: chapter.id,
-          title: chapter.title,
-          order: index + 1,
-          sections: nodes
-            .filter((node) => node.level === 2 && node.parentId === chapter.id)
-            .map((section, sIndex) => {
-              const progress = progressBySection.get(section.id)
-              return {
-                id: section.id,
-                title: section.title,
-                order: sIndex + 1,
-                completed: progress?.completed ?? false,
-                positionMs: progress?.position_ms ?? 0,
-              }
-            }),
-        }))
-      outline = { ...outline, chapters }
+  const chapters = plan === null ? null : outlineChapters(plan.skeleton)
+  if (chapters !== null) {
+    outline = {
+      ...outline,
+      chapters: chapters.map((chapter) => ({
+        ...chapter,
+        sections: chapter.sections.map((section) => {
+          const progress = progressBySection.get(section.id)
+          return {
+            ...section,
+            completed: progress?.completed ?? false,
+            positionMs: progress?.position_ms ?? 0,
+          }
+        }),
+      })),
     }
   }
   return Response.json(studentCourseOutlineResponse.parse({ course: outline }), {
@@ -512,8 +503,9 @@ export async function getStudentSection(
       ORDER BY created_at ASC`,
     [section.course_id, section.section_id],
   )
-  const course = await queryOne<{ title: string }>('SELECT title FROM courses WHERE id = $1', [
-    section.course_id,
+  const [course, plan] = await Promise.all([
+    queryOne<{ title: string }>('SELECT title FROM courses WHERE id = $1', [section.course_id]),
+    findApprovedPlan(section.course_id),
   ])
   const widgets = await loadSectionWidgets(section.course_id, section.section_id)
   const view: StudentSection = {
@@ -521,7 +513,11 @@ export async function getStudentSection(
     courseId: section.course_id,
     courseTitle: course?.title ?? '',
     title: section.title,
-    order: section.sort_order,
+    order: sectionOrderOf(
+      plan === null ? null : outlineChapters(plan.skeleton),
+      section.section_id,
+      section.sort_order,
+    ),
     body: section.body,
     dslVersion: section.dsl_version,
     clips: units.map((unit) => ({
