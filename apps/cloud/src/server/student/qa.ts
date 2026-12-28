@@ -15,11 +15,13 @@ import { promptText } from '@/server/prompts/catalog'
 import { LlmError } from '@/server/llm/errors'
 import { HttpError } from '@/server/lib/http'
 import { newId } from '@/server/lib/ids'
-import { query } from '@/server/lib/db'
+import { query, queryOne } from '@/server/lib/db'
 import { withTransaction } from '@/server/lib/db'
 import * as repo from './repo'
 import {
   EVIDENCE_HIT_THRESHOLD,
+  MAX_CITATIONS,
+  normalizeQuestion,
   rankUnits,
   selectEvidence,
   type EvidenceUnit,
@@ -30,9 +32,9 @@ import type { DeviceIdentity } from './service'
 
 /**
  * 学员问答（arch/07 §3 计费流程）：
- * 额度预检 → 检索（当前为词法档，纯函数排序见 rank.ts；向量档后置）→ 平台模型生成
- * → 成功才扣费（账本幂等键防重放）→ 返回答案 + 引用 + 消耗。
- * 空召回：明确「课程未覆盖」+ 最近知识点（≤5，仅标题），不编造。
+ * 额度预检 → 检索阶梯（本节 → 全课 → 节内教材兜底；当前为词法档，纯函数排序见 rank.ts，向量档后置）
+ * → 平台模型生成 → 成功才扣费（账本幂等键防重放）→ 返回答案 + 引用 + 消耗。
+ * 空召回：只有无节上下文（或本节正文不可读）且全课无命中才判「课程未覆盖」，给最近知识点（≤5，仅标题），不编造。
  * 流式版（askStudentQuestionStream）复用同一前奏：建流后推 citations → delta* → done；
  * 流内失败不扣费，客户端断开即中止上游（llm_canceled）且不落库。
  */
@@ -81,13 +83,13 @@ function toEvidenceUnit(row: CandidateRow): EvidenceUnit {
     sectionRowId: row.section_row_id,
     sectionId: row.section_id,
     sectionTitle: row.section_title,
-    sectionOrder: row.sort_order,
+    sortOrder: row.sort_order,
     startMs: row.start_ms,
     endMs: row.end_ms,
   }
 }
 
-/** 取检索范围内全部候选片段并打分（排序口径见 rank.ts）。 */
+/** 取检索范围内全部候选片段并打分（排序口径见 rank.ts；问题先规范化，剥模板套话与模板位置的标题）。 */
 export async function retrieveEvidence(
   question: string,
   context: StudentAskRequest['context'],
@@ -105,7 +107,22 @@ export async function retrieveEvidence(
      ORDER BY su.id, s.sort_order ASC`,
     params,
   )
-  return rankUnits(question, rows.map(toEvidenceUnit))
+  return rankUnits(normalizeQuestion(question, context), rows.map(toEvidenceUnit))
+}
+
+/** 只有节上下文（没带课程）时，全课范围的课程 id 从节行解析。 */
+async function courseIdOfSection(sectionId: string): Promise<string | null> {
+  const row = await queryOne<{ course_id: string }>(
+    `SELECT s.course_id FROM sections s JOIN courses c ON c.id = s.course_id
+     WHERE s.section_id = $1 AND c.status = 'published' AND s.status = 'complete'
+     LIMIT 1`,
+    [sectionId],
+  )
+  return row?.course_id ?? null
+}
+
+function clipTextbook(text: string): string {
+  return text.length > TEXTBOOK_MAX_CHARS ? `${text.slice(0, TEXTBOOK_MAX_CHARS)}…` : text
 }
 
 /** 引用片段所在节的教材正文（权威口径），按节序去重、限节数与长度。 */
@@ -113,7 +130,7 @@ async function sectionTextbook(units: readonly RankedUnit[]): Promise<string> {
   const sections: { rowId: string; order: number }[] = []
   for (const unit of units) {
     if (sections.some((section) => section.rowId === unit.sectionRowId)) continue
-    sections.push({ rowId: unit.sectionRowId, order: unit.sectionOrder })
+    sections.push({ rowId: unit.sectionRowId, order: unit.sortOrder })
   }
   const picked = sections.sort((a, b) => a.order - b.order).slice(0, MAX_TEXTBOOK_SECTIONS)
   if (picked.length === 0) return ''
@@ -128,10 +145,31 @@ async function sectionTextbook(units: readonly RankedUnit[]): Promise<string> {
     if (row === undefined || row.body === null) continue
     const text = plainTextOfBody(row.body)
     if (text.length === 0) continue
-    const clipped = text.length > TEXTBOOK_MAX_CHARS ? `${text.slice(0, TEXTBOOK_MAX_CHARS)}…` : text
-    parts.push(`《${row.title}》\n${clipped}`)
+    parts.push(`《${row.title}》\n${clipTextbook(text)}`)
   }
   return parts.join('\n\n')
+}
+
+/** 学员当前所在节的教材正文（兜底作答的资料面）：节不可读或无正文 → 空串。 */
+async function currentSectionTextbook(
+  sectionId: string,
+  courseId: string | undefined,
+): Promise<string> {
+  const params: string[] = [sectionId]
+  let courseClause = ''
+  if (courseId !== undefined) {
+    params.push(courseId)
+    courseClause = ` AND s.course_id = $${params.length}`
+  }
+  const row = await queryOne<{ title: string; body: string | null }>(
+    `SELECT s.title, s.body FROM sections s JOIN courses c ON c.id = s.course_id
+     WHERE s.section_id = $1 AND c.status = 'published' AND s.status = 'complete'${courseClause}
+     LIMIT 1`,
+    params,
+  )
+  if (row === null || row.body === null) return ''
+  const text = plainTextOfBody(row.body)
+  return text.length === 0 ? '' : `《${row.title}》\n${clipTextbook(text)}`
 }
 
 async function nearestSections(
@@ -174,6 +212,9 @@ function respond(payload: unknown): Response {
   return Response.json(payload, { headers: { 'cache-control': 'no-store' } })
 }
 
+/** 检索路径：本节命中 / 全课（或无节上下文的全局）命中 / 节内教材兜底作答。 */
+export type RetrievalPath = 'section' | 'course' | 'fallback'
+
 type AnswerPlan = {
   requestId: string
   balance: number
@@ -181,6 +222,7 @@ type AnswerPlan = {
   textbook: string
   grounding: string
   sectionTitle: string | undefined
+  path: RetrievalPath
 }
 
 type Prepared =
@@ -188,9 +230,31 @@ type Prepared =
   | { kind: 'not_covered'; payload: StudentAskResponse }
   | { kind: 'answer'; plan: AnswerPlan }
 
+function citationsOf(units: readonly RankedUnit[]): StudentCitation[] {
+  return units.map((hit, index) => ({
+    number: index + 1,
+    segmentId: hit.id,
+    label: clipLabel(hit.startMs),
+    courseId: hit.courseId,
+    sectionId: hit.sectionId,
+    sectionTitle: hit.sectionTitle,
+  }))
+}
+
+function groundingOf(cited: readonly RankedUnit[]): string {
+  return cited
+    .map((hit, index) => `[${index + 1}] 《${hit.sectionTitle}》${clipLabel(hit.startMs)}\n${hit.text}`)
+    .join('\n\n')
+}
+
 /**
- * 问答前奏（流式/非流式共用）：幂等重放 → 额度预检 → 检索 → 引用与 grounding。
+ * 问答前奏（流式/非流式共用）：幂等重放 → 额度预检 → 检索阶梯 → 引用与 grounding。
  * 重放与空召回直接落库并返回成品；可作答时返回待生成计划（requestId 已定）。
+ *
+ * 检索阶梯（每级独立对阈值判定——IDF 随候选集变，不跨范围比较分数）：
+ * ① 有节上下文先在本节检索；② 未命中放宽到全课（引用可跨节，芯片按 citations.sectionId 回跳）；
+ * ③ 仍未命中则用本节教材全文兜底作答（提示词要求资料未涉及须明说），成功同样计 1 次；
+ * ④ 没有节上下文（或本节正文不可读）且全课无命中 → 课程未覆盖，0 扣费。
  */
 async function prepareQuestion(identity: DeviceIdentity, input: StudentAskRequest): Promise<Prepared> {
   const userId = identity.user.id
@@ -207,13 +271,30 @@ async function prepareQuestion(identity: DeviceIdentity, input: StudentAskReques
     throw new HttpError(409, 'quota_exhausted', '额度不足，请充值后继续；课程浏览与播放不受影响')
   }
 
-  const ranked = await retrieveEvidence(input.question, input.context)
-  const best = ranked[0]?.score ?? 0
   const requestId = `qa_${randomUUID()}`
   const sectionTitle = input.context?.sectionTitle
-
-  if (best < EVIDENCE_HIT_THRESHOLD) {
-    const nearest = await nearestSections(input.question, input.context)
+  const effective = normalizeQuestion(input.question, input.context)
+  const logRetrieval = (path: RetrievalPath, score: number): void => {
+    console.info('[qa] retrieval', { requestId, path, score: Number(score.toFixed(3)) })
+  }
+  const answerOf = async (ranked: RankedUnit[], path: RetrievalPath): Promise<Prepared> => {
+    const cited = selectEvidence(ranked)
+    const textbook = await sectionTextbook(cited)
+    return {
+      kind: 'answer',
+      plan: {
+        requestId,
+        balance,
+        citations: citationsOf(cited),
+        textbook,
+        grounding: groundingOf(cited),
+        sectionTitle,
+        path,
+      },
+    }
+  }
+  const notCovered = async (): Promise<Prepared> => {
+    const nearest = await nearestSections(effective, input.context)
     const payload = studentAskResponse.parse({
       requestId,
       outcome: 'not_covered',
@@ -226,20 +307,45 @@ async function prepareQuestion(identity: DeviceIdentity, input: StudentAskReques
     return { kind: 'not_covered', payload }
   }
 
-  const cited = selectEvidence(ranked)
-  const citations: StudentCitation[] = cited.map((hit, index) => ({
-    number: index + 1,
-    segmentId: hit.id,
-    label: clipLabel(hit.startMs),
-    courseId: hit.courseId,
-    sectionId: hit.sectionId,
-    sectionTitle: hit.sectionTitle,
-  }))
-  const textbook = await sectionTextbook(cited)
-  const grounding = cited
-    .map((hit, index) => `[${index + 1}] 《${hit.sectionTitle}》${clipLabel(hit.startMs)}\n${hit.text}`)
-    .join('\n\n')
-  return { kind: 'answer', plan: { requestId, balance, citations, textbook, grounding, sectionTitle } }
+  if (input.context?.sectionId === undefined) {
+    const ranked = await retrieveEvidence(input.question, input.context)
+    const best = ranked[0]?.score ?? 0
+    logRetrieval('course', best)
+    return best >= EVIDENCE_HIT_THRESHOLD ? answerOf(ranked, 'course') : notCovered()
+  }
+
+  // ① 本节
+  const scoped = await retrieveEvidence(input.question, input.context)
+  const sectionBest = scoped[0]?.score ?? 0
+  logRetrieval('section', sectionBest)
+  if (sectionBest >= EVIDENCE_HIT_THRESHOLD) return answerOf(scoped, 'section')
+
+  // ② 全课：只有节上下文时课程 id 从节行解析，解析不到就退化为无范围（不缩窄成跨课同名节）。
+  const courseId = input.context.courseId ?? (await courseIdOfSection(input.context.sectionId))
+  const courseScoped = await retrieveEvidence(input.question, courseId === null ? undefined : { courseId })
+  const courseBest = courseScoped[0]?.score ?? 0
+  logRetrieval('course', courseBest)
+  if (courseBest >= EVIDENCE_HIT_THRESHOLD) return answerOf(courseScoped, 'course')
+
+  // ③ 节内教材兜底：引用只取本节弱命中（全 0 则不给编号，提示词要求不得标注 [n]）。
+  const textbook = await currentSectionTextbook(input.context.sectionId, courseId ?? undefined)
+  if (textbook !== '') {
+    logRetrieval('fallback', sectionBest)
+    const weak = scoped.filter((unit) => unit.score > 0).slice(0, MAX_CITATIONS)
+    return {
+      kind: 'answer',
+      plan: {
+        requestId,
+        balance,
+        citations: citationsOf(weak),
+        textbook,
+        grounding: groundingOf(weak),
+        sectionTitle,
+        path: 'fallback',
+      },
+    }
+  }
+  return notCovered()
 }
 
 export async function askStudentQuestion(
