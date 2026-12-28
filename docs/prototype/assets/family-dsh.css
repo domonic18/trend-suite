@@ -7,6 +7,13 @@
    - 消息：用户右气泡 #2c2c2e r20 / 助手通栏 markdown / 状态 chips / 加载更早胶囊
    - 品牌主色保留趋势伴学玉绿 #3DBE9B；零 emoji，16px 线性 SVG 图标
    适用：student-system / setup / chat / course / class
+   ------------------------------------------------------------
+   学员壳（趋势伴学客户端 · 2026-12-29）：学员专用 profile 摘掉 DSH 通用
+   壳件（左栏 / 设置 / 插件 / 作业 / 终端 / 命令条 / 底部终端行），
+   student-home / student-chat / student-course 按摘壳后形态呈现：
+   - 对话面无侧栏（.dsh-row.no-sb），头部 leading 是我们的品牌栏（.brandbar）
+   - 课程页左列是课程面板自带的目录树 + 「历史提问」（.hist），不是宿主侧栏
+   - 右栏只剩我们的「趋势伴学」页签；外观三态（明亮 / 暗黑 / 跟随）
    ============================================================ */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -407,6 +414,21 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .qbar { height: 4px; border-radius: 2px; background: var(--s-trench); overflow: hidden; }
 .qbar i { display: block; height: 100%; background: var(--s-brand); }
 
+/* 右栏播放器（签名会话 · 视频窗两模式均保持深色）与片段 / 标注行 */
+.vid { border-radius: 12px; overflow: hidden; background: #0d0e10; display: flex; flex-direction: column; border: 1px solid var(--s-line); }
+.vid-screen { height: 118px; position: relative; background: radial-gradient(circle at 32% 30%, #22344e, #10131a 72%); display: flex; align-items: center; justify-content: center; }
+.vid-screen .play { width: 38px; height: 38px; border-radius: 50%; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .3); color: #fff; display: grid; place-items: center; cursor: pointer; }
+.vid-screen .wm { position: absolute; bottom: 8px; left: 10px; font-size: 10px; color: rgba(255, 255, 255, .4); }
+.vid-screen .stamp { position: absolute; bottom: 8px; right: 10px; font: 500 10px var(--s-mono); background: rgba(0, 0, 0, .5); padding: 1px 6px; border-radius: 4px; color: #cfd3d6; }
+.vid-bar { height: 3px; background: rgba(255, 255, 255, .12); }
+.vid-bar i { display: block; height: 100%; width: 62%; background: var(--s-brand); }
+.seg-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.seg-row:hover { background: var(--s-side2); }
+.seg-row .tt { font: 500 10.5px var(--s-mono); color: var(--s-ink4); flex: none; }
+.seg-row .tx { font-size: 12px; color: var(--s-ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-row.on { background: var(--s-brand-soft); }
+.seg-row.on .tx { color: var(--s-ink); }
+
 /* 开关 */
 .sw { width: 28px; height: 16px; border-radius: 9px; background: var(--s-ink4); position: relative; flex: none; cursor: pointer; }
 .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: #878e9a; }
@@ -494,3 +516,79 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .mode .cv { color: var(--s-ink); }
 .mode.off { opacity: .5; }
 .mode.off .cv { color: var(--s-ink3); }
+
+/* ============================================================
+   学员壳（趋势伴学客户端 · 摘掉 DSH 通用壳件后的形态）
+   ============================================================ */
+/* 对话面：没有宿主侧栏（ui-sidebar 已摘），只剩中央列 + 可开合右栏（显式占第 2 / 3 列）*/
+.dsh-row.no-sb { grid-template-columns: 0px 1fr 0px; }
+.dsh-row.no-sb.has-right { grid-template-columns: 0px 1fr 340px; }
+.dsh-row.no-sb > .main { grid-column: 2; }
+.dsh-row.no-sb > .right { grid-column: 3; }
+
+/* 品牌栏（conversation.header.leading：品牌标 + 产品名 + 返回课程）*/
+.brandbar { gap: 10px; }
+.brandbar .mark {
+  width: 24px; height: 24px; border-radius: 7px; flex: none;
+  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  display: grid; place-items: center;
+  color: var(--s-brand-ink); font-size: 12px; font-weight: 800;
+}
+.brandbar .bnm { font-size: 13.5px; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+.brandbar .back {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 7px; margin-left: 4px;
+  border-radius: var(--s-r-sm); color: var(--s-ink2); font-size: 12.5px; white-space: nowrap;
+}
+.brandbar .back:hover { background: var(--s-side2); color: var(--s-ink); }
+.brandbar .back svg { opacity: .7; }
+.brandbar .crumbs { margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--s-hair); }
+.brandbar .crumbs b { color: var(--s-ink3); font-weight: 500; }
+
+/* 主行动按钮（课程头部「问伴学」）*/
+.act-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+  border-radius: var(--s-r-sm); background: var(--s-brand); color: var(--s-brand-ink);
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: background .12s;
+}
+.act-btn:hover { background: var(--s-brand-deep); }
+.act-btn svg { opacity: .9; }
+
+/* 外观三态（明亮 / 暗黑 / 跟随）：品牌栏与课程头部共用，见 dsh-right.js */
+.appearance {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border-radius: var(--s-r-sm); color: var(--s-ink3); font-size: 12px; white-space: nowrap;
+}
+.appearance:hover { background: var(--s-side2); color: var(--s-ink); }
+.appearance svg { opacity: .8; }
+.appearance .cv { color: var(--s-ink2); font-weight: 600; }
+
+/* 历史提问（课程左列树底 · 本机会话 · 最多 20 条 · 当前行高亮）*/
+.hist {
+  flex: none; max-height: 44%; display: flex; flex-direction: column; min-height: 0;
+  border-top: 1px solid var(--s-hair); margin: 6px 8px 0; padding-top: 4px;
+}
+.hist-hd { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; flex: none; }
+.hist-hd .lb { font: 600 10.5px/1 ui-sans-serif; letter-spacing: .8px; color: var(--s-ink4); }
+.hist-hd small { margin-left: auto; font-size: 10px; color: var(--s-ink4); }
+.hist-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 6px; }
+.hist-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--s-r-sm);
+  color: var(--s-ink2); font-size: 12.5px; line-height: 1.45; cursor: pointer;
+}
+.hist-row:hover { background: var(--s-side2); color: var(--s-ink); }
+.hist-row.on { background: var(--s-brand-soft); color: var(--s-ink); box-shadow: inset 2px 0 0 var(--s-brand); }
+.hist-row .tx { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hist-row time { flex: none; font: 500 10.5px var(--s-mono); color: var(--s-ink4); }
+.hist-empty { padding: 10px 8px 12px; font-size: 12px; line-height: 1.7; color: var(--s-ink4); }
+
+/* 无会话首页（conversation.hero：品牌标 + 引导文案 + 继续学习）*/
+.hero-col { max-width: 640px; padding-top: 11vh; text-align: center; }
+.hero-col .hero-mark {
+  width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 16px;
+  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  display: grid; place-items: center; color: var(--s-brand-ink); font-size: 26px; font-weight: 800;
+  box-shadow: 0 12px 40px rgba(61, 190, 155, .28);
+}
+.hero-col h1 { font-size: 26px; letter-spacing: -.3px; margin: 0 0 10px; }
+.hero-col .lead { font-size: 14.5px; line-height: 1.8; color: var(--s-ink2); margin: 0 auto 22px; max-width: 520px; }
+.hero-col .hero-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
