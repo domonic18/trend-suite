@@ -3,7 +3,10 @@ import assert from 'node:assert/strict'
 import {
   healthResponse,
   loginRequest,
+  accountPhone,
   createAccountRequest,
+  updateAccountRequest,
+  errorCode,
   createCourseRequest,
   errorBody,
   isWorkbenchRole,
@@ -35,6 +38,30 @@ test('createAccountRequest 拒弱口令与非法用户名', () => {
   assert.equal(createAccountRequest.safeParse({ ...ok, password: 'short' }).success, false)
   assert.equal(createAccountRequest.safeParse({ ...ok, username: 'A b' }).success, false)
   assert.equal(createAccountRequest.safeParse({ ...ok, role: 'root' }).success, false)
+})
+
+test('accountPhone：11 位大陆手机号，trim 后校验', () => {
+  assert.equal(accountPhone.parse(' 13800138000 '), '13800138000')
+  assert.equal(accountPhone.safeParse('13800138000').success, true)
+  assert.equal(accountPhone.safeParse('12800138000').success, false)
+  assert.equal(accountPhone.safeParse('1380013800').success, false)
+  assert.equal(accountPhone.safeParse('138001380001').success, false)
+  assert.equal(accountPhone.safeParse('1380013800a').success, false)
+  const ok = { username: 'xiaoming', password: 'correct-horse', role: 'student' as const }
+  assert.equal(createAccountRequest.safeParse({ ...ok, phone: '13800138000' }).success, true)
+  assert.equal(createAccountRequest.safeParse({ ...ok, phone: '123' }).success, false)
+  assert.equal(createAccountRequest.safeParse(ok).success, true)
+})
+
+test('updateAccountRequest：仅 phone 也通过（可清空），至少改一项', () => {
+  assert.equal(updateAccountRequest.safeParse({ phone: '13800138000' }).success, true)
+  assert.equal(updateAccountRequest.safeParse({ phone: null }).success, true)
+  assert.equal(updateAccountRequest.safeParse({ phone: '123' }).success, false)
+  assert.equal(updateAccountRequest.safeParse({}).success, false)
+})
+
+test('错误码包含账号未授权（设备授权页）', () => {
+  assert.equal(errorCode.parse('account_not_authorized'), 'account_not_authorized')
 })
 
 test('createCourseRequest 拒空标题', () => {
