@@ -34,6 +34,26 @@ test('sectionQuality：分数越界 / 缺维 / 问题超 8 条 读不过', () =>
   assert.equal(sectionQuality.safeParse({ ...base, issues: [{ ...issue, dimension: 'vibes' }] }).success, false)
 })
 
+test('历史量表记录（≤ v7 五维，无 presentation）读侧照常读出——否则升维后已评分的节全显示「未复核」', () => {
+  const legacy = {
+    rubricVersion: 7,
+    model: 'Mock/mock-quality',
+    scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+    mean: 3.6,
+    passed: true,
+    flagged: false,
+    reviseRounds: 0,
+    issues: [],
+    judgedAt: '2026-12-24T02:16:00.000Z',
+  }
+  const parsed = sectionQuality.safeParse(legacy)
+  assert.equal(parsed.success, true)
+  assert.ok(parsed.success)
+  assert.equal(parsed.data.scores.presentation, undefined)
+  assert.equal(parsed.data.rubricVersion, 7)
+  assert.equal(sectionQualityRecord.safeParse({ result: legacy, error: null }).success, true)
+})
+
 test('sectionQualityRecord：有分数 / 复核员出错 两态；两者皆空读不过', () => {
   const result = { rubricVersion: 1, model: 'Test/m', scores, mean: 3.6, passed: true, flagged: false, reviseRounds: 0, issues: [], judgedAt: '2026-12-15T00:00:00.000Z' }
   assert.equal(sectionQualityRecord.safeParse({ result, error: null }).success, true)

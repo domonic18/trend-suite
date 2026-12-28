@@ -344,6 +344,17 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
     true,
   )
   assert.equal(productionSectionRow.safeParse({ ...row, quality: { mean: 3.6 } }).success, false)
+  // 存量记录（量表 ≤ v7 五维）照常过流：整条判坏会让整段看板流读不出来
+  assert.equal(
+    productionSectionRow.safeParse({
+      ...row,
+      quality: {
+        rubricVersion: 7, model: 'Test/m', scores: { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+        mean: 3.6, passed: true, flagged: false, reviseRounds: 0, issues: [], judgedAt: '2026-12-24T00:00:00.000Z',
+      },
+    }).success,
+    true,
+  )
   // runStatus 空值：还没进过本轮制作
   const fresh = productionSectionRow.parse({
     sectionId: 'sec_2', title: '1-2', order: 1, status: 'pending', runStatus: null,
