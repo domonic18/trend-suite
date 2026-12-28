@@ -308,31 +308,31 @@
   "production.quality.discipline": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 271
+      "line": 273
     }
   ],
   "production.quality.retryUser": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 301
+      "line": 303
     }
   ],
   "production.quality.system": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 257
+      "line": 259
     }
   ],
   "production.quality.thinkingOverflowRetry": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 295
+      "line": 297
     }
   ],
   "production.quality.user": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 259
+      "line": 261
     }
   ],
   "production.section.brief": [
