@@ -16,6 +16,7 @@ function toAccountView(row: repo.UserRow): AccountView {
     role: row.role as UserRole,
     status: row.status as UserStatus,
     displayName: row.display_name,
+    phone: row.phone,
     createdAt: row.created_at.toISOString(),
   }
 }
@@ -34,6 +35,7 @@ export async function createAccount(input: {
   password: string
   role: UserRole
   displayName?: string | undefined
+  phone?: string | undefined
 }): Promise<AccountView> {
   const existing = await repo.findUserByUsername(input.username)
   if (existing) throw conflict('该用户名已被占用')
@@ -45,12 +47,16 @@ export async function createAccount(input: {
       username: input.username,
       passwordHash,
       displayName: input.displayName ?? null,
+      phone: normalizePhone(input.phone),
       role: input.role,
     })
     return toAccountView(row)
   } catch (err) {
-    // 并发建同名账号：唯一索引兜底，报冲突而不是 500
-    if (isUniqueViolation(err)) throw conflict('该用户名已被占用')
+    // 并发建同名账号 / 同手机号：唯一索引兜底，报冲突而不是 500
+    const constraint = uniqueViolationConstraint(err)
+    if (constraint !== null) {
+      throw conflict(constraint === 'users_phone_key' ? '该手机号已被占用' : '该用户名已被占用')
+    }
     throw err
   }
 }
@@ -131,11 +137,20 @@ export async function updateAccount(
       }
     }
 
-    const patch: { displayName?: string | null; role?: string; status?: string } = {}
+    const patch: { displayName?: string | null; phone?: string | null; role?: string; status?: string } = {}
     if (input.displayName !== undefined) patch.displayName = input.displayName
+    if (input.phone !== undefined) patch.phone = normalizePhone(input.phone)
     if (input.role !== undefined) patch.role = input.role
     if (input.status !== undefined) patch.status = input.status
-    const updated = await repo.updateUser(client, id, patch)
+    let updated: repo.UserRow | null
+    try {
+      updated = await repo.updateUser(client, id, patch)
+    } catch (err) {
+      if (uniqueViolationConstraint(err) === 'users_phone_key') {
+        throw conflict('该手机号已被占用')
+      }
+      throw err
+    }
     if (!updated) throw notFound('账号不存在')
     if (nextStatus === 'disabled' && target.status !== 'disabled') {
       await repo.revokeAllSessionsOfUser(client, id)
@@ -162,11 +177,17 @@ export async function resetAccountPassword(
   })
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    'code' in err &&
-    (err as { code?: unknown }).code === '23505'
-  )
+/** 手机号归一：契约已校验格式，这里把空白 / 空串归一为 null（避免撞唯一索引）。 */
+function normalizePhone(phone: string | null | undefined): string | null {
+  if (phone === undefined || phone === null) return null
+  const trimmed = phone.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+/** 唯一约束冲突返回约束名（未知返回空串），非 23505 返回 null。 */
+function uniqueViolationConstraint(err: unknown): string | null {
+  if (typeof err !== 'object' || err === null || !('code' in err)) return null
+  const e = err as { code?: unknown; constraint?: unknown }
+  if (e.code !== '23505') return null
+  return typeof e.constraint === 'string' ? e.constraint : ''
 }

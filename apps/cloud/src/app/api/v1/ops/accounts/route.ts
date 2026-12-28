@@ -39,12 +39,12 @@ export async function POST(req: Request) {
     if (!parsed.success) {
       throw badRequest('参数不合法', firstIssueOf(parsed.error))
     }
-    const { username, password, role, displayName } = parsed.data
+    const { username, password, role, displayName, phone } = parsed.data
     if (actor.role === 'operator' && !OPERATOR_CREATABLE.includes(role)) {
       throw forbidden('运营无权创建该角色的账号')
     }
 
-    const account = await createAccount({ username, password, role, displayName })
+    const account = await createAccount({ username, password, role, displayName, phone })
     return json(createAccountResponse.parse({ account }), 201)
   } catch (err) {
     return errorResponse(err)

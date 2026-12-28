@@ -316,3 +316,86 @@ test('额度发放：写入 ops_grant 流水与余额口径，同幂等键重放
   assert.deepEqual(overview.get(accountIds.student!), { balance: 50, consumed: 3 })
   assert.equal(overview.get(accountIds.producer!), undefined)
 })
+
+test('手机号：创建带入并回落视图；重复手机号 409；编辑可改/清空；列表返回 phone', { skip }, async () => {
+  await resetTestDatabase()
+  const { admin, operator } = await seedAccounts()
+
+  const student = await createAccount({
+    username: 'oa_phone',
+    password: 'Passw0rd!ph1',
+    role: 'student',
+    displayName: '手机学员',
+    phone: '13800138000',
+  })
+  assert.equal(student.phone, '13800138000')
+
+  // 高权限角色也可带手机号，视图回落
+  const producer = await createAccount({
+    username: 'oa_phone_t',
+    password: 'Passw0rd!ph2',
+    role: 'producer',
+    phone: '13900139000',
+  })
+  assert.equal(producer.phone, '13900139000')
+
+  // 重复手机号（与用户名无关）→ 409 conflict，不落第二个账号
+  await assert.rejects(
+    () =>
+      createAccount({
+        username: 'oa_phone2',
+        password: 'Passw0rd!ph3',
+        role: 'student',
+        phone: '13800138000',
+      }),
+    isHttpError('conflict', 409),
+  )
+  // 不会误报成用户名冲突
+  try {
+    await createAccount({
+      username: 'oa_phone2',
+      password: 'Passw0rd!ph3',
+      role: 'student',
+      phone: '13800138000',
+    })
+    assert.fail('应抛冲突')
+  } catch (err) {
+    assert.ok(err instanceof HttpError && err.message.includes('手机号'))
+  }
+
+  // 编辑手机号：改为新号；撞他人手机号被拒；清空为 null
+  const changed = await updateAccount(admin, student.id, { phone: '13700137000' })
+  assert.equal(changed.phone, '13700137000')
+  await assert.rejects(
+    () => updateAccount(admin, student.id, { phone: '13900139000' }),
+    isHttpError('conflict', 409),
+  )
+  const cleared = await updateAccount(admin, student.id, { phone: null })
+  assert.equal(cleared.phone, null)
+
+  // 多个 null 手机号不触发唯一索引
+  const noPhoneA = await createAccount({
+    username: 'oa_nophone_a',
+    password: 'Passw0rd!np1',
+    role: 'student',
+  })
+  const noPhoneB = await createAccount({
+    username: 'oa_nophone_b',
+    password: 'Passw0rd!np2',
+    role: 'student',
+  })
+  assert.equal(noPhoneA.phone, null)
+  assert.equal(noPhoneB.phone, null)
+  const sameNullByUpdate = await updateAccount(admin, noPhoneA.id, { phone: null })
+  assert.equal(sameNullByUpdate.phone, null)
+
+  // 列表视图（列表行继承 accountView）返回 phone
+  const { listAccounts } = await import('./service')
+  const listed = await listAccounts()
+  assert.equal(listed.find((a) => a.id === producer.id)?.phone, '13900139000')
+  assert.equal(listed.find((a) => a.id === student.id)?.phone, null)
+
+  // operator 同样可管理学员手机号（非特权角色）
+  const opSet = await updateAccount(operator, student.id, { phone: '13600136000' })
+  assert.equal(opSet.phone, '13600136000')
+})

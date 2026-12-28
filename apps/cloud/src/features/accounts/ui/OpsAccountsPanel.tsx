@@ -73,6 +73,13 @@ const STATUS_LABEL: Record<AccountListItem['status'], string> = {
   disabled: '已禁用',
 }
 
+const PHONE_RE = /^1[3-9]\d{9}$/
+
+function statusLabel(item: AccountListItem): string {
+  if (item.role === 'student') return item.status === 'active' ? '已授权' : '未授权'
+  return STATUS_LABEL[item.status]
+}
+
 const LEDGER_REASON: Record<string, string> = {
   ops_grant: '运营发放',
   signup_grant: '注册赠送',
@@ -120,6 +127,7 @@ export function OpsAccountsPanel() {
     displayName: string
     role: UserRole
     password: string
+    phone: string
   } | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
 
@@ -127,6 +135,7 @@ export function OpsAccountsPanel() {
   const [editTarget, setEditTarget] = useState<AccountListItem | null>(null)
   const [editName, setEditName] = useState('')
   const [editRole, setEditRole] = useState<UserRole>('student')
+  const [editPhone, setEditPhone] = useState('')
   const [editError, setEditError] = useState<string | null>(null)
 
   // 重置密码
@@ -179,7 +188,14 @@ export function OpsAccountsPanel() {
       if (roleFilter !== 'all' && item.role !== roleFilter) return false
       if (q) {
         const name = (item.displayName ?? '').toLowerCase()
-        if (!item.username.toLowerCase().includes(q) && !name.includes(q)) return false
+        const phone = (item.phone ?? '').toLowerCase()
+        if (
+          !item.username.toLowerCase().includes(q) &&
+          !name.includes(q) &&
+          !phone.includes(q)
+        ) {
+          return false
+        }
       }
       return true
     })
@@ -195,7 +211,7 @@ export function OpsAccountsPanel() {
   function openCreate() {
     resetFeedback()
     setCreateError(null)
-    setCreateForm({ username: '', displayName: '', role: 'producer', password: '' })
+    setCreateForm({ username: '', displayName: '', role: 'producer', password: '', phone: '' })
   }
 
   async function submitCreate() {
@@ -203,12 +219,17 @@ export function OpsAccountsPanel() {
     setCreateError(null)
     const username = createForm.username.trim()
     const displayName = createForm.displayName.trim()
+    const phone = createForm.role === 'student' ? createForm.phone.trim() : ''
     if (username.length < 3) {
       setCreateError('用户名至少 3 个字符')
       return
     }
     if (createForm.password.length < 8) {
       setCreateError('初始口令至少 8 个字符')
+      return
+    }
+    if (phone !== '' && !PHONE_RE.test(phone)) {
+      setCreateError('手机号格式不正确（11 位大陆手机号）')
       return
     }
     setBusy('create')
@@ -218,6 +239,7 @@ export function OpsAccountsPanel() {
         password: createForm.password,
         role: createForm.role,
         ...(displayName ? { displayName } : {}),
+        ...(phone ? { phone } : {}),
       })
       setCreateForm(null)
       setNotice(`已创建账号「${username}」`)
@@ -237,6 +259,7 @@ export function OpsAccountsPanel() {
     setEditTarget(item)
     setEditName(item.displayName ?? '')
     setEditRole(item.role)
+    setEditPhone(item.phone ?? '')
   }
 
   async function submitEdit() {
@@ -244,10 +267,21 @@ export function OpsAccountsPanel() {
     setEditError(null)
     const trimmed = editName.trim()
     const nextName = trimmed === '' ? null : trimmed
+    const phoneTrimmed = editPhone.trim()
+    const nextPhone = phoneTrimmed === '' ? null : phoneTrimmed
+    if (nextPhone !== null && !PHONE_RE.test(nextPhone)) {
+      setEditError('手机号格式不正确（11 位大陆手机号）')
+      return
+    }
     const patch: UpdateAccountRequest = {}
     if (nextName !== editTarget.displayName) patch.displayName = nextName
     if (editRole !== editTarget.role) patch.role = editRole
-    if (patch.displayName === undefined && patch.role === undefined) {
+    if (editRole === 'student' && nextPhone !== editTarget.phone) patch.phone = nextPhone
+    if (
+      patch.displayName === undefined &&
+      patch.role === undefined &&
+      patch.phone === undefined
+    ) {
       setEditError('没有需要保存的修改')
       return
     }
@@ -353,13 +387,18 @@ export function OpsAccountsPanel() {
   async function submitToggle() {
     if (!pendingToggle) return
     const nextStatus = pendingToggle.status === 'active' ? 'disabled' : 'active'
+    const student = pendingToggle.role === 'student'
     setBusy('toggle')
     try {
       await updateOpsAccount(pendingToggle.id, { status: nextStatus })
       setNotice(
         nextStatus === 'disabled'
-          ? `已禁用账号「${pendingToggle.username}」，其现有登录与设备令牌已失效`
-          : `已启用账号「${pendingToggle.username}」`,
+          ? student
+            ? `已取消「${pendingToggle.username}」的授权，其现有登录与设备令牌已失效`
+            : `已禁用账号「${pendingToggle.username}」，其现有登录与设备令牌已失效`
+          : student
+            ? `已授权学员「${pendingToggle.username}」，可扫码批准设备登录`
+            : `已启用账号「${pendingToggle.username}」`,
       )
       setPendingToggle(null)
       await load()
@@ -384,7 +423,8 @@ export function OpsAccountsPanel() {
             <h1>账号管理</h1>
           </div>
           <p className="catalog-subtitle">
-            学员自助注册走门户；禁用后该账号现有登录与设备令牌立即失效；口令只存哈希。
+            学员账号在此创建并授权（启用即授权，可登记手机号便于按手机号 / 用户名检索）；
+            取消授权或禁用后该账号现有登录与设备令牌立即失效；口令只存哈希。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()}>
@@ -427,8 +467,8 @@ export function OpsAccountsPanel() {
           <Search className="catalog-search-ico size-4" aria-hidden="true" />
           <Input
             className="pl-9"
-            placeholder="搜索用户名 / 显示名"
-            aria-label="搜索用户名或显示名"
+            placeholder="搜索用户名 / 显示名 / 手机号"
+            aria-label="搜索用户名、显示名或手机号"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -472,6 +512,7 @@ export function OpsAccountsPanel() {
               <TableRow>
                 <TableHead>用户名</TableHead>
                 <TableHead>显示名</TableHead>
+                <TableHead>手机号</TableHead>
                 <TableHead>角色</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead className="text-right">剩余额度</TableHead>
@@ -490,12 +531,13 @@ export function OpsAccountsPanel() {
                   <TableRow key={item.id}>
                     <TableCell className="font-mono text-[12.5px]">{item.username}</TableCell>
                     <TableCell>{item.displayName ?? '—'}</TableCell>
+                    <TableCell className="font-mono text-[12.5px]">{item.phone ?? '—'}</TableCell>
                     <TableCell>
                       <span className={`acc-role ${item.role}`}>{ROLE_LABEL[item.role]}</span>
                     </TableCell>
                     <TableCell>
                       <span className={`tag ${item.status === 'active' ? 'ok' : 'gray'}`}>
-                        {STATUS_LABEL[item.status]}
+                        {statusLabel(item)}
                       </span>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
@@ -543,13 +585,19 @@ export function OpsAccountsPanel() {
                             variant="outline"
                             size="sm"
                             disabled={!manageable}
-                            title={manageable ? '启用该账号' : denyTitle}
+                            title={
+                              manageable
+                                ? isStudent
+                                  ? '授权该学员账号（启用）'
+                                  : '启用该账号'
+                                : denyTitle
+                            }
                             onClick={() => {
                               resetFeedback()
                               setPendingToggle(item)
                             }}
                           >
-                            启用
+                            {isStudent ? '授权' : '启用'}
                           </Button>
                         ) : (
                           <Button
@@ -557,13 +605,19 @@ export function OpsAccountsPanel() {
                             size="sm"
                             className="text-destructive hover:text-destructive"
                             disabled={!manageable}
-                            title={manageable ? '禁用该账号并吊销现有登录' : denyTitle}
+                            title={
+                              manageable
+                                ? isStudent
+                                  ? '取消授权并吊销现有登录'
+                                  : '禁用该账号并吊销现有登录'
+                                : denyTitle
+                            }
                             onClick={() => {
                               resetFeedback()
                               setPendingToggle(item)
                             }}
                           >
-                            禁用
+                            {isStudent ? '取消授权' : '禁用'}
                           </Button>
                         )}
                       </div>
@@ -577,6 +631,7 @@ export function OpsAccountsPanel() {
       )}
 
       <p className="settings-note">
+        学员账号创建后可登记手机号，按手机号或用户名搜索后「授权 / 取消授权」（即启用 / 禁用）；
         学员额度通过「额度」弹窗发放（单次最多 100000 次，同一提交幂等不重复入账）；producer
         账号创建后即可登录生产工作台。
       </p>
@@ -595,7 +650,7 @@ export function OpsAccountsPanel() {
           <DialogHeader>
             <DialogTitle>新建账号</DialogTitle>
             <DialogDescription>
-              学员自助注册走门户；此处创建 producer / 运营等账号并设置初始口令。
+              学员账号在此创建（启用即授权）；可登记手机号便于按手机号检索授权。
             </DialogDescription>
           </DialogHeader>
           {createForm ? (
@@ -652,6 +707,21 @@ export function OpsAccountsPanel() {
                     </SelectContent>
                   </Select>
                 </div>
+                {createForm.role === 'student' ? (
+                  <div className="mb-3.5 grid gap-1.5">
+                    <Label htmlFor="acc-new-phone">手机号（可选）</Label>
+                    <Input
+                      id="acc-new-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      value={createForm.phone}
+                      onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                      maxLength={11}
+                      placeholder="11 位手机号，便于按手机号检索授权"
+                      autoComplete="off"
+                    />
+                  </div>
+                ) : null}
                 <div className="mb-3.5 grid gap-1.5">
                   <Label htmlFor="acc-new-password">初始口令</Label>
                   <Input
@@ -701,7 +771,7 @@ export function OpsAccountsPanel() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>编辑账号「{editTarget?.username}」</DialogTitle>
-            <DialogDescription>修改显示名或角色；禁用/启用请用行内操作。</DialogDescription>
+            <DialogDescription>修改显示名、角色或（学员）手机号；授权/启用请用行内操作。</DialogDescription>
           </DialogHeader>
           {editTarget ? (
             <form
@@ -749,6 +819,21 @@ export function OpsAccountsPanel() {
                     <span className="text-[11.5px] text-mut">不能修改自己的角色</span>
                   ) : null}
                 </div>
+                {editRole === 'student' ? (
+                  <div className="mb-3.5 grid gap-1.5">
+                    <Label htmlFor="acc-edit-phone">手机号</Label>
+                    <Input
+                      id="acc-edit-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      maxLength={11}
+                      placeholder="留空表示清除手机号"
+                      autoComplete="off"
+                    />
+                  </div>
+                ) : null}
               </div>
               <DialogFooter className="gap-2 border-t border-line px-4 py-3 sm:justify-end">
                 <Button
@@ -977,13 +1062,19 @@ export function OpsAccountsPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {pendingToggle?.status === 'disabled'
-                ? `启用账号「${pendingToggle?.username}」？`
-                : `禁用账号「${pendingToggle?.username}」？`}
+                ? pendingToggle?.role === 'student'
+                  ? `授权学员「${pendingToggle?.username}」？`
+                  : `启用账号「${pendingToggle?.username}」？`
+                : pendingToggle?.role === 'student'
+                  ? `取消学员「${pendingToggle?.username}」的授权？`
+                  : `禁用账号「${pendingToggle?.username}」？`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingToggle?.status === 'disabled'
                 ? '启用后该账号可重新登录；此前被吊销的会话与设备令牌不会复活，需要重新登录。'
-                : '禁用后该账号现有登录、设备访问与刷新令牌立即失效，无法再登录；可随时重新启用。'}
+                : pendingToggle?.role === 'student'
+                  ? '取消授权后该学员现有登录、设备访问与刷新令牌立即失效，无法再批准设备登录；可随时重新授权。'
+                  : '禁用后该账号现有登录、设备访问与刷新令牌立即失效，无法再登录；可随时重新启用。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -998,8 +1089,12 @@ export function OpsAccountsPanel() {
               {busy === 'toggle'
                 ? '处理中…'
                 : pendingToggle?.status === 'disabled'
-                  ? '确认启用'
-                  : '确认禁用'}
+                  ? pendingToggle?.role === 'student'
+                    ? '确认授权'
+                    : '确认启用'
+                  : pendingToggle?.role === 'student'
+                    ? '确认取消授权'
+                    : '确认禁用'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
