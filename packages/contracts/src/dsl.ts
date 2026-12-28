@@ -5,7 +5,7 @@ import { z } from 'zod'
  * dslVersion 只增不减；解析器/校验器/渲染器三端共用本文件的形状与常量。
  */
 
-export const DSL_VERSION = 2
+export const DSL_VERSION = 3
 
 /** v1 基础块（arch/06 §2.1）。 */
 export const V1_DIRECTIVES = [
@@ -24,13 +24,18 @@ export const V1_DIRECTIVES = [
 /** v2 溯源块（依赖回放课件，迭代 7 启用）：v1 版本正文见到即拒。 */
 export const V2_DIRECTIVES = ['annotation', 'replay'] as const
 
+/** v3 富内容块（内联互动实验 / 富 HTML 课件，arch/06 §2.5）：v2 及以下正文见到即拒。 */
+export const V3_DIRECTIVES = ['lab'] as const
+
 export type V1Directive = (typeof V1_DIRECTIVES)[number]
 export type V2Directive = (typeof V2_DIRECTIVES)[number]
+export type V3Directive = (typeof V3_DIRECTIVES)[number]
 
 /** 指令的最低 DSL 版本（版本只增不减，v1 指令全版本可用）。 */
 export const DIRECTIVE_MIN_VERSION: Record<string, number> = {
   ...Object.fromEntries(V1_DIRECTIVES.map((name) => [name, 1])),
   ...Object.fromEntries(V2_DIRECTIVES.map((name) => [name, 2])),
+  ...Object.fromEntries(V3_DIRECTIVES.map((name) => [name, 3])),
 }
 
 /** 某指令在某版本是否可用（渲染器与校验器共用同一份版本门禁）。 */
@@ -85,7 +90,7 @@ export function resolveClipWindow(
 }
 
 /** DSL 层每节配额（arch/06 §2.1），超出 `409 *_quota_exceeded`。 */
-export const dslQuotas = { think: 3, sidenote: 16, cards: 4, figure: 8, clip: 3 } as const
+export const dslQuotas = { think: 3, sidenote: 16, cards: 4, figure: 8, clip: 3, lab: 4 } as const
 
 /** 图示层配额（arch/05 §8）。 */
 export const figureQuotas = { keyframe: 6, diagram: 4, svg: 4 } as const
@@ -95,7 +100,7 @@ export const generatedCourseMax = 24
 /**
  * 编辑器样式扩展（教师轻量编辑专用，arch/06 §2.0；不进生产 Agent 提示词、不升 dslVersion）：
  * 行内 `[文字]{c=blue s=lg u}` 的键表与段落属性行 `{align=…}` 的取值表。
- * 正则与解析在 packages/dsl（dsl-styles.ts），渲染映射在云端 proseBlocks.ts。
+ * 正则与解析在 packages/dsl（dsl-styles.ts），散文段展开同包（prose-blocks.ts）。
  */
 export const DSL_SPAN_COLORS = ['ink', 'blue', 'green', 'orange'] as const
 export const DSL_SPAN_SIZES = ['sm', 'md', 'lg', 'xl'] as const
@@ -230,6 +235,13 @@ export const dslAnnotationBody = z.object({
 })
 export type DslAnnotationBody = z.infer<typeof dslAnnotationBody>
 
+/** v3 富内容块 :::lab 的属性（arch/06 §2.5）：key 指向本节 interactive-artifact 的 code。 */
+export const dslLabAttrs = z.object({
+  key: z.string().min(1).max(40),
+  caption: z.string().min(1).max(200).optional(),
+})
+export type DslLabAttrs = z.infer<typeof dslLabAttrs>
+
 export const dslAst = z.object({
   version: z.number().int().min(1),
   segments: z.array(dslSegment),
@@ -254,6 +266,9 @@ export const dslErrorCode = z.enum([
   'annotation_term_unknown',
   'replay_widget_unknown',
   'replay_widget_ambiguous',
+  'lab_widget_unknown',
+  'lab_widget_ambiguous',
+  'lab_quota_exceeded',
   'sec_not_grounded',
   'figure_not_grounded',
   'template_not_allowed',

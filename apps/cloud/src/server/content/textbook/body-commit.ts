@@ -2,6 +2,7 @@ import 'server-only'
 import type { PoolClient } from 'pg'
 import {
   DSL_VERSION,
+  normalizeArtifactKey,
   type BodyEditResponse,
   type DslAst,
   type EditRevisionKind,
@@ -122,7 +123,9 @@ export async function commitBody(input: CommitBodyInput): Promise<BodyEditRespon
   const widgets = input.widgets?.rows ?? bundle.widgets
   const validations =
     input.widgets?.validations ?? (widgets.length === 0 ? [] : await widgetsRepo.listValidations(widgets.map((row) => row.id)))
-  const deps = input.widgets ? { ...bundle.deps, ...replayCodesOf(widgets) } : bundle.deps
+  const deps = input.widgets
+    ? { ...bundle.deps, ...replayCodesOf(widgets), ...labKeysOf(widgets) }
+    : bundle.deps
   const after = checkSectionIntegrity({ ast, deps, widgets, validations })
   let fresh = after
   if (content.body !== null) {
@@ -168,4 +171,14 @@ function replayCodesOf(widgets: widgetsRepo.WidgetRow[]): Pick<ValidatorDeps, 'r
     replayCodes.set(row.code, (replayCodes.get(row.code) ?? 0) + 1)
   }
   return { replayCodes }
+}
+
+function labKeysOf(widgets: widgetsRepo.WidgetRow[]): Pick<ValidatorDeps, 'labKeys'> {
+  const labKeys = new Map<string, number>()
+  for (const row of widgets) {
+    if (row.type !== 'interactive-artifact' || !row.code) continue
+    const key = normalizeArtifactKey(row.code)
+    labKeys.set(key, (labKeys.get(key) ?? 0) + 1)
+  }
+  return { labKeys }
 }

@@ -67,6 +67,7 @@ const NO_DEPS: ValidatorDeps = {
   caseWindows: new Map(),
   tradingDays: new Map(),
   replayCodes: new Map(),
+  labKeys: new Map(),
 }
 
 function widgetRow(spec: Record<string, unknown>, id = 'wid_0123456789abcdef') {

@@ -18,6 +18,7 @@ const DEPS: ValidatorDeps = {
   caseWindows: new Map([['600519', { from: '2024-03-01', to: '2024-06-30' }]]),
   tradingDays: new Map([['600519', new Set(['2024-03-01', '2024-03-04', '2024-03-05'])]]),
   replayCodes: new Map([['600519', 1]]),
+  labKeys: new Map(),
 }
 
 const OK_DEPS = DEPS
@@ -295,4 +296,55 @@ test('replay_widget_unknown / replay_widget_ambiguous：code 定位不到或定�
 
   const ok = issuesOf([':::replay code=600519 caption="逐根回放"', ':::'].join('\n'))
   assert.deepEqual(ok, [])
+})
+
+test(':::lab（DSL v3）：key 归一化后定位互动实验，caption 可缺省', () => {
+  const deps: ValidatorDeps = { ...OK_DEPS, labKeys: new Map([['damping-lab', 1]]) }
+  const ok = issuesOf(
+    ['正文段', '', ':::lab key="damping_lab" caption="阻尼衰减实验室"', ':::'].join('\n'),
+    deps,
+    3,
+  )
+  assert.deepEqual(ok, [])
+  const noCaption = issuesOf([':::lab key="damping-lab"', ':::'].join('\n'), deps, 3)
+  assert.deepEqual(noCaption, [])
+})
+
+test(':::lab 版本门禁：dslVersion=2 正文见到即拒 directive_not_in_version', () => {
+  const deps: ValidatorDeps = { ...OK_DEPS, labKeys: new Map([['damping-lab', 1]]) }
+  const issues = issuesOf([':::lab key="damping-lab"', ':::'].join('\n'), deps, 2)
+  assert.ok(codeOf(issues).includes('directive_not_in_version'))
+})
+
+test('lab_widget_unknown / lab_widget_ambiguous：key 在 artifact 桶里定位不到或定位不唯一', () => {
+  const unknown = issuesOf(
+    [':::lab key="ghost-lab"', ':::'].join('\n'),
+    { ...OK_DEPS, labKeys: new Map([['damping-lab', 1]]) },
+    3,
+  )
+  assert.ok(codeOf(unknown).includes('lab_widget_unknown'))
+
+  const ambiguous = issuesOf(
+    [':::lab key="damping-lab"', ':::'].join('\n'),
+    { ...OK_DEPS, labKeys: new Map([['damping-lab', 2]]) },
+    3,
+  )
+  assert.ok(codeOf(ambiguous).includes('lab_widget_ambiguous'))
+})
+
+test('lab_quota_exceeded：每节 :::lab ≤ 4', () => {
+  const blocks = Array.from({ length: 5 }, () => [':::lab key="damping-lab"', ':::'].join('\n'))
+  const issues = issuesOf(
+    blocks.join('\n\n'),
+    { ...OK_DEPS, labKeys: new Map([['damping-lab', 1]]) },
+    3,
+  )
+  assert.deepEqual(codeOf(issues), ['lab_quota_exceeded'])
+})
+
+test(':::lab 属性：key 缺失或过长报 body_schema_failed', () => {
+  const missing = issuesOf([':::lab caption="缺 key"', ':::'].join('\n'), OK_DEPS, 3)
+  assert.ok(codeOf(missing).includes('body_schema_failed'))
+  const tooLong = issuesOf([`:::lab key="${'k'.repeat(41)}"`, ':::'].join('\n'), OK_DEPS, 3)
+  assert.ok(codeOf(tooLong).includes('body_schema_failed'))
 })

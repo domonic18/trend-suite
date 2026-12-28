@@ -39,12 +39,13 @@ export function headingId(index: number): string {
   return `tc-h-${index}`
 }
 
-const HEADING_RE = /^(#{1,3})\s+(.+)$/
+const HEADING_RE = /^(#{1,4})\s+(.+)$/
 
 /** 正文标题里的行内标记去掉，只留可读文本（大纲条目）。 */
 export function headingText(raw: string): string {
   return raw
     .replace(/\[\[(?:unit|stock):[^|\]]+\|([^\]]+)\]\]/g, '$1')
+    .replace(/\[([^[\]]+)\]\{[^{}]*\}/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\s+/g, ' ')
@@ -54,7 +55,7 @@ export function headingText(raw: string): string {
 function proseHeadingLines(text: string): Array<{ level: number; text: string }> {
   const headings: Array<{ level: number; text: string }> = []
   for (const raw of text.split('\n')) {
-    const line = raw.replace(/\s+$/, '')
+    const line = raw.trim()
     const match = HEADING_RE.exec(line)
     if (match !== null) headings.push({ level: match[1]!.length, text: match[2]! })
   }

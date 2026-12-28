@@ -21,7 +21,7 @@ import type { Translate } from './errors.js'
 import { LogoutIcon, RefreshIcon, TrendGlyph, WalletIcon } from './icons.js'
 import { LastQa } from './LastQa.js'
 import { COACH_CSS } from './styles.js'
-import { ErrorPanel, Footer } from './ui.js'
+import { ErrorPanel, Footer, useHostTheme } from './ui.js'
 
 const EMPTY_DATA = {
   account: null as StudentUser | null,
@@ -44,6 +44,7 @@ export interface CoachAppProps {
  */
 export function CoachApp({ t, sessionId, openCourse }: CoachAppProps): React.ReactElement {
   const { authEpoch } = useCourseStore()
+  const hostTheme = useHostTheme()
   const [reloadToken, setReloadToken] = useState(0)
   const [status, setStatus] = useState<CoachStatus | null>(null)
   const [statusError, setStatusError] = useState<unknown>(null)
@@ -243,7 +244,7 @@ export function CoachApp({ t, sessionId, openCourse }: CoachAppProps): React.Rea
   const billingFailed = data.billing === null && dataErrors.billing !== null && signedIn
 
   return (
-    <div className="tc-root">
+    <div className="tc-root" data-wb-theme={hostTheme}>
       <style>{COACH_CSS}</style>
       <header className="tc-head">
         <div className="tc-brand" title={data.account?.displayName ?? data.account?.username}>

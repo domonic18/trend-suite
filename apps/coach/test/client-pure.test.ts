@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { ARTIFACT_THEME_VARS } from '@trend-suite/contracts'
 import { buildAskPrompt } from '../src/client/ask-prompt.js'
 import type { Translate } from '../src/client/errors.js'
 import { formatClock, formatLocalTime } from '../src/client/format.js'
 import { parseCoachFence } from '../src/client/fence-model.js'
+import { resolveHostTheme } from '../src/client/hostTheme.js'
 import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/jump.js'
 import { en, zh } from '../src/client/locales.js'
+import { COACH_CSS } from '../src/client/styles.js'
 import {
   COACH_CITATIONS_FENCE,
   COACH_NEAREST_FENCE,
@@ -142,4 +145,32 @@ test('jump 桥：面板未挂载时暂存一次，订阅时立即取走；点击
   const again = subscribeCoachJump((jump) => seen.push(jump))
   assert.equal(seen.length, 3, '无订阅者时暂存的跳转在重新订阅时补发')
   again()
+})
+
+test('宿主主题判定：DSH theme-source 优先，其次 body 暗色属性，最后系统偏好', () => {
+  assert.equal(resolveHostTheme({ dsThemeSource: 'dark', dsDarkAttr: false, prefersDark: false }), 'dark')
+  assert.equal(resolveHostTheme({ dsThemeSource: 'light', dsDarkAttr: true, prefersDark: true }), 'light')
+  assert.equal(resolveHostTheme({ dsThemeSource: 'system', dsDarkAttr: true, prefersDark: false }), 'dark')
+  assert.equal(resolveHostTheme({ dsThemeSource: 'system', dsDarkAttr: false, prefersDark: true }), 'dark')
+  assert.equal(resolveHostTheme({ dsThemeSource: undefined, dsDarkAttr: false, prefersDark: false }), 'light')
+  assert.equal(resolveHostTheme({ dsThemeSource: undefined, dsDarkAttr: true, prefersDark: false }), 'dark')
+})
+
+test('COACH_CSS：.tc-root 覆盖 artifact 主题桥的全部变量（缺一个桥就丢一个 token）', () => {
+  const start = COACH_CSS.indexOf('.tc-root {')
+  assert.ok(start >= 0)
+  const end = COACH_CSS.indexOf('\n}', start)
+  const rootBlock = COACH_CSS.slice(start, end)
+  for (const name of ARTIFACT_THEME_VARS) {
+    assert.ok(rootBlock.includes(`${name}:`), `.tc-root 缺 ${name}`)
+  }
+})
+
+test('COACH_CSS：正文阅读级与阅读宽（15px / 860px），宽屏与窄屏各就各位', () => {
+  assert.match(COACH_CSS, /\.tc-prose \{ font-size: 15px; line-height: 1\.8;/)
+  assert.match(COACH_CSS, /\.tc-courseReadInner \{ max-inline-size: 860px;/)
+  assert.match(COACH_CSS, /\.tc-prose h2 \{ font-size: 22px; \}/)
+  assert.match(COACH_CSS, /\.tc-directiveThink\b/)
+  assert.match(COACH_CSS, /\.tc-table\b/)
+  assert.match(COACH_CSS, /\.tc-figureSvg\b/)
 })

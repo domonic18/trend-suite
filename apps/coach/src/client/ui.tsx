@@ -1,6 +1,26 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import type { Translate } from './errors.js'
+import { readHostTheme, type HostTheme } from './hostTheme.js'
 import { AlertIcon } from './icons.js'
+
+/** 订阅 DSH 明暗主题变化（属性写进 html / body，外部切换时同步 .tc-root 的 data-wb-theme）。 */
+export function useHostTheme(): HostTheme {
+  const [theme, setTheme] = useState<HostTheme>(() => readHostTheme())
+  useEffect(() => {
+    const sync = (): void => setTheme(readHostTheme())
+    sync()
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ds-theme-source'] })
+    if (document.body) observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+    const media = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
+    media?.addEventListener('change', sync)
+    return () => {
+      observer.disconnect()
+      media?.removeEventListener('change', sync)
+    }
+  }, [])
+  return theme
+}
 
 export function LoadingLine({
   label,

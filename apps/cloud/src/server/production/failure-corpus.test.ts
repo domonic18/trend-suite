@@ -39,6 +39,7 @@ const DSL_DEPS: ValidatorDeps = {
   caseWindows: new Map([['600519', { from: '2024-03-01', to: '2024-06-30' }]]),
   tradingDays: new Map([['600519', new Set(['2024-03-01', '2024-03-04'])]]),
   replayCodes: new Map(),
+  labKeys: new Map(),
 }
 
 const ASSERTION_DEPS: WidgetAssertionDeps = {

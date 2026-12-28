@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   studentAskRequest,
   studentAskResponse,
+  studentFigure,
   studentDevicePollResponse,
   studentDeviceStartResponse,
   studentPlaybackRequest,
@@ -80,4 +81,19 @@ test('问答：输入规整、空召回、引用与额度响应', () => {
     }).success,
     true,
   )
+})
+
+test('节内图示：url / svg 至少一项非空，两项都可空出位', () => {
+  assert.equal(
+    studentFigure.safeParse({ id: 'fig_1', url: 'https://example.test/f.webp', svg: null, alt: '示意', caption: null })
+      .success,
+    true,
+  )
+  assert.equal(studentFigure.safeParse({ id: 'fig_1', url: null, svg: '<svg/>', alt: '示意', caption: '图' }).success, true)
+  assert.equal(
+    studentFigure.safeParse({ id: 'fig_1', url: null, svg: null, alt: '示意', caption: null }).success,
+    false,
+    'url 与 svg 都为空必须拒收',
+  )
+  assert.equal(studentFigure.safeParse({ id: 'fig_1', url: '', svg: null, alt: '示意', caption: null }).success, false)
 })

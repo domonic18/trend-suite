@@ -34,6 +34,9 @@ test('hostThemeOf：最近 [data-wb-theme] 祖先为 dark 才算深色，其余�
   assert.equal(hostThemeOf(light), 'light')
   assert.equal(hostThemeOf(none), 'light')
   assert.equal(hostThemeOf(null), 'light')
+  // 没有 data-wb-theme 节点时退回系统偏好；节点上有明确值时系统偏好不覆盖。
+  assert.equal(hostThemeOf(none, true), 'dark')
+  assert.equal(hostThemeOf(light, true), 'light')
 })
 
 test('readArtifactVars：只取非空值；无计算样式环境（SSR / 测试）返回空', () => {

@@ -135,13 +135,16 @@ export const studentClip = z.object({
   playable: z.boolean(),
 })
 
-/** 节内图示：云端的已签名地址；客户端按 figureId 在页面会话内复用。 */
-export const studentFigure = z.object({
-  id: z.string().min(1),
-  url: z.string().min(1),
-  alt: z.string().min(1),
-  caption: z.string().nullable(),
-})
+/** 节内图示：矢量图（diagram / svg）可内联 svg 原文，其余（或旧数据）取已签名地址 url；至少一项非空。 */
+export const studentFigure = z
+  .object({
+    id: z.string().min(1),
+    url: z.string().min(1).nullable(),
+    svg: z.string().min(1).nullable(),
+    alt: z.string().min(1),
+    caption: z.string().nullable(),
+  })
+  .refine((f) => f.url !== null || f.svg !== null, { message: '图示至少要有 url 或 svg 之一' })
 
 /**
  * 已发布节的只读视图。正文沿用教材 DSL，客户端用同一解析器读取；

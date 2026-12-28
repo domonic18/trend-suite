@@ -33,13 +33,17 @@ export function WidgetHost({
   widget,
   figures,
   quizNo,
+  frameless = false,
 }: {
   widget: WidgetView
   figures?: ReadonlyMap<string, WidgetFigure>
   /** 练习题页签的题号（1 起）；传入即按题型形态渲染头部。 */
   quizNo?: number
+  /** 正文内联位（:::lab / :::replay）自带标题栏与卡片壳，不再套 widget-box 与头部。 */
+  frameless?: boolean
 }) {
   const figureMap = figures ?? new Map<string, WidgetFigure>()
+  if (frameless) return <WidgetBody widget={widget} figures={figureMap} />
   const summary = assertionSummary(widget.assertions)
   const QuizIcon = quizNo !== undefined ? QUIZ_ICONS[widget.type] : undefined
   const meta = widget.type === 'bar-replay-decision' && widget.code ? `案例股 ${widget.code}` : `v${widget.version}`

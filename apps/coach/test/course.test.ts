@@ -24,6 +24,8 @@ const BODY = [
   '',
   '### 再看 `回撤`',
   '',
+  '#### 四级 [重点]{c=blue}',
+  '',
   ':::replay code=600519',
   ':::',
 ].join('\n')
@@ -38,6 +40,7 @@ test('bodyHeadings：只收顶层散文段标题，id 与渲染器一致，行�
     { id: headingId(0), text: '趋势不是一根 K 线', level: 1 },
     { id: headingId(1), text: '看 原片 00:08 的结构', level: 2 },
     { id: headingId(2), text: '再看 回撤', level: 3 },
+    { id: headingId(3), text: '四级 重点', level: 4 },
   ])
 })
 
@@ -48,6 +51,7 @@ test('bodyHeadings：DSL 解析失败时按整段回退，标题仍可定位；�
   ])
   assert.deepEqual(bodyHeadings('只有正文，没有标题。', 2), [])
   assert.equal(headingText('**粗** 与 [[stock:600519|贵州茅台]] 与 `code`'), '粗 与 贵州茅台 与 code')
+  assert.equal(headingText('[重点]{c=blue u} 与 **粗**'), '重点 与 粗')
 })
 
 test('splitLessonWidgets：内联回放不进任何分区；测验题型单列，其余为互动课件', () => {
@@ -65,6 +69,19 @@ test('splitLessonWidgets：内联回放不进任何分区；测验题型单列�
   assert.deepEqual(split.quizzes.map((item) => item.id), ['w2', 'w3', 'w4'])
   assert.deepEqual(split.interactive.map((item) => item.id), ['w5', 'w6', 'w7'])
   assert.deepEqual(splitLessonWidgets(null, [widget('mcq-quiz', null, 'w1')]).quizzes.length, 1)
+})
+
+test('splitLessonWidgets：正文 :::lab 内联的互动实验不进任何分区（与 :::replay 同口径）', () => {
+  const body = ['正文。', '', ':::lab key=trend_maze', ':::', '', ':::lab key=second-one', ':::'].join('\n')
+  const ast = parseDsl(body, 3)
+  const widgets = [
+    widget('interactive-artifact', 'trend_maze', 'w1'),
+    widget('interactive-artifact', 'other-lab', 'w2'),
+    widget('mcq-quiz', null, 'w3'),
+  ]
+  const split = splitLessonWidgets(ast, widgets)
+  assert.deepEqual(split.interactive.map((item) => item.id), ['w2'])
+  assert.deepEqual(split.quizzes.map((item) => item.id), ['w3'])
 })
 
 const OUTLINE: StudentCourseOutline = {

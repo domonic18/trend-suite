@@ -103,6 +103,35 @@ export const WIDGET_CSS = `
   font-size: 12.5px;
 }
 
+/* 富内容块正文内联位（:::lab，arch/06 §2.5）：标题栏 + 沙箱体，随正文排版不再是节尾小卡 */
+.widget-lab {
+  margin: 20px 0;
+  border: 1px solid var(--p-line);
+  border-radius: 14px;
+  background: var(--c-bg, #fff);
+  overflow: hidden;
+}
+
+.widget-lab-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--p-line);
+  background: var(--c-bg-soft, #fbfcfe);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--c-ink, #2b3550);
+}
+
+.widget-lab-head .grow {
+  flex: 1;
+}
+
+.widget-lab-body {
+  padding: 10px 12px 12px;
+}
+
 .widget-q {
   margin: 0 0 10px;
   color: var(--p-ink);

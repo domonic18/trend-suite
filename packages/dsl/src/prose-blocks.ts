@@ -1,9 +1,11 @@
 import type { DslAlign } from '@trend-suite/contracts'
-import { ANCHOR_SPLIT, SPAN_RE, parseAlignLine, parseSpanAttrs, type SpanAttrs } from '@trend-suite/dsl'
+import { SPAN_RE, parseAlignLine, parseSpanAttrs, type SpanAttrs } from './dsl-styles'
+import { ANCHOR_SPLIT } from './inline-text'
 
 /**
  * 散文段的 Markdown 子集展开（arch/06 §2.1 / §10）：解析与渲染分离——
- * 本文件是纯函数（可脱离浏览器单测），DslRenderer 只负责把节点映射成 React。
+ * 本文件是纯函数（可脱离浏览器单测），渲染器（云端 DslRenderer / 学员端 DslBody）
+ * 只负责把节点映射成各自宿主的 React 元素。
  *
  * 支持：标题（#~####）、段落、无序/有序列表、任务列表（- [ ] / - [x]）、
  * 引用（>）、GFM 表格（含对齐行）、行内粗体/斜体/代码，以及既有内联锚；
