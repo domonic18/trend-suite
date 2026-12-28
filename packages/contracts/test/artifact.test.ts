@@ -180,8 +180,8 @@ test('安检：CSS 禁 @import/expression/behavior/外链 url()，style 属性�
   assert.equal(issues.match(/url\(\) 只允许本图 #id 或 data:/g)?.length, 3)
 })
 
-test('安检：字节上限按 UTF-8 计——3 万汉字超 64KB 当场拦', () => {
-  const html = wrap(`<p>${'甲'.repeat(30_000)}</p>`)
+test('安检：字节上限按 UTF-8 计——3.4 万汉字超 96KB 当场拦', () => {
+  const html = wrap(`<p>${'甲'.repeat(34_000)}</p>`)
   assert.ok(html.length < ARTIFACT_MAX_BYTES, '字符数不超上限，字节数超——必须按字节判')
   assert.match(screenArtifactHtml(html).join(''), /字节超过上限/)
   assert.deepEqual(screenArtifactHtml(wrap(`<p>${'甲'.repeat(1000)}</p>`)), [])
@@ -343,7 +343,7 @@ test('桥监听 artifact:theme：换主题只改变量与 data-theme，不重载
 
 // ---------------------------------------------------------------- 脚本与契约形状
 
-test('brief 契约：1~2 份、key 允许大小写下划线、html 不是脚本字段（混进来被剥掉）', () => {
+test('brief 契约：1~4 份、key 允许大小写下划线、html 不是脚本字段（混进来被剥掉）', () => {
   const brief = {
     key: 'Position_Lab',
     title: '仓位与回撤实验室',
@@ -355,7 +355,8 @@ test('brief 契约：1~2 份、key 允许大小写下划线、html 不是脚本�
   }
   assert.equal(interactiveArtifactBrief.safeParse(brief).success, true)
   assert.equal(artifactBriefList.safeParse({ artifacts: [brief, brief] }).success, true)
-  assert.equal(artifactBriefList.safeParse({ artifacts: [brief, brief, brief] }).success, false)
+  assert.equal(artifactBriefList.safeParse({ artifacts: [brief, brief, brief, brief] }).success, true)
+  assert.equal(artifactBriefList.safeParse({ artifacts: [brief, brief, brief, brief, brief] }).success, false)
   assert.equal(artifactBriefList.safeParse({ artifacts: [] }).success, false)
   assert.equal(interactiveArtifactBrief.safeParse({ ...brief, html: '<p>x</p>' }).success, true)
   assert.equal('html' in (interactiveArtifactBrief.parse({ ...brief, html: '<p>x</p>' }) as object), false)

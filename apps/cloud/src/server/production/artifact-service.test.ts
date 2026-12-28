@@ -167,8 +167,9 @@ test('一次过：预检 → 创意调用回落节制作 Agent 绑定 → 剥围
   const body = fetch.calls[0]?.body ?? ''
   assert.ok(!body.includes('response_format'), '纯文本任务不带 JSON 模式')
   assert.ok(body.includes('"stream":true'), '创意槽位走流式（思考超限可提前中止）')
-  assert.ok(body.includes('"max_tokens":48000'), '创意槽位按「思考 + 正文」合计给预算（limits.ts 档位）')
-  assert.ok(body.includes('篇幅纪律'), 'system 带篇幅纪律（与 brief 限额同口径，治思考里起草代码）')
+  assert.ok(body.includes('"max_tokens":64000'), '创意槽位按「思考 + 正文」合计给预算（limits.ts 档位）')
+  assert.ok(body.includes('排版与视觉指引'), 'system 带排版与视觉指引（富内容块工艺，由量表第 6 维承接）')
+  assert.ok(!body.includes('篇幅纪律'), '篇幅硬限（控件数 / 主图数 / 行数）已从提示词移除——harness 打薄')
   assert.ok(body.includes('仓位与回撤实验'), '提示词带实验标题')
   assert.ok(body.includes('600519'), '提示词带真实行情清单（代码 / 窗口 / 根数）')
   assert.ok(body.includes('2023-01-01 ~ 2023-12-31'))
@@ -407,7 +408,7 @@ test('课程级熔断：连续 2 次不可用 → 第三节直接跳过不烧调
 test('预检不过不动创意模型：未知股票 / 配额超限 / 引用不真实', { skip }, async () => {
   const { courseId } = await seedAll()
   await seedSectionModelOnly()
-  const fetch = scriptedFetch([GOOD_HTML, GOOD_HTML])
+  const fetch = scriptedFetch([GOOD_HTML, GOOD_HTML, GOOD_HTML, GOOD_HTML])
 
   const badStock = await generateAndPersistArtifacts({
     courseId,
@@ -428,25 +429,30 @@ test('预检不过不动创意模型：未知股票 / 配额超限 / 引用不�
   })
   assert.equal(badCitation.issues[0]?.code, 'citation_unknown')
 
-  // 先落满 2 份，第 3 个新 key 在预检即拒。
-  const two = await generateAndPersistArtifacts({
+  // 先落满 4 份（每节上限），第 5 个新 key 在预检即拒。
+  const four = await generateAndPersistArtifacts({
     courseId,
     sectionId: SECTION_ID,
     sectionRowId: ROW_ID,
-    briefs: [brief(), brief({ key: 'lab-b', title: '第二个实验' })],
+    briefs: [
+      brief(),
+      brief({ key: 'lab-b', title: '第二个实验' }),
+      brief({ key: 'lab-c', title: '第三个实验' }),
+      brief({ key: 'lab-d', title: '第四个实验' }),
+    ],
     fetchImpl: fetch.fetchImpl,
   })
-  assert.equal(two.persisted, 2)
-  assert.equal(fetch.calls.length, 2)
+  assert.equal(four.persisted, 4)
+  assert.equal(fetch.calls.length, 4)
 
   const quota = await generateAndPersistArtifacts({
     courseId,
     sectionId: SECTION_ID,
     sectionRowId: ROW_ID,
-    briefs: [brief({ key: 'lab-c', title: '第三个实验' })],
+    briefs: [brief({ key: 'lab-e', title: '第五个实验' })],
     fetchImpl: fetch.fetchImpl,
   })
   assert.equal(quota.issues[0]?.code, 'artifact_quota_exceeded')
-  assert.equal(fetch.calls.length, 2, '配额预检不烧创意调用')
-  assert.equal((await widgetsRepo.listWidgets(courseId, SECTION_ID)).length, 2)
+  assert.equal(fetch.calls.length, 4, '配额预检不烧创意调用')
+  assert.equal((await widgetsRepo.listWidgets(courseId, SECTION_ID)).length, 4)
 })

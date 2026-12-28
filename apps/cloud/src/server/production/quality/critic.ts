@@ -6,7 +6,7 @@ import { promptText } from '@/server/prompts/catalog'
 import { RUBRIC_VERSION, meanOf, passedOf, type QualityScores } from './rubric'
 
 /**
- * 质量复核员（arch/05 §7.1）：拿一份节的纯数据快照，按五维量表打分并给出问题清单。
+ * 质量复核员（arch/05 §7.1）：拿一份节的纯数据快照，按六维量表打分并给出问题清单。
  * 槽位 rubric_review（运营台可绑独立评委），未绑定回落节制作 Agent 的绑定——与创意
  * 槽位同一口径。纯文本调用 + 本地 zod 解析：坏输出带反馈重试一次，仍坏抛错由调用方
  * 按「复核员出错」处理（软门禁绝不因此挂节）。
@@ -61,6 +61,7 @@ const criticOutput = z.object({
     figures: z.coerce.number().int().min(1).max(5),
     interactives: z.coerce.number().int().min(1).max(5),
     grounding: z.coerce.number().int().min(1).max(5),
+    presentation: z.coerce.number().int().min(1).max(5),
   }),
   issues: z
     .array(

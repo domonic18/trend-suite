@@ -226,7 +226,7 @@ export function evidenceTools(
 
   const listWidgetsTool = read(
     'list_widgets',
-    '列出本节已落库的课件（type/code/version，互动实验另带 title）。回放课件（bar-replay-decision）按 code 定位，正文 :::replay 只能引用这里出现的 code；互动实验（interactive-artifact）的覆盖 key 也在 code 字段——write_interactive_artifact 同 key 重交即覆盖、不占配额。',
+    '列出本节已落库的课件（type/code/version，互动实验另带 title）。回放课件（bar-replay-decision）按 code 定位，正文 :::replay 只能引用这里出现的 code；互动实验（interactive-artifact）的覆盖 key 也在 code 字段——write_interactive_artifact 同 key 重交即覆盖、不占配额，正文 :::lab key= 只能引用这里出现的 key。',
     z.object({}),
     async () => {
       const rows = await widgetsRepo.listWidgets(courseId, sectionId)

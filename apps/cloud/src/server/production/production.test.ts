@@ -386,7 +386,7 @@ test('软评审不计熔断：评审 needs_work 以 REVIEW 回对话，模型修
 
 /** 复核员不达标输出：正文教材感 2 分（单维 < 3 不放行），带一条定位到行号的问题。 */
 const QUALITY_FAIL = JSON.stringify({
-  scores: { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+  scores: { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4, presentation: 3 },
   issues: [{ dimension: 'prose', location: 'L3', problem: '口语碎片', suggestion: '改成完整陈述句' }],
 })
 

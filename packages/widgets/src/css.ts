@@ -76,7 +76,7 @@ export const WIDGET_CSS = `
   line-height: 1.7;
 }
 
-/* 互动实验沙箱帧（arch/06 §11.1）：零信任 iframe，高度由桥上报、限幅 180~960 */
+/* 互动实验沙箱帧（arch/06 §11.1）：零信任 iframe，高度由桥上报、限幅 180~1280 */
 .artifact-host {
   margin: 0 -2px;
 }

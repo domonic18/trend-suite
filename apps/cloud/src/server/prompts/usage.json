@@ -198,89 +198,89 @@
   "production.artifact.condenseHint": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 233
+      "line": 234
     },
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 245
+      "line": 246
     }
   ],
   "production.artifact.modelError": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 239
+      "line": 240
     }
   ],
   "production.artifact.noHtml": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 252
+      "line": 253
     }
   ],
   "production.artifact.retryUser": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 188
+      "line": 189
     }
   ],
   "production.artifact.sizeCompact": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 94
+      "line": 95
     }
   ],
   "production.artifact.sizeMedium": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 95
+      "line": 96
     }
   ],
   "production.artifact.sizeTall": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 96
+      "line": 97
     }
   ],
   "production.artifact.stockHeader": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 127
+      "line": 128
     }
   ],
   "production.artifact.stockLine": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 119
+      "line": 120
     }
   ],
   "production.artifact.stockNone": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 116
+      "line": 117
     }
   ],
   "production.artifact.system": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 99
+      "line": 100
     }
   ],
   "production.artifact.thinkingOverflowFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 232
+      "line": 233
     }
   ],
   "production.artifact.truncatedFeedback": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 238
+      "line": 239
     }
   ],
   "production.artifact.user": [
     {
       "file": "src/server/production/artifact-service.ts",
-      "line": 181
+      "line": 182
     }
   ],
   "production.kickoff": [
@@ -302,19 +302,19 @@
   "production.quality.retryUser": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 276
+      "line": 277
     }
   ],
   "production.quality.system": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 244
+      "line": 245
     }
   ],
   "production.quality.user": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 246
+      "line": 247
     }
   ],
   "production.section.brief": [
@@ -430,7 +430,7 @@
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 650
+      "line": 652
     }
   ],
   "production.tool.qualityRevise": [

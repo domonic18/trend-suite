@@ -21,19 +21,20 @@ import type { KlineBar } from './market'
 // ---------------------------------------------------------------- 配额与沙箱常量
 
 /** 单文件 HTML 字节上限（UTF-8；断言 artifactWithinSize 的判据）。 */
-export const ARTIFACT_MAX_BYTES = 64_000
+export const ARTIFACT_MAX_BYTES = 96_000
 /** 每节互动实验上限（覆盖写按 key 幂等，arch/06 §12）。 */
-export const ARTIFACTS_PER_SECTION_MAX = 2
+export const ARTIFACTS_PER_SECTION_MAX = 4
 /**
  * 实验脚本（design）字数上限：脚本越大，创意实现越容易超预算——强制思考的
- * 创意模型会在思考里起草代码，500~900 字的 app 级脚本实测必然烧光输出预算
- * （arch/06 §12）。一个实验 = 一个判断：控件 ≤2、主图 1、结论 1 句，600 字够写。
+ * 创意模型会在思考里起草代码，脚本与指令矛盾时必然烧光输出预算（arch/06 §12）。
+ * 富内容块迭代放宽了篇幅纪律（控件数 / 主图数 / 行数不再硬限），但脚本与
+ * `artifact.system` 两侧仍须同口径：这一侧放大，提示词那侧就不能再写「控件 ≤2」。
  */
-export const ARTIFACT_DESIGN_MAX_CHARS = 600
+export const ARTIFACT_DESIGN_MAX_CHARS = 1000
 
 /** 沙箱 iframe 高度限幅（px）：桥上报经宿主 clamp 后生效。 */
 export const ARTIFACT_HEIGHT_MIN = 180
-export const ARTIFACT_HEIGHT_MAX = 960
+export const ARTIFACT_HEIGHT_MAX = 1280
 export const ARTIFACT_HEIGHT_INITIAL = 320
 
 /**

@@ -9,14 +9,17 @@ import {
 } from '../src/index'
 
 /**
- * 课件质量复核契约（教师端需求 T12）：五维分数 1–5 整数、问题 ≤8 条且维度取自量表；
+ * 课件质量复核契约（教师端需求 T12）：六维分数 1–5 整数、问题 ≤8 条且维度取自量表；
  * 节上的记录两态——有分数 / 复核员出错（result 为 null、error 带原因）。
  */
 
-const scores = { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4 }
+const scores = { prose: 4, teaching: 3, figures: 4, interactives: 3, grounding: 4, presentation: 4 }
 
-test('五维量表：维度与中文标签一一对应', () => {
-  assert.deepEqual([...QUALITY_DIMENSIONS], ['prose', 'teaching', 'figures', 'interactives', 'grounding'])
+test('六维量表：维度与中文标签一一对应', () => {
+  assert.deepEqual(
+    [...QUALITY_DIMENSIONS],
+    ['prose', 'teaching', 'figures', 'interactives', 'grounding', 'presentation'],
+  )
   for (const dim of QUALITY_DIMENSIONS) assert.ok(QUALITY_DIMENSION_LABEL[dim].length > 0)
 })
 

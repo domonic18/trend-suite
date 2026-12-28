@@ -5,7 +5,7 @@ import { ARTIFACT_HEIGHT_INITIAL, ARTIFACT_HEIGHT_MAX, ARTIFACT_HEIGHT_MIN, ARTI
  * 读取。ArtifactWidget 只做接线，判定逻辑全部在这里——可单测、不碰 DOM 副作用。
  */
 
-/** 桥上报高度的限幅：180~960 px（非有限值回落初始高度）。 */
+/** 桥上报高度的限幅：180~1280 px（非有限值回落初始高度）。 */
 export function clampArtifactHeight(height: number): number {
   if (!Number.isFinite(height)) return ARTIFACT_HEIGHT_INITIAL
   return Math.min(ARTIFACT_HEIGHT_MAX, Math.max(ARTIFACT_HEIGHT_MIN, Math.ceil(height)))

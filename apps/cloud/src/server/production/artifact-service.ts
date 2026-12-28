@@ -44,7 +44,8 @@ export type ArtifactBriefOutcome =
   | { ok: true; draft: ArtifactDraftInput }
   | { ok: false; label: string; reason: string }
 
-const ARTIFACT_TEMPERATURE = 0.3
+/** 创意槽位温度：富内容块迭代放宽（0.3 → 0.6），排版与视觉需要模型有发挥空间；节 Agent 主调用 0.2 不动。 */
+const ARTIFACT_TEMPERATURE = 0.6
 const ARTIFACT_ATTEMPTS = 2
 /** 创意槽位不可用的错误码（取自 LLM_ERROR 单源）：降级（SKIPPED），不计入工具拒绝熔断。 */
 const UNAVAILABLE_CODES = new Set<LlmErrorCode>([

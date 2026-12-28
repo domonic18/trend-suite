@@ -33,11 +33,11 @@ process.env.MEDIA_STORAGE = 'local'
 const SECTION_ID = '1-1'
 
 const GOOD_OUTPUT = JSON.stringify({
-  scores: { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 },
+  scores: { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4, presentation: 3 },
   issues: [{ dimension: 'prose', location: 'L3', problem: '口语碎片', suggestion: '改成完整陈述句' }],
 })
-/** 达标输出：五维全 5 分（首评即放行 / 返工后放行）。 */
-const PASS_OUTPUT = JSON.stringify({ scores: { prose: 5, teaching: 5, figures: 5, interactives: 5, grounding: 5 }, issues: [] })
+/** 达标输出：六维全 5 分（首评即放行 / 返工后放行）。 */
+const PASS_OUTPUT = JSON.stringify({ scores: { prose: 5, teaching: 5, figures: 5, interactives: 5, grounding: 5, presentation: 5 }, issues: [] })
 
 const bodyOf = (unitId: string): string => ['# 1. 趋势的定义', '', `趋势是价格运行的方向 [[unit:${unitId}|原片演示]]。`].join('\n')
 
@@ -228,7 +228,7 @@ test('复核：复评覆盖最新一次', { skip }, async () => {
   const seeded = await seedCourse('复评覆盖课', { body: true })
   const first = await evaluateSectionQualityInternal(seeded.courseId, SECTION_ID, { fetchImpl: scriptedFetch([GOOD_OUTPUT]).fetchImpl })
   assert.equal(first.result?.passed, false)
-  const better = JSON.stringify({ scores: { prose: 5, teaching: 5, figures: 5, interactives: 5, grounding: 5 }, issues: [] })
+  const better = JSON.stringify({ scores: { prose: 5, teaching: 5, figures: 5, interactives: 5, grounding: 5, presentation: 5 }, issues: [] })
   const second = await evaluateSectionQualityInternal(seeded.courseId, SECTION_ID, { fetchImpl: scriptedFetch([better]).fetchImpl })
   assert.equal(second.result?.passed, true)
   assert.equal(second.result?.reviseRounds, 0, '手动复评不累计返工轮次')
@@ -283,7 +283,7 @@ test('复核权限：别的 producer 403、operator 403、admin 兼具 producer 
 
 // ---------------------------------------------------------------- 门禁（submit_review 硬校验之后、翻 complete 之前）
 
-const SCORES = { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4 }
+const SCORES = { prose: 2, teaching: 3, figures: 4, interactives: 3, grounding: 4, presentation: 3 }
 const qualityFixture = (patch: Partial<SectionQuality> = {}): SectionQuality => ({
   rubricVersion: RUBRIC_VERSION,
   model: 'Test/test-model',

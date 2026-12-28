@@ -13,7 +13,7 @@ import { reevaluateSectionQuality } from '../../api'
 
 /**
  * 质量复核芯片（教师端需求 T12；arch/05 §7.1）：右栏节卡三态「未复核 / 达标 均分 /
- * 待改 均分」+ 返工中；点开看五维分数条、问题清单（位置 / 问题 / 建议）与本节教学设计；
+ * 待改 均分」+ 返工中；点开看六维分数条、问题清单（位置 / 问题 / 建议）与本节教学设计；
  * 「复评」走评估端点——教师改完产物后重跑，覆盖上次结果。
  * 挂在制作台「课件」页签头部（可点开）；大纲节行用 QualityMark 只放标记不弹层。
  */
@@ -75,7 +75,7 @@ export function QualityChip({
         <button
           type="button"
           className={`tag ${mark.tone} qc-chip`}
-          title="质量复核：五维分数、问题清单与本节教学设计"
+          title="质量复核：六维分数、问题清单与本节教学设计"
           aria-label={`质量复核：${mark.text}`}
         >
           {mark.text}

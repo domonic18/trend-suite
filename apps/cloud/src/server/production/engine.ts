@@ -136,7 +136,7 @@ export async function executeSection(
           courseId,
           'production',
           AGENT_NOTE_KIND.sectionQualityFlagged,
-          '质量待改：返工后复核仍未达标，已放行——右栏「质量」芯片可看五维分数与问题位置',
+          '质量待改：返工后复核仍未达标，已放行——右栏「质量」芯片可看六维分数与问题位置',
           'info',
           { sectionId, sectionTitle: section.title, retryable: false },
         )
