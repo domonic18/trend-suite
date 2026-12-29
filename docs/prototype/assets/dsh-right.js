@@ -8,6 +8,7 @@
    6. 模式循环：[data-cycle="a,b"] 点击轮换 <span class="cv"> 的值
    7. 主题切换：[data-action=toggle-theme] 切换 body.dsh-light 并更新标签
    8. 自动上下文开关：[data-action=toggle-ctx] 开/关并置灰
+   9. 外观三态：[data-action=appearance] 明亮 → 暗黑 → 跟随（跟随取系统偏好）
    页签是页内动作用 <button>；跨页导航不经过此脚本。
    ============================================================ */
 (function () {
@@ -103,4 +104,29 @@
       if (x) x.textContent = off ? '开' : '关';
     });
   });
+
+  /* 9. 外观三态：明亮 → 暗黑 → 跟随（品牌主题；跟随取系统偏好）*/
+  var prefersDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  var APPEARANCES = ['明亮', '暗黑', '跟随'];
+  function applyAppearance(mode) {
+    var dark = mode === '暗黑' || (mode === '跟随' && prefersDark && prefersDark.matches);
+    document.body.classList.toggle('dsh-light', !dark);
+  }
+  pick(document, '[data-action="appearance"]').forEach(function (btn) {
+    var cv = btn.querySelector('.cv');
+    if (!cv) return;
+    btn.addEventListener('click', function () {
+      var i = APPEARANCES.indexOf(cv.textContent.trim());
+      var mode = APPEARANCES[(i + 1) % APPEARANCES.length];
+      cv.textContent = mode;
+      applyAppearance(mode);
+    });
+  });
+  if (prefersDark) {
+    prefersDark.addEventListener('change', function () {
+      pick(document, '[data-action="appearance"] .cv').forEach(function (cv) {
+        if (cv.textContent.trim() === '跟随') applyAppearance('跟随');
+      });
+    });
+  }
 })();
