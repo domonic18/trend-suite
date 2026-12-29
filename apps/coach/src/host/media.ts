@@ -1,4 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  isAllowedCloudMediaPath,
+  isCloudHlsMediaPath,
+  isObjectStoreHlsPath,
+} from '@trend-suite/contracts'
 import { CoachError } from './errors.js'
 import { COACH_API_PREFIX } from '../shared/model.js'
 
@@ -7,13 +12,9 @@ import { COACH_API_PREFIX } from '../shared/model.js'
  * 都没有 CORS 头，浏览器跨源拉流会被拦。playlist 与分片统一经 Host BFF 转发，
  * Node 侧无 CORS；playlist 里的分片 URI（本地模式相对、COS 模式绝对）逐行改写成
  * 代理地址。远程分片只放行对象存储 `/hls/<assetId>/<file>` 形态，避免开放代理。
+ * 路径形态与放行清单取自 `@trend-suite/contracts` 的 media-paths，与云端签发同源。
  */
 
-const HLS_CLOUD_PATH = /^\/v1\/media\/hls\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/
-/** 图示成图与关键帧：签名在查询串（exp/sig），路径只放行这两种固定形态。 */
-const FIGURE_CLOUD_PATH = /^\/v1\/media\/figures\/[A-Za-z0-9_-]+$/
-const FRAME_CLOUD_PATH = /^\/v1\/media\/frames\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
-const HLS_OBJECT_PATH = /^\/hls\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/
 const OBJECT_STORE_HOST = /(^|\.)myqcloud\.com$/i
 const MEDIA_TIMEOUT_MS = 30_000
 
@@ -76,11 +77,7 @@ export async function proxyMediaRequest(
 function resolveTarget(path: string, search: string, cloudOrigin: URL): URL {
   if (path === '/media/remote') return resolveRemote(new URLSearchParams(search).get('u'), cloudOrigin)
   const upstreamPath = path.startsWith('/media/v1/media/') ? path.slice('/media'.length) : ''
-  if (
-    !HLS_CLOUD_PATH.test(upstreamPath) &&
-    !FIGURE_CLOUD_PATH.test(upstreamPath) &&
-    !FRAME_CLOUD_PATH.test(upstreamPath)
-  ) {
+  if (!isAllowedCloudMediaPath(upstreamPath)) {
     throw new CoachError('not_found', 404, '接口不存在')
   }
   const target = new URL(`${upstreamPath}${search}`, cloudOrigin)
@@ -101,11 +98,11 @@ function resolveRemote(raw: string | null, cloudOrigin: URL): URL {
   if (parsed.username !== '' || parsed.password !== '') {
     throw new CoachError('forbidden', 403, '不允许代理带凭据的媒体地址')
   }
-  const sameCloud = parsed.origin === cloudOrigin.origin && HLS_CLOUD_PATH.test(parsed.pathname)
+  const sameCloud = parsed.origin === cloudOrigin.origin && isCloudHlsMediaPath(parsed.pathname)
   const objectStore =
     parsed.protocol === 'https:' &&
     OBJECT_STORE_HOST.test(parsed.hostname) &&
-    HLS_OBJECT_PATH.test(parsed.pathname)
+    isObjectStoreHlsPath(parsed.pathname)
   if (!sameCloud && !objectStore) {
     throw new CoachError('forbidden', 403, '不允许代理该媒体地址')
   }
@@ -124,7 +121,7 @@ function rewritePlaylist(playlist: string, playlistUrl: URL, cloudOrigin: URL): 
       } catch {
         return line
       }
-      if (resolved.origin === cloudOrigin.origin && resolved.pathname.startsWith('/v1/media/hls/')) {
+      if (resolved.origin === cloudOrigin.origin && isCloudHlsMediaPath(resolved.pathname)) {
         return `${COACH_API_PREFIX}/media${resolved.pathname}${resolved.search}`
       }
       return `${COACH_API_PREFIX}/media/remote?u=${encodeURIComponent(resolved.href)}`

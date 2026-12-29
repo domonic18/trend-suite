@@ -225,4 +225,10 @@ fi
 # token 不进公开 CI 日志（开源仓库）：只落 mini 本机文件
 printf '%s\n' "$TOKEN_URL" > "$STAGING_DIR/.coach-url"
 chmod 600 "$STAGING_DIR/.coach-url"
+
+# ---- 业务闭环烟测：真实浏览器打开固定入口，进课程目录 → 读节 → 图示出像素
+# 未登录（设备授权待人工批准）只验学员壳；mini 未装 Playwright 时脚本显式 [SKIP]。
+STAGING_GATE_URL="http://127.0.0.1:$GATE_PORT/" \
+  node "$STAGING_DIR/apps/coach/scripts/staging-smoke.mjs"
+
 echo "deployed $REF_DESC@$COMMIT → http://127.0.0.1:$GATE_PORT/（固定入口；token URL 见 mini:$STAGING_DIR/.coach-url，或运行 $0 --url）"

@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { hlsMediaPath } from '@trend-suite/contracts'
 import { getEnv } from '@/env'
 import { HttpError } from '@/server/lib/http'
 
@@ -19,7 +20,7 @@ export function signHlsPlaybackUrl(input: { assetId: string }): { url: string; e
   const expiresAt = Date.now() + HLS_URL_TTL_MS
   const sig = sign(input.assetId, expiresAt)
   return {
-    url: `/v1/media/hls/${input.assetId}/index.m3u8?exp=${expiresAt}&sig=${sig}`,
+    url: `${hlsMediaPath(input.assetId)}?exp=${expiresAt}&sig=${sig}`,
     expiresAt: new Date(expiresAt).toISOString(),
   }
 }

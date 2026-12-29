@@ -11,6 +11,8 @@ export type ValidatorBundle = {
   deps: ValidatorDeps
   /** 本节全部课件行（完整性检查复用，免二次查询）。 */
   widgets: widgetsRepo.WidgetRow[]
+  /** 本节全部图示行（完整性检查复用：投影到学员视图须可渲染）。 */
+  figures: textbookRepo.FigureRow[]
 }
 
 /**
@@ -62,6 +64,7 @@ export async function loadValidatorBundle(courseId: string, sectionId: string): 
       labKeys,
     },
     widgets,
+    figures: figureRows,
   }
 }
 

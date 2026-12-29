@@ -120,9 +120,15 @@ export type KlineEditResponse = z.infer<typeof klineEditResponse>
 /**
  * 完整性检查自有码（不经 validateDsl，arch/05 §12）：widget_unproven 是必需要断言
  * 缺 pass 证明行（门禁同名）；body_missing / body_syntax_error 是正文未落库 / 解析
- * 失败（归 other 门）。
+ * 失败（归 other 门）；figure_unrenderable 是图示投影到学员视图缺可渲染媒体或说明
+ * 文字（归 figure_unresolved 门）。
  */
-export const integrityErrorCode = z.enum(['widget_unproven', 'body_missing', 'body_syntax_error'])
+export const integrityErrorCode = z.enum([
+  'widget_unproven',
+  'body_missing',
+  'body_syntax_error',
+  'figure_unrenderable',
+])
 export type IntegrityErrorCode = z.infer<typeof integrityErrorCode>
 
 /**

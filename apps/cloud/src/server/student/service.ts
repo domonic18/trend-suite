@@ -20,7 +20,7 @@ import {
 } from '@trend-suite/contracts'
 import { findApprovedPlan } from '@/server/content/plans/repo'
 import { listFigures } from '@/server/content/textbook/repo'
-import { loadSectionWidgets, toFigureView } from '@/server/content/textbook/section-content'
+import { loadSectionWidgets, toStudentFigure } from '@/server/content/textbook/section-content'
 import { verifyPassword } from '@/server/lib/crypto'
 import { query, queryOne } from '@/server/lib/db'
 import {
@@ -517,13 +517,7 @@ export async function getStudentSection(
       toMs: unit.end_ms,
       playable: unit.hls_ready,
     })),
-    figures: figures.map((row) => ({
-      id: row.id,
-      url: toFigureView(row).url,
-      svg: row.kind === 'diagram' || row.kind === 'svg' ? row.svg : null,
-      alt: row.caption,
-      caption: row.caption,
-    })),
+    figures: figures.map(toStudentFigure),
     widgets,
     updatedAt: section.updated_at.toISOString(),
   }
