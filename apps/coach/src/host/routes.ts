@@ -9,6 +9,7 @@ import {
   type StudentSectionResponse,
 } from '@trend-suite/contracts'
 import { CoachError } from './errors.js'
+import { pipeAskStream } from './ask-stream.js'
 import { proxyMediaRequest } from './media.js'
 import type { CloudClient } from './cloud.js'
 import type { StudyStore } from './study.js'
@@ -140,6 +141,14 @@ export function createCoachRouteHandler(
         writeJson(res, 200, await cloud.reportProgress(parsed.data))
         return
       }
+      if (method === 'POST' && path === '/ask/stream') {
+        await pipeAskStream({
+          res,
+          cloud,
+          input: await readJsonBody(req, maxBodyBytes),
+        })
+        return
+      }
       if (method === 'POST' && path === '/study/context') {
         const body = await readJsonBody(req, maxBodyBytes)
         requireValid(isPlainObject(body))
@@ -169,7 +178,8 @@ export function createCoachRouteHandler(
       throw new CoachError('not_found', 404, '接口不存在')
     } catch (error) {
       if (!(error instanceof CoachError)) dependencies.reportError?.(error)
-      if (res.writableEnded || res.destroyed) return
+      // SSE 响应头一旦提交，错误只能走 SSE 事件（ask-stream 内已收口），这里不得再写 JSON（P18）。
+      if (res.writableEnded || res.destroyed || res.headersSent) return
       if (error instanceof CoachError) {
         writeJson(res, error.httpStatus, errorBody(error.code, error.message))
       } else {
