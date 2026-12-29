@@ -335,6 +335,104 @@ test('BFF: /playback 把云端相对媒体地址改写成 Host 同源媒体代�
   })
 })
 
+test('BFF: /sections 把图示签名地址改写成 Host 媒体代理地址，内联 SVG 原样返回', async () => {
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = String(input)
+    if (url === 'https://cloud.example/v1/catalog/sections/n2?courseId=c1') {
+      return new Response(
+        JSON.stringify({
+          section: {
+            id: 'n2',
+            courseId: 'c1',
+            courseTitle: '趋势总论',
+            title: '先解释盈亏再学习交易',
+            order: 1,
+            body: '# 标题',
+            dslVersion: 3,
+            clips: [],
+            figures: [
+              {
+                id: 'fig_kf',
+                url: '/v1/media/frames/ast_1/frame-1?exp=1&sig=a',
+                svg: null,
+                alt: '关键帧',
+                caption: '关键帧',
+              },
+              {
+                id: 'fig_svg',
+                url: null,
+                svg: '<svg></svg>',
+                alt: '矢量图',
+                caption: '矢量图',
+              },
+            ],
+            widgets: [],
+            updatedAt: new Date(NOW).toISOString(),
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )
+    }
+    return new Response('{}', { status: 404 })
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchImpl })
+  const call = fakeResponse()
+  await handler(fakeRequest('GET', '/sections/n2?courseId=c1'), call.res)
+  assert.equal(call.read().status, 200)
+  const body = call.read().body as {
+    section: {
+      figures: Array<{ id: string; url: string | null; svg: string | null }>
+    }
+  }
+  assert.equal(
+    body.section.figures[0]?.url,
+    '/trend-coach/api/media/v1/media/frames/ast_1/frame-1?exp=1&sig=a',
+  )
+  assert.equal(body.section.figures[1]?.url, null)
+  assert.equal(body.section.figures[1]?.svg, '<svg></svg>')
+})
+
+test('BFF: 媒体代理放行图示成图与关键帧签名路径，其余路径 404', async () => {
+  const upstream: string[] = []
+  const fetchMedia = (async (input: string | URL | Request) => {
+    upstream.push(String(input))
+    return new Response(new Uint8Array([9, 8]), {
+      status: 200,
+      headers: { 'content-type': 'image/jpeg' },
+    })
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchMedia })
+
+  const frame = fakeResponse()
+  await handler(
+    fakeRequest('GET', '/media/v1/media/frames/ast_1/frame-1?exp=1&sig=a'),
+    frame.res,
+  )
+  assert.equal(frame.raw().status, 200)
+  assert.equal(frame.raw().headers['content-type'], 'image/jpeg')
+  assert.deepEqual([...frame.raw().bytes], [9, 8])
+
+  const figure = fakeResponse()
+  await handler(fakeRequest('GET', '/media/v1/media/figures/fig_1?exp=1&sig=b'), figure.res)
+  assert.equal(figure.raw().status, 200)
+  assert.deepEqual(upstream, [
+    'https://cloud.example/v1/media/frames/ast_1/frame-1?exp=1&sig=a',
+    'https://cloud.example/v1/media/figures/fig_1?exp=1&sig=b',
+  ])
+
+  for (const bad of [
+    '/media/v1/media/frames/ast_1/frame-1/extra',
+    '/media/v1/media/frames/ast_1',
+    '/media/v1/media/figures/../sources/ast_1/source',
+    '/media/v1/media/other/ast_1/x',
+  ]) {
+    const call = fakeResponse()
+    await handler(fakeRequest('GET', bad), call.res)
+    assert.equal(call.read().status, 404, bad)
+  }
+  assert.equal(upstream.length, 2, '非法路径不得发起上游请求')
+})
+
 test('BFF: 媒体代理转发 playlist，并把本地分片与 COS 分片 URI 都改写成同源代理', async () => {
   const upstream: string[] = []
   const playlist = [

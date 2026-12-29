@@ -10,6 +10,9 @@ import { COACH_API_PREFIX } from '../shared/model.js'
  */
 
 const HLS_CLOUD_PATH = /^\/v1\/media\/hls\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/
+/** 图示成图与关键帧：签名在查询串（exp/sig），路径只放行这两种固定形态。 */
+const FIGURE_CLOUD_PATH = /^\/v1\/media\/figures\/[A-Za-z0-9_-]+$/
+const FRAME_CLOUD_PATH = /^\/v1\/media\/frames\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 const HLS_OBJECT_PATH = /^\/hls\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/
 const OBJECT_STORE_HOST = /(^|\.)myqcloud\.com$/i
 const MEDIA_TIMEOUT_MS = 30_000
@@ -72,11 +75,12 @@ export async function proxyMediaRequest(
 
 function resolveTarget(path: string, search: string, cloudOrigin: URL): URL {
   if (path === '/media/remote') return resolveRemote(new URLSearchParams(search).get('u'), cloudOrigin)
-  if (!path.startsWith('/media/v1/media/hls/')) {
-    throw new CoachError('not_found', 404, '接口不存在')
-  }
-  const upstreamPath = path.slice('/media'.length)
-  if (!HLS_CLOUD_PATH.test(upstreamPath)) {
+  const upstreamPath = path.startsWith('/media/v1/media/') ? path.slice('/media'.length) : ''
+  if (
+    !HLS_CLOUD_PATH.test(upstreamPath) &&
+    !FIGURE_CLOUD_PATH.test(upstreamPath) &&
+    !FRAME_CLOUD_PATH.test(upstreamPath)
+  ) {
     throw new CoachError('not_found', 404, '接口不存在')
   }
   const target = new URL(`${upstreamPath}${search}`, cloudOrigin)

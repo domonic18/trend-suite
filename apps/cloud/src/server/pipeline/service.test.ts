@@ -366,6 +366,9 @@ test('素材视图带首帧缩略图：有帧非空且取最早帧、无帧为 n
   const withoutView = items.find((item) => item.id === withoutFrames.asset.id)
   assert.ok(withView)
   assert.ok(withoutView)
-  assert.ok(withView.posterUrl?.includes('/frames/frame-early?'), '首帧缩略图指向最早一帧')
+  assert.ok(
+    withView.posterUrl?.startsWith(`/v1/media/frames/${withFrames.asset.id}/frame-early?`),
+    '首帧缩略图指向最早一帧',
+  )
   assert.equal(withoutView.posterUrl, null, '还没抽帧的素材缩略图为 null')
 })
