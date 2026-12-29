@@ -16,6 +16,8 @@ const FIXTURE_ORIGIN = `http://${HOST}:${PORT}`
 const HLS_URL =
   process.env.COACH_PREVIEW_HLS_URL ??
   'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'
+/** 可选：SSE 每帧之间的间隔（毫秒），用于演示流式与测试「停止 / 断开」。默认 0。 */
+const STREAM_DELAY_MS = Math.max(0, Number(process.env.COACH_PREVIEW_STREAM_DELAY_MS ?? 0) || 0)
 
 const COURSE_ID = 'crs_0123456789abcdef'
 const USER_ID = 'usr_0123456789abcdef'
@@ -801,12 +803,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       'cache-control': 'no-store',
       connection: 'keep-alive',
     })
+    let aborted = false
+    res.once('close', () => {
+      aborted = true
+    })
+    const writeFrame = async (event: unknown): Promise<boolean> => {
+      if (aborted || res.writableEnded || res.destroyed) return false
+      res.write(frame(event))
+      if (STREAM_DELAY_MS > 0) await new Promise((resolve) => setTimeout(resolve, STREAM_DELAY_MS))
+      return !(aborted || res.writableEnded || res.destroyed)
+    }
     if (answer.citations.length > 0) {
-      res.write(frame({ type: 'citations', requestId: answer.requestId, citations: answer.citations }))
+      if (!(await writeFrame({ type: 'citations', requestId: answer.requestId, citations: answer.citations }))) return
     }
     for (const piece of chunkText(answer.answer, 18)) {
-      res.write(frame({ type: 'delta', text: piece }))
+      if (!(await writeFrame({ type: 'delta', text: piece }))) return
     }
+    if (aborted || res.writableEnded || res.destroyed) return
     res.end(frame({ type: 'done', response: answer }))
     return
   }
