@@ -5,6 +5,7 @@ import {
   studentPlaybackRequest,
   studentProgressRequest,
   studentQaContext,
+  type StudentSectionResponse,
 } from '@trend-suite/contracts'
 import { CoachError } from './errors.js'
 import { proxyMediaRequest } from './media.js'
@@ -91,7 +92,7 @@ export function createCoachRouteHandler(
       }
       if (
         method === 'GET' &&
-        (path === '/media/remote' || path.startsWith('/media/v1/media/hls/'))
+        (path === '/media/remote' || path.startsWith('/media/v1/media/'))
       ) {
         await proxyMediaRequest(req, res, path, url.search, {
           cloudBaseUrl: (await dependencies.getStatus()).cloudBaseUrl,
@@ -116,7 +117,7 @@ export function createCoachRouteHandler(
         requireValid(parsed.success)
         const response = await cloud.playback(decodeSegment(playbackMatch[1]!), parsed.data)
         writeJson(res, 200, {
-          playback: { ...response.playback, url: proxiedPlaybackUrl(response.playback.url) },
+          playback: { ...response.playback, url: proxiedMediaUrl(response.playback.url) },
         })
         return
       }
@@ -124,7 +125,11 @@ export function createCoachRouteHandler(
       const sectionMatch = /^\/sections\/([^/]+)$/.exec(path)
       if (method === 'GET' && sectionMatch !== null) {
         const courseId = url.searchParams.get('courseId')?.trim() || undefined
-        writeJson(res, 200, await cloud.getSection(decodeSegment(sectionMatch[1]!), courseId))
+        writeJson(
+          res,
+          200,
+          proxiedSectionResponse(await cloud.getSection(decodeSegment(sectionMatch[1]!), courseId)),
+        )
         return
       }
 
@@ -193,9 +198,22 @@ function errorBody(code: string, message: string): CoachErrorBody {
   return { error: { code, message } }
 }
 
-/** 云端签发的是同源相对地址；插件页面在宿主源下，播放地址改走 Host 媒体代理。 */
-function proxiedPlaybackUrl(url: string): string {
+/** 云端签发的是同源相对地址；插件页面在宿主源下，媒体地址改走 Host 媒体代理。 */
+function proxiedMediaUrl(url: string): string {
   return url.startsWith('/v1/media/') ? `${COACH_API_PREFIX}/media${url}` : url
+}
+
+/** 节图示（关键帧 / 生成图 / 上传图）的签名地址改走 Host 媒体代理，内联 SVG 原样保留。 */
+function proxiedSectionResponse(response: StudentSectionResponse): StudentSectionResponse {
+  return {
+    section: {
+      ...response.section,
+      figures: response.section.figures.map((figure) => ({
+        ...figure,
+        url: figure.url === null ? null : proxiedMediaUrl(figure.url),
+      })),
+    },
+  }
 }
 
 async function readJsonBody(req: IncomingMessage, maxBodyBytes: number): Promise<unknown> {
