@@ -191,6 +191,14 @@ test('COACH_CSS：正文阅读级与阅读宽（15px / 860px），宽屏与窄�
   assert.match(COACH_CSS, /\.tc-figureSvg\b/)
 })
 
+test('COACH_CSS：课程头部操作贴右（空态无面包屑也不贴左），左侧树与历史列表字号放大', () => {
+  assert.match(COACH_CSS, /\.tc-courseBar \.tc-headActions \{ margin-inline-start: auto; \}/)
+  assert.match(COACH_CSS, /\.tc-treeCourse \{[^}]*font-size: 13px/)
+  assert.match(COACH_CSS, /\.tc-treeSection \{[^}]*font-size: 13px/)
+  assert.match(COACH_CSS, /\.tc-treeChapterTitle \{[^}]*font-size: 12px/)
+  assert.match(COACH_CSS, /\.tc-histRow \{[^}]*font-size: 13px/)
+})
+
 test('品牌主题：明暗两份 token 键集合一致、值非空、只用 --dsw- 变量', () => {
   const lightKeys = Object.keys(BRAND_THEMES.light.tokens).sort()
   const darkKeys = Object.keys(BRAND_THEMES.dark.tokens).sort()
