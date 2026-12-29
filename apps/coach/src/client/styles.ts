@@ -396,6 +396,7 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-courseCrumbs b { color: var(--dsw-alias-label-primary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .tc-crumbCourse { overflow: hidden; text-overflow: ellipsis; }
 .tc-courseChips { display: flex; align-items: center; gap: 5px; flex: none; }
+.tc-courseBar .tc-headActions { margin-inline-start: auto; }
 .tc-chip {
   display: inline-flex; align-items: center; gap: 4px;
   border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px;
@@ -412,7 +413,7 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-authArea { flex: 1; min-block-size: 0; display: flex; flex-direction: column; }
 .tc-courseBody {
   position: relative; flex: 1; min-block-size: 0;
-  display: grid; grid-template-columns: 232px minmax(0, 1fr) 252px;
+  display: grid; grid-template-columns: 244px minmax(0, 1fr) 252px;
 }
 .tc-courseTree {
   min-block-size: 0; display: flex; flex-direction: column;
@@ -421,7 +422,7 @@ html[data-windows-titlebar] .tc-courseBar {
 }
 .tc-treeHead {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 12px 12px 6px; font-size: 11px; font-weight: 650;
+  padding: 12px 12px 6px; font-size: 12px; font-weight: 650;
   color: var(--dsw-alias-label-secondary); letter-spacing: .02em;
 }
 .tc-treePct { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: var(--dsw-alias-label-primary); }
@@ -430,30 +431,30 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-treeScroll::-webkit-scrollbar { inline-size: 6px; }
 .tc-treeScroll::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
 .tc-treeRoot {
-  padding: 4px 6px 6px; font-size: 10.5px; font-weight: 650;
+  padding: 4px 6px 6px; font-size: 11.5px; font-weight: 650;
   color: var(--dsw-alias-label-secondary); letter-spacing: .04em; text-transform: uppercase;
 }
 .tc-treeCourseWrap { margin-block-end: 2px; }
 .tc-treeCourse {
   display: flex; align-items: center; gap: 6px; inline-size: 100%; text-align: start;
   border: 0; background: transparent; color: var(--dsw-alias-label-primary);
-  font: inherit; font-size: 12px; font-weight: 550; padding: 7px 6px; border-radius: 7px; cursor: pointer;
+  font: inherit; font-size: 13px; font-weight: 550; padding: 7px 8px; border-radius: 7px; cursor: pointer;
 }
 .tc-treeCourse:hover { background: var(--dsw-alias-bg-layer-2); }
 .tc-treeCourseOn { color: var(--dsw-alias-label-primary); }
 .tc-treeChevron { flex: none; color: var(--dsw-alias-label-secondary); transition: transform .15s ease; }
 .tc-treeCourseOn .tc-treeChevron { transform: rotate(90deg); }
 .tc-treeCourseTitle { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-treeCoursePct { flex: none; font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary); }
+.tc-treeCoursePct { flex: none; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary); }
 .tc-treeChapter { padding: 2px 0 6px; }
 .tc-treeChapterTitle {
-  padding: 6px 6px 3px; font-size: 10.5px; font-weight: 600;
+  padding: 6px 6px 3px; font-size: 12px; font-weight: 600;
   color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tc-treeSection {
   display: flex; align-items: center; gap: 7px; inline-size: 100%; text-align: start;
   border: 0; background: transparent; color: var(--dsw-alias-label-primary);
-  font: inherit; font-size: 12px; padding: 6px 6px 6px 14px; border-radius: 7px; cursor: pointer;
+  font: inherit; font-size: 13px; padding: 6px 8px 6px 14px; border-radius: 7px; cursor: pointer;
 }
 .tc-treeSection:hover { background: var(--dsw-alias-bg-layer-2); }
 .tc-treeSectionOn {
@@ -463,15 +464,15 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-treeState {
   flex: none; inline-size: 20px; block-size: 20px; display: grid; place-items: center;
   border-radius: 999px; border: 1px solid var(--dsw-alias-border-l1);
-  font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary);
+  font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary);
 }
 .tc-treeStateDone {
   border-color: transparent; color: var(--dsw-alias-state-success-primary);
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent);
 }
 .tc-treeSectionTitle { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-treeTime { flex: none; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary); }
-.tc-treeNote { margin: 4px 6px; padding-inline-start: 14px; font-size: 11px; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
+.tc-treeTime { flex: none; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary); }
+.tc-treeNote { margin: 4px 6px; padding-inline-start: 14px; font-size: 12px; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
 /* 树底「历史提问」：本机最近问答会话（点开走宿主 openSession） */
 .tc-hist {
   flex: none; max-block-size: 44%; display: flex; flex-direction: column; gap: 4px;
@@ -479,21 +480,21 @@ html[data-windows-titlebar] .tc-courseBar {
 }
 .tc-histHead {
   display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 0 6px;
-  font-size: 11px; font-weight: 650; color: var(--dsw-alias-label-secondary); letter-spacing: .02em;
+  font-size: 12px; font-weight: 650; color: var(--dsw-alias-label-secondary); letter-spacing: .02em;
 }
-.tc-histHead small { font-size: 10px; font-weight: 500; color: var(--dsw-alias-label-caption); letter-spacing: 0; }
+.tc-histHead small { font-size: 11px; font-weight: 500; color: var(--dsw-alias-label-caption); letter-spacing: 0; }
 .tc-histList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; min-block-size: 0; }
 .tc-histList::-webkit-scrollbar { inline-size: 6px; }
 .tc-histList::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
 .tc-histRow {
   display: flex; align-items: center; gap: 8px; inline-size: 100%; text-align: start;
   border: 0; background: transparent; color: var(--dsw-alias-label-secondary);
-  font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; cursor: pointer;
 }
 .tc-histRow:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .tc-histTitle { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-histTime { flex: none; font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-caption); }
-.tc-histEmpty { margin: 0; padding: 2px 6px 4px; font-size: 11.5px; line-height: 1.7; color: var(--dsw-alias-label-caption); }
+.tc-histTime { flex: none; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-caption); }
+.tc-histEmpty { margin: 0; padding: 2px 6px 4px; font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-caption); }
 .tc-headAppearance { flex: none; }
 .tc-courseRead { min-block-size: 0; overflow-y: auto; overflow-x: hidden; }
 .tc-courseRead::-webkit-scrollbar { inline-size: 8px; }
@@ -597,7 +598,7 @@ html[data-windows-titlebar] .tc-courseBar {
 }
 .tc-selectAsk:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 86%, var(--dsw-alias-label-primary)); }
 @container (max-width: 900px) {
-  .tc-courseBody { grid-template-columns: 208px minmax(0, 1fr); }
+  .tc-courseBody { grid-template-columns: 218px minmax(0, 1fr); }
   .tc-courseRail { display: none; }
   .tc-courseChips .tc-chipMono { display: none; }
 }
