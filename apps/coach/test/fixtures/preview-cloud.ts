@@ -486,7 +486,7 @@ function sectionView(id: string) {
     clips: section.clips,
     figures:
       id === '1-1'
-        ? [{ id: 'fig_0123456789abcdef', url: `${FIXTURE_ORIGIN}/fixture/figure.svg`, alt: '趋势结构与回撤节奏示意图', caption: '趋势结构与回撤节奏（本地联调示意）' }]
+        ? [{ id: 'fig_0123456789abcdef', url: `${FIXTURE_ORIGIN}/fixture/figure.svg`, svg: null, alt: '趋势结构与回撤节奏示意图', caption: '趋势结构与回撤节奏（本地联调示意）' }]
         : [],
     widgets: widgetsFor(id),
     updatedAt: NOW(),

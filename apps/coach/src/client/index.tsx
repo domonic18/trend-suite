@@ -5,6 +5,7 @@ import {
   COACH_USAGE_FENCE,
 } from '../shared/model.js'
 import { CoachApp } from './App.js'
+import { BrandBar, CoachHeroFrame, ComposerPlaceholder } from './BrandBar.js'
 import type { CourseOpenTarget } from './courseStore.js'
 import { requestOpenCourse } from './courseStore.js'
 import { CoursePanel } from './CoursePanel.js'
@@ -14,10 +15,11 @@ import {
   NearestFenceLayer,
   UsageFenceLayer,
 } from './fences.js'
-import { BookIcon, TrendGlyph } from './icons.js'
+import { TrendGlyph } from './icons.js'
 import { setCoachPanelOpener, subscribeCoachJump } from './jump.js'
 import { en, NS, zh } from './locales.js'
-import { COACH_FENCE_CSS } from './styles.js'
+import { COACH_FENCE_CSS, COACH_SHELL_CSS } from './styles.js'
+import { BRAND_THEMES, createBrandThemeController, type BrandThemeController } from './theme.js'
 
 const TAB_ID = '@trend-suite/coach/trend-coach'
 const TAB_KIND = 'trend-coach'
@@ -30,6 +32,7 @@ export const inject = [
   'sidebarRightTabs',
   'layout',
   'uiWorkspace',
+  'theme',
 ]
 
 function CoachLauncher({
@@ -74,10 +77,6 @@ function CoachLauncher({
   )
 }
 
-function CoursePanelIcon({ size }: { size: number }): React.ReactElement {
-  return <BookIcon size={size} />
-}
-
 interface CoachClientContext {
   effect: (fn: () => (() => void) | void) => void
   locale: {
@@ -98,17 +97,50 @@ interface CoachClientContext {
       workspaceId?: string,
       options?: { prompt?: string; whenDraftExists?: 'replace' | 'append' | 'keep' },
     ) => void
+    openSession: (sessionId: string) => void
   }
+  theme: {
+    register: (definition: {
+      id: string
+      colorScheme: 'light' | 'dark'
+      tokens: Record<string, string>
+    }) => () => void
+    setTheme: (id: string) => void
+    getTheme: () => { preference: string; active: { id: string; colorScheme: string } }
+  }
+  on: (event: string, handler: (...args: never[]) => void) => () => boolean
 }
 
 /**
- * 浏览器半：课程学习主面板（main[key=course] + 侧栏「课程学习」入口）、
- * 右侧栏的「趋势伴学」页签（用量/最近引用）、对话流里的引用/额度围栏层
- * 与 composer 快捷入口。React 从 DSH 的模块表取得；不导入任何 DSH Client 包。
+ * 浏览器半：课程学习主面板（main[key=course]，每次装配默认落地）、品牌主题
+ * （明暗两份 `--dsw-alias-*` token 覆盖）、对话头部品牌栏、无会话品牌首页、
+ * composer 占位、右侧栏「趋势伴学」页签、对话流引用/额度围栏层与 composer
+ * 快捷入口。React 从 DSH 的模块表取得；不导入任何 DSH Client 包。
+ * 摘除宿主通用壳件不进插件包，走 profile 的 `--patch` 层（P13/P17）。
  */
 export function apply(ctx: CoachClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }))
   const t: Translate = ctx.locale.bind(NS)
+
+  // 品牌主题：注册明暗两份覆盖层，把宿主的内置三态偏好映射到品牌主题（P15）。
+  let appearance: BrandThemeController | null = null
+  ctx.effect(() => {
+    const disposeLight = ctx.theme.register(BRAND_THEMES.light)
+    const disposeDark = ctx.theme.register(BRAND_THEMES.dark)
+    const controller = createBrandThemeController({
+      getTheme: () => ctx.theme.getTheme(),
+      setTheme: (id) => ctx.theme.setTheme(id),
+      subscribe: (handler) => ctx.on('theme/change', handler),
+      matchMedia: (query) => (typeof window === 'undefined' ? null : window.matchMedia(query)),
+    })
+    appearance = controller
+    return () => {
+      controller.dispose()
+      appearance = null
+      disposeDark()
+      disposeLight()
+    }
+  })
 
   const showCoursePanel = (): void => {
     try {
@@ -149,8 +181,8 @@ export function apply(ctx: CoachClientContext): void {
   ctx.effect(() => {
     if (typeof document === 'undefined') return undefined
     const style = document.createElement('style')
-    style.setAttribute('data-trend-coach', 'fences')
-    style.textContent = COACH_FENCE_CSS
+    style.setAttribute('data-trend-coach', 'shell')
+    style.textContent = `${COACH_FENCE_CSS}\n${COACH_SHELL_CSS}`
     document.head.appendChild(style)
     return () => {
       style.remove()
@@ -204,28 +236,57 @@ export function apply(ctx: CoachClientContext): void {
     }),
   )
 
-  ctx.slots.inject('main', () =>
-    ctx.slots.register(
+  ctx.slots.inject('main', () => {
+    const dispose = ctx.slots.register(
       {
         name: 'main',
         key: PANEL_ID,
         locale: NS,
-        inject: () => ({ ask: askInConversation }),
+        inject: () => ({
+          ask: askInConversation,
+          openSession: (sessionId: string) => ctx.uiWorkspace.openSession(sessionId),
+          appearance,
+        }),
       },
       CoursePanel,
+    )
+    // 默认落地课程学习主面板：activePanelId 不持久化（P16），每次装配注册后一次性落地。
+    showCoursePanel()
+    return dispose
+  })
+
+  ctx.slots.inject('conversation.header.leading', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.header.leading',
+        locale: NS,
+        inject: () => ({ backToCourse: showCoursePanel, appearance }),
+      },
+      BrandBar,
     ),
   )
 
-  ctx.slots.inject('sidebar.panellist', () =>
+  ctx.slots.inject('conversation.hero.frame', () =>
     ctx.slots.register(
       {
-        name: 'sidebar.panellist',
-        id: PANEL_ID,
-        order: 10,
-        label: () => t('panel.label'),
+        name: 'conversation.hero.frame',
+        id: 'trend-coach',
         locale: NS,
+        inject: () => ({ backToCourse: showCoursePanel }),
       },
-      CoursePanelIcon,
+      CoachHeroFrame,
+    ),
+  )
+
+  ctx.slots.inject('conversation.input.placeholder', () =>
+    ctx.slots.register(
+      {
+        name: 'conversation.input.placeholder',
+        id: 'trend-coach',
+        locale: NS,
+        select: () => 'trend-coach',
+      },
+      ComposerPlaceholder,
     ),
   )
 
