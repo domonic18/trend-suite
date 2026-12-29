@@ -83,7 +83,8 @@ dsh plugin --profile "$PROFILE" add -w "$TGZ"
 "$STAGING_DIR/apps/coach/scripts/check-shell-patch.sh" "$PROFILE" "$PATCH_FILE"
 
 # ---- launchd：plist 只在首次生成（改端口/环境变量须删 plist 重跑）；之后 kickstart -k 重启
-# 学员壳起 plist 必须带 --patch：旧 plist 没有就删掉重建
+# 学员壳起 plist 必须带 --patch：旧 plist 没有就删掉重建。
+# 已加载的 launchd 作业不会因 plist 文件变化而更新参数，所以 restart 还要看 launchd 里的实参（下方）。
 if [ -f "$PLIST" ] && ! grep -q -- '--patch' "$PLIST"; then
   rm -f "$PLIST"
   echo "旧 plist 缺少 --patch，重建：$PLIST"
@@ -170,7 +171,21 @@ fi
 
 restart() {
   if launchctl print "gui/$UID_/$1" >/dev/null 2>&1; then
-    launchctl kickstart -k "gui/$UID_/$1"
+    if [ "$1" = "$LABEL" ]; then
+      local loaded
+      loaded="$(launchctl print "gui/$UID_/$1" 2>/dev/null || true)"
+      case "$loaded" in
+        *--patch*) launchctl kickstart -k "gui/$UID_/$1" ;;
+        *)
+          # launchd 里的作业参数是 bootstrap 时的快照：kickstart 不会读新 plist，必须 bootout 重装
+          launchctl bootout "gui/$UID_/$1" || true
+          sleep 1
+          launchctl bootstrap "gui/$UID_" "$2"
+          ;;
+      esac
+    else
+      launchctl kickstart -k "gui/$UID_/$1"
+    fi
   else
     launchctl bootstrap "gui/$UID_" "$2"
   fi

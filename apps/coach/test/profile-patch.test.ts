@@ -131,10 +131,12 @@ test('学员壳 patch：不包含硬 inject 闭包里不能关的宿主行（P14
   }
 })
 
-test('测试环境部署脚本：启动带 --patch、部署前跑摘壳校验、旧 plist 缺 --patch 会重建', () => {
+test('测试环境部署脚本：启动带 --patch、部署前跑摘壳校验、旧 plist 缺 --patch 会重建并重装 launchd 作业', () => {
   const deploy = readFileSync(new URL('../scripts/deploy-staging.sh', import.meta.url), 'utf8')
   assert.match(deploy, /student-shell\.patch\.yml/)
   assert.match(deploy, /check-shell-patch\.sh/)
   assert.match(deploy, /<string>--patch<\/string>/)
   assert.match(deploy, /grep -q -- '--patch' "\$PLIST"/)
+  assert.match(deploy, /launchctl bootout/)
+  assert.match(deploy, /launchctl bootstrap "gui\/\$UID_" "\$2"/)
 })
