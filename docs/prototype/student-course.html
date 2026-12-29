@@ -31,16 +31,7 @@
 .cw .muted{color:var(--c-text2);font-size:13px}
 .cw .tiny{color:var(--c-text3);font-size:12px}
 
-/* ---- 课件内目录条 + 阅读进度 ---- */
-.cw-top{position:sticky;top:0;z-index:20;margin:0 0 16px;padding:9px 0 0;
-  background:color-mix(in srgb, var(--s-bg) 92%, transparent);backdrop-filter:blur(12px)}
-.cw-top .toc{display:flex;gap:4px;overflow-x:auto;flex:1;scrollbar-width:none;padding-bottom:8px}
-.cw-top .toc::-webkit-scrollbar{display:none}
-.cw-top .toc a{text-decoration:none;color:var(--c-text2);font-size:12px;padding:4px 10px;border-radius:999px;white-space:nowrap}
-.cw-top .toc a:hover{background:var(--c-surface2)}
-.cw-top .toc a.active{background:var(--c-brand-soft);color:var(--c-brand);font-weight:600}
-.cw-top .progress{height:2px;background:#232325;border-radius:1px;overflow:hidden}
-.cw-top .progress i{display:block;height:100%;width:0;background:var(--c-brand);transition:width .1s linear}
+/* ---- 课件内目录条 + 阅读进度 → 已迁到可折叠阅读条 .readbar（family-dsh.css） ---- */
 
 /* ---- Hero 节头 ---- */
 .cw .hero{background:linear-gradient(135deg,var(--c-brand-soft),var(--c-surface) 62%);border:1px solid var(--c-line);border-radius:20px;padding:30px 32px;margin-bottom:24px;position:relative;overflow:hidden}
@@ -264,9 +255,9 @@
   --c-shadow-lg:0 12px 40px rgba(16,24,40,.12);
 }
 </style></head><body class="dsh-light"><div class="dsh">
-<div class="dsh-row has-right">
+<div class="dsh-row has-right has-chat">
 
-<!-- ================= 左列（课程面板自带：品牌 + 章节树 + 历史提问；宿主通用侧栏已摘）================= -->
+<!-- ================= 左列（课程面板自带：品牌 + 章节树 + 最近提问；宿主通用侧栏已摘）================= -->
 <aside class="sb">
  <div class="sb-brand">
   <span class="mark">势</span>
@@ -285,21 +276,20 @@
    <a class="ws-item" href="student-course.html"><span class="dot"></span>4 周线级别判断</a>
    <a class="ws-item" href="student-course.html"><span class="dot"></span>5 筹码密集与发散</a>
    <a class="ws-item" href="student-course.html"><span class="dot"></span>6 综合研判框架</a>
-   <div class="ws-g">延伸</div>
-   <a class="ws-item" href="student-chat.html"><span class="dot"></span>向本节提问</a>
   </div>
   <div class="ws-fade"></div>
  </div>
- <!-- 历史提问：本机最近问答会话（最多 20 条 · 按 最近更新倒序 · 点开回到该会话）-->
+ <!-- 最近提问：本机最近问过的问题（最多 20 条 · 按时间倒序 · 点开回到该问题的对话；对话记录按课本机保存）-->
  <div class="hist">
-  <div class="hist-hd"><span class="lb">历史提问</span><small>本机 · 最近 20 条</small></div>
+  <div class="hist-hd"><span class="lb">最近提问</span><small>本机 · 最近 20 条</small></div>
   <div class="hist-list">
-   <a class="hist-row on" href="student-chat.html" title="当前会话"><span class="tx">阻尼运动和普通回调有什么区别</span><time>14:32</time></a>
-   <a class="hist-row" href="student-chat.html"><span class="tx">第 1 节：「级别」到底怎么理解</span><time>昨天</time></a>
-   <a class="hist-row" href="student-chat.html"><span class="tx">均线粘合的判断标准是什么</span><time>3 天前</time></a>
+   <a class="hist-row" href="#chat"><span class="tx">阻尼运动和普通回调有什么区别</span><time>14:32</time></a>
+   <a class="hist-row on" href="#chat" title="当前对话中的问题"><span class="tx">那怎么判断回撤力度在衰减？</span><time>刚刚</time></a>
+   <a class="hist-row" href="#chat"><span class="tx">第 1 节：「级别」到底怎么理解</span><time>昨天</time></a>
+   <a class="hist-row" href="#chat"><span class="tx">均线粘合的判断标准是什么</span><time>3 天前</time></a>
   </div>
   <!-- 空态（没有记录时替换 .hist-list）：
-  <div class="hist-empty">还没有提问记录。读到哪里不懂，点「问伴学」直接问。</div>
+  <div class="hist-empty">还没有提问记录。读到哪里不懂，在右侧伴学助手里直接问。</div>
   -->
  </div>
 </aside>
@@ -315,8 +305,7 @@
   </div>
   <div class="corner">
    <button class="appearance" data-action="appearance" title="外观：明亮 / 暗黑 / 跟随系统 · 点击切换" type="button"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>外观 · <span class="cv">明亮</span></button>
-   <button class="icon-btn" data-action="toggle-right" title="展开 / 收起右栏（趋势伴学）" type="button"><svg width="15" height="15" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.6"/></svg></button>
-   <a class="act-btn" href="student-chat.html" title="向伴学问本节（预填本节范围 · 计额度）"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-4.5 2.5V11.5a8.5 8.5 0 0 1 8.5-8.5h.5a8.5 8.5 0 0 1 8.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>问伴学</a>
+   <button class="icon-btn" data-action="toggle-right" title="展开 / 收起伴学助手（右栏）" type="button"><svg width="15" height="15" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.6"/></svg><span class="rt-label">伴学</span></button>
   </div>
  </header>
  <nav class="tabs">
@@ -337,12 +326,23 @@
 
    <!-- ================= 课件呈现（目标效果，同构渲染） ================= -->
    <div class="cw">
-    <div class="cw-top">
-     <nav class="toc" id="toc">
-      <a href="#s1">导读</a><a href="#s2">概念图示</a><a href="#s3">判断依据</a><a href="#s3lab">实验室</a><a href="#s4">交互 K 线</a><a href="#s5">画中画</a><a href="#s6">滚动叙事</a><a href="#s7">自检</a>
-     </nav>
-     <div class="progress"><i id="cwBar"></i></div>
-    </div>
+    <!-- 可折叠阅读条（原右栏「本节栏」并入此处）：当前节 + 进度摘要；展开为大纲条 + 进度 + 向伴学问本节（写入右侧输入框，不切页）-->
+    <details class="readbar" id="readbar">
+     <summary>
+      <span class="rb-ttl">第 2 节 · 趋势的阻尼运动</span>
+      <span class="rb-meta">进度 46% · 已看 1/1 片段 · 测验 1</span>
+      <span class="rb-chev"><span class="rb-when-closed">展开大纲 ▾</span><span class="rb-when-open">收起 ▴</span></span>
+     </summary>
+     <div class="rb-panel">
+      <nav class="toc" id="toc">
+       <a href="#s1">导读</a><a href="#s2">概念图示</a><a href="#s3">判断依据</a><a href="#s3lab">实验室</a><a href="#s4">交互 K 线</a><a href="#s5">画中画</a><a href="#s6">滚动叙事</a><a href="#s7">自检</a>
+      </nav>
+      <div class="rb-foot">
+       <div class="progress"><i id="cwBar"></i></div>
+       <button class="rb-ask" type="button" data-action="ask-section" title="把本节范围写进右侧伴学助手输入框（不自动发送 · 计额度）"><svg width="12" height="12" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-4.5 2.5V11.5a8.5 8.5 0 0 1 8.5-8.5h.5a8.5 8.5 0 0 1 8.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>向伴学问本节</button>
+      </div>
+     </div>
+    </details>
     <div class="page">
 
      <!-- 1. Hero + 目标卡 -->
@@ -681,72 +681,240 @@
   <div class="composer-seat">
    <div class="comp-note" style="margin-bottom:0">
     <span>阅读进度 46% · 时长取最大值 · 完成不回退</span>
-    <span class="r">本节内容消费免费 · 仅智能问答计额度 · <a class="lnk" href="student-chat.html">带着疑问提问 →</a></span>
+    <span class="r">本节内容消费免费 · 仅智能问答计额度 · <a class="lnk" href="#chat" data-action="focus-chat">带着疑问提问 →</a></span>
    </div>
   </div>
  </div>
 </main>
 
-<!-- ================= 右栏（宿主右栏只剩我们的「趋势伴学」页签）================= -->
-<aside class="right">
- <nav class="right-tabs">
-  <button class="rtab on" data-pane="coach" type="button" title="趋势伴学（插件页签）"><svg width="13" height="13" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H8l-4.5 2.5V11.5a8.5 8.5 0 0 1 8.5-8.5h.5a8.5 8.5 0 0 1 8.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>趋势伴学</button>
- </nav>
- <div class="right-body">
+<!-- ================= 右列伴学对话面板（输出流 + 输入框：提问在原地完成，不切页）================= -->
+<aside class="right chatpane" id="chat" aria-label="伴学助手">
+ <div class="chat-hd">
+  <span class="ava">势</span>
+  <span class="ttl"><b>伴学助手</b><small>回答只引用课程片段 · 不构成投资建议</small></span>
+  <span class="scope">本节 · 第 2 节</span>
+ </div>
 
-  <!-- 页签：趋势伴学（签名会话播放 + 老师标注 + 学习状态）-->
-  <div class="rpane on" data-pane="coach">
-   <div class="vid">
-    <div class="vid-screen">
-     <div class="play"><svg width="15" height="15" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg></div>
-     <span class="wm">水印 · xiaoming</span>
-     <span class="stamp">00:00 / 18:24</span>
-    </div>
-    <div class="vid-bar"><i style="width:0%"></i></div>
+ <div class="chat-list" id="chatList">
+  <!-- 用户消息（气泡 · 换皮）-->
+  <div class="m-user">
+   <div class="bub">阻尼运动和普通回调有什么区别？</div>
+   <div class="meta">今天 14:32 · 消耗 1 次额度</div>
+  </div>
+
+  <!-- 助手消息（与阅读区同一套解析渲染；引用芯片回跳中列并定位播放）-->
+  <div class="m-ai">
+   <div class="who"><span class="ava">势</span><span class="nm">伴学助手</span></div>
+   <div class="md">
+    <p><b>阻尼运动</b>是趋势运行中动能逐步衰竭的比喻：价格仍沿原方向创新高，但每一段的幅度与斜率递减，如同振幅衰减的弹簧。</p>
+    <p>与普通回调的区别在<b>级别与证据</b>：回调是次级别的反向运动；阻尼是本级别动能的衰减，需要「幅度递减 + 均线粘合 + 量能萎缩」三者共同验证。</p>
+    <p>课程出处：</p>
+    <p><a class="segc" href="#s3">seg-zl02-0417</a><a class="segc" href="#s4">seg-zl02-1120</a></p>
+    <p class="segc-note">点击片段编号回到本节并定位播放（seek ≤ 2s，播 30–60s 自动暂停）· 回答只引用检索返回片段，不构成投资建议</p>
    </div>
-   <div class="h">签名会话</div>
-   <div class="card">
-    <div class="kv"><span class="k">窗校验</span><span style="color:var(--s-brand)">通过</span></div>
-    <div class="kv"><span class="k">水印</span><span>xiaoming · 已叠加</span></div>
-    <div class="kv"><span class="k">周期口径</span><span>日线 / 周线可切</span></div>
-    <div class="kv"><span class="k">复权</span><span>前复权 · 常驻声明</span></div>
-    <div class="dim" style="margin-top:6px">过期或越窗自动换签并提示，不静默黑屏；内容消费免费不耗额度。</div>
-   </div>
-   <div class="h">学习状态</div>
-   <div class="card">
-    <div class="kv"><span class="k">本节进度</span><span>学习中 · 46%</span></div>
-    <div class="qbar" style="margin:8px 0"><i style="width:46%"></i></div>
-    <div class="kv"><span class="k">逐根回放</span><span>未完成</span></div>
-    <div class="kv"><span class="k">即时自检</span><span>未作答</span></div>
-    <div class="dim" style="margin-top:6px">阅读进度幂等上报：时长取最大值，完成不回退。</div>
-   </div>
-   <div class="h">本节老师标注</div>
-   <a class="seg-row" href="#s4"><span class="tt">05:40</span><span class="tx">摆动高点 · 结构点</span></a>
-   <a class="seg-row on" href="#s4"><span class="tt">08:42</span><span class="tx">节奏衰减 · 节奏点</span></a>
-   <a class="seg-row" href="#s4"><span class="tt">11:05</span><span class="tx">结构破坏 · 证伪点</span></a>
-   <a class="seg-row" href="#s4"><span class="tt">16:08</span><span class="tx">节奏衰减 · 节奏点</span></a>
-   <div class="dim" style="margin-top:6px">点击列表定位到交互 K 线；在图上点标注点可看老师原话与术语出处。</div>
-   <div class="h">图例</div>
-   <div class="card">
-    <div class="kv"><span class="k"><span style="color:var(--c-brand)">●</span> 结构点</span><span>摆动高低点</span></div>
-    <div class="kv"><span class="k"><span style="color:var(--c-danger)">●</span> 证伪点</span><span>结构破坏</span></div>
-    <div class="kv"><span class="k"><span style="color:var(--c-ok)">●</span> 节奏点</span><span>回撤衰减</span></div>
-    <div class="kv"><span class="k"><span style="color:var(--s-warn)">◆</span> 判断点</span><span>回放暂停作答</span></div>
-   </div>
-   <div class="h">延伸</div>
-   <div class="card">
-    <a class="lnk" style="display:block" href="student-chat.html">向本节提问（计额度）</a>
-    <a class="lnk" style="display:block;margin-top:6px" href="portal.html#features">站点功能（公开）</a>
+  </div>
+  <div class="m-status">
+   <span class="chip okc">已回答</span>
+   <span class="chip mono">检索 3 片段</span>
+   <span class="chip mono">消耗 1 次 · 余 13 次</span>
+  </div>
+
+  <!-- 生成中（流式增量 + 光标 + 停止：停止保留已生成部分，标「已停止」可重试）-->
+  <div class="m-user">
+   <div class="bub">那怎么判断回撤力度在衰减？</div>
+   <div class="meta">刚刚</div>
+  </div>
+  <div class="m-ai streaming" aria-busy="true">
+   <div class="who"><span class="ava">势</span><span class="nm">伴学助手</span></div>
+   <div class="md"><p>看「一次比一次轻」的三个证据：回撤幅度递减、量能逐次萎缩、均线逐步粘合<span class="chat-stream"></span></p></div>
+   <div class="chat-actions">
+    <button class="chat-stop" type="button"><svg width="10" height="10" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>停止生成</button>
    </div>
   </div>
 
+  <!-- 已停止 / 失败重试（示例，演示用）：
+  <div class="chat-actions">
+   <span class="chat-stopped">已停止 · 保留已生成内容</span>
+   <button class="chat-retry" type="button">重试</button>
+  </div>
+  <div class="chat-actions">
+   <span class="chat-stopped">发送失败</span>
+   <button class="chat-retry" type="button">重试（不重复扣费）</button>
+  </div>
+  -->
+
+  <!-- 空召回（S4：如实呈现 + 最近知识点，不编造）：
+  <div class="notice empty">
+   <svg width="14" height="14" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+   <span>课程未覆盖。最近知识点：阻尼运动 · 级别判断 · 均线粘合</span>
+  </div>
+  -->
+
+  <!-- 额度耗尽（S4/S8：明确提示 + 充值入口；浏览播放不受影响）：
+  <div class="notice warn">
+   <svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3L2.5 20h19z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 9.5v5M12 17.4v.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+   <span>额度已耗尽（剩 0 次）。浏览与播放不受影响，仅智能问答计费。</span>
+   <a class="act" href="portal-account.html">前往充值 →</a>
+  </div>
+  -->
+
+  <!-- 空态（没有对话记录时替换 .chat-list 内容）：
+  <div class="chat-empty">
+   <div class="ce-mark">势</div>
+   <b>有问题，就在右侧直接问</b>
+   <p>回答只引用课程片段，点击引用芯片可回到正文定位播放。也可以选中正文任意一段「选中即问」，或让阅读条把本节范围写进输入框。</p>
+   <div class="ce-chips"><span>本节：阻尼运动是什么？</span><span>本节：怎么判断回撤力度在衰减？</span><span>本节：和普通回调的区别</span></div>
+  </div>
+  -->
+ </div>
+
+ <div class="chat-composer">
+  <!-- 预填（选中即问 / 向伴学问本节写入输入框，不自动发送）：
+  <div class="chat-prefill"><span>本节：</span><b>那怎么判断回撤力度在衰减？</b><span class="x" title="清除">×</span></div>
+  -->
+  <div class="composer">
+   <textarea class="inp" id="chatInput" rows="2" placeholder="向伴学提问…（自动带上当前课程与位置）"></textarea>
+   <div class="composer-bar">
+    <a class="quota-pill" href="portal-account.html" title="余额透明 · 点击进入额度中心">余额 <b>13</b> 次</a>
+    <button class="send" id="chatSend" title="发送" type="button"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   </div>
+  </div>
+  <div class="comp-note">
+   <span>Enter 发送 · Shift+Enter 换行</span>
+   <span class="r">对话记录只存本机</span>
+  </div>
  </div>
 </aside>
 
 </div><!-- /dsh-row -->
 
+<button class="sel-ask" id="selAsk" type="button" hidden>选中即问</button>
+
 </div>
 <script src="assets/dsh-right.js"></script>
+<script>
+/* 伴学对话面板（原型交互）：问本节 / 选中即问 → 写右侧输入框（不自动发送）；发送演示（流式 → 停止 / 完成）；窄屏抽屉开合 */
+(function () {
+  'use strict';
+  var row = document.querySelector('.dsh-row');
+  var input = document.getElementById('chatInput');
+  var list = document.getElementById('chatList');
+  var selBtn = document.getElementById('selAsk');
+  var narrow = window.matchMedia('(max-width: 1040px)');
+  if (!input || !list) return;
+
+  function openChat() {
+    if (!row.classList.contains('has-right')) row.classList.add('has-right');
+    if (narrow.matches) row.classList.add('chat-open');
+    list.scrollTop = list.scrollHeight;
+    input.focus();
+  }
+  function prefill(text) { input.value = text; openChat(); }
+
+  /* 问本节 / 带着疑问提问 */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-action]');
+    if (!t) return;
+    var act = t.getAttribute('data-action');
+    if (act === 'ask-section') { e.preventDefault(); prefill('本节：\n'); }
+    else if (act === 'focus-chat') { e.preventDefault(); openChat(); }
+  });
+
+  /* 选中即问浮标（选中阅读区正文 → 写成「这段内容：」预填）*/
+  var page = document.querySelector('.cw .page');
+  var selRange = null;
+  function hideSel() { selRange = null; if (selBtn) selBtn.hidden = true; }
+  function placeSel() {
+    if (!selBtn || !selRange) return;
+    var rect = selRange.getBoundingClientRect();
+    if (!rect.width || rect.bottom < 0 || rect.top > window.innerHeight) { hideSel(); return; }
+    selBtn.style.left = Math.max(8, Math.min(window.innerWidth - 96, rect.left + rect.width / 2 - 40)) + 'px';
+    selBtn.style.top = Math.max(8, rect.top - 38) + 'px';
+  }
+  document.addEventListener('mouseup', function (e) {
+    if (!selBtn) return;
+    if (e.target.closest && e.target.closest('#chat')) { hideSel(); return; }
+    var sel = window.getSelection ? window.getSelection() : null;
+    var text = sel ? String(sel).trim() : '';
+    var ok = text && text.length <= 600 && page && sel.anchorNode && page.contains(sel.anchorNode);
+    if (!ok) { hideSel(); return; }
+    selRange = sel.getRangeAt(0).cloneRange();
+    selBtn.hidden = false;
+    selBtn.dataset.text = text;
+    placeSel();
+  });
+  if (selBtn) {
+    selBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    selBtn.addEventListener('click', function () {
+      var text = selBtn.dataset.text || '';
+      hideSel();
+      if (window.getSelection) window.getSelection().removeAllRanges();
+      if (text) prefill('这段内容：\n“' + text + '”\n');
+    });
+  }
+  document.addEventListener('scroll', placeSel, true);
+
+  /* 窄屏：toggle-right 开合抽屉（截住 dsh-right.js 的 has-right 切换）；点遮罩关闭 */
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest && e.target.closest('[data-action="toggle-right"]');
+    if (!btn || !narrow.matches) return;
+    row.classList.toggle('chat-open');
+    e.stopPropagation();
+  }, true);
+  row.addEventListener('click', function (e) {
+    if (e.target === row && row.classList.contains('chat-open')) row.classList.remove('chat-open');
+  });
+
+  /* 发送演示：用户气泡 → 助手流式占位 → 完成（带引用芯片）/ 停止（保留已生成部分，可重试）*/
+  function send() {
+    var q = input.value.trim();
+    if (!q) return;
+    input.value = '';
+    var u = document.createElement('div');
+    u.className = 'm-user';
+    u.innerHTML = '<div class="bub"></div><div class="meta">刚刚 · 消耗 1 次额度</div>';
+    u.querySelector('.bub').textContent = q;
+    list.appendChild(u);
+
+    var ai = document.createElement('div');
+    ai.className = 'm-ai streaming';
+    ai.setAttribute('aria-busy', 'true');
+    ai.innerHTML = '<div class="who"><span class="ava">势</span><span class="nm">伴学助手</span></div>' +
+      '<div class="md"><p>正在检索本节片段<span class="chat-stream"></span></p></div>' +
+      '<div class="chat-actions"><button class="chat-stop" type="button"><svg width="10" height="10" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></svg>停止生成</button></div>';
+    list.appendChild(ai);
+    list.scrollTop = list.scrollHeight;
+
+    var timer = setTimeout(function () {
+      ai.classList.remove('streaming');
+      ai.removeAttribute('aria-busy');
+      ai.querySelector('.md').innerHTML = '<p>（原型演示回答）阻尼运动的判断看三个证据：回撤幅度逐次递减、量能逐次萎缩、均线逐步粘合——三者共验，缺一不可。</p>' +
+        '<p><a class="segc" href="#s3">seg-zl02-0417</a><a class="segc" href="#s4">seg-zl02-1120</a></p>' +
+        '<p class="segc-note">点击片段编号回到本节并定位播放 · 回答只引用检索返回片段，不构成投资建议</p>';
+      var st = document.createElement('div');
+      st.className = 'm-status';
+      st.innerHTML = '<span class="chip okc">已回答</span><span class="chip mono">消耗 1 次 · 余 13 次</span>';
+      ai.appendChild(st);
+      list.scrollTop = list.scrollHeight;
+    }, 1600);
+
+    ai.querySelector('.chat-stop').addEventListener('click', function () {
+      clearTimeout(timer);
+      ai.classList.remove('streaming');
+      ai.removeAttribute('aria-busy');
+      ai.querySelector('.md').innerHTML = '<p>（已停止）正在检索本节片段</p>';
+      var act = ai.querySelector('.chat-actions');
+      act.innerHTML = '<span class="chat-stopped">已停止 · 保留已生成部分</span><button class="chat-retry" type="button">重试</button>';
+      act.querySelector('.chat-retry').addEventListener('click', function () { act.remove(); });
+    });
+  }
+  var sendBtn = document.getElementById('chatSend');
+  if (sendBtn) sendBtn.addEventListener('click', send);
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+})();
+</script>
 <script>
 (function () {
   'use strict';
