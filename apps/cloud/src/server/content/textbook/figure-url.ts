@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { figureMediaPath } from '@trend-suite/contracts'
 import { getEnv } from '@/env'
 import { HttpError } from '@/server/lib/http'
 
@@ -14,7 +15,7 @@ const FIGURE_URL_TTL_MS = 30 * 60 * 1000
 export function signFigureUrl(input: { figureId: string }): string {
   const expiresAt = Date.now() + FIGURE_URL_TTL_MS
   const signature = sign(input.figureId, expiresAt)
-  return `/v1/media/figures/${input.figureId}?exp=${expiresAt}&sig=${signature}`
+  return `${figureMediaPath(input.figureId)}?exp=${expiresAt}&sig=${signature}`
 }
 
 export function verifyFigureSignature(input: {

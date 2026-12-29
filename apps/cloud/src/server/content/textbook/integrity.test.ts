@@ -123,7 +123,7 @@ test('gatesOfIssues：固定六门顺序，空清单全 ok', () => {
 test('checkSectionIntegrity：声明的断言缺 pass 行 → widget_unproven（附 widgetIds）；齐全则过', () => {
   const ast = parseDsl('正文。', 2)
   const widget = widgetRow(REPLAY_SPEC)
-  const unproven = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [widget], validations: [] })
+  const unproven = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [widget], validations: [], figures: [] })
   assert.equal(unproven.length, 1)
   assert.equal(unproven[0]?.code, 'widget_unproven')
   assert.deepEqual(unproven[0]?.widgetIds, [widget.id])
@@ -134,6 +134,7 @@ test('checkSectionIntegrity：声明的断言缺 pass 行 → widget_unproven（
     deps: NO_DEPS,
     widgets: [widget],
     validations: [proof(widget.id, 'answerUnique', 'fail')],
+    figures: [],
   })
   assert.equal(failed.length, 1)
 
@@ -142,6 +143,7 @@ test('checkSectionIntegrity：声明的断言缺 pass 行 → widget_unproven（
     deps: NO_DEPS,
     widgets: [widget],
     validations: Object.keys(REPLAY_SPEC.assertions).map((name) => proof(widget.id, name)),
+    figures: [],
   })
   assert.deepEqual(passed, [])
 })
@@ -149,20 +151,46 @@ test('checkSectionIntegrity：声明的断言缺 pass 行 → widget_unproven（
 test('checkSectionIntegrity：必需要断言未声明也计入；spec 不合契约形状按未证明处理', () => {
   const ast = parseDsl('正文。', 2)
   const partial = widgetRow({ ...REPLAY_SPEC, assertions: { answerUnique: true } })
-  const missing = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [partial], validations: [] })
+  const missing = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [partial], validations: [], figures: [] })
   assert.match(missing[0]?.message ?? '', /decisionPointsGrounded、revealMonotonic、annotationTermsGrounded/)
 
   const broken = widgetRow({ type: 'bar-replay-decision' })
-  const issues = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [broken], validations: [] })
+  const issues = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [broken], validations: [], figures: [] })
   assert.equal(issues[0]?.code, 'widget_unproven')
   assert.match(issues[0]?.message ?? '', /不符合契约形状/)
 })
 
 test('checkSectionIntegrity：validateDsl 的问题原样带出（术语建议并入文案）', () => {
   const ast = parseDsl(':::figure figureId=fig_ghost caption="幽灵图"\n:::', 2)
-  const issues = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [], validations: [] })
+  const issues = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [], validations: [], figures: [] })
   assert.equal(issues[0]?.code, 'figure_ref_unknown')
   assert.equal(issues[0]?.line, 1)
+})
+
+test('checkSectionIntegrity：图示投影到学员视图缺媒体 → figure_unrenderable（归 figure_unresolved 门）', () => {
+  const ast = parseDsl('正文。', 2)
+  const broken = [
+    figureRow({ kind: 'keyframe', caption: '缺帧关键帧', asset_id: 'ast_1', frame_id: null, template: null, params: null }),
+    figureRow({ id: 'fig_1111111111111111', kind: 'generated', caption: '缺文件装饰图', path: null }),
+    figureRow({ id: 'fig_2222222222222222', kind: 'diagram', caption: '缺 svg 示意图', svg: null }),
+  ]
+  const issues = checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [], validations: [], figures: broken })
+  assert.deepEqual(
+    issues.map((issue) => issue.code),
+    ['figure_unrenderable', 'figure_unrenderable', 'figure_unrenderable'],
+  )
+  assert.equal(gateOfIssue(issues[0]!.code), 'figure_unresolved')
+  assert.match(issues[0]!.message, /缺帧关键帧/)
+
+  const valid = [
+    figureRow({ kind: 'keyframe', caption: '有帧', asset_id: 'ast_1', frame_id: 'frm_1', template: null, params: null }),
+    figureRow({ id: 'fig_3333333333333333', kind: 'generated', caption: '有文件', path: 'figures/x/gen.jpg' }),
+    figureRow({ id: 'fig_4444444444444444', kind: 'diagram', caption: '有 svg', svg: '<svg></svg>' }),
+  ]
+  assert.deepEqual(
+    checkSectionIntegrity({ ast, deps: NO_DEPS, widgets: [], validations: [], figures: valid }),
+    [],
+  )
 })
 
 // ---------------------------------------------------------------- 内容指纹
@@ -270,6 +298,7 @@ if (url) process.env.DATABASE_URL = url
 const skip = url ? false : '未配置 TEST_DATABASE_URL'
 process.env.CREDENTIAL_ENCRYPTION_KEY = randomBytes(32).toString('base64url')
 process.env.MEDIA_STORAGE = 'local'
+process.env.MEDIA_UPLOAD_SECRET = process.env.MEDIA_UPLOAD_SECRET ?? 'test-media-secret-0123456789abcdef'
 
 async function seedCourse(name: string): Promise<{ courseId: string; unitId: string }> {
   const username = `rdy-${randomBytes(4).toString('hex')}`

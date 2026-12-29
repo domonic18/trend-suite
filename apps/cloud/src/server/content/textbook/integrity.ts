@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import {
   DSL_VERSION,
   missingRequiredAssertions,
+  studentFigure,
   widgetSpec,
   type CourseReadiness,
   type DslAst,
@@ -16,13 +17,15 @@ import * as widgetsRepo from '@/server/content/widgets/repo'
 import { approvalStateOf } from '@/server/content/publish/approval'
 import * as publishRepo from '@/server/content/publish/repo'
 import * as textbookRepo from './repo'
+import { toStudentFigure } from './section-content'
 import { loadValidatorBundle } from './validator-deps'
 import { validateDsl, type ValidatorDeps } from './validator'
 
 /**
  * 内容完整性：一份实现，三处共用（arch/05 §12）——编辑保存拦截、就绪度展示、
  * 发布终检都调 `checkSectionIntegrity`（纯函数）。内容 = `validateDsl` 的全部
- * 校验码 + 课件必需要断言的 pass 证明行检查；门禁只是呈现层分组（`gateOfIssue`）。
+ * 校验码 + 课件必需要断言的 pass 证明行检查 + 图示投影到学员视图的契约校验；
+ * 门禁只是呈现层分组（`gateOfIssue`）。
  */
 
 const GATES: readonly ReadinessGate[] = [
@@ -53,15 +56,18 @@ export function gatesOfIssues(issues: ReadinessIssue[]): ReadinessGateState[] {
 }
 
 /**
- * 节内容完整性（纯函数）：正文语义校验 + 课件断言证明检查。
+ * 节内容完整性（纯函数）：正文语义校验 + 课件断言证明检查 + 图示学员视图投影检查。
  * 必需要断言（spec.assertions 声明的 + 该类型 REQUIRED_ASSERTIONS 缺省的）没有
- * pass 证明行即 widget_unproven（附 widgetIds）。
+ * pass 证明行即 widget_unproven（附 widgetIds）；图示投影后不符合学员端
+ * `studentFigure` 契约（缺可渲染媒体 / 说明文字）即 figure_unrenderable——
+ * 断链数据在就绪度与发布终检就被挡住，不留给读路由 500。
  */
 export function checkSectionIntegrity(input: {
   ast: DslAst
   deps: ValidatorDeps
   widgets: widgetsRepo.WidgetRow[]
   validations: widgetsRepo.WidgetValidationRow[]
+  figures: textbookRepo.FigureRow[]
   notes?: string[]
 }): ReadinessIssue[] {
   const issues: ReadinessIssue[] = validateDsl(input.ast, input.deps, input.notes).map((issue) => ({
@@ -93,6 +99,18 @@ export function checkSectionIntegrity(input: {
       line: null,
       message: `课件 ${widgetLabel(row)}的断言 ${unproven.join('、')} 没有程序证明`,
       widgetIds: [row.id],
+    })
+  }
+  for (const row of input.figures) {
+    const parsed = studentFigure.safeParse(toStudentFigure(row))
+    if (parsed.success) continue
+    const reason = parsed.error.issues.some((issue) => issue.path[0] === 'alt')
+      ? '缺少说明文字'
+      : '缺少可渲染的媒体（关键帧缺帧 / 位图缺文件 / 矢量图缺内容）'
+    issues.push({
+      code: 'figure_unrenderable',
+      line: null,
+      message: `图示「${row.caption || row.id}」投影到学员视图不合法：${reason}`,
     })
   }
   return issues
@@ -129,10 +147,10 @@ export async function checkSectionIntegrityById(
   } catch (err) {
     return [{ code: 'body_syntax_error', line: null, message: `正文解析失败：${(err as Error).message}` }]
   }
-  const { deps, widgets } = await loadValidatorBundle(courseId, section.section_id)
+  const { deps, widgets, figures } = await loadValidatorBundle(courseId, section.section_id)
   const validations =
     widgets.length === 0 ? [] : await widgetsRepo.listValidations(widgets.map((row) => row.id))
-  return checkSectionIntegrity({ ast, deps, widgets, validations })
+  return checkSectionIntegrity({ ast, deps, widgets, validations, figures })
 }
 
 /**

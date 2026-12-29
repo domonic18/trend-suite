@@ -8,6 +8,7 @@ import {
   type SectionContentView,
   type SourceUnitView,
   type SessionUser,
+  type StudentFigure,
   type WidgetSpec,
   type WidgetView,
 } from '@trend-suite/contracts'
@@ -33,7 +34,10 @@ export function bodyHashOf(body: string | null): string | null {
   return body === null ? null : createHash('sha256').update(body).digest('hex')
 }
 
-/** 图示行 → 视图：keyframe 走帧签名，generated / uploaded 走图示媒体签名；diagram / svg 内联。 */
+/**
+ * 图示行 → 视图：keyframe 走帧签名，generated / uploaded 走图示媒体签名
+ * （须有落盘文件才签发——FIGURE 读路由只服务带 path 的行）；diagram / svg 内联。
+ */
 export function toFigureView(row: repo.FigureRow): FigureView {
   return {
     id: row.id,
@@ -49,10 +53,25 @@ export function toFigureView(row: repo.FigureRow): FigureView {
     url:
       row.kind === 'keyframe' && row.asset_id && row.frame_id
         ? signFrameUrl({ assetId: row.asset_id, frameId: row.frame_id })
-        : row.kind === 'generated' || row.kind === 'uploaded'
+        : (row.kind === 'generated' || row.kind === 'uploaded') && row.path !== null
           ? signFigureUrl({ figureId: row.id })
           : null,
     prompt: row.prompt,
+  }
+}
+
+/**
+ * 学员节视图的图示投影（单一出口）：与预览 `toFigureView` 同源，只保留学员端
+ * 渲染所需字段；发布终检与读路由都走这里，不再另写一套 SQL 投影。
+ */
+export function toStudentFigure(row: repo.FigureRow): StudentFigure {
+  const view = toFigureView(row)
+  return {
+    id: view.id,
+    url: view.url,
+    svg: view.kind === 'diagram' || view.kind === 'svg' ? view.svg : null,
+    alt: view.caption,
+    caption: view.caption,
   }
 }
 

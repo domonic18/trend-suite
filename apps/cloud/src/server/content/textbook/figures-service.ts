@@ -298,7 +298,7 @@ async function resolveKeyframe(input: {
   unitById: Map<string, procRepo.SourceUnitRow>
 }): Promise<
   | { issue: DslIssue }
-  | { issue: null; assetId: string; sec: number; frameId: string | null; note?: string }
+  | { issue: null; assetId: string; sec: number; frameId: string; note?: string }
 > {
   const unit = input.unitById.get(input.spec.unitId)
   if (!unit) {
@@ -399,6 +399,16 @@ async function resolveKeyframe(input: {
           message: `keyframe「${input.spec.caption}」补抽帧失败：${(err as Error).message.slice(0, 120)}`,
         },
       }
+    }
+  }
+
+  if (frameId === null) {
+    return {
+      issue: {
+        code: 'figure_not_grounded',
+        line: null,
+        message: `keyframe「${input.spec.caption}」未找到可用的帧记录`,
+      },
     }
   }
 

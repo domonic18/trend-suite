@@ -126,11 +126,14 @@ export async function commitBody(input: CommitBodyInput): Promise<BodyEditRespon
   const deps = input.widgets
     ? { ...bundle.deps, ...replayCodesOf(widgets), ...labKeysOf(widgets) }
     : bundle.deps
-  const after = checkSectionIntegrity({ ast, deps, widgets, validations })
+  const after = checkSectionIntegrity({ ast, deps, widgets, validations, figures: bundle.figures })
   let fresh = after
   if (content.body !== null) {
     try {
-      fresh = newIssuesOf(checkSectionIntegrity({ ast: parseDsl(content.body, dslVersion), deps, widgets, validations }), after)
+      fresh = newIssuesOf(
+        checkSectionIntegrity({ ast: parseDsl(content.body, dslVersion), deps, widgets, validations, figures: bundle.figures }),
+        after,
+      )
     } catch {
       // 原正文本就解析失败：新正文必须干净。
     }

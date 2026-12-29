@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { after, before, test } from 'node:test'
-import { studentAskStreamEvent, type StudentAskStreamEvent } from '@trend-suite/contracts'
+import { figureKind, studentAskStreamEvent, type StudentAskStreamEvent } from '@trend-suite/contracts'
+import { listFigures } from '@/server/content/textbook/repo'
+import { toFigureView } from '@/server/content/textbook/section-content'
 import { db, query, queryOne } from '@/server/lib/db'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { createAccount } from '@/server/accounts/service'
@@ -361,7 +363,9 @@ test('课程目录：只列已发布课程；节视图只读 complete 且带片�
   )
 })
 
-test('节图示：keyframe 走帧签名地址、diagram 内联 svg，不再因 url/svg 双空整节 500', { skip }, async () => {
+type FigureSeed = { assetId?: string; frameId?: string; sec?: number; path?: string; svg?: string }
+
+test('节图示：五类图示投影一致且均满足学员视图契约（表驱动，契约新增图示类型须补表）', { skip }, async () => {
   const grant = grantByUser.get('stu')!
   const figCourse = await createCourse(producerId, '图示回归课')
   await query("UPDATE courses SET status = 'published' WHERE id = $1", [figCourse.id])
@@ -370,16 +374,31 @@ test('节图示：keyframe 走帧签名地址、diagram 内联 svg，不再因 u
      VALUES ($1, $2, 'n1', '带图示的节', 0, 'complete', '# 带图示的节\n\n正文。', 'none', 2)`,
     [newId('section'), figCourse.id],
   )
-  await query(
-    `INSERT INTO figures (id, course_id, section_id, kind, caption, asset_id, frame_id, sec)
-     VALUES ($1, $2, 'n1', 'keyframe', '讲师原片关键帧', 'ast_x', 'frame-1', 30)`,
-    [newId('figure'), figCourse.id],
-  )
-  await query(
-    `INSERT INTO figures (id, course_id, section_id, kind, caption, svg)
-     VALUES ($1, $2, 'n1', 'diagram', '对照示意图', '<svg xmlns="http://www.w3.org/2000/svg"></svg>')`,
-    [newId('figure'), figCourse.id],
-  )
+  const kindSpecs: Record<(typeof figureKind.options)[number], FigureSeed> = {
+    keyframe: { assetId: 'ast_x', frameId: 'frame-1', sec: 30 },
+    diagram: { svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' },
+    svg: { svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect /></svg>' },
+    generated: { path: 'figures/fig_gen/gen.jpg' },
+    uploaded: { path: 'figures/fig_up/up.png' },
+  }
+  assert.deepEqual(Object.keys(kindSpecs).sort(), [...figureKind.options].sort(), '图示类型表须覆盖契约全部 kind')
+  for (const [kind, extra] of Object.entries(kindSpecs)) {
+    await query(
+      `INSERT INTO figures (id, course_id, section_id, kind, caption, asset_id, frame_id, sec, path, svg)
+       VALUES ($1, $2, 'n1', $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        newId('figure'),
+        figCourse.id,
+        kind,
+        `图示-${kind}`,
+        extra.assetId ?? null,
+        extra.frameId ?? null,
+        extra.sec ?? null,
+        extra.path ?? null,
+        extra.svg ?? null,
+      ],
+    )
+  }
   const res = await getStudentSection(
     await requireDeviceUser(deviceReq('/v1/catalog/sections/n1', grant)),
     'n1',
@@ -387,14 +406,37 @@ test('节图示：keyframe 走帧签名地址、diagram 内联 svg，不再因 u
   )
   assert.equal(res.status, 200)
   const section = (await res.json()).section
-  const keyframe = section.figures.find((f: { alt: string }) => f.alt === '讲师原片关键帧')
-  assert.ok(keyframe, 'keyframe 图示随节下发')
-  assert.match(keyframe.url, /^\/v1\/media\/frames\/ast_x\/frame-1\?exp=\d+&sig=[0-9a-f]+$/)
-  assert.equal(keyframe.svg, null)
-  const diagram = section.figures.find((f: { alt: string }) => f.alt === '对照示意图')
-  assert.ok(diagram, 'diagram 图示随节下发')
-  assert.equal(diagram.url, null)
-  assert.match(diagram.svg, /^<svg/)
+  // 读侧与预览唯一投影同源：同一批图示行的学员视图 = toFigureView 派生（签名间歇不同，路径须一致）
+  const rows = await listFigures(figCourse.id, 'n1')
+  const previewById = new Map(rows.map((row) => [row.id, toFigureView(row)]))
+  const unsignedPath = (url: string | null) => (url === null ? null : url.split('?')[0])
+  assert.equal(section.figures.length, rows.length)
+  for (const figure of section.figures as Array<{ id: string; url: string | null; svg: string | null; alt: string; caption: string }>) {
+    const preview = previewById.get(figure.id)
+    assert.ok(preview, `学员图示 ${figure.id} 必有预览行`)
+    assert.equal(unsignedPath(figure.url), unsignedPath(preview.url))
+    assert.equal(figure.url === null, preview.url === null)
+    assert.equal(
+      figure.svg,
+      preview.kind === 'diagram' || preview.kind === 'svg' ? preview.svg : null,
+    )
+    assert.equal(figure.alt, preview.caption)
+    assert.equal(figure.caption, preview.caption)
+  }
+  const byAlt = new Map(
+    (section.figures as Array<{ alt: string; url: string | null; svg: string | null }>).map((f) => [f.alt, f]),
+  )
+  assert.match(byAlt.get('图示-keyframe')?.url ?? '', /^\/v1\/media\/frames\/ast_x\/frame-1\?exp=\d+&sig=[0-9a-f]+$/)
+  assert.equal(byAlt.get('图示-keyframe')?.svg, null)
+  assert.equal(byAlt.get('图示-diagram')?.url, null)
+  assert.match(byAlt.get('图示-diagram')?.svg ?? '', /^<svg/)
+  assert.equal(byAlt.get('图示-svg')?.url, null)
+  assert.match(byAlt.get('图示-svg')?.svg ?? '', /^<svg/)
+  for (const kind of ['generated', 'uploaded'] as const) {
+    const figure = byAlt.get(`图示-${kind}`)
+    assert.equal(figure?.svg, null)
+    assert.match(figure?.url ?? '', /^\/v1\/media\/figures\/fig_[0-9a-f]{16}\?exp=\d+&sig=[0-9a-f]+$/)
+  }
 })
 
 test('节序号：无已批准方案骨架的课程回退课程全局 sort_order + 1（恒 ≥ 1）', { skip }, async () => {

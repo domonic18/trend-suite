@@ -1,5 +1,6 @@
 import 'server-only'
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { frameMediaPath } from '@trend-suite/contracts'
 import { getEnv } from '@/env'
 import { HttpError } from '@/server/lib/http'
 
@@ -14,7 +15,7 @@ const FRAME_URL_TTL_MS = 30 * 60 * 1000
 export function signFrameUrl(input: { assetId: string; frameId: string }): string {
   const expiresAt = Date.now() + FRAME_URL_TTL_MS
   const signature = sign(input.assetId, input.frameId, expiresAt)
-  return `/v1/media/frames/${input.assetId}/${input.frameId}?exp=${expiresAt}&sig=${signature}`
+  return `${frameMediaPath(input.assetId, input.frameId)}?exp=${expiresAt}&sig=${signature}`
 }
 
 export function verifyFrameSignature(input: {
