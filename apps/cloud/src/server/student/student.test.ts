@@ -361,6 +361,42 @@ test('课程目录：只列已发布课程；节视图只读 complete 且带片�
   )
 })
 
+test('节图示：keyframe 走帧签名地址、diagram 内联 svg，不再因 url/svg 双空整节 500', { skip }, async () => {
+  const grant = grantByUser.get('stu')!
+  const figCourse = await createCourse(producerId, '图示回归课')
+  await query("UPDATE courses SET status = 'published' WHERE id = $1", [figCourse.id])
+  await query(
+    `INSERT INTO sections (id, course_id, section_id, title, sort_order, status, body, body_status, dsl_version)
+     VALUES ($1, $2, 'n1', '带图示的节', 0, 'complete', '# 带图示的节\n\n正文。', 'none', 2)`,
+    [newId('section'), figCourse.id],
+  )
+  await query(
+    `INSERT INTO figures (id, course_id, section_id, kind, caption, asset_id, frame_id, sec)
+     VALUES ($1, $2, 'n1', 'keyframe', '讲师原片关键帧', 'ast_x', 'frame-1', 30)`,
+    [newId('figure'), figCourse.id],
+  )
+  await query(
+    `INSERT INTO figures (id, course_id, section_id, kind, caption, svg)
+     VALUES ($1, $2, 'n1', 'diagram', '对照示意图', '<svg xmlns="http://www.w3.org/2000/svg"></svg>')`,
+    [newId('figure'), figCourse.id],
+  )
+  const res = await getStudentSection(
+    await requireDeviceUser(deviceReq('/v1/catalog/sections/n1', grant)),
+    'n1',
+    figCourse.id,
+  )
+  assert.equal(res.status, 200)
+  const section = (await res.json()).section
+  const keyframe = section.figures.find((f: { alt: string }) => f.alt === '讲师原片关键帧')
+  assert.ok(keyframe, 'keyframe 图示随节下发')
+  assert.match(keyframe.url, /^\/v1\/media\/frames\/ast_x\/frame-1\?exp=\d+&sig=[0-9a-f]+$/)
+  assert.equal(keyframe.svg, null)
+  const diagram = section.figures.find((f: { alt: string }) => f.alt === '对照示意图')
+  assert.ok(diagram, 'diagram 图示随节下发')
+  assert.equal(diagram.url, null)
+  assert.match(diagram.svg, /^<svg/)
+})
+
 test('节序号：无已批准方案骨架的课程回退课程全局 sort_order + 1（恒 ≥ 1）', { skip }, async () => {
   const grant = grantByUser.get('stu')!
   const bare = await createCourse(producerId, '无骨架课程（序号回退）')

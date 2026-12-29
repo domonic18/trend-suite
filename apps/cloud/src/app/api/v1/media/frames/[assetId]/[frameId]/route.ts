@@ -8,21 +8,22 @@ export const dynamic = 'force-dynamic'
 
 /**
  * 关键帧图片：地址带短时签名，不走会话头（浏览器 <img src> 带不上）。
+ * 管理台（素材帧轨 / 缩略图）与学员端节图示共用同一读路由。
  */
 export async function GET(
   req: Request,
-  ctx: { params: Promise<{ id: string; frameId: string }> },
+  ctx: { params: Promise<{ assetId: string; frameId: string }> },
 ) {
   try {
-    const { id, frameId } = await ctx.params
+    const { assetId, frameId } = await ctx.params
     const url = new URL(req.url)
     verifyFrameSignature({
-      assetId: id,
+      assetId,
       frameId,
       exp: url.searchParams.get('exp'),
       sig: url.searchParams.get('sig'),
     })
-    const file = await findFrameFile({ assetId: id, frameId })
+    const file = await findFrameFile({ assetId, frameId })
     if (!file) return json({ error: { code: 'not_found', message: '关键帧不存在' } }, 404)
     const store = getMediaStore()
     const direct = store.signedReadUrl(file.key, new Date(Number(url.searchParams.get('exp'))))

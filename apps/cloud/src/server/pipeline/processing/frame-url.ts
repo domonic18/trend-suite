@@ -6,6 +6,7 @@ import { HttpError } from '@/server/lib/http'
 /**
  * 关键帧短时签名地址（arch/05 §3.6）：帧地址要能直接进 <img src>，
  * 而浏览器带不上 Authorization 头——所以用短时签名代替会话头。
+ * 与图示成图同一媒体读命名空间（/v1/media/*），管理台与学员端共用。
  */
 
 const FRAME_URL_TTL_MS = 30 * 60 * 1000
@@ -13,7 +14,7 @@ const FRAME_URL_TTL_MS = 30 * 60 * 1000
 export function signFrameUrl(input: { assetId: string; frameId: string }): string {
   const expiresAt = Date.now() + FRAME_URL_TTL_MS
   const signature = sign(input.assetId, input.frameId, expiresAt)
-  return `/v1/admin/content/media-assets/${input.assetId}/frames/${input.frameId}?exp=${expiresAt}&sig=${signature}`
+  return `/v1/media/frames/${input.assetId}/${input.frameId}?exp=${expiresAt}&sig=${signature}`
 }
 
 export function verifyFrameSignature(input: {

@@ -19,8 +19,8 @@ import {
   type StudentSection,
 } from '@trend-suite/contracts'
 import { findApprovedPlan } from '@/server/content/plans/repo'
-import { signFigureUrl } from '@/server/content/textbook/figure-url'
-import { loadSectionWidgets } from '@/server/content/textbook/section-content'
+import { listFigures } from '@/server/content/textbook/repo'
+import { loadSectionWidgets, toFigureView } from '@/server/content/textbook/section-content'
 import { verifyPassword } from '@/server/lib/crypto'
 import { query, queryOne } from '@/server/lib/db'
 import {
@@ -492,12 +492,7 @@ export async function getStudentSection(
   }
   const refs = collectUnitRefsFromBody(section.body)
   const units = await unitsOfSection(section, refs)
-  const figures = await query<{ id: string; kind: string; caption: string; svg: string | null; path: string | null }>(
-    `SELECT id, kind, caption, svg, path FROM figures
-      WHERE course_id = $1 AND section_id = $2
-      ORDER BY created_at ASC`,
-    [section.course_id, section.section_id],
-  )
+  const figures = await listFigures(section.course_id, section.section_id)
   const [course, plan] = await Promise.all([
     queryOne<{ title: string }>('SELECT title FROM courses WHERE id = $1', [section.course_id]),
     findApprovedPlan(section.course_id),
@@ -522,17 +517,13 @@ export async function getStudentSection(
       toMs: unit.end_ms,
       playable: unit.hls_ready,
     })),
-    figures: figures.map((figure) => {
-      const inlineSvg = (figure.kind === 'diagram' || figure.kind === 'svg') ? figure.svg : null
-      const url = figure.path !== null ? signFigureUrl({ figureId: figure.id }) : null
-      return {
-        id: figure.id,
-        url,
-        svg: inlineSvg,
-        alt: figure.caption,
-        caption: figure.caption,
-      }
-    }),
+    figures: figures.map((row) => ({
+      id: row.id,
+      url: toFigureView(row).url,
+      svg: row.kind === 'diagram' || row.kind === 'svg' ? row.svg : null,
+      alt: row.caption,
+      caption: row.caption,
+    })),
     widgets,
     updatedAt: section.updated_at.toISOString(),
   }
