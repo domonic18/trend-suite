@@ -472,6 +472,29 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-treeSectionTitle { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-treeTime { flex: none; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-secondary); }
 .tc-treeNote { margin: 4px 6px; padding-inline-start: 14px; font-size: 11px; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
+/* 树底「历史提问」：本机最近问答会话（点开走宿主 openSession） */
+.tc-hist {
+  flex: none; max-block-size: 44%; display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 8px 10px; border-block-start: 1px solid var(--dsw-alias-border-l1);
+}
+.tc-histHead {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 0 6px;
+  font-size: 11px; font-weight: 650; color: var(--dsw-alias-label-secondary); letter-spacing: .02em;
+}
+.tc-histHead small { font-size: 10px; font-weight: 500; color: var(--dsw-alias-label-caption); letter-spacing: 0; }
+.tc-histList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; min-block-size: 0; }
+.tc-histList::-webkit-scrollbar { inline-size: 6px; }
+.tc-histList::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
+.tc-histRow {
+  display: flex; align-items: center; gap: 8px; inline-size: 100%; text-align: start;
+  border: 0; background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12.5px; padding: 6px 8px; border-radius: 8px; cursor: pointer;
+}
+.tc-histRow:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.tc-histTitle { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-histTime { flex: none; font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-caption); }
+.tc-histEmpty { margin: 0; padding: 2px 6px 4px; font-size: 11.5px; line-height: 1.7; color: var(--dsw-alias-label-caption); }
+.tc-headAppearance { flex: none; }
 .tc-courseRead { min-block-size: 0; overflow-y: auto; overflow-x: hidden; }
 .tc-courseRead::-webkit-scrollbar { inline-size: 8px; }
 .tc-courseRead::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
@@ -646,4 +669,67 @@ export const COACH_FENCE_CSS = `
 }
 .tc-fenceSuggestion:hover { border-color: var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }
 .tc-fenceUsage { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.6; }
+`
+
+/**
+ * 学员壳样式：渲染在 DSH 宿主 DOM 里（品牌栏 / 无会话首页 / composer 占位），不在 .tc-root 内。
+ * 对宿主布局的覆盖只认 dsh 0.3.0-rc.4 的 data 属性与 CSS Module 类名后缀（`[class*='_xxx']`），
+ * 升 dsh 时随 §8 升级复验清单一并复验。
+ */
+export const COACH_SHELL_CSS = `
+.tc-brandBar, .tc-brandBar *, .tc-heroIntro, .tc-heroIntro *, .tc-appearance, .tc-appearance *, .tc-composerPlaceholder { box-sizing: border-box; }
+.tc-brandBar {
+  display: flex; align-items: center; gap: 8px; min-inline-size: 0; inline-size: 100%;
+  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));
+  font: 13px/1.4 var(--dsh-font-family-text, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif);
+  color: var(--dsw-alias-label-primary);
+}
+.tc-brandBarName { font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.tc-brandBack {
+  display: inline-flex; align-items: center; gap: 4px; block-size: 26px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.tc-brandBack:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.tc-brandBarSpace { flex: 1; }
+.tc-appearance {
+  display: inline-flex; align-items: center; gap: 5px; block-size: 28px; padding: 0 9px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-tertiary);
+  font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.tc-appearance:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.tc-appearanceValue { color: var(--dsw-alias-label-primary); font-weight: 600; }
+/* 对话面头部：品牌栏占满一行，只留右栏角标；会话标题 / 面包屑 / 视图页签不进学员壳 */
+[data-conversation-header-leading] { flex: 1 1 auto; min-inline-size: 0; }
+[data-window-drag]:has([data-tc-brandbar]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-block-size: 0; align-items: center;
+  padding: 8px 16px 8px 20px; border-block-end: 0;
+}
+[data-window-drag]:has([data-tc-brandbar]) [class*='_titleRow'] { min-block-size: 0; padding-inline-start: 0; }
+[data-window-drag]:has([data-tc-brandbar]) :is([class*='_titleCluster'], [class*='_headerUtilities'], [class*='_tabs']) { display: none; }
+[data-window-drag]:has([data-tc-brandbar]) [data-conversation-header-corner] { margin: 0; }
+/* 无会话首页：品牌引导区 + composer；宿主标语 / 预览徽标 / 工作区行不进学员壳 */
+.tc-heroIntro {
+  flex: none; display: flex; flex-direction: column; align-items: center;
+  padding: 11vh 24px 0; text-align: center;
+  font: 13px/1.5 var(--dsh-font-family-text, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif);
+  color: var(--dsw-alias-label-primary);
+}
+.tc-heroMark { box-shadow: 0 12px 40px rgba(61, 190, 155, 0.28); }
+.tc-heroTitle { margin: 14px 0 0; font-size: 26px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+.tc-heroLead { margin: 8px 0 0; max-inline-size: 520px; font-size: 14.5px; line-height: 1.8; color: var(--dsw-alias-label-secondary); }
+.tc-heroActions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-block-start: 16px; }
+.tc-heroBtn {
+  display: inline-flex; align-items: center; justify-content: center; block-size: 32px; padding: 0 13px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.tc-heroBtn:hover { background: var(--dsw-alias-bg-layer-2); }
+.tc-heroBtnPrimary { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-brand-primary-invert); }
+.tc-heroBtnPrimary:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 86%, var(--dsw-alias-label-primary)); }
+[data-conversation-content][data-content-phase='hero']:has([data-tc-hero]) [class*='_stack'] > [class*='_headline'] { display: none; }
+[data-conversation-content][data-content-phase='hero']:has([data-tc-hero]) [class*='_heroWorkspaceRow'] { display: none; }
+[data-conversation-content][data-content-phase='hero']:has([data-tc-hero]) [data-conversation-scroll] { justify-content: flex-start; }
+[data-conversation-content][data-content-phase='hero']:has([data-tc-hero]) [class*='_composerHero'] { padding-block: 22px 32px; }
 `

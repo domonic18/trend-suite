@@ -178,3 +178,55 @@ export function WalletIcon(props: GlyphProps) {
   )
 }
 
+export function ArrowLeftIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M19 12H5M11 18l-6-6 6-6" />
+    </Glyph>
+  )
+}
+
+export function MoonIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" />
+    </Glyph>
+  )
+}
+
+export function HistoryIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5" />
+      <path d="M4 4v4.5h4.5" />
+      <path d="M12 8v4.3l3 1.7" />
+    </Glyph>
+  )
+}
+
+/** 品牌标「势」字块：随宿主品牌 token 取色（原型 .mark / .hero-mark 同源）。 */
+export function BrandMark({ size = 24, className }: GlyphProps): React.ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      className={className ?? 'tc-brandMark'}
+      style={{
+        display: 'inline-grid',
+        placeItems: 'center',
+        inlineSize: size,
+        blockSize: size,
+        borderRadius: Math.round(size * 0.29),
+        background: 'linear-gradient(135deg, #2fa383, #3DBE9B)',
+        color: 'var(--dsw-alias-brand-primary-invert, #fff)',
+        fontSize: Math.round(size * 0.5),
+        fontWeight: 800,
+        lineHeight: 1,
+        letterSpacing: 0,
+        userSelect: 'none',
+      }}
+    >
+      势
+    </span>
+  )
+}
+

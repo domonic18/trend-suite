@@ -17,6 +17,7 @@ import { WidgetHost } from '@trend-suite/widgets'
 import type { CoachStatus } from '../shared/model.js'
 import { apiRequest } from './api.js'
 import { buildAskPrompt } from './ask-prompt.js'
+import { AppearanceButton } from './BrandBar.js'
 import { AuthView } from './AuthView.js'
 import { ClipPlayer } from './ClipPlayer.js'
 import {
@@ -44,8 +45,11 @@ import { DslBody } from './DslBody.js'
 import { errorText, isAuthError } from './errors.js'
 import type { Translate } from './errors.js'
 import { formatClock } from './format.js'
+import { HistoryList } from './HistoryList.js'
+import type { HistorySessionListLike } from './history.js'
 import {
   BookIcon,
+  BrandMark,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -55,6 +59,7 @@ import {
   SparkIcon,
 } from './icons.js'
 import { COACH_CSS } from './styles.js'
+import type { BrandThemeController } from './theme.js'
 import { ErrorPanel, Footer, LoadingLine, useHostTheme } from './ui.js'
 import { widgetFiguresOf } from './widgets.js'
 
@@ -106,6 +111,15 @@ export interface CoursePanelProps {
   t: Translate
   /** 把问题带到 DSH 会话（写入草稿并切过去）；失败返回 false。 */
   ask: (prompt: string) => boolean
+  /** 打开本机历史会话并切到对话面（宿主 uiWorkspace.openSession）。 */
+  openSession: (sessionId: string) => void
+  /** 外观三态（明亮 / 暗黑 / 跟随系统）；宿主主题服务缺席时为 null。 */
+  appearance: BrandThemeController | null
+  /** 宿主全局标准 prop：会话列表快照选择器（历史提问的数据源）。 */
+  useSessions: <Selected>(
+    selector: (state: HistorySessionListLike) => Selected,
+    equal?: (left: Selected, right: Selected) => boolean,
+  ) => Selected
 }
 
 /**
@@ -113,7 +127,13 @@ export interface CoursePanelProps {
  * 与 DSH 会话共享本机学习上下文：课程/节/位置/选中文本经 StudyStore 写入，
  * 引用回跳经 courseStore 的 openRequest 驱动定位与 fromMs 播放。
  */
-export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
+export function CoursePanel({
+  t,
+  ask,
+  openSession,
+  appearance,
+  useSessions,
+}: CoursePanelProps): React.ReactElement {
   const { openRequest, authEpoch } = useCourseStore()
   const hostTheme = useHostTheme()
 
@@ -765,9 +785,7 @@ export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
       <style>{COACH_CSS}</style>
       <header className="tc-courseBar">
         <div className="tc-courseBarBrand">
-          <span className="tc-mark" aria-hidden="true">
-            <BookIcon size={17} />
-          </span>
+          <BrandMark size={26} />
           <h1 className="tc-courseBarTitle">{t('course.title')}</h1>
         </div>
         {signedIn && courseTitle !== '' ? (
@@ -809,13 +827,17 @@ export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
                 <button
                   type="button"
                   className="tc-btn tc-btnPrimary tc-btnSmall tc-headAsk"
+                  title={t('course.askSection')}
                   onClick={askAboutSection}
                 >
                   <SparkIcon size={14} />
-                  <span className="tc-headAskLabel">{t('course.askSection')}</span>
+                  <span className="tc-headAskLabel">{t('course.ask')}</span>
                 </button>
               ) : null}
             </>
+          ) : null}
+          {appearance !== null ? (
+            <AppearanceButton t={t} appearance={appearance} className="tc-appearance tc-headAppearance" />
           ) : null}
           <button
             type="button"
@@ -985,6 +1007,7 @@ export function CoursePanel({ t, ask }: CoursePanelProps): React.ReactElement {
                 })
               )}
             </div>
+            <HistoryList t={t} openSession={openSession} useSessions={useSessions} />
           </aside>
 
           <section className="tc-courseRead" ref={readRef} aria-label={t('course.title')}>

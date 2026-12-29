@@ -8,7 +8,23 @@ import { parseCoachFence } from '../src/client/fence-model.js'
 import { resolveHostTheme } from '../src/client/hostTheme.js'
 import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/jump.js'
 import { en, zh } from '../src/client/locales.js'
-import { COACH_CSS } from '../src/client/styles.js'
+import {
+  historyTimeLabel,
+  selectHistoryRows,
+  type HistorySessionListLike,
+} from '../src/client/history.js'
+import { COACH_CSS, COACH_SHELL_CSS } from '../src/client/styles.js'
+import {
+  BRAND_THEMES,
+  BRAND_THEME_IDS,
+  createBrandThemeController,
+  isBuiltInPreference,
+  nextAppearance,
+  normalizeDurable,
+  resolveBrandThemeId,
+  type MediaQueryEventLike,
+  type ThemeSnapshotLike,
+} from '../src/client/theme.js'
 import {
   COACH_CITATIONS_FENCE,
   COACH_NEAREST_FENCE,
@@ -173,4 +189,204 @@ test('COACH_CSS：正文阅读级与阅读宽（15px / 860px），宽屏与窄�
   assert.match(COACH_CSS, /\.tc-directiveThink\b/)
   assert.match(COACH_CSS, /\.tc-table\b/)
   assert.match(COACH_CSS, /\.tc-figureSvg\b/)
+})
+
+test('品牌主题：明暗两份 token 键集合一致、值非空、只用 --dsw- 变量', () => {
+  const lightKeys = Object.keys(BRAND_THEMES.light.tokens).sort()
+  const darkKeys = Object.keys(BRAND_THEMES.dark.tokens).sort()
+  assert.deepEqual(lightKeys, darkKeys)
+  assert.ok(lightKeys.length >= 50)
+  for (const theme of [BRAND_THEMES.light, BRAND_THEMES.dark]) {
+    for (const key of Object.keys(theme.tokens)) {
+      assert.ok(key.startsWith('--dsw-'), `token 名前缀不对：${key}`)
+      assert.ok((theme.tokens[key] ?? '').trim().length > 0, `token 值为空：${key}`)
+    }
+  }
+  assert.notEqual(BRAND_THEMES.light.id, BRAND_THEMES.dark.id)
+  assert.equal(BRAND_THEMES.light.colorScheme, 'light')
+  assert.equal(BRAND_THEMES.dark.colorScheme, 'dark')
+  assert.notEqual(BRAND_THEMES.light.tokens['--dsw-alias-bg-base'], BRAND_THEMES.dark.tokens['--dsw-alias-bg-base'])
+})
+
+test('品牌主题判定：内置三态、品牌 id 与未知值分别归一', () => {
+  assert.ok(isBuiltInPreference('light'))
+  assert.ok(isBuiltInPreference('dark'))
+  assert.ok(isBuiltInPreference('system'))
+  assert.ok(!isBuiltInPreference(BRAND_THEME_IDS.light))
+  assert.equal(normalizeDurable('system'), 'system')
+  assert.equal(normalizeDurable(BRAND_THEME_IDS.dark), 'dark')
+  assert.equal(normalizeDurable(BRAND_THEME_IDS.light), 'light')
+  assert.equal(normalizeDurable('mystery'), 'light')
+  assert.equal(resolveBrandThemeId('light', true), BRAND_THEME_IDS.light)
+  assert.equal(resolveBrandThemeId('dark', false), BRAND_THEME_IDS.dark)
+  assert.equal(resolveBrandThemeId('system', true), BRAND_THEME_IDS.dark)
+  assert.equal(resolveBrandThemeId('system', false), BRAND_THEME_IDS.light)
+  assert.equal(resolveBrandThemeId('mystery', true), BRAND_THEME_IDS.light)
+  assert.equal(nextAppearance('light'), 'dark')
+  assert.equal(nextAppearance('dark'), 'system')
+  assert.equal(nextAppearance('system'), 'light')
+})
+
+/** 模拟宿主 ThemeRuntime：setTheme 后 preference 等于传入 id 并同步派发 theme/change。 */
+function fakeThemeHost(initial: string, prefersDark: boolean) {
+  let preference = initial
+  let darkMedia = prefersDark
+  const handlers = new Set<(snapshot: ThemeSnapshotLike) => void>()
+  const calls: string[] = []
+  const snapshot = (): ThemeSnapshotLike => ({
+    preference,
+    active: {
+      id: preference,
+      colorScheme: preference === BRAND_THEME_IDS.dark || preference === 'dark' ? 'dark' : 'light',
+    },
+  })
+  const mediaListeners = new Set<(event: MediaQueryEventLike) => void>()
+  const mql = {
+    get matches() {
+      return darkMedia
+    },
+    addEventListener: (_type: 'change', handler: (event: MediaQueryEventLike) => void) => {
+      mediaListeners.add(handler)
+    },
+    removeEventListener: (_type: 'change', handler: (event: MediaQueryEventLike) => void) => {
+      mediaListeners.delete(handler)
+    },
+  }
+  const emit = (): void => {
+    for (const handler of [...handlers]) handler(snapshot())
+  }
+  return {
+    calls,
+    mql,
+    host: {
+      getTheme: snapshot,
+      setTheme: (id: string) => {
+        calls.push(id)
+        preference = id
+        emit()
+      },
+      subscribe: (handler: (snapshot: ThemeSnapshotLike) => void) => {
+        handlers.add(handler)
+        return () => {
+          handlers.delete(handler)
+        }
+      },
+      matchMedia: () => mql,
+    },
+    setPreference: (id: string) => {
+      preference = id
+      emit()
+    },
+    fireMedia: (matches: boolean) => {
+      darkMedia = matches
+      for (const handler of [...mediaListeners]) handler({ matches })
+    },
+  }
+}
+
+test('主题映射：启动即切品牌负责 id；内置偏好外部写入后重新映射并更新持久值', () => {
+  const fake = fakeThemeHost('dark', false)
+  const controller = createBrandThemeController(fake.host)
+  assert.equal(controller.getDurable(), 'dark')
+  assert.equal(fake.host.getTheme().preference, BRAND_THEME_IDS.dark)
+  assert.deepEqual(fake.calls, [BRAND_THEME_IDS.dark])
+
+  let notified = 0
+  controller.subscribe(() => {
+    notified += 1
+  })
+  fake.setPreference('light')
+  assert.equal(controller.getDurable(), 'light')
+  assert.equal(fake.host.getTheme().preference, BRAND_THEME_IDS.light)
+  assert.equal(notified, 1)
+  controller.dispose()
+})
+
+test('主题映射：system 跟随系统明暗，媒体变化只在 system 时切换', () => {
+  const fake = fakeThemeHost('system', true)
+  const controller = createBrandThemeController(fake.host)
+  assert.equal(controller.getDurable(), 'system')
+  assert.equal(fake.host.getTheme().preference, BRAND_THEME_IDS.dark)
+
+  fake.fireMedia(false)
+  assert.equal(fake.host.getTheme().preference, BRAND_THEME_IDS.light)
+
+  controller.setAppearance('dark')
+  assert.equal(controller.getDurable(), 'dark')
+  assert.equal(fake.host.getTheme().preference, BRAND_THEME_IDS.dark)
+  const callsBefore = fake.calls.length
+  fake.fireMedia(false)
+  assert.equal(fake.calls.length, callsBefore, '非 system 偏好不随系统媒体切换')
+
+  controller.cycleAppearance()
+  assert.equal(controller.getDurable(), 'system')
+  controller.cycleAppearance()
+  assert.equal(controller.getDurable(), 'light')
+  controller.dispose()
+  const afterDispose = fake.calls.length
+  fake.fireMedia(true)
+  assert.equal(fake.calls.length, afterDispose, 'dispose 后不再响应')
+})
+
+test('历史提问：过滤空白与子代理/侧会话，按更新时间倒序并截断到上限', () => {
+  const state: HistorySessionListLike = {
+    ids: ['a', 'b', 'c', 'd', 'e'],
+    byId: {
+      a: { id: 'a', title: ' 趋势是什么 ', updatedAt: 100 },
+      b: { id: 'b', title: '空白', blank: true, updatedAt: 500 },
+      c: { id: 'c', title: '子代理', origin: 'subagent', updatedAt: 400 },
+      d: { id: 'd', title: '', origin: 'rewind', updatedAt: 300 },
+      e: { id: 'e', title: '侧会话', origin: 'side', updatedAt: 200 },
+    },
+  }
+  assert.deepEqual(selectHistoryRows(state), [
+    { id: 'd', title: '', updatedAt: 300 },
+    { id: 'a', title: '趋势是什么', updatedAt: 100 },
+  ])
+  assert.deepEqual(
+    selectHistoryRows({ byId: state.byId ?? {} }, 1).map((row) => row.id),
+    ['d'],
+    '无 ids 时退回 byId 键集合',
+  )
+  const many: HistorySessionListLike = {
+    ids: [],
+    byId: Object.fromEntries(
+      Array.from({ length: 25 }, (_, index) => [
+        `s${index}`,
+        { id: `s${index}`, title: `问题 ${index}`, updatedAt: index },
+      ]),
+    ),
+  }
+  const rows = selectHistoryRows(many)
+  assert.equal(rows.length, 20)
+  assert.equal(rows[0]?.id, 's24')
+  assert.equal(rows[19]?.id, 's5')
+  assert.deepEqual(selectHistoryRows(null), [])
+})
+
+test('历史提问时间标签：今天 HH:MM、昨天、N 天前、更早 M-D、缺失为空', () => {
+  const now = new Date(2026, 11, 29, 15, 30).getTime()
+  assert.deepEqual(historyTimeLabel(new Date(2026, 11, 29, 9, 5).getTime(), now), {
+    kind: 'clock',
+    text: '09:05',
+  })
+  assert.equal(historyTimeLabel(new Date(2026, 11, 28, 23, 0).getTime(), now).kind, 'yesterday')
+  const threeDays = historyTimeLabel(new Date(2026, 11, 26, 8, 0).getTime(), now)
+  assert.deepEqual(threeDays, { kind: 'daysAgo', text: '', days: 3 })
+  assert.deepEqual(historyTimeLabel(new Date(2026, 11, 19, 8, 0).getTime(), now), {
+    kind: 'date',
+    text: '12-19',
+  })
+  assert.deepEqual(historyTimeLabel(0, now), { kind: 'none', text: '' })
+  assert.deepEqual(historyTimeLabel(Number.NaN, now), { kind: 'none', text: '' })
+})
+
+test('COACH_SHELL_CSS：品牌栏、hero 与宿主覆盖规则都在', () => {
+  assert.match(COACH_SHELL_CSS, /\.tc-brandBar\b/)
+  assert.match(COACH_SHELL_CSS, /\.tc-appearance\b/)
+  assert.match(COACH_SHELL_CSS, /\.tc-heroIntro\b/)
+  assert.match(COACH_SHELL_CSS, /\.tc-composerPlaceholder\b/)
+  assert.match(COACH_SHELL_CSS, /\[data-conversation-header-leading\]/)
+  assert.match(COACH_SHELL_CSS, /\[data-tc-brandbar\]/)
+  assert.match(COACH_SHELL_CSS, /\[data-tc-hero\]/)
 })
