@@ -65,6 +65,8 @@ try {
     console.log('[SKIP] 测试环境未登录（设备授权待人工批准）：只验壳体，跳过课程/图示业务闭环')
   } else {
     check('已登录并落在课程学习页（.tc-courseBody 可见）', await page.locator('.tc-courseBody').isVisible().catch(() => false))
+    check('右侧伴学对话面板可见（.tc-courseChat）', await page.locator('.tc-courseChat').isVisible().catch(() => false))
+    check('对话输入框可见（.tc-chatInput）', await page.locator('.tc-chatInput').isVisible().catch(() => false))
 
     const courseButtons = page.locator('.tc-treeCourse')
     await courseButtons.first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {})

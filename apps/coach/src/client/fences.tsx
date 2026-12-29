@@ -1,4 +1,9 @@
 import React from 'react'
+import type {
+  StudentCitation,
+  StudentNearestTopic,
+  StudentQaUsage,
+} from '@trend-suite/contracts'
 import {
   COACH_CITATIONS_FENCE,
   COACH_NEAREST_FENCE,
@@ -22,13 +27,17 @@ function unparsed(props: CoachFenceProps): React.ReactNode {
   return props.streaming === true ? null : (props.children ?? null)
 }
 
-export function CitationsFenceLayer(props: CoachFenceProps): React.ReactNode {
-  const fence = parseCoachFence(props.lang ?? COACH_CITATIONS_FENCE, props.code ?? '')
-  if (fence === null || fence.kind !== 'citations') return unparsed(props)
-  const t = props.t ?? fallbackT
+/** 引用芯片：点击回到对应片段（课程面板内直接定位播放）。 */
+export function CitationChips({
+  citations,
+  t,
+}: {
+  citations: readonly StudentCitation[]
+  t: Translate
+}): React.ReactElement {
   return (
     <div className="tc-fenceCitations" role="group" aria-label={t('fence.citations')}>
-      {fence.citations.map((citation) => (
+      {citations.map((citation) => (
         <button
           key={`${citation.segmentId}-${citation.number}`}
           type="button"
@@ -46,16 +55,20 @@ export function CitationsFenceLayer(props: CoachFenceProps): React.ReactNode {
   )
 }
 
-export function NearestFenceLayer(props: CoachFenceProps): React.ReactNode {
-  const fence = parseCoachFence(props.lang ?? COACH_NEAREST_FENCE, props.code ?? '')
-  if (fence === null || fence.kind !== 'nearest') return unparsed(props)
-  const t = props.t ?? fallbackT
+/** 未覆盖时的相邻知识点建议（点击跳到那节的正文）。 */
+export function NearestTopics({
+  topics,
+  t,
+}: {
+  topics: readonly StudentNearestTopic[]
+  t: Translate
+}): React.ReactElement {
   const label = t('ask.nearest')
   return (
     <div className="tc-fenceNearest">
       <span className="tc-fenceNearestLabel">{label}</span>
       <div className="tc-fenceNearestList" role="group" aria-label={label}>
-        {fence.topics.map((topic, index) => (
+        {topics.map((topic, index) => (
           <button
             key={`${topic.courseId ?? 'course'}-${topic.sectionId}-${index}`}
             type="button"
@@ -70,11 +83,15 @@ export function NearestFenceLayer(props: CoachFenceProps): React.ReactNode {
   )
 }
 
-export function UsageFenceLayer(props: CoachFenceProps): React.ReactNode {
-  const fence = parseCoachFence(props.lang ?? COACH_USAGE_FENCE, props.code ?? '')
-  if (fence === null || fence.kind !== 'usage') return unparsed(props)
-  const t = props.t ?? fallbackT
-  const { charged, balance } = fence.usage
+/** 本次问答的额度消耗与余额。 */
+export function UsageNote({
+  usage,
+  t,
+}: {
+  usage: StudentQaUsage
+  t: Translate
+}): React.ReactElement {
+  const { charged, balance } = usage
   return (
     <div className="tc-fenceUsage" role="note">
       {balance === null
@@ -82,4 +99,22 @@ export function UsageFenceLayer(props: CoachFenceProps): React.ReactNode {
         : t('ask.usage', { charged, balance })}
     </div>
   )
+}
+
+export function CitationsFenceLayer(props: CoachFenceProps): React.ReactNode {
+  const fence = parseCoachFence(props.lang ?? COACH_CITATIONS_FENCE, props.code ?? '')
+  if (fence === null || fence.kind !== 'citations') return unparsed(props)
+  return <CitationChips citations={fence.citations} t={props.t ?? fallbackT} />
+}
+
+export function NearestFenceLayer(props: CoachFenceProps): React.ReactNode {
+  const fence = parseCoachFence(props.lang ?? COACH_NEAREST_FENCE, props.code ?? '')
+  if (fence === null || fence.kind !== 'nearest') return unparsed(props)
+  return <NearestTopics topics={fence.topics} t={props.t ?? fallbackT} />
+}
+
+export function UsageFenceLayer(props: CoachFenceProps): React.ReactNode {
+  const fence = parseCoachFence(props.lang ?? COACH_USAGE_FENCE, props.code ?? '')
+  if (fence === null || fence.kind !== 'usage') return unparsed(props)
+  return <UsageNote usage={fence.usage} t={props.t ?? fallbackT} />
 }

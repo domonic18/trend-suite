@@ -92,11 +92,14 @@ export function Prose({
   text,
   headingStart = 0,
   activeSegmentId,
+  headingIds = true,
 }: {
   text: string
   /** 本段第一个标题在整节里的序号（id 与右栏大纲共用）。 */
   headingStart?: number
   activeSegmentId?: string | undefined
+  /** 阅读区大纲依赖 `tc-h-N` 锚点；对话面板等复用处关闭以免 id 撞车。 */
+  headingIds?: boolean
 }): React.ReactElement {
   let headingCursor = headingStart
   return (
@@ -106,10 +109,10 @@ export function Prose({
           case 'heading': {
             const level = Math.min(4, Math.max(1, node.level))
             const Tag = (['h2', 'h3', 'h4', 'h5'] as const)[level - 1]!
-            const id = headingId(headingCursor)
+            const id = headingIds ? headingId(headingCursor) : undefined
             headingCursor += 1
             return (
-              <Tag key={index} id={id} style={alignStyle(node.align)}>
+              <Tag key={index} {...(id === undefined ? {} : { id })} style={alignStyle(node.align)}>
                 {inlineText(node.text, activeSegmentId)}
               </Tag>
             )

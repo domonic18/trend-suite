@@ -31,7 +31,6 @@ export const inject = [
   'sidebarRight',
   'sidebarRightTabs',
   'layout',
-  'uiWorkspace',
   'theme',
 ]
 
@@ -92,13 +91,6 @@ interface CoachClientContext {
   }
   sidebarRight: { openTab: (kind: string) => void }
   layout: { selectPanel: (panelId: string | null) => void }
-  uiWorkspace: {
-    startSession: (
-      workspaceId?: string,
-      options?: { prompt?: string; whenDraftExists?: 'replace' | 'append' | 'keep' },
-    ) => void
-    openSession: (sessionId: string) => void
-  }
   theme: {
     register: (definition: {
       id: string
@@ -208,15 +200,6 @@ export function apply(ctx: CoachClientContext): void {
     )
   }
 
-  const askInConversation = (prompt: string): boolean => {
-    try {
-      ctx.uiWorkspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
-      return true
-    } catch {
-      return false
-    }
-  }
-
   ctx.effect(() =>
     ctx.sidebarRightTabs.register({
       id: TAB_ID,
@@ -242,11 +225,7 @@ export function apply(ctx: CoachClientContext): void {
         name: 'main',
         key: PANEL_ID,
         locale: NS,
-        inject: () => ({
-          ask: askInConversation,
-          openSession: (sessionId: string) => ctx.uiWorkspace.openSession(sessionId),
-          appearance,
-        }),
+        inject: () => ({ appearance }),
       },
       CoursePanel,
     )

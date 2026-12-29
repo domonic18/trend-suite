@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { ARTIFACT_THEME_VARS } from '@trend-suite/contracts'
 import { buildAskPrompt } from '../src/client/ask-prompt.js'
@@ -191,12 +192,30 @@ test('COACH_CSS：正文阅读级与阅读宽（15px / 860px），宽屏与窄�
   assert.match(COACH_CSS, /\.tc-figureSvg\b/)
 })
 
-test('COACH_CSS：课程头部操作贴右（空态无面包屑也不贴左），左侧树与历史列表字号放大', () => {
+test('COACH_CSS：课程头部操作贴右（空态无面包屑也不贴左），左侧树与最近提问字号放大', () => {
   assert.match(COACH_CSS, /\.tc-courseBar \.tc-headActions \{ margin-inline-start: auto; \}/)
   assert.match(COACH_CSS, /\.tc-treeCourse \{[^}]*font-size: 13px/)
   assert.match(COACH_CSS, /\.tc-treeSection \{[^}]*font-size: 13px/)
   assert.match(COACH_CSS, /\.tc-treeChapterTitle \{[^}]*font-size: 12px/)
-  assert.match(COACH_CSS, /\.tc-histRow \{[^}]*font-size: 13px/)
+  assert.match(COACH_CSS, /\.tc-recentRow \{[^}]*font-size: 13px/)
+})
+
+test('COACH_CSS：三栏（目录 / 课件 / 伴学对话）与折叠阅读条样式齐备，窄屏对话变抽屉', () => {
+  assert.match(COACH_CSS, /\.tc-courseBody \{[^}]*grid-template-columns: 244px minmax\(0, 1fr\) 348px/)
+  assert.match(COACH_CSS, /\.tc-courseChat \{/)
+  assert.match(COACH_CSS, /\.tc-chatInput \{/)
+  assert.match(COACH_CSS, /\.tc-readBar \{/)
+  assert.match(COACH_CSS, /@container \(max-width: 900px\) \{[\s\S]*?\.tc-courseBody\.tc-chatOpen \.tc-courseChat \{ transform: none; \}/)
+  assert.ok(!COACH_CSS.includes('.tc-courseRail'), '旧右栏「本节栏」样式应已移除')
+  assert.ok(!COACH_CSS.includes('.tc-histRow'), '旧历史提问样式应已移除')
+})
+
+test('DslBody：Prose 传入 headingIds:false 时不渲染 tc-h-N id（对话面板防撞阅读区大纲）', () => {
+  const source = readFileSync(new URL('../src/client/DslBody.tsx', import.meta.url), 'utf8')
+  assert.match(source, /headingIds = true/)
+  assert.match(source, /const id = headingIds \? headingId\(headingCursor\) : undefined/)
+  const chat = readFileSync(new URL('../src/client/ChatPanel.tsx', import.meta.url), 'utf8')
+  assert.match(chat, /<Prose text=\{message\.text\} headingIds=\{false\} \/>/)
 })
 
 test('品牌主题：明暗两份 token 键集合一致、值非空、只用 --dsw- 变量', () => {
