@@ -1,6 +1,6 @@
 #!/bin/bash
 # 伴学插件测试环境部署唯一入口（CI self-hosted runner 在 PR / push main / 手动触发时调用，也可本机手动运行）：
-# 同步源码到独立部署目录 → 构建 coach → 打 tarball → 装进隔离 DSH profile → 重启常驻 launchd 服务（DSH + 跳转门）。
+# 同步源码到独立部署目录 → 构建 coach → 打 tarball → 装进隔离 DSH profile → 校验学员壳 patch（--patch）→ 重启常驻 launchd 服务（DSH + 跳转门）。
 # 不碰 ~/.dsh 与开发副本；重启会杀掉测试环境里运行中的 DSH 会话；单环境，后一次部署覆盖前一次。
 # 用法：deploy-staging.sh        部署（CI 读 $GITHUB_WORKSPACE；本机读 origin/${COACH_BRANCH:-main}）
 #       deploy-staging.sh --url  打印当前 token URL
@@ -9,6 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_URL="${COACH_REPO_URL:-$(git -C "$SCRIPT_DIR" remote get-url origin 2>/dev/null || true)}"
 STAGING_DIR="${COACH_STAGING_DIR:-$HOME/Workspace/trend-suite-staging}"
+PATCH_FILE="$STAGING_DIR/apps/coach/profile/student-shell.patch.yml"
 DSH_HOME_DIR="${COACH_STAGING_DSH_HOME:-$HOME/.trend-suite/coach-staging}"
 PROFILE="coach-staging"
 DSH_PORT="${COACH_STAGING_DSH_PORT:-8891}"
@@ -78,8 +79,16 @@ if [ ! -d "$DSH_HOME_DIR/profiles/$PROFILE" ]; then
 fi
 dsh plugin --profile "$PROFILE" remove @trend-suite/coach >/dev/null 2>&1 || true
 dsh plugin --profile "$PROFILE" add -w "$TGZ"
+# 摘壳 patch 对不上当前 DSH 或 profile 就直接中止（未知 id 只 warn 不报错，必须显式断言；P13）
+"$STAGING_DIR/apps/coach/scripts/check-shell-patch.sh" "$PROFILE" "$PATCH_FILE"
 
 # ---- launchd：plist 只在首次生成（改端口/环境变量须删 plist 重跑）；之后 kickstart -k 重启
+# 学员壳起 plist 必须带 --patch：旧 plist 没有就删掉重建。
+# 已加载的 launchd 作业不会因 plist 文件变化而更新参数，所以 restart 还要看 launchd 里的实参（下方）。
+if [ -f "$PLIST" ] && ! grep -q -- '--patch' "$PLIST"; then
+  rm -f "$PLIST"
+  echo "旧 plist 缺少 --patch，重建：$PLIST"
+fi
 mkdir -p "$HOME/Library/LaunchAgents"
 if [ ! -f "$PLIST" ]; then
   cat > "$PLIST" <<EOF
@@ -103,6 +112,8 @@ if [ ! -f "$PLIST" ]; then
 		<string>$HOMEBREW_BIN/dsh</string>
 		<string>--profile</string>
 		<string>$PROFILE</string>
+		<string>--patch</string>
+		<string>$PATCH_FILE</string>
 		<string>--no-open</string>
 		<string>--host</string>
 		<string>127.0.0.1</string>
@@ -160,7 +171,21 @@ fi
 
 restart() {
   if launchctl print "gui/$UID_/$1" >/dev/null 2>&1; then
-    launchctl kickstart -k "gui/$UID_/$1"
+    if [ "$1" = "$LABEL" ]; then
+      local loaded
+      loaded="$(launchctl print "gui/$UID_/$1" 2>/dev/null || true)"
+      case "$loaded" in
+        *--patch*) launchctl kickstart -k "gui/$UID_/$1" ;;
+        *)
+          # launchd 里的作业参数是 bootstrap 时的快照：kickstart 不会读新 plist，必须 bootout 重装
+          launchctl bootout "gui/$UID_/$1" || true
+          sleep 1
+          launchctl bootstrap "gui/$UID_" "$2"
+          ;;
+      esac
+    else
+      launchctl kickstart -k "gui/$UID_/$1"
+    fi
   else
     launchctl bootstrap "gui/$UID_" "$2"
   fi
