@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
+  isCloudMediaPath,
   studentDeviceStartRequest,
   studentDevicePollRequest,
   studentPlaybackRequest,
@@ -200,7 +201,7 @@ function errorBody(code: string, message: string): CoachErrorBody {
 
 /** 云端签发的是同源相对地址；插件页面在宿主源下，媒体地址改走 Host 媒体代理。 */
 function proxiedMediaUrl(url: string): string {
-  return url.startsWith('/v1/media/') ? `${COACH_API_PREFIX}/media${url}` : url
+  return isCloudMediaPath(url) ? `${COACH_API_PREFIX}/media${url}` : url
 }
 
 /** 节图示（关键帧 / 生成图 / 上传图）的签名地址改走 Host 媒体代理，内联 SVG 原样保留。 */
