@@ -11,11 +11,7 @@ import { errorText, isAuthError } from '../src/client/errors.js'
 import type { Translate } from '../src/client/errors.js'
 import { formatClock, formatLocalTime, formatMonthDay } from '../src/client/format.js'
 import { resolveHostTheme } from '../src/client/hostTheme.js'
-import {
-  historyTimeLabel,
-  selectHistoryRows,
-  type HistorySessionListLike,
-} from '../src/client/history.js'
+import { groupSessions, historyTimeLabel } from '../src/client/history.js'
 import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/jump.js'
 import {
   CHAT_DEFAULT_WIDTH,
@@ -739,40 +735,98 @@ test('字典键齐平：zh / en 键集合一致且非空；客户端用到的键
   for (const key of zhKeys) assert.ok(used.has(key) || templateUsed(key), `字典键无人使用：${key}`)
 })
 
-test('历史提问：过滤空白与子代理/侧会话，按更新时间倒序并截断到上限', () => {
-  const state: HistorySessionListLike = {
-    ids: ['a', 'b', 'c', 'd', 'e'],
-    byId: {
-      a: { id: 'a', title: ' 趋势是什么 ', updatedAt: 100 },
-      b: { id: 'b', title: '空白', blank: true, updatedAt: 500 },
-      c: { id: 'c', title: '子代理', origin: 'subagent', updatedAt: 400 },
-      d: { id: 'd', title: '', origin: 'rewind', updatedAt: 300 },
-      e: { id: 'e', title: '侧会话', origin: 'side', updatedAt: 200 },
-    },
-  }
-  assert.deepEqual(selectHistoryRows(state), [
-    { id: 'd', title: '', updatedAt: 300 },
-    { id: 'a', title: '趋势是什么', updatedAt: 100 },
-  ])
+test('会话分组：按更新时间倒序分 今天 / 昨天 / 更早，空组不出现、同组保持倒序、不改入参', () => {
+  const now = new Date(2026, 11, 30, 15, 0).getTime()
+  const DAY = 24 * 60 * 60 * 1000
+  const sessions = [
+    { id: 'today-old', updatedAt: now - 10 * 60_000 },
+    { id: 'earlier-date', updatedAt: new Date(2026, 11, 12, 8, 0).getTime() },
+    { id: 'yesterday', updatedAt: now - DAY },
+    { id: 'today-new', updatedAt: now - 60_000 },
+    { id: 'earlier-days', updatedAt: now - 3 * DAY },
+    { id: 'missing', updatedAt: 0 },
+  ]
+  const groups = groupSessions(sessions, now)
   assert.deepEqual(
-    selectHistoryRows({ byId: state.byId ?? {} }, 1).map((row) => row.id),
-    ['d'],
-    '无 ids 时退回 byId 键集合',
+    groups.map((group) => [group.key, group.sessions.map((session) => session.id)]),
+    [
+      ['today', ['today-new', 'today-old']],
+      ['yesterday', ['yesterday']],
+      ['earlier', ['earlier-days', 'earlier-date', 'missing']],
+    ],
   )
-  const many: HistorySessionListLike = {
-    ids: [],
-    byId: Object.fromEntries(
-      Array.from({ length: 25 }, (_, index) => [
-        `s${index}`,
-        { id: `s${index}`, title: `问题 ${index}`, updatedAt: index },
-      ]),
+  assert.deepEqual(sessions.map((session) => session.id), [
+    'today-old',
+    'earlier-date',
+    'yesterday',
+    'today-new',
+    'earlier-days',
+    'missing',
+  ])
+  assert.deepEqual(groupSessions([], now), [])
+  assert.deepEqual(
+    groupSessions([{ id: 'only', updatedAt: new Date(2026, 11, 29, 23, 0).getTime() }], now).map(
+      (group) => group.key,
     ),
+    ['yesterday'],
+  )
+})
+
+test('会话列表：标题触发器 + 分组弹层、行内重命名、删除两步确认；最近提问的旧结构已删', () => {
+  const chat = source('ChatPanel.tsx')
+  assert.match(chat, /className="tc-chatSessionCur"/)
+  assert.match(chat, /aria-haspopup="menu"/)
+  assert.match(chat, /aria-expanded=\{open\}/)
+  assert.match(chat, /className="tc-chatHistoryPop" id=\{menuId\} role="menu"/)
+  assert.match(chat, /className="tc-chatNew"/)
+  assert.match(chat, /maxLength=\{SESSION_TITLE_MAX\}/)
+  assert.match(chat, /event\.key === 'Enter'[\s\S]{0,120}commitRename\(false\)/)
+  assert.match(chat, /event\.key === 'Escape'[\s\S]{0,260}commitRename\(true\)/)
+  assert.match(chat, /renameSession\(courseId, session\.id, draft\)/)
+  assert.match(chat, /deleteSession\(courseId, session\.id\)/)
+  assert.match(chat, /switchSession\(courseId, session\.id\)/)
+  assert.match(chat, /groupSessions\(chat\.sessions, now\)/)
+  assert.match(chat, /newSession\(courseId\)/)
+  assert.doesNotMatch(chat, /courseTitle/)
+
+  const store = source('chat-store.ts')
+  assert.match(store, /sessionTitle\(text\)/)
+  assert.doesNotMatch(store, /recent|RecentQuestion/)
+  const storage = source('chat-storage.ts')
+  assert.match(storage, /const CHAT_KEY_PREFIX = 'trend-coach\.chat\.v2\.course\.'/)
+  assert.match(storage, /const LEGACY_CHAT_KEY_PREFIX = 'trend-coach\.chat\.v1\.course\.'/)
+  assert.match(storage, /CHAT_SESSIONS_PER_COURSE = 20/)
+  assert.match(storage, /CHAT_MESSAGES_PER_SESSION = 60/)
+  assert.doesNotMatch(source('history.ts'), /selectHistoryRows/)
+
+  assert.match(COACH_CSS, /\.tc-chatHistoryPop \{[^}]*position: absolute/)
+  assert.match(COACH_CSS, /\.tc-chatSessionRow\.tc-on \{/)
+  assert.match(COACH_CSS, /\.tc-chatSessionRow\.tc-confirm \.tc-chatConfirmYes \{/)
+  assert.doesNotMatch(COACH_CSS, /tc-recent|tc-chatFocus|tc-chatTitle/)
+  const sessionCss = COACH_CSS.slice(COACH_CSS.indexOf('.tc-chatSessionWrap {'), COACH_CSS.indexOf('.tc-chatList {'))
+  assert.doesNotMatch(sessionCss, /!important/, '会话列表样式靠选择器特异性压过通用规则')
+  assert.match(sessionCss, /\.tc-chatHistoryPop \{[^}]*background: var\(--dsw-alias-bg-overlay\)/, '菜单面片底色用 overlay；阴影用 rgba（明亮主题的 overlay 是纯白）')
+
+  for (const key of [
+    'chat.newSession',
+    'chat.sessionList',
+    'chat.untitled',
+    'chat.noSessions',
+    'chat.groupToday',
+    'chat.groupYesterday',
+    'chat.groupEarlier',
+    'chat.justNow',
+    'chat.daysAgo',
+    'chat.rename',
+    'chat.delete',
+    'chat.deleteConfirm',
+    'chat.cancel',
+  ] as const) {
+    assert.ok((zh[key] ?? '').length > 0, key)
+    assert.ok((en[key] ?? '').length > 0, key)
   }
-  const rows = selectHistoryRows(many)
-  assert.equal(rows.length, 20)
-  assert.equal(rows[0]?.id, 's24')
-  assert.equal(rows[19]?.id, 's5')
-  assert.deepEqual(selectHistoryRows(null), [])
+  assert.equal(zh['chat.newSession'], '新对话')
+  assert.notEqual(en['chat.newSession'], 'New chat', '烟测用 New chat 正则断言没有 DSH 侧栏按钮')
 })
 
 test('历史提问时间标签：今天 HH:MM、昨天、N 天前、更早 M-D、缺失为空', () => {

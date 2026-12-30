@@ -191,6 +191,27 @@ try {
       check('阅读区可见（.tc-courseRead）', await visible('.tc-courseRead'))
       check('右侧伴学对话面板可见（.tc-courseChat）', await visible('.tc-courseChat'))
       check('对话输入框可见（.tc-chatInput）', await visible('.tc-chatInput'))
+      // 会话列表：点当前会话标题开会话列表 → 点「新对话」收起列表并落到空的新对话。
+      const sessionCur = page.locator('.tc-chatSessionCur').first()
+      await sessionCur.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {})
+      if (await sessionCur.isVisible().catch(() => false)) {
+        await sessionCur.click()
+        check('点会话标题打开会话列表（.tc-chatHistoryPop）', await visible('.tc-chatHistoryPop', 5000))
+        check(
+          '会话列表有「新对话」入口',
+          await page.locator('.tc-chatHistoryPop .tc-chatNew').first().isVisible().catch(() => false),
+        )
+        await page.locator('.tc-chatHistoryPop .tc-chatNew').first().click()
+        await page.waitForTimeout(300)
+        check(
+          '点「新对话」收起列表并落到空的新对话',
+          (await page.locator('.tc-chatHistoryPop').count()) === 0 &&
+            (await page.locator('.tc-chatEmpty').first().isVisible().catch(() => false)),
+        )
+        check('会话标题变为「新对话」', (await sessionCur.innerText().catch(() => '')).trim() === '新对话')
+      } else {
+        check('课程页有会话切换器（.tc-chatSessionCur）', false)
+      }
       check('目录块随正文渲染（.tc-cwToc）', await visible('.tc-cwToc'))
 
       const sectionButtons = page.locator('.tc-tocSec')

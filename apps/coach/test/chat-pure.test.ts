@@ -2,33 +2,46 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { StudentQaContext } from '@trend-suite/contracts'
 import { ApiError } from '../src/client/api.js'
-import { newChatId, panelAskIdempotencyKey, recentTitle } from '../src/client/chat-keys.js'
 import {
-  CHAT_RECENT_KEY,
+  SESSION_TITLE_MAX,
+  cleanSessionTitle,
+  newChatId,
+  panelAskIdempotencyKey,
+  sessionTitle,
+} from '../src/client/chat-keys.js'
+import {
+  CHAT_MESSAGES_PER_SESSION,
+  CHAT_SESSIONS_PER_COURSE,
   chatCourseKey,
-  loadCourseMessages,
-  loadRecent,
-  upsertRecent,
-  saveCourseMessages,
-  saveRecent,
-  trimCourseMessages,
+  currentMessagesOf,
+  emptyCourseChat,
+  loadCourseChat as loadStoredChat,
+  pruneCourseChat,
+  saveCourseChat,
+  sweepLegacyChatStorage,
+  trimSessionMessages,
   type ChatMessage,
+  type ChatSession,
   type ChatStorage,
-  type RecentQuestion,
+  type CourseChat,
 } from '../src/client/chat-storage.js'
 import { createSseAccumulator, streamAskEvents } from '../src/client/chat-stream.js'
 import {
   abortChatStreams,
+  currentMessages,
+  deleteSession,
   getChatStoreSnapshot,
   loadCourseChat,
+  newSession,
+  renameSession,
   resetChatStore,
   retryAnswer,
   sendQuestion,
   setPrefill,
   stopStreaming,
   subscribeChatStore,
+  switchSession,
 } from '../src/client/chat-store.js'
-import { CHAT_MESSAGES_PER_COURSE, CHAT_RECENT_LIMIT } from '../src/shared/model.js'
 import { encodeSseEvent } from '../src/shared/sse.js'
 
 const citation = {
@@ -62,6 +75,10 @@ const askInput = {
   context: askContext,
 }
 
+const V2_KEY = chatCourseKey('course-1')
+const V1_KEY = 'trend-coach.chat.v1.course.course-1'
+const V1_RECENT_KEY = 'trend-coach.chat.v1.recent'
+
 function memoryStorage(limit = Number.POSITIVE_INFINITY): ChatStorage & { data: Map<string, string> } {
   const data = new Map<string, string>()
   return {
@@ -71,7 +88,22 @@ function memoryStorage(limit = Number.POSITIVE_INFINITY): ChatStorage & { data: 
       if (value.length > limit) throw new Error('quota exceeded')
       data.set(key, value)
     },
+    removeItem: (key) => {
+      data.delete(key)
+    },
+    get length() {
+      return data.size
+    },
+    key: (index) => [...data.keys()][index] ?? null,
   }
+}
+
+function message(id: string, role: 'user' | 'assistant', text: string, createdAt = 1): ChatMessage {
+  return { id, role, text, status: role === 'user' ? 'done' : 'stopped', createdAt }
+}
+
+function session(id: string, updatedAt: number, messages: ChatMessage[] = [message(`${id}-q`, 'user', `${id} 的问题`)]): ChatSession {
+  return { id, title: `${id} 的问题`, renamed: false, createdAt: updatedAt, updatedAt, messages }
 }
 
 function createLocalStorage(): Storage {
@@ -191,111 +223,212 @@ function useLocalStorage(): void {
   resetChatStore()
 }
 
-test('chat-keys: 幂等键前缀、标题截断、ID 唯一', () => {
+/** 发问并等到真正发出去（上一条流的 controller 在 finally 里才释放）。 */
+async function ask(courseId: string, question: string, options: { context?: StudentQaContext } = {}): Promise<string> {
+  let questionId = ''
+  await waitFor(() => {
+    questionId = sendQuestion(courseId, question, options) ?? ''
+    return questionId !== ''
+  })
+  return questionId
+}
+
+function hasStreaming(courseId: string): boolean {
+  return (getChatStoreSnapshot().byCourse[courseId]?.sessions ?? []).some((item) =>
+    item.messages.some((entry) => entry.role === 'assistant' && entry.status === 'streaming'),
+  )
+}
+
+/** 等这门课的所有在途流收尾。 */
+async function settle(courseId: string): Promise<void> {
+  await waitFor(() => !hasStreaming(courseId))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+}
+
+function sessionOf(courseId: string, sessionId: string): ChatSession | undefined {
+  return getChatStoreSnapshot().byCourse[courseId]?.sessions.find((item) => item.id === sessionId)
+}
+
+test('chat-keys: 幂等键前缀、会话标题截断、ID 唯一', () => {
   assert.equal(panelAskIdempotencyKey('q-1'), 'coach-ask:panel:q-1')
   assert.ok(panelAskIdempotencyKey(newChatId()).length >= 8)
   assert.ok(panelAskIdempotencyKey(newChatId()).length <= 128)
 
-  assert.equal(recentTitle('  阻尼  运动\n是什么  '), '阻尼 运动 是什么')
-  const long = '一'.repeat(30)
-  assert.equal(recentTitle(long), `${'一'.repeat(24)}…`)
+  assert.equal(sessionTitle('  阻尼  运动\n是什么  '), '阻尼 运动 是什么')
+  assert.equal(sessionTitle(`${'一'.repeat(24)}…`), `${'一'.repeat(24)}…`)
+  assert.equal(sessionTitle('一'.repeat(25)), `${'一'.repeat(24)}…`)
+
+  assert.equal(cleanSessionTitle('  我的  笔记 '), '我的 笔记')
+  assert.equal(cleanSessionTitle('二'.repeat(60)), '二'.repeat(SESSION_TITLE_MAX))
+  assert.equal(SESSION_TITLE_MAX, 40)
+  assert.equal(cleanSessionTitle('   '), '')
 
   const ids = new Set(Array.from({ length: 20 }, () => newChatId()))
   assert.equal(ids.size, 20)
 })
 
-test('chat-storage: 读写往返、异常中断修正为 stopped、超限裁剪保留最近', () => {
+test('chat-storage: v2 往返保留会话与当前指针，中断流修正为 stopped，坏数据回空', () => {
   const storage = memoryStorage()
-  const messages: ChatMessage[] = [
-    { id: 'm-1', role: 'user', text: '问题一', questionId: 'q-1', status: 'done', createdAt: 1 },
-    {
-      id: 'm-2',
-      role: 'assistant',
-      text: '回答一',
-      questionId: 'q-1',
-      status: 'done',
-      outcome: 'answered',
-      citations: [citation],
-      usage: { charged: 1, balance: 12, unit: '次' },
-      context: askContext,
-      createdAt: 2,
-    },
-    { id: 'm-3', role: 'assistant', text: '只流了一半', questionId: 'q-2', status: 'streaming', createdAt: 3 },
-  ]
-  saveCourseMessages('course-1', messages, storage)
-  const loaded = loadCourseMessages('course-1', storage)
-  assert.equal(loaded.length, 3)
-  assert.deepEqual(loaded[1]?.citations, [citation])
-  assert.deepEqual(loaded[1]?.context, askContext)
-  assert.equal(loaded[2]?.status, 'stopped', '读出时 streaming 修正为 stopped')
+  const chat: CourseChat = {
+    currentId: 's-1',
+    sessions: [
+      {
+        id: 's-1',
+        title: '阻尼运动是什么？',
+        renamed: false,
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [
+          { id: 'm-1', role: 'user', text: '问题一', questionId: 'q-1', status: 'done', createdAt: 1 },
+          {
+            id: 'm-2',
+            role: 'assistant',
+            text: '回答一',
+            questionId: 'q-1',
+            status: 'done',
+            outcome: 'answered',
+            citations: [citation],
+            usage: { charged: 1, balance: 12, unit: '次' },
+            context: askContext,
+            createdAt: 2,
+          },
+        ],
+      },
+      {
+        id: 's-2',
+        title: '我改过的名字',
+        renamed: true,
+        createdAt: 3,
+        updatedAt: 4,
+        messages: [
+          { id: 'm-3', role: 'user', text: '问题二', questionId: 'q-2', status: 'done', createdAt: 3 },
+          { id: 'm-4', role: 'assistant', text: '只流了一半', questionId: 'q-2', status: 'streaming', createdAt: 4 },
+        ],
+      },
+    ],
+  }
+  saveCourseChat('course-1', chat, storage)
+  const loaded = loadStoredChat('course-1', storage)
+  assert.equal(loaded.currentId, 's-1')
+  assert.equal(loaded.sessions.length, 2)
+  assert.equal(loaded.sessions[0]?.title, '阻尼运动是什么？')
+  assert.equal(loaded.sessions[0]?.renamed, false)
+  assert.deepEqual(loaded.sessions[0]?.messages[1]?.citations, [citation])
+  assert.deepEqual(loaded.sessions[0]?.messages[1]?.context, askContext)
+  assert.equal(loaded.sessions[1]?.renamed, true)
+  assert.equal(loaded.sessions[1]?.messages[1]?.status, 'stopped', '读出时 streaming 修正为 stopped')
+  assert.equal(currentMessagesOf(loaded).length, 2)
 
-  storage.setItem(chatCourseKey('course-1'), '{not-json')
-  assert.deepEqual(loadCourseMessages('course-1', storage), [])
-
-  const many: ChatMessage[] = Array.from({ length: CHAT_MESSAGES_PER_COURSE + 10 }, (_value, index) => ({
-    id: `m-${index}`,
-    role: index % 2 === 0 ? 'user' : 'assistant',
-    text: `消息 ${index}`,
-    status: 'done',
-    createdAt: index,
-  }))
-  assert.equal(trimCourseMessages(many).length, CHAT_MESSAGES_PER_COURSE)
-  assert.equal(trimCourseMessages(many)[0]?.id, 'm-10')
-  saveCourseMessages('course-1', many, storage)
-  const trimmed = loadCourseMessages('course-1', storage)
-  assert.equal(trimmed.length, CHAT_MESSAGES_PER_COURSE)
-  assert.equal(trimmed.at(-1)?.id, `m-${CHAT_MESSAGES_PER_COURSE + 9}`)
+  storage.setItem(V2_KEY, '{not-json')
+  assert.deepEqual(loadStoredChat('course-1', storage), emptyCourseChat())
+  // 当前指针指向已不存在的会话：回到最近的一段。
+  storage.setItem(V2_KEY, JSON.stringify({ sessions: [session('s-9', 1)], currentId: 'gone' }))
+  assert.equal(loadStoredChat('course-1', storage).currentId, 's-9')
+  // 显式的 null 表示停在尚未提问的新对话，要原样保留。
+  storage.setItem(V2_KEY, JSON.stringify({ sessions: [session('s-9', 1)], currentId: null }))
+  assert.equal(loadStoredChat('course-1', storage).currentId, null)
+  assert.deepEqual(currentMessagesOf(loadStoredChat('course-1', storage)), [])
 })
 
-test('chat-storage: 配额溢出降级裁剪不抛，保留最近消息', () => {
-  const storage = memoryStorage(900)
-  const messages: ChatMessage[] = Array.from({ length: 12 }, (_value, index) => ({
-    id: `m-${index}`,
-    role: index % 2 === 0 ? 'user' : 'assistant',
-    text: '很长的内容'.repeat(40),
-    status: 'done',
-    createdAt: index,
-  }))
-  assert.doesNotThrow(() => saveCourseMessages('course-1', messages, storage))
-  const loaded = loadCourseMessages('course-1', storage)
-  assert.ok(loaded.length > 0 && loaded.length < 12)
-  assert.equal(loaded.at(-1)?.id, 'm-11')
+test('chat-storage: 收敛规则——丢空会话、每段裁到 60 条、超 20 段丢最旧的非当前会话', () => {
+  const many: ChatMessage[] = Array.from({ length: CHAT_MESSAGES_PER_SESSION + 10 }, (_value, index) =>
+    message(`m-${index}`, index % 2 === 0 ? 'user' : 'assistant', `消息 ${index}`, index),
+  )
+  assert.equal(trimSessionMessages(many).length, CHAT_MESSAGES_PER_SESSION)
+  assert.equal(trimSessionMessages(many)[0]?.id, 'm-10')
+
+  const sessions = Array.from({ length: CHAT_SESSIONS_PER_COURSE + 5 }, (_value, index) => session(`s-${index}`, 100 - index))
+  // 当前停在最旧的一段上：它必须留下，让位的是次旧的五段非当前会话。
+  const pruned = pruneCourseChat({ sessions, currentId: 's-24' })
+  assert.equal(pruned.sessions.length, CHAT_SESSIONS_PER_COURSE)
+  assert.ok(pruned.sessions.some((item) => item.id === 's-24'))
+  assert.ok(!pruned.sessions.some((item) => item.id === 's-19'))
+  assert.ok(pruned.sessions.some((item) => item.id === 's-18'))
+
+  const trimmed = pruneCourseChat({ sessions: [{ ...session('s-x', 1), messages: many }], currentId: 's-x' })
+  assert.equal(trimmed.sessions[0]?.messages.length, CHAT_MESSAGES_PER_SESSION)
+
+  const empties = pruneCourseChat({
+    currentId: 's-cur',
+    sessions: [
+      session('s-cur', 3, []),
+      session('s-empty', 2, []),
+      session('s-live', 1),
+    ],
+  })
+  assert.deepEqual(empties.sessions.map((item) => item.id), ['s-cur', 's-live'])
+
+  // 无需收敛时原样返回；saveCourseChat 返回真正落盘的那份（已收敛），调用方据此同步内存。
+  const clean: CourseChat = { sessions: [session('s-1', 1)], currentId: 's-1' }
+  assert.equal(pruneCourseChat(clean), clean)
+  const storage = memoryStorage()
+  assert.equal(saveCourseChat('course-1', clean, storage), clean)
+  const saved = saveCourseChat('course-1', { sessions, currentId: 's-24' }, storage)
+  assert.equal(saved.sessions.length, CHAT_SESSIONS_PER_COURSE)
+  assert.equal(loadStoredChat('course-1', storage).sessions.length, CHAT_SESSIONS_PER_COURSE)
+})
+
+test('chat-storage: v1 平铺记录迁成一段会话（标题取首问、旧键删除），最近提问一并清掉', () => {
+  useLocalStorage()
+  localStorage.setItem(
+    V1_KEY,
+    JSON.stringify([
+      { id: 'm-1', role: 'user', text: '旧问题', questionId: 'q-0', status: 'done', createdAt: 100 },
+      { id: 'm-2', role: 'assistant', text: '旧回答', questionId: 'q-0', status: 'streaming', createdAt: 200 },
+    ]),
+  )
+  localStorage.setItem('trend-coach.chat.v1.course.course-9', JSON.stringify([{ id: 'm-9', role: 'user', text: `${'长'.repeat(30)}`, status: 'done', createdAt: 5 }]))
+  localStorage.setItem(V1_RECENT_KEY, JSON.stringify([{ courseId: 'course-1', title: '旧问题', questionId: 'q-0', at: 1 }]))
+  resetChatStore()
+
+  assert.equal(localStorage.getItem(V1_RECENT_KEY), null, '已无读者的最近提问被清掉')
+  assert.equal(localStorage.getItem(V1_KEY), null, '迁移后旧键删除')
+  const chat = loadCourseChat('course-1')
+  assert.equal(chat.sessions.length, 1)
+  assert.equal(chat.sessions[0]?.title, '旧问题')
+  assert.equal(chat.sessions[0]?.renamed, false)
+  assert.equal(chat.sessions[0]?.createdAt, 100)
+  assert.equal(chat.sessions[0]?.updatedAt, 200)
+  assert.equal(chat.sessions[0]?.messages[1]?.status, 'stopped', '重启后回读把中断流标 stopped')
+  assert.equal(chat.currentId, chat.sessions[0]?.id)
+  const stored = JSON.parse(localStorage.getItem(V2_KEY) ?? '{}') as CourseChat
+  assert.equal(stored.sessions.length, 1)
+
+  assert.equal(loadCourseChat('course-9').sessions[0]?.title, `${'长'.repeat(24)}…`)
+
+  // 坏掉的 v1 记录：清掉旧键、回空对话。
+  localStorage.setItem('trend-coach.chat.v1.course.course-2', '{bad json')
+  resetChatStore()
+  assert.equal(localStorage.getItem('trend-coach.chat.v1.course.course-2'), null)
+  assert.deepEqual(loadCourseChat('course-2'), emptyCourseChat())
+
+  // 没有 removeItem / key 的内存实现：清扫不抛，读到旧记录时仍就地迁移。
+  const memory = memoryStorage()
+  memory.setItem('trend-coach.chat.v1.course.course-3', JSON.stringify([{ id: 'm-3', role: 'user', text: '内存里的旧问题', status: 'done', createdAt: 1 }]))
+  assert.doesNotThrow(() => sweepLegacyChatStorage(memory))
+  assert.equal(loadStoredChat('course-3', memory).sessions[0]?.title, '内存里的旧问题')
+})
+
+test('chat-storage: 配额溢出逐级让出更早历史，不抛', () => {
+  const long = (id: string): ChatMessage => ({ ...message(id, 'user', '很长的内容'.repeat(40)), status: 'done' })
+  const storage = memoryStorage(1400)
+  const chat: CourseChat = {
+    currentId: 's-cur',
+    sessions: [
+      { ...session('s-cur', 2), messages: Array.from({ length: 6 }, (_value, index) => long(`cur-${index}`)) },
+      { ...session('s-old', 1), messages: Array.from({ length: 6 }, (_value, index) => long(`old-${index}`)) },
+    ],
+  }
+  assert.doesNotThrow(() => saveCourseChat('course-1', chat, storage))
+  const loaded = loadStoredChat('course-1', storage)
+  assert.ok(loaded.sessions.length > 0 && loaded.sessions.length < 2, '先丢最旧的非当前会话')
+  assert.equal(loaded.sessions[0]?.id, 's-cur')
+  assert.ok(loaded.sessions[0]!.messages.length < 6, '再把各段消息减半')
+  assert.equal(loaded.sessions[0]?.messages.at(-1)?.id, 'cur-5', '保留最近的消息')
 
   const hopeless = memoryStorage(10)
-  assert.doesNotThrow(() => saveCourseMessages('course-1', messages, hopeless))
-  assert.equal(loadCourseMessages('course-1', hopeless).length, 0)
-})
-
-test('chat-storage: 最近提问去重置顶、上限 20、坏数据忽略', () => {
-  const storage = memoryStorage()
-  const make = (index: number): RecentQuestion => ({
-    courseId: 'course-1',
-    courseTitle: '趋势分析入门',
-    questionId: `q-${index}`,
-    title: `问题 ${index}`,
-    at: index,
-  })
-  let recent: RecentQuestion[] = []
-  for (let index = 0; index < CHAT_RECENT_LIMIT + 5; index += 1) {
-    recent = upsertRecent(recent, make(index))
-  }
-  assert.equal(recent.length, CHAT_RECENT_LIMIT)
-  assert.equal(recent[0]?.questionId, `q-${CHAT_RECENT_LIMIT + 4}`)
-
-  const bumped = upsertRecent(recent, make(10))
-  assert.equal(bumped.length, CHAT_RECENT_LIMIT)
-  assert.equal(bumped[0]?.questionId, 'q-10')
-  assert.equal(bumped.filter((item) => item.questionId === 'q-10').length, 1)
-
-  saveRecent(bumped, storage)
-  assert.equal(loadRecent(storage).length, CHAT_RECENT_LIMIT)
-
-  storage.setItem(CHAT_RECENT_KEY, JSON.stringify([{ courseId: 'course-1' }, make(1)]))
-  assert.equal(loadRecent(storage).length, 1)
-  assert.equal(loadRecent(storage)[0]?.questionId, 'q-1')
-
-  storage.setItem(CHAT_RECENT_KEY, '[]')
-  assert.deepEqual(loadRecent(storage), [])
+  assert.doesNotThrow(() => saveCourseChat('course-1', chat, hopeless))
+  assert.deepEqual(loadStoredChat('course-1', hopeless), emptyCourseChat())
 })
 
 test('chat-stream: accumulator 拼接跨 chunk 半行与 CRLF', () => {
@@ -381,7 +514,7 @@ test('chat-stream: 正常流收集事件并带请求体；非 2xx / 无 done / �
   assert.equal(globalThis.fetch, realFetch)
 })
 
-test('chat-store: 流式累加 → done 落引用/额度/最近提问，请求带幂等键与上下文', async () => {
+test('chat-store: 首问定题并新建会话；流式累加到 done；请求带幂等键与上下文；按 v2 落盘', async () => {
   useLocalStorage()
   const events = [
     { type: 'citations', requestId: 'req_1', citations: [citation] },
@@ -391,25 +524,18 @@ test('chat-store: 流式累加 → done 落引用/额度/最近提问，请求�
   ]
   const mock = sseFetch(events, { gateAfter: 2 })
   await withGlobalFetch(mock.fetchImpl, async () => {
-    const questionId = sendQuestion('course-1', ' 阻尼运动是什么？ ', {
-      context: askContext,
-      courseTitle: '趋势分析入门',
-    })
-    assert.ok(questionId !== null)
-
-    await waitFor(() => {
-      const assistant = getChatStoreSnapshot().byCourse['course-1']?.at(-1)
-      return assistant?.text === '阻尼'
-    })
-    const mid = getChatStoreSnapshot().byCourse['course-1']?.at(-1)
-    assert.equal(mid?.status, 'streaming')
-    assert.deepEqual(mid?.citations, [citation])
-    assert.equal(getChatStoreSnapshot().recent.length, 0, '未 done 前不进最近提问')
+    const questionId = await ask('course-1', ' 阻尼运动是什么？ ', { context: askContext })
+    await waitFor(() => currentMessages('course-1').at(-1)?.text === '阻尼')
+    const chat = getChatStoreSnapshot().byCourse['course-1']
+    assert.equal(chat?.sessions.length, 1, '首问新建一段会话')
+    assert.equal(chat?.sessions[0]?.title, '阻尼运动是什么？', '标题取首问')
+    assert.equal(chat?.sessions[0]?.renamed, false)
+    assert.equal(chat?.currentId, chat?.sessions[0]?.id)
 
     mock.release()
-    await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.status === 'done')
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'done')
 
-    const messages = getChatStoreSnapshot().byCourse['course-1'] ?? []
+    const messages = currentMessages('course-1')
     assert.equal(messages.length, 2)
     assert.equal(messages[0]?.role, 'user')
     assert.equal(messages[0]?.text, '阻尼运动是什么？')
@@ -427,53 +553,230 @@ test('chat-store: 流式累加 → done 落引用/额度/最近提问，请求�
       context: askContext,
     })
 
-    const recent = getChatStoreSnapshot().recent
-    assert.equal(recent.length, 1)
-    assert.equal(recent[0]?.questionId, questionId)
-    assert.equal(recent[0]?.courseTitle, '趋势分析入门')
-    assert.equal(recent[0]?.title, '阻尼运动是什么？')
+    const done = getChatStoreSnapshot().byCourse['course-1']?.sessions[0]
+    assert.ok((done?.updatedAt ?? 0) >= (done?.createdAt ?? Number.MAX_SAFE_INTEGER), '回答完成刷新会话更新时间')
 
-    const stored = loadCourseMessages('course-1')
-    assert.equal(stored.length, 2)
-    assert.equal(stored[1]?.status, 'done')
-    assert.equal(loadRecent().length, 1)
+    const stored = JSON.parse(localStorage.getItem(V2_KEY) ?? '{}') as CourseChat
+    assert.equal(stored.sessions[0]?.title, '阻尼运动是什么？')
+    assert.equal(stored.sessions[0]?.messages[1]?.status, 'done')
+    assert.equal(localStorage.getItem(V1_KEY), null, '不再写旧版键')
   })
+  resetChatStore()
+  assert.equal(loadCourseChat('course-1').sessions[0]?.messages.length, 2, '重置后从本机重新读出')
   resetChatStore()
 })
 
-test('chat-store: 进行中再发被拒；停止保留已流式文本并落盘 stopped', async () => {
+test('chat-store: 进行中再发被拒；停止保留已流式文本并落盘 stopped；再问落在同一段会话', async () => {
   useLocalStorage()
-  const events = [
-    { type: 'citations', requestId: 'req_1', citations: [citation] },
-    { type: 'delta', text: '已经说了一半' },
-  ]
-  const mock = sseFetch(events, { holdOpen: true, gateAfter: 2 })
+  const mock = sseFetch(
+    [
+      { type: 'citations', requestId: 'req_1', citations: [citation] },
+      { type: 'delta', text: '已经说了一半' },
+    ],
+    { holdOpen: true, gateAfter: 2 },
+  )
   await withGlobalFetch(mock.fetchImpl, async () => {
-    const questionId = sendQuestion('course-1', '阻尼运动是什么？', { context: askContext })
-    assert.ok(questionId !== null)
-    await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.text === '已经说了一半')
+    await ask('course-1', '阻尼运动是什么？', { context: askContext })
+    await waitFor(() => currentMessages('course-1').at(-1)?.text === '已经说了一半')
 
     assert.equal(sendQuestion('course-1', '第二个问题'), null, '进行中不允许并发发送')
 
     stopStreaming('course-1')
-    const stopped = getChatStoreSnapshot().byCourse['course-1']?.at(-1)
+    const stopped = currentMessages('course-1').at(-1)
     assert.equal(stopped?.status, 'stopped')
     assert.equal(stopped?.text, '已经说了一半')
     assert.equal(mock.aborted(), true)
-    const stored = loadCourseMessages('course-1')
-    assert.equal(stored.at(-1)?.status, 'stopped')
+    assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').sessions[0].messages.at(-1).status, 'stopped')
+    // 放开挂住的流：之后的流会正常结束（没有 done 事件，按失败收口）。
+    mock.release()
 
-    let again: string | null = null
-    await waitFor(() => {
-      again = sendQuestion('course-1', '重新问')
-      return again !== null
-    })
-    assert.ok(again !== null, '收尾后可再次提问')
+    await ask('course-1', '重新问')
+    await settle('course-1')
+    const chat = getChatStoreSnapshot().byCourse['course-1']
+    assert.equal(chat?.sessions.length, 1, '当前会话已有提问时接着聊，不另起会话')
+    assert.equal(chat?.sessions[0]?.title, '阻尼运动是什么？', '标题仍是首问')
+    assert.equal(chat?.sessions[0]?.messages.length, 4)
   })
   resetChatStore()
 })
 
-test('chat-store: 失败标 failed + errorCode；重试复用同一幂等键与原上下文', async () => {
+test('chat-store: 新对话中止在途流并落到空会话；切换会话后各写各的', async () => {
+  useLocalStorage()
+  const answerA = sseFetch([
+    { type: 'citations', requestId: 'req_1', citations: [citation] },
+    { type: 'delta', text: 'A 的回答' },
+    { type: 'done', response: doneResponse },
+  ])
+  await withGlobalFetch(answerA.fetchImpl, async () => {
+    await ask('course-1', '第一个问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'done')
+  })
+  await settle('course-1')
+  const idA = getChatStoreSnapshot().byCourse['course-1']?.currentId ?? ''
+  assert.ok(idA !== '')
+
+  const hanging = sseFetch([{ type: 'delta', text: 'B 流式内容' }], { holdOpen: true, gateAfter: 1 })
+  await withGlobalFetch(hanging.fetchImpl, async () => {
+    newSession('course-1')
+    assert.equal(currentMessages('course-1').length, 0, '新对话落在空的当前会话上')
+    assert.equal(getChatStoreSnapshot().byCourse['course-1']?.sessions.length, 1, '旧会话还在')
+
+    await ask('course-1', '第二个问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.text === 'B 流式内容')
+    const idB = getChatStoreSnapshot().byCourse['course-1']?.currentId ?? ''
+    assert.ok(idB !== '' && idB !== idA)
+
+    // 回答还在流的时候点新对话：在途流中止、已流式文本保留为 stopped。
+    newSession('course-1')
+    const after = getChatStoreSnapshot().byCourse['course-1']
+    assert.equal(after?.currentId, null)
+    assert.equal(after?.sessions.length, 2)
+    assert.equal(sessionOf('course-1', idB)?.messages.at(-1)?.status, 'stopped')
+    assert.equal(sessionOf('course-1', idB)?.messages.at(-1)?.text, 'B 流式内容')
+    assert.equal(hanging.aborted(), true)
+  })
+  resetChatStore()
+  assert.equal(loadCourseChat('course-1').currentId, null, '新对话状态落盘')
+
+  const answerC = sseFetch([
+    { type: 'delta', text: 'C 的回答' },
+    { type: 'done', response: doneResponse },
+  ])
+  await withGlobalFetch(answerC.fetchImpl, async () => {
+    switchSession('course-1', idA)
+    assert.equal(currentMessages('course-1').at(-1)?.text, 'A 的回答', '切回会话 A')
+    assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').currentId, idA)
+
+    await ask('course-1', '第三个问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'done')
+    await settle('course-1')
+    const chat = getChatStoreSnapshot().byCourse['course-1']
+    assert.equal(chat?.sessions.length, 2, '在 A 里接着聊不新建会话')
+    assert.equal(chat?.sessions[0]?.id, idA, '有新提问的会话挪到最前')
+    assert.equal(sessionOf('course-1', idA)?.messages.length, 4)
+    assert.equal(sessionOf('course-1', idA)?.title, '第一个问题')
+
+    switchSession('course-1', 'not-a-session')
+    assert.equal(getChatStoreSnapshot().byCourse['course-1']?.currentId, idA, '切到不存在的会话不动')
+  })
+  resetChatStore()
+})
+
+test('chat-store: 重命名（空白忽略、截到 40 字）；删除会话（删当前切到最近一段）', async () => {
+  useLocalStorage()
+  const done = sseFetch([{ type: 'delta', text: '回答' }, { type: 'done', response: doneResponse }])
+  await withGlobalFetch(done.fetchImpl, async () => {
+    await ask('course-1', '第一个问题')
+    await settle('course-1')
+    newSession('course-1')
+    await ask('course-1', '第二个问题')
+    await settle('course-1')
+  })
+  const chat = getChatStoreSnapshot().byCourse['course-1']
+  const [idB, idA] = [chat?.sessions[0]?.id, chat?.sessions[1]?.id]
+  assert.ok(idA !== undefined && idB !== undefined)
+  assert.equal(chat?.currentId, idB)
+
+  renameSession('course-1', idB, '  我的  笔记 ')
+  assert.equal(sessionOf('course-1', idB)?.title, '我的 笔记')
+  assert.equal(sessionOf('course-1', idB)?.renamed, true)
+  renameSession('course-1', idB, '   ')
+  assert.equal(sessionOf('course-1', idB)?.title, '我的 笔记', '空白改名忽略')
+  renameSession('course-1', idB, '三'.repeat(60))
+  assert.equal(sessionOf('course-1', idB)?.title, '三'.repeat(SESSION_TITLE_MAX))
+  renameSession('course-1', 'not-a-session', '无效')
+  assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').sessions[0].title, '三'.repeat(SESSION_TITLE_MAX), '改名落盘')
+
+  deleteSession('course-1', idA)
+  assert.equal(getChatStoreSnapshot().byCourse['course-1']?.sessions.length, 1)
+  assert.equal(getChatStoreSnapshot().byCourse['course-1']?.currentId, idB, '删的不是当前会话时当前不变')
+  deleteSession('course-1', idB)
+  const emptied = getChatStoreSnapshot().byCourse['course-1']
+  assert.equal(emptied?.sessions.length, 0)
+  assert.equal(emptied?.currentId, null, '删掉最后一段停在空的新对话')
+  assert.deepEqual(currentMessages('course-1'), [])
+  assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').sessions.length, 0)
+  assert.doesNotThrow(() => deleteSession('course-1', 'not-a-session'))
+  resetChatStore()
+
+  // 删的是当前会话且还有别的会话：切到最近的一段。
+  await withGlobalFetch(done.fetchImpl, async () => {
+    await ask('course-1', '第一个问题')
+    await settle('course-1')
+    newSession('course-1')
+    await ask('course-1', '第二个问题')
+    await settle('course-1')
+  })
+  const two = getChatStoreSnapshot().byCourse['course-1']
+  deleteSession('course-1', two?.currentId ?? '')
+  assert.equal(getChatStoreSnapshot().byCourse['course-1']?.currentId, two?.sessions[1]?.id)
+  assert.equal(currentMessages('course-1').length, 2)
+  resetChatStore()
+})
+
+test('chat-store: 超出会话上限时内存随落盘一起收敛——列表里不再有已被裁掉的会话', async () => {
+  useLocalStorage()
+  const overflow = CHAT_SESSIONS_PER_COURSE + 3
+  const sessions = Array.from({ length: overflow }, (_value, index) => session(`s-${index}`, 100 - index))
+  localStorage.setItem(V2_KEY, JSON.stringify({ sessions, currentId: 's-0' }))
+  resetChatStore()
+  assert.equal(loadCourseChat('course-1').sessions.length, overflow, '读出时不丢存量记录')
+
+  newSession('course-1')
+  assert.equal(getChatStoreSnapshot().byCourse['course-1']?.sessions.length, CHAT_SESSIONS_PER_COURSE, '落盘后内存同步收敛')
+  assert.equal(getChatStoreSnapshot().byCourse['course-1']?.currentId, null)
+
+  const done = sseFetch([{ type: 'delta', text: '回答' }, { type: 'done', response: doneResponse }])
+  await withGlobalFetch(done.fetchImpl, async () => {
+    await ask('course-1', '超上限后的新提问')
+    await settle('course-1')
+  })
+  const chat = getChatStoreSnapshot().byCourse['course-1']
+  assert.equal(chat?.sessions.length, CHAT_SESSIONS_PER_COURSE, '第 21 段落盘时再让出最旧的一段')
+  assert.equal(chat?.sessions[0]?.title, '超上限后的新提问')
+  assert.ok(chat?.sessions.some((item) => item.id === 's-0'), '原先停着的那段还在')
+  assert.ok(!chat?.sessions.some((item) => item.id === 's-21') && !chat?.sessions.some((item) => item.id === 's-22'))
+  assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').sessions.length, CHAT_SESSIONS_PER_COURSE)
+  resetChatStore()
+  assert.deepEqual(
+    loadCourseChat('course-1').sessions.map((item) => item.id),
+    chat?.sessions.map((item) => item.id),
+    '刷新后读出的列表与刷新前一致',
+  )
+  resetChatStore()
+})
+
+test('chat-store: 删除正在流式的会话——在途流中止、名额立刻让出、迟到事件不串到别的会话', async () => {
+  useLocalStorage()
+  const hanging = sseFetch([{ type: 'delta', text: '流式内容' }], { holdOpen: true, gateAfter: 1 })
+  const done = sseFetch([{ type: 'delta', text: '新会话的回答' }, { type: 'done', response: doneResponse }])
+  let calls = 0
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls += 1
+    return (calls === 1 ? hanging.fetchImpl : done.fetchImpl)(input, init)
+  }) as typeof fetch
+  await withGlobalFetch(fetchImpl, async () => {
+    await ask('course-1', '会被删掉的问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.text === '流式内容')
+    const doomed = getChatStoreSnapshot().byCourse['course-1']?.currentId ?? ''
+    assert.ok(doomed !== '')
+
+    deleteSession('course-1', doomed)
+    assert.equal(hanging.aborted(), true)
+    assert.deepEqual(getChatStoreSnapshot().byCourse['course-1'], emptyCourseChat())
+
+    await ask('course-1', '新会话的问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'done')
+    await settle('course-1')
+    const chat = getChatStoreSnapshot().byCourse['course-1']
+    assert.equal(chat?.sessions.length, 1)
+    assert.equal(chat?.sessions[0]?.messages.length, 2, '被删会话的消息与迟到事件都没有残留')
+    assert.equal(chat?.sessions[0]?.messages.at(-1)?.text, '新会话的回答')
+  })
+  resetChatStore()
+})
+
+test('chat-store: 失败标 failed + errorCode；重试复用同一幂等键与原上下文、不追加消息', async () => {
   useLocalStorage()
   let attempt = 0
   const ok = sseFetch([
@@ -493,22 +796,16 @@ test('chat-store: 失败标 failed + errorCode；重试复用同一幂等键与�
   }) as typeof fetch
 
   await withGlobalFetch(fetchImpl, async () => {
-    const questionId = sendQuestion('course-1', '阻尼运动是什么？', {
-      context: askContext,
-      courseTitle: '趋势分析入门',
-    })
-    assert.ok(questionId !== null)
-    await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.status === 'failed')
-    const failed = getChatStoreSnapshot().byCourse['course-1']?.at(-1)
+    const questionId = await ask('course-1', '阻尼运动是什么？', { context: askContext })
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'failed')
+    await settle('course-1')
+    const failed = currentMessages('course-1').at(-1)
     assert.equal(failed?.errorCode, 'quota_exhausted')
     assert.equal(failed?.errorMessage, '额度不足，请充值后继续')
-    assert.equal(loadCourseMessages('course-1').at(-1)?.status, 'failed')
+    assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').sessions[0].messages.at(-1).status, 'failed')
 
-    assert.equal(
-      retryAnswer('course-1', questionId, { courseTitle: '趋势分析入门' }),
-      questionId,
-    )
-    await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.status === 'done')
+    assert.equal(retryAnswer('course-1', questionId), questionId)
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'done')
 
     assert.equal(attempt, 2)
     assert.deepEqual(ok.request()?.body, {
@@ -516,10 +813,11 @@ test('chat-store: 失败标 failed + errorCode；重试复用同一幂等键与�
       idempotencyKey: panelAskIdempotencyKey(questionId),
       context: askContext,
     })
-    const messages = getChatStoreSnapshot().byCourse['course-1'] ?? []
+    const messages = currentMessages('course-1')
     assert.equal(messages.length, 2, '重试不追加新消息')
     assert.equal(messages[1]?.text, '重试后的回答')
     assert.equal(messages[1]?.errorCode, undefined)
+    assert.equal(getChatStoreSnapshot().byCourse['course-1']?.sessions.length, 1)
   })
   resetChatStore()
 })
@@ -531,55 +829,55 @@ test('chat-store: 流内 error 事件收口为 failed；abortChatStreams 中止�
     { type: 'error', code: 'upstream_timeout', message: '模型响应超时' },
   ])
   await withGlobalFetch(errorStream.fetchImpl, async () => {
-    sendQuestion('course-1', '会超时的问题')
-    await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.status === 'failed')
-    const failed = getChatStoreSnapshot().byCourse['course-1']?.at(-1)
+    await ask('course-1', '会超时的问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.status === 'failed')
+    await settle('course-1')
+    const failed = currentMessages('course-1').at(-1)
     assert.equal(failed?.errorCode, 'upstream_timeout')
-    assert.equal(getChatStoreSnapshot().recent.length, 0)
   })
 
   const hanging = sseFetch([{ type: 'delta', text: '流式内容' }], { holdOpen: true, gateAfter: 1 })
   await withGlobalFetch(hanging.fetchImpl, async () => {
-    // 上一条流的 controller 在 finally 里才释放（CI 负载下晚于 failed 可见）：发问前轮询到真正发出去。
-    let questionId: string | null = null
-    await waitFor(() => {
-      questionId = sendQuestion('course-1', '切课时还在流的问题')
-      return questionId !== null
-    })
-    assert.ok(questionId !== null)
-    await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.text === '流式内容')
+    await ask('course-1', '切课时还在流的问题')
+    await waitFor(() => currentMessages('course-1').at(-1)?.text === '流式内容')
     abortChatStreams()
-    const stopped = getChatStoreSnapshot().byCourse['course-1']?.at(-1)
+    const stopped = currentMessages('course-1').at(-1)
     assert.equal(stopped?.status, 'stopped')
     assert.equal(stopped?.text, '流式内容')
     assert.equal(hanging.aborted(), true)
-    assert.equal(loadCourseMessages('course-1').at(-1)?.status, 'stopped')
+    assert.equal(JSON.parse(localStorage.getItem(V2_KEY) ?? '{}').sessions[0].messages.at(-1).status, 'stopped')
   })
   resetChatStore()
 })
 
-test('chat-store: 懒加载本机对话与 prefill 消费、订阅通知', () => {
+test('chat-store: 懒加载本机对话（迁移旧记录）与 prefill 消费、订阅通知', () => {
   useLocalStorage()
-  saveCourseMessages('course-1', [
-    { id: 'm-1', role: 'user', text: '旧问题', questionId: 'q-0', status: 'done', createdAt: 1 },
-    { id: 'm-2', role: 'assistant', text: '旧回答', questionId: 'q-0', status: 'streaming', createdAt: 2 },
-  ])
+  localStorage.setItem(
+    V1_KEY,
+    JSON.stringify([
+      { id: 'm-1', role: 'user', text: '旧问题', questionId: 'q-0', status: 'done', createdAt: 1 },
+      { id: 'm-2', role: 'assistant', text: '旧回答', questionId: 'q-0', status: 'streaming', createdAt: 2 },
+    ]),
+  )
+  assert.equal(getChatStoreSnapshot().byCourse['course-1'], undefined, '未进入课程前不读盘')
   let notifications = 0
   const unsubscribe = subscribeChatStore(() => {
     notifications += 1
   })
   const loaded = loadCourseChat('course-1')
-  assert.equal(loaded.length, 2)
-  assert.equal(loaded[1]?.status, 'stopped', '重启后回读把中断流标 stopped')
+  assert.equal(loaded.sessions.length, 1)
+  assert.equal(loaded.sessions[0]?.messages[1]?.status, 'stopped', '重启后回读把中断流标 stopped')
   assert.equal(loadCourseChat('course-1'), loaded, '缓存命中不重复加载')
+  assert.deepEqual(currentMessages('course-1'), loaded.sessions[0]?.messages)
   assert.ok(notifications >= 1)
 
   setPrefill('这段内容：\n“引用原文”\n')
   const snapshot = getChatStoreSnapshot()
   assert.equal(snapshot.prefill?.text, '这段内容：\n“引用原文”\n')
-  assert.equal(snapshot.focusQuestion, 1)
+  assert.equal(snapshot.prefill?.seq, 1)
   unsubscribe()
   resetChatStore()
   assert.equal(getChatStoreSnapshot().prefill, null)
   assert.deepEqual(getChatStoreSnapshot().byCourse, {})
 })
+

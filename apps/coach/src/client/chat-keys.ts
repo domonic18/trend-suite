@@ -15,12 +15,21 @@ export function newChatId(): string {
   return `chat-${time}-${random}`
 }
 
-const RECENT_TITLE_MAX = 24
+/** 会话默认标题取首问，折叠空白后截断；学员改名可以写得更长。 */
+const SESSION_TITLE_FROM_QUESTION_MAX = 24
+export const SESSION_TITLE_MAX = 40
 
-/** 最近提问列表的标题：折叠空白后截断，超长补省略号。 */
-export function recentTitle(question: string): string {
+/** 会话默认标题：取首问，超长补省略号。 */
+export function sessionTitle(question: string): string {
   const flat = question.replace(/\s+/g, ' ').trim()
   const chars = Array.from(flat)
-  if (chars.length <= RECENT_TITLE_MAX) return flat
-  return `${chars.slice(0, RECENT_TITLE_MAX).join('')}…`
+  if (chars.length <= SESSION_TITLE_FROM_QUESTION_MAX) return flat
+  return `${chars.slice(0, SESSION_TITLE_FROM_QUESTION_MAX).join('')}…`
+}
+
+/** 学员改名的标题：折叠空白并截到上限；空白返回空串（调用方据此忽略这次改名）。 */
+export function cleanSessionTitle(input: string): string {
+  return Array.from(input.replace(/\s+/g, ' ').trim())
+    .slice(0, SESSION_TITLE_MAX)
+    .join('')
 }

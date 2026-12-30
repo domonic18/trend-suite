@@ -1,26 +1,45 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { StudentBillingSummaryResponse, StudentQaContext } from '@trend-suite/contracts'
 import { ApiError, apiRequest } from './api.js'
-import type { ChatMessage } from './chat-storage.js'
+import { SESSION_TITLE_MAX } from './chat-keys.js'
 import {
   consumePrefill,
+  deleteSession,
   getChatStoreSnapshot,
   loadCourseChat,
+  newSession,
+  renameSession,
   retryAnswer,
   sendQuestion,
   stopStreaming,
   subscribeChatStore,
+  switchSession,
 } from './chat-store.js'
+import {
+  currentMessagesOf,
+  emptyCourseChat,
+  type ChatMessage,
+  type ChatSession,
+  type CourseChat,
+} from './chat-storage.js'
 import { Prose } from './DslBody.js'
 import { errorText, isAuthError } from './errors.js'
 import type { Translate } from './errors.js'
 import { CitationChips, NearestTopics, UsageNote } from './fences.js'
-import { AlertIcon, InfoIcon, SendIcon } from './icons.js'
+import { groupSessions, historyTimeLabel, type SessionGroupKey } from './history.js'
+import {
+  AlertIcon,
+  ChevronDownIcon,
+  InfoIcon,
+  PencilIcon,
+  PlusIcon,
+  SendIcon,
+  TrashIcon,
+} from './icons.js'
 
 export interface ChatPanelProps {
   t: Translate
   courseId: string | null
-  courseTitle: string
   sectionTitle: string | null
   /** 发送时取当前课程/节/位置与选中文本；没有打开任何节时返回 null。 */
   buildContext: () => StudentQaContext | null
@@ -32,19 +51,37 @@ export interface ChatPanelProps {
   collapsed: boolean
 }
 
+const EMPTY_CHAT: CourseChat = emptyCourseChat()
 const EMPTY_MESSAGES: ChatMessage[] = []
 const INPUT_MAX = 2000
+const JUST_NOW_MS = 60_000
 
 interface BillingInfo {
   balance: number
   rechargeUrl: string | null
 }
 
-/** 课程面板右列的伴学对话面板：对话输出流 + 输入框，提问在原地完成、不切页。 */
+function sessionLabel(session: ChatSession, t: Translate): string {
+  return session.title === '' ? t('chat.untitled') : session.title
+}
+
+/** 会话行的时间：一分钟内「刚刚」，今天显示时刻，昨天显示「昨天」，更早显示 N 天前或月-日。 */
+function sessionStamp(updatedAt: number, now: number, t: Translate): string {
+  if (updatedAt > now - JUST_NOW_MS) return t('chat.justNow')
+  const label = historyTimeLabel(updatedAt, now)
+  if (label.kind === 'clock' || label.kind === 'date') return label.text
+  if (label.kind === 'yesterday') return t('chat.groupYesterday')
+  if (label.kind === 'daysAgo') return t('chat.daysAgo', { days: label.days })
+  return ''
+}
+
+/**
+ * 课程面板右列的伴学对话面板：对话输出流 + 输入框，提问在原地完成、不切页。
+ * 头部是会话切换器：当前会话标题点开本机会话列表（新对话 / 重命名 / 删除），旁边是「新对话」。
+ */
 export function ChatPanel({
   t,
   courseId,
-  courseTitle,
   sectionTitle,
   buildContext,
   onQuestionSent,
@@ -57,7 +94,9 @@ export function ChatPanel({
     getChatStoreSnapshot,
     getChatStoreSnapshot,
   )
-  const messages = courseId === null ? EMPTY_MESSAGES : (store.byCourse[courseId] ?? EMPTY_MESSAGES)
+  const chat = courseId === null ? EMPTY_CHAT : (store.byCourse[courseId] ?? EMPTY_CHAT)
+  const messages = courseId === null ? EMPTY_MESSAGES : currentMessagesOf(chat)
+  const currentSessionId = chat.currentId
   const [input, setInput] = useState('')
   const [billing, setBilling] = useState<BillingInfo | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -76,8 +115,14 @@ export function ChatPanel({
   useEffect(() => {
     if (courseId === null) return
     loadCourseChat(courseId)
-    stickRef.current = true
   }, [courseId])
+
+  // 进入课程或切换会话：回到这段会话的消息底部。
+  useEffect(() => {
+    stickRef.current = true
+    const element = listRef.current
+    if (element !== null) element.scrollTop = element.scrollHeight
+  }, [courseId, currentSessionId])
 
   const prefill = store.prefill
   const prefillSeq = prefill?.seq ?? 0
@@ -151,20 +196,24 @@ export function ChatPanel({
     const text = input.trim()
     if (text === '') return
     const context = buildContext()
-    const questionId = sendQuestion(courseId, text, {
-      courseTitle,
-      ...(context === null ? {} : { context }),
-    })
+    const questionId = sendQuestion(courseId, text, context === null ? {} : { context })
     if (questionId === null) return
     setInput('')
     stickRef.current = true
     onQuestionSent()
-  }, [courseId, streaming, input, buildContext, courseTitle, onQuestionSent])
+  }, [courseId, streaming, input, buildContext, onQuestionSent])
 
   const onInputKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
     event.preventDefault()
     submit()
+  }
+
+  const startNew = (): void => {
+    if (courseId === null) return
+    newSession(courseId)
+    stickRef.current = true
+    requestAnimationFrame(focusInput)
   }
 
   return (
@@ -178,10 +227,19 @@ export function ChatPanel({
         <span className="tc-chatAva" aria-hidden="true">
           势
         </span>
-        <div className="tc-chatTitle">
-          <b>{t('chat.title')}</b>
-          <small>{t('chat.subtitle')}</small>
-        </div>
+        {courseId === null ? null : (
+          <SessionMenu t={t} courseId={courseId} chat={chat} onNew={startNew} />
+        )}
+        <button
+          type="button"
+          className="tc-iconBtn tc-chatNewIcon"
+          title={t('chat.newSession')}
+          aria-label={t('chat.newSession')}
+          disabled={courseId === null}
+          onClick={startNew}
+        >
+          <PlusIcon size={14} />
+        </button>
         {sectionTitle !== null ? (
           <span className="tc-chatScope" title={sectionTitle}>
             {t('chat.scopeBadge')}
@@ -231,14 +289,7 @@ export function ChatPanel({
           </div>
         ) : (
           messages.map((message) => (
-            <ChatMessageView
-              key={message.id}
-              message={message}
-              courseId={courseId}
-              courseTitle={courseTitle}
-              billing={billing}
-              t={t}
-            />
+            <ChatMessageView key={message.id} message={message} courseId={courseId} billing={billing} t={t} />
           ))
         )}
       </div>
@@ -299,16 +350,262 @@ export function ChatPanel({
   )
 }
 
+/**
+ * 会话切换器：当前会话标题即触发器，点开本机会话列表（按今天 / 昨天 / 更早分组）；
+ * 顶部「新对话」，行 hover 出重命名 / 删除（删除两步行内确认）；外点 / Esc 收起。
+ */
+function SessionMenu({
+  t,
+  courseId,
+  chat,
+  onNew,
+}: {
+  t: Translate
+  courseId: string
+  chat: CourseChat
+  onNew: () => void
+}): React.ReactElement {
+  const [open, setOpen] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const menuId = useId()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    setOpen(false)
+  }, [courseId])
+
+  useEffect(() => {
+    if (!open) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    const onPointerDown = (event: PointerEvent): void => {
+      if (event.target instanceof Node && rootRef.current?.contains(event.target)) return
+      setOpen(false)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  const current = chat.sessions.find((session) => session.id === chat.currentId)
+  const title = current === undefined ? t('chat.newSession') : sessionLabel(current, t)
+  const groups = useMemo(() => groupSessions(chat.sessions, now), [chat.sessions, now])
+  const close = (): void => {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  return (
+    <div className="tc-chatSessionWrap" ref={rootRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="tc-chatSessionCur"
+        title={t('chat.sessionList')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="tc-chatSessionCurText">{title}</span>
+        <ChevronDownIcon size={12} className="tc-chatSessionChev" />
+      </button>
+      {open ? (
+        <div className="tc-chatHistoryPop" id={menuId} role="menu" aria-label={t('chat.sessionList')}>
+          <button
+            type="button"
+            role="menuitem"
+            className="tc-chatNew"
+            onClick={() => {
+              onNew()
+              close()
+            }}
+          >
+            <PlusIcon size={13} />
+            {t('chat.newSession')}
+          </button>
+          <div className="tc-chatHistoryList">
+            {groups.length === 0 ? (
+              <div className="tc-chatHistoryEmpty">{t('chat.noSessions')}</div>
+            ) : (
+              groups.map((group) => (
+                <React.Fragment key={group.key}>
+                  <div className="tc-chatGrp">{groupLabel(group.key, t)}</div>
+                  {group.sessions.map((session) => (
+                    <SessionRow
+                      key={session.id}
+                      t={t}
+                      courseId={courseId}
+                      session={session}
+                      current={session.id === chat.currentId}
+                      now={now}
+                      onPicked={close}
+                    />
+                  ))}
+                </React.Fragment>
+              ))
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function groupLabel(key: SessionGroupKey, t: Translate): string {
+  if (key === 'today') return t('chat.groupToday')
+  if (key === 'yesterday') return t('chat.groupYesterday')
+  return t('chat.groupEarlier')
+}
+
+type RowMode = 'idle' | 'rename' | 'confirm'
+
+/** 会话行：点行切换；hover 出重命名 / 删除；重命名行内输入（Enter / 失焦提交，Esc 取消），删除两步确认。 */
+function SessionRow({
+  t,
+  courseId,
+  session,
+  current,
+  now,
+  onPicked,
+}: {
+  t: Translate
+  courseId: string
+  session: ChatSession
+  current: boolean
+  now: number
+  onPicked: () => void
+}): React.ReactElement {
+  const [mode, setMode] = useState<RowMode>('idle')
+  const [draft, setDraft] = useState(session.title)
+  const settledRef = useRef(false)
+  const label = sessionLabel(session, t)
+  const stamp = sessionStamp(session.updatedAt, now, t)
+
+  const commitRename = (cancel: boolean): void => {
+    if (settledRef.current) return
+    settledRef.current = true
+    if (!cancel) renameSession(courseId, session.id, draft)
+    setMode('idle')
+  }
+
+  return (
+    <div
+      className={`tc-chatSessionRow${current ? ' tc-on' : ''}${mode === 'confirm' ? ' tc-confirm' : ''}`}
+      data-session-id={session.id}
+    >
+      {mode === 'rename' ? (
+        <input
+          className="tc-chatRename"
+          value={draft}
+          maxLength={SESSION_TITLE_MAX}
+          aria-label={t('chat.rename')}
+          autoFocus
+          onFocus={(event) => event.currentTarget.select()}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            if (settledRef.current) return
+            settledRef.current = true
+            renameSession(courseId, session.id, draft)
+            setMode('idle')
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              commitRename(false)
+            } else if (event.key === 'Escape') {
+              // Esc 只取消重命名、不关会话列表。
+              event.preventDefault()
+              event.stopPropagation()
+              commitRename(true)
+            }
+          }}
+        />
+      ) : mode === 'confirm' ? (
+        <>
+          <span className="tc-chatConfirmText">
+            <b>{t('chat.delete')}</b>
+            {t('chat.deleteConfirm')}
+          </span>
+          <button
+            type="button"
+            className="tc-chatConfirmYes"
+            onClick={() => deleteSession(courseId, session.id)}
+          >
+            {t('chat.delete')}
+          </button>
+          <button type="button" className="tc-chatConfirmNo" autoFocus onClick={() => setMode('idle')}>
+            {t('chat.cancel')}
+          </button>
+        </>
+      ) : (
+        <>
+          <button
+            type="button"
+            role="menuitem"
+            className="tc-chatSessionPick"
+            title={label}
+            aria-current={current ? 'true' : undefined}
+            onClick={() => {
+              switchSession(courseId, session.id)
+              onPicked()
+            }}
+          >
+            <span className="tc-chatSessionTitle">{label}</span>
+            {stamp === '' ? null : (
+              <time className="tc-chatSessionTime" dateTime={new Date(session.updatedAt).toISOString()}>
+                {stamp}
+              </time>
+            )}
+          </button>
+          <span className="tc-chatSessionActs">
+            <button
+              type="button"
+              title={t('chat.rename')}
+              aria-label={t('chat.rename')}
+              onClick={() => {
+                settledRef.current = false
+                setDraft(session.title)
+                setMode('rename')
+              }}
+            >
+              <PencilIcon size={12} />
+            </button>
+            <button
+              type="button"
+              className="tc-chatSessionDel"
+              title={t('chat.delete')}
+              aria-label={t('chat.delete')}
+              onClick={() => setMode('confirm')}
+            >
+              <TrashIcon size={12} />
+            </button>
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
 function ChatMessageView({
   message,
   courseId,
-  courseTitle,
   billing,
   t,
 }: {
   message: ChatMessage
   courseId: string
-  courseTitle: string
   billing: BillingInfo | null
   t: Translate
 }): React.ReactElement {
@@ -330,7 +627,7 @@ function ChatMessageView({
       : ''
   const retry = (): void => {
     if (questionId === undefined) return
-    retryAnswer(courseId, questionId, { courseTitle })
+    retryAnswer(courseId, questionId)
   }
 
   return (
