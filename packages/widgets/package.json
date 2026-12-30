@@ -18,7 +18,7 @@
     "@trend-suite/contracts": "workspace:*",
     "@trend-suite/dsl": "workspace:*",
     "klinecharts": "^10.1.1",
-    "lucide-react": "^1.94.0"
+    "lucide-react": "^1.96.0"
   },
   "peerDependencies": {
     "react": ">=18"
