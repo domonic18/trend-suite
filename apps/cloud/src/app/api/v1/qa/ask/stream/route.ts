@@ -1,6 +1,6 @@
 import { studentAskRequest } from '@trend-suite/contracts'
 import { askStudentQuestionStream } from '@/server/student/qa'
-import { requireDeviceUser } from '@/server/student/service'
+import { requireEntitledDeviceUser } from '@/server/student/service'
 import { badRequest, errorResponse, firstIssueOf } from '@/server/lib/http'
 
 export const runtime = 'nodejs'
@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
  */
 export async function POST(req: Request) {
   try {
-    const identity = await requireDeviceUser(req)
+    const identity = await requireEntitledDeviceUser(req)
     const raw = await req.json().catch(() => null)
     const parsed = studentAskRequest.safeParse(raw)
     if (!parsed.success) throw badRequest('参数不合法', firstIssueOf(parsed.error))

@@ -73,7 +73,7 @@ const EXEMPTIONS: Exemption[] = [
     from: 'student',
     to: 'accounts',
     file: 'service.ts',
-    reason: '设备授权页核对账号口令要查 users 表：accounts 只依赖 lib，不成环；学员域不复制账号查询',
+    reason: '设备授权页核对口令、设备鉴权与令牌轮换都要查 accounts 的 users / devices / sessions 表：accounts 只依赖 lib，不成环；学员域不复制账号与设备查询',
   },
 ]
 

@@ -182,6 +182,8 @@ export async function authenticateApiToken(rawToken: string): Promise<Authentica
       username: matched.owner_username,
       displayName: matched.owner_display_name,
       role: parsedRole.data,
+      // 工作台令牌只发给 producer/operator/admin（非学员），不受课程权限门禁
+      courseAccess: true,
     },
   }
 }

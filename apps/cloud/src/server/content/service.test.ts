@@ -30,6 +30,7 @@ test('新建课程恒为草稿，并出现在教师自己的课程列表里', { 
     username: teacher.username,
     role: teacher.role,
     displayName: teacher.displayName,
+    courseAccess: teacher.courseAccess,
   })
   assert.equal(mine.length, 1)
   assert.equal(mine[0]?.id, course.id)
@@ -60,6 +61,7 @@ test('教师只看得到自己的课，运营看得到全部', { skip }, async (
     username: teacher.username,
     role: teacher.role,
     displayName: teacher.displayName,
+    courseAccess: teacher.courseAccess,
   })
   assert.equal(teacherView.length, 1)
   assert.equal(teacherView[0]?.title, '范围课')
@@ -69,6 +71,7 @@ test('教师只看得到自己的课，运营看得到全部', { skip }, async (
     username: ops.username,
     role: ops.role,
     displayName: ops.displayName,
+    courseAccess: ops.courseAccess,
   })
   const opsTitles = opsView.map((c) => c.title)
   assert.ok(opsTitles.includes('范围课'))
@@ -149,6 +152,7 @@ test('课程摘要：存量三级骨架仍按章/节计数，素材与生产进�
     username: teacher.username,
     role: teacher.role,
     displayName: teacher.displayName,
+    courseAccess: teacher.courseAccess,
   })
 
   assert.ok(summary)
@@ -192,6 +196,7 @@ test('课程摘要：两级章/节骨架正确计数', { skip }, async () => {
     username: teacher.username,
     role: teacher.role,
     displayName: teacher.displayName,
+    courseAccess: teacher.courseAccess,
   })
   assert.equal(summary?.chapterCount, 2)
   assert.equal(summary?.lessonCount, 3)

@@ -46,6 +46,8 @@ export const errorCodes = [
   'device_mismatch',
   'auth_expired',
   'account_not_authorized',
+  // account_disabled：账号已停用，不能登录（403）。
+  'account_disabled',
   // 学员端播放：引用片段不存在 / 播放窗越出素材窗（409 playback_window_invalid）。
   'segment_not_found',
   'playback_window_invalid',

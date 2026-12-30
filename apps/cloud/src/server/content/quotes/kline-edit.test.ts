@@ -74,7 +74,7 @@ async function seedCourse(name: string) {
     [UNIT_ID, course.id, assetId],
   )
   return {
-    actor: { id: teacher.id, username: teacher.username, role: teacher.role, displayName: teacher.displayName },
+    actor: { id: teacher.id, username: teacher.username, role: teacher.role, displayName: teacher.displayName, courseAccess: teacher.courseAccess },
     courseId: course.id,
   }
 }

@@ -24,25 +24,29 @@ export const accountView = z.object({
   status: userStatus,
   displayName: z.string().nullable(),
   phone: z.string().nullable(),
+  /** 是否可学习课程：学员看课程权限开通态（新建默认 false）；非学员恒 true（不受门禁）。 */
+  courseAccess: z.boolean(),
   createdAt: z.string(),
 })
 
 export const createAccountResponse = z.object({ account: accountView })
 
-/** 账号编辑：至少改一项；displayName / phone 传 null 清空。 */
+/** 账号编辑：至少改一项；displayName / phone 传 null 清空；courseAccess 只对学员账号生效。 */
 export const updateAccountRequest = z
   .object({
     displayName: z.string().min(1, '显示名至少 1 个字符').max(64).nullable().optional(),
     role: userRole.optional(),
     status: userStatus.optional(),
     phone: accountPhone.nullable().optional(),
+    courseAccess: z.boolean().optional(),
   })
   .refine(
     (value) =>
       value.displayName !== undefined ||
       value.role !== undefined ||
       value.status !== undefined ||
-      value.phone !== undefined,
+      value.phone !== undefined ||
+      value.courseAccess !== undefined,
     { message: '至少修改一项' },
   )
 

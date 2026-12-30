@@ -300,17 +300,17 @@ test('复核：本节还没有通过校验的正文 → 409，不留质量记录
 
 test('复核权限：别的 producer 403、operator 403、admin 兼具 producer 权限', { skip }, async () => {
   const seeded = await seedCourse('复核权限课', { body: true })
-  const other: SessionUser = { id: 'usr_0000000000000002', username: 'other', role: 'producer', displayName: null }
+  const other: SessionUser = { id: 'usr_0000000000000002', username: 'other', role: 'producer', displayName: null, courseAccess: true }
   await assert.rejects(
     () => evaluateSectionQuality(other, seeded.courseId, SECTION_ID),
     (err: unknown) => err instanceof HttpError && err.status === 403,
   )
-  const operator: SessionUser = { id: 'usr_0000000000000003', username: 'op', role: 'operator', displayName: null }
+  const operator: SessionUser = { id: 'usr_0000000000000003', username: 'op', role: 'operator', displayName: null, courseAccess: true }
   await assert.rejects(
     () => evaluateSectionQuality(operator, seeded.courseId, SECTION_ID),
     (err: unknown) => err instanceof HttpError && err.status === 403,
   )
-  const admin: SessionUser = { id: 'usr_0000000000000004', username: 'admin', role: 'admin', displayName: null }
+  const admin: SessionUser = { id: 'usr_0000000000000004', username: 'admin', role: 'admin', displayName: null, courseAccess: true }
   const record = await evaluateSectionQuality(admin, seeded.courseId, SECTION_ID, {
     fetchImpl: scriptedFetch([GOOD_OUTPUT]).fetchImpl,
   })

@@ -25,9 +25,9 @@ before(async () => {
   const a = await createAccount({ username: 'mcp_prod_a', password: 'Passw0rd!x', role: 'producer' })
   const b = await createAccount({ username: 'mcp_prod_b', password: 'Passw0rd!x', role: 'producer' })
   const adm = await createAccount({ username: 'mcp_admin', password: 'Passw0rd!x', role: 'admin' })
-  producerA = { id: a.id, username: a.username, displayName: a.displayName, role: a.role }
-  producerB = { id: b.id, username: b.username, displayName: b.displayName, role: b.role }
-  adminUser = { id: adm.id, username: adm.username, displayName: adm.displayName, role: adm.role }
+  producerA = { id: a.id, username: a.username, displayName: a.displayName, role: a.role, courseAccess: a.courseAccess }
+  producerB = { id: b.id, username: b.username, displayName: b.displayName, role: b.role, courseAccess: b.courseAccess }
+  adminUser = { id: adm.id, username: adm.username, displayName: adm.displayName, role: adm.role, courseAccess: adm.courseAccess }
   courseAId = (await createCourse(a.id, '甲老师的波段课')).id
   courseBId = (await createCourse(b.id, '乙老师的趋势课')).id
 })

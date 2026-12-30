@@ -56,8 +56,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 /**
  * 运营控制台 · 账号管理（运营台需求 A1–A4）：
  * 账号列表（状态/角色筛选 + 搜索）、新建、编辑（显示名/角色）、重置密码、
- * 禁用/启用与额度发放（学员 / 管理员，quotaGrantRoles）。运营（operator）只能管理 producer/student，
- * 不能授予 operator/admin（与建号接口同一防提权口径；服务端为准，这里同步收口）。
+ * 学员课程权限开通/取消开通、停用/启用与额度发放（学员 / 管理员，quotaGrantRoles）。
+ * 运营（operator）只能管理 producer/student，不能授予 operator/admin
+ * （与建号接口同一防提权口径；服务端为准，这里同步收口）。
  */
 
 const ROLE_ORDER: readonly UserRole[] = ['student', 'producer', 'operator', 'admin']
@@ -71,14 +72,16 @@ const ROLE_LABEL: Record<UserRole, string> = {
 
 const STATUS_LABEL: Record<AccountListItem['status'], string> = {
   active: '正常',
-  disabled: '已禁用',
+  disabled: '已停用',
 }
 
 const PHONE_RE = /^1[3-9]\d{9}$/
 
+/** 状态标签：学员按课程权限显示已开通/未开通，停用优先；其他角色显示正常/已停用。 */
 function statusLabel(item: AccountListItem): string {
-  if (item.role === 'student') return item.status === 'active' ? '已授权' : '未授权'
-  return STATUS_LABEL[item.status]
+  if (item.status !== 'active') return STATUS_LABEL.disabled
+  if (item.courseAccess) return item.role === 'student' ? '已开通' : STATUS_LABEL.active
+  return '未开通'
 }
 
 const LEDGER_REASON: Record<string, string> = {
@@ -87,14 +90,25 @@ const LEDGER_REASON: Record<string, string> = {
   student_qa: '问答消耗',
 }
 
-type StatusFilter = 'all' | 'active' | 'disabled'
+type StatusFilter = 'all' | 'normal' | 'not_granted' | 'disabled'
 type RoleFilter = 'all' | UserRole
 
 const STATUS_FILTERS: ReadonlyArray<[StatusFilter, string]> = [
   ['all', '全部'],
-  ['active', '正常'],
-  ['disabled', '已禁用'],
+  ['normal', '正常'],
+  ['not_granted', '未开通'],
+  ['disabled', '已停用'],
 ]
+
+function matchesStatusFilter(item: AccountListItem, filter: StatusFilter): boolean {
+  if (filter === 'all') return true
+  if (filter === 'disabled') return item.status === 'disabled'
+  if (item.status !== 'active') return false
+  return filter === 'normal' ? item.courseAccess : !item.courseAccess
+}
+
+/** 需要确认弹窗的行内操作：取消开通（课程权限）、停用 / 启用（账号状态）。 */
+type PendingAction = { item: AccountListItem; kind: 'revoke' | 'disable' | 'enable' }
 
 function isPrivileged(role: UserRole): boolean {
   return role === 'operator' || role === 'admin'
@@ -153,8 +167,8 @@ export function OpsAccountsPanel() {
   const [grantKey, setGrantKey] = useState('')
   const [grantError, setGrantError] = useState<string | null>(null)
 
-  // 禁用/启用确认
-  const [pendingToggle, setPendingToggle] = useState<AccountListItem | null>(null)
+  // 取消开通 / 停用 / 启用确认
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -185,7 +199,7 @@ export function OpsAccountsPanel() {
     if (!items) return []
     const q = query.trim().toLowerCase()
     return items.filter((item) => {
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false
+      if (!matchesStatusFilter(item, statusFilter)) return false
       if (roleFilter !== 'all' && item.role !== roleFilter) return false
       if (q) {
         const name = (item.displayName ?? '').toLowerCase()
@@ -383,29 +397,42 @@ export function OpsAccountsPanel() {
     }
   }
 
-  // ---------------------------------------------------------------- 禁用 / 启用
+  // ---------------------------------------------------------------- 开通课程权限 / 停用 / 启用
 
-  async function submitToggle() {
-    if (!pendingToggle) return
-    const nextStatus = pendingToggle.status === 'active' ? 'disabled' : 'active'
-    const student = pendingToggle.role === 'student'
-    setBusy('toggle')
+  async function grantAccess(item: AccountListItem) {
+    resetFeedback()
+    setBusy('access')
     try {
-      await updateOpsAccount(pendingToggle.id, { status: nextStatus })
-      setNotice(
-        nextStatus === 'disabled'
-          ? student
-            ? `已取消「${pendingToggle.username}」的授权，其现有登录与设备令牌已失效`
-            : `已禁用账号「${pendingToggle.username}」，其现有登录与设备令牌已失效`
-          : student
-            ? `已授权学员「${pendingToggle.username}」，可扫码批准设备登录`
-            : `已启用账号「${pendingToggle.username}」`,
-      )
-      setPendingToggle(null)
+      await updateOpsAccount(item.id, { courseAccess: true })
+      setNotice(`已为「${item.username}」开通课程权限`)
       await load()
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : '操作失败')
-      setPendingToggle(null)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function submitPendingAction() {
+    if (!pendingAction) return
+    const { item, kind } = pendingAction
+    setBusy('toggle')
+    try {
+      if (kind === 'revoke') {
+        await updateOpsAccount(item.id, { courseAccess: false })
+        setNotice(`已取消「${item.username}」的课程权限，其学习请求将立即被拒绝`)
+      } else if (kind === 'disable') {
+        await updateOpsAccount(item.id, { status: 'disabled' })
+        setNotice(`已停用账号「${item.username}」，其现有登录与设备令牌已失效`)
+      } else {
+        await updateOpsAccount(item.id, { status: 'active' })
+        setNotice(`已启用账号「${item.username}」`)
+      }
+      setPendingAction(null)
+      await load()
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : '操作失败')
+      setPendingAction(null)
     } finally {
       setBusy(null)
     }
@@ -424,8 +451,8 @@ export function OpsAccountsPanel() {
             <h1>账号管理</h1>
           </div>
           <p className="catalog-subtitle">
-            学员账号在此创建并授权（启用即授权，可登记手机号便于按手机号 / 用户名检索）；
-            取消授权或禁用后该账号现有登录与设备令牌立即失效；口令只存哈希。
+            学员账号可自助注册（默认未开通），也可在此创建；「开通 / 取消开通」课程权限即刻生效（不吊销登录态）；
+            「停用」后该账号现有登录与设备令牌立即失效且无法登录；口令只存哈希。
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void load()}>
@@ -582,45 +609,72 @@ export function OpsAccountsPanel() {
                         >
                           编辑
                         </Button>
-                        {self ? null : item.status === 'disabled' ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!manageable}
-                            title={
-                              manageable
-                                ? isStudent
-                                  ? '授权该学员账号（启用）'
-                                  : '启用该账号'
-                                : denyTitle
-                            }
-                            onClick={() => {
-                              resetFeedback()
-                              setPendingToggle(item)
-                            }}
-                          >
-                            {isStudent ? '授权' : '启用'}
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="text-destructive hover:text-destructive"
-                            disabled={!manageable}
-                            title={
-                              manageable
-                                ? isStudent
-                                  ? '取消授权并吊销现有登录'
-                                  : '禁用该账号并吊销现有登录'
-                                : denyTitle
-                            }
-                            onClick={() => {
-                              resetFeedback()
-                              setPendingToggle(item)
-                            }}
-                          >
-                            {isStudent ? '取消授权' : '禁用'}
-                          </Button>
+                        {self ? null : (
+                          <>
+                            {isStudent && item.status === 'active' ? (
+                              item.courseAccess ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="text-destructive hover:text-destructive"
+                                  disabled={!manageable}
+                                  title={
+                                    manageable
+                                      ? '取消该学员的课程权限（不吊销登录态）'
+                                      : denyTitle
+                                  }
+                                  onClick={() => {
+                                    resetFeedback()
+                                    setPendingAction({ item, kind: 'revoke' })
+                                  }}
+                                >
+                                  取消开通
+                                </Button>
+                              ) : (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={!manageable || busy === 'access'}
+                                  title={manageable ? '为该学员开通课程权限' : denyTitle}
+                                  onClick={() => void grantAccess(item)}
+                                >
+                                  开通
+                                </Button>
+                              )
+                            ) : null}
+                            {item.status === 'disabled' ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={!manageable}
+                                title={manageable ? '启用该账号' : denyTitle}
+                                onClick={() => {
+                                  resetFeedback()
+                                  setPendingAction({ item, kind: 'enable' })
+                                }}
+                              >
+                                启用
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="text-destructive hover:text-destructive"
+                                disabled={!manageable}
+                                title={
+                                  manageable
+                                    ? '停用该账号并吊销现有登录'
+                                    : denyTitle
+                                }
+                                onClick={() => {
+                                  resetFeedback()
+                                  setPendingAction({ item, kind: 'disable' })
+                                }}
+                              >
+                                停用
+                              </Button>
+                            )}
+                          </>
                         )}
                       </div>
                     </TableCell>
@@ -633,7 +687,8 @@ export function OpsAccountsPanel() {
       )}
 
       <p className="settings-note">
-        学员账号创建后可登记手机号，按手机号或用户名搜索后「授权 / 取消授权」（即启用 / 禁用）；
+        学员账号可登记手机号，按手机号或用户名搜索后「开通 / 取消开通」课程权限（取消开通不吊销登录态，学员端回到未开通提示）；
+        「停用 / 启用」管理账号本身（停用即吊销现有登录与设备令牌）；
         学员额度通过「额度」弹窗发放（单次最多 100000 次，同一提交幂等不重复入账）；管理员账号同样可发放，
         供内部用学员端验证；producer 账号创建后即可登录生产工作台。
       </p>
@@ -652,7 +707,7 @@ export function OpsAccountsPanel() {
           <DialogHeader>
             <DialogTitle>新建账号</DialogTitle>
             <DialogDescription>
-              学员账号在此创建（启用即授权）；可登记手机号便于按手机号检索授权。
+              学员账号在此创建（默认未开通课程权限，可登记手机号便于检索）；producer / operator / admin 账号亦在此创建。
             </DialogDescription>
           </DialogHeader>
           {createForm ? (
@@ -773,7 +828,7 @@ export function OpsAccountsPanel() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>编辑账号「{editTarget?.username}」</DialogTitle>
-            <DialogDescription>修改显示名、角色或（学员）手机号；授权/启用请用行内操作。</DialogDescription>
+            <DialogDescription>修改显示名、角色或（学员）手机号；开通课程权限 / 停用请用行内操作。</DialogDescription>
           </DialogHeader>
           {editTarget ? (
             <form
@@ -1053,30 +1108,28 @@ export function OpsAccountsPanel() {
         </DialogContent>
       </Dialog>
 
-      {/* ============ 禁用 / 启用确认 ============ */}
+      {/* ============ 取消开通 / 停用 / 启用确认 ============ */}
       <AlertDialog
-        open={pendingToggle !== null}
+        open={pendingAction !== null}
         onOpenChange={(open) => {
-          if (!open && busy !== 'toggle') setPendingToggle(null)
+          if (!open && busy !== 'toggle') setPendingAction(null)
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {pendingToggle?.status === 'disabled'
-                ? pendingToggle?.role === 'student'
-                  ? `授权学员「${pendingToggle?.username}」？`
-                  : `启用账号「${pendingToggle?.username}」？`
-                : pendingToggle?.role === 'student'
-                  ? `取消学员「${pendingToggle?.username}」的授权？`
-                  : `禁用账号「${pendingToggle?.username}」？`}
+              {pendingAction?.kind === 'revoke'
+                ? `取消学员「${pendingAction?.item.username}」的课程权限？`
+                : pendingAction?.kind === 'disable'
+                  ? `停用账号「${pendingAction?.item.username}」？`
+                  : `启用账号「${pendingAction?.item.username}」？`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {pendingToggle?.status === 'disabled'
-                ? '启用后该账号可重新登录；此前被吊销的会话与设备令牌不会复活，需要重新登录。'
-                : pendingToggle?.role === 'student'
-                  ? '取消授权后该学员现有登录、设备访问与刷新令牌立即失效，无法再批准设备登录；可随时重新授权。'
-                  : '禁用后该账号现有登录、设备访问与刷新令牌立即失效，无法再登录；可随时重新启用。'}
+              {pendingAction?.kind === 'revoke'
+                ? '取消后该学员的学习类请求立即被拒绝（现有登录保持有效，客户端回到未开通提示）；可随时重新开通。'
+                : pendingAction?.kind === 'disable'
+                  ? '停用后该账号现有登录、设备访问与刷新令牌立即失效，且无法再登录；可随时重新启用。'
+                  : '启用后该账号可重新登录并保留原有课程权限状态；此前被吊销的会话与设备令牌不会复活，需要重新登录。'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1085,18 +1138,16 @@ export function OpsAccountsPanel() {
               disabled={busy === 'toggle'}
               onClick={(event) => {
                 event.preventDefault()
-                void submitToggle()
+                void submitPendingAction()
               }}
             >
               {busy === 'toggle'
                 ? '处理中…'
-                : pendingToggle?.status === 'disabled'
-                  ? pendingToggle?.role === 'student'
-                    ? '确认授权'
-                    : '确认启用'
-                  : pendingToggle?.role === 'student'
-                    ? '确认取消授权'
-                    : '确认禁用'}
+                : pendingAction?.kind === 'revoke'
+                  ? '确认取消开通'
+                  : pendingAction?.kind === 'disable'
+                    ? '确认停用'
+                    : '确认启用'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

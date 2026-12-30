@@ -15,7 +15,6 @@ import {
   studentPlaybackResponse,
   type SessionUser,
   type StudentCourseOutline,
-  type StudentGrant,
   type StudentSection,
 } from '@trend-suite/contracts'
 import { findApprovedPlan } from '@/server/content/plans/repo'
@@ -32,9 +31,18 @@ import {
   tooManyRequests,
   unauthenticated,
 } from '@/server/lib/http'
-import { newId } from '@/server/lib/ids'
 import { check, hit } from '@/server/lib/rate-limit'
-import { findUserByUsername, type UserRow } from '@/server/accounts/repo'
+import { createGrant } from '@/server/accounts/grant'
+import {
+  findDeviceById,
+  findSessionByTokenHash,
+  findUserByUsername,
+  findUserById,
+  revokeDeviceById,
+  revokeDeviceSessions,
+  revokeSessionByTokenHash,
+  touchDevice,
+} from '@/server/accounts/repo'
 import { signHlsPlaybackUrl } from '@/server/pipeline/processing/hls-url'
 import { outlineChapters, sectionOrderOf } from './outline'
 import { htmlPage } from './activate-html'
@@ -47,8 +55,6 @@ import * as repo from './repo'
  */
 
 const DEVICE_CODE_TTL_MS = 10 * 60 * 1000
-const ACCESS_TTL_MS = 60 * 60 * 1000
-const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const POLL_INTERVAL_S = 1
 /** 轮询最小间隔：客户端提前到达返回 slow_down，与契约一致。 */
 const RATE_LIMIT_DEVICE_CODE_PER_MINUTE = 10
@@ -161,39 +167,6 @@ export async function approveDeviceCode(
   return htmlPage('已批准', '设备授权成功，可以回到趋势伴学继续学习。')
 }
 
-/** 事务边界：建设备 + access/refresh 两个令牌行，一次提交。 */
-async function createGrant(userId: string, deviceLabel: string | null): Promise<StudentGrant> {
-  const deviceId = `dev_${randomBytes(8).toString('hex')}`
-  const accessToken = randomBytes(24).toString('base64url')
-  const refreshToken = randomBytes(24).toString('base64url')
-  const expiresAt = new Date(Date.now() + ACCESS_TTL_MS)
-  const hashOf = (raw: string) => createHash('sha256').update(raw).digest('hex')
-
-  await repo.insertDevice({ id: deviceId, userId, label: deviceLabel })
-  await repo.insertSession({
-    id: newId('session'),
-    userId,
-    tokenHash: hashOf(accessToken),
-    kind: 'access',
-    deviceId,
-    expiresAt,
-  })
-  await repo.insertSession({
-    id: newId('session'),
-    userId,
-    tokenHash: hashOf(refreshToken),
-    kind: 'refresh',
-    deviceId,
-    expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
-  })
-  return {
-    deviceId,
-    accessToken,
-    refreshToken,
-    expiresAt: expiresAt.toISOString(),
-  }
-}
-
 export async function pollDeviceGrant(
   deviceCode: string,
 ): Promise<Response> {
@@ -256,44 +229,59 @@ export async function requireDeviceUser(req: Request): Promise<DeviceIdentity> {
   const deviceId = req.headers.get('x-device-id')?.trim() ?? ''
   if (token === '' || deviceId === '') throw unauthenticated('请先登录')
 
-  const session = await repo.findSessionByTokenHash(hashToken(token))
+  const session = await findSessionByTokenHash(hashToken(token))
   if (
     session === null ||
     session.kind !== 'access' ||
     session.revoked_at !== null ||
     session.expires_at.getTime() <= Date.now()
   ) {
-    throw unauthenticated('登录已失效，请重新授权')
+    throw unauthenticated('登录已失效，请重新登录')
   }
   if (session.device_id !== deviceId) {
     throw new HttpError(403, 'device_mismatch', '设备与登录凭据不匹配，请重新登录')
   }
-  const device = await repo.findDeviceById(deviceId)
+  const device = await findDeviceById(deviceId)
   if (device === null || device.status !== 'active' || device.user_id !== session.user_id) {
     throw new HttpError(403, 'device_mismatch', '设备已解绑，请重新登录')
   }
-  const user = await queryOne<UserRow>(
-    'SELECT id, username, password_hash, display_name, phone, role, status, created_at FROM users WHERE id = $1',
-    [session.user_id],
-  )
+  const user = await findUserById(session.user_id)
   if (user === null || user.status !== 'active') throw unauthenticated('账号不可用，请重新登录')
 
-  void repo.touchDevice(deviceId)
+  void touchDevice(deviceId)
   return {
     user: {
       id: user.id,
       username: user.username,
       role: user.role as SessionUser['role'],
       displayName: user.display_name,
+      courseAccess: user.role !== 'student' || user.course_access,
     },
     deviceId,
   }
 }
 
+/**
+ * 课程权限门禁：学员账号未开通课程权限时拒绝学习类接口（403 account_not_authorized）；
+ * 非学员角色不受限制。开通 / 取消开通在运营台即时生效（不吊销登录态）。
+ */
+export function requireStudentEntitlement(identity: DeviceIdentity): void {
+  if (!identity.user.courseAccess) {
+    throw new HttpError(403, 'account_not_authorized', '账号尚未开通学习权限，请联系管理员开通')
+  }
+}
+
+/** 学习类接口入口：设备鉴权 + 课程权限门禁（目录 / 节详情 / 播放 / 进度 / 问答）。 */
+export async function requireEntitledDeviceUser(req: Request): Promise<DeviceIdentity> {
+  const identity = await requireDeviceUser(req)
+  requireStudentEntitlement(identity)
+  return identity
+}
+
 /** 刷新：refreshToken 一次性轮换（旧 refresh 即作废，重放返回 401 auth_expired 语义）。 */
 export async function refreshDeviceGrant(req: Request, refreshToken: string): Promise<Response> {
   const deviceId = req.headers.get('x-device-id')?.trim() ?? ''
-  const session = await repo.findSessionByTokenHash(hashToken(refreshToken))
+  const session = await findSessionByTokenHash(hashToken(refreshToken))
   if (
     session === null ||
     session.kind !== 'refresh' ||
@@ -301,13 +289,13 @@ export async function refreshDeviceGrant(req: Request, refreshToken: string): Pr
     session.expires_at.getTime() <= Date.now() ||
     session.device_id !== deviceId
   ) {
-    throw new HttpError(401, 'auth_expired', '登录已过期，请重新设备授权')
+    throw new HttpError(401, 'auth_expired', '登录已过期，请重新登录')
   }
-  const device = await repo.findDeviceById(deviceId)
+  const device = await findDeviceById(deviceId)
   if (device === null || device.status !== 'active') {
     throw new HttpError(403, 'device_mismatch', '设备已解绑，请重新登录')
   }
-  await repo.revokeSessionByTokenHash(hashToken(refreshToken))
+  await revokeSessionByTokenHash(hashToken(refreshToken))
   const grant = await createGrant(session.user_id, device.label)
   return Response.json(studentGrantResponse.parse({ grant }), {
     headers: { 'cache-control': 'no-store' },
@@ -316,8 +304,8 @@ export async function refreshDeviceGrant(req: Request, refreshToken: string): Pr
 
 export async function revokeDevice(req: Request): Promise<Response> {
   const identity = await requireDeviceUser(req)
-  await repo.revokeDeviceSessions(identity.deviceId)
-  await repo.revokeDevice(identity.deviceId)
+  await revokeDeviceSessions(identity.deviceId)
+  await revokeDeviceById(identity.deviceId)
   return Response.json(studentLogoutResponse.parse({ ok: true }), {
     headers: { 'cache-control': 'no-store' },
   })

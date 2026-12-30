@@ -26,6 +26,9 @@ export const unauthenticated = (message = '请先登录') =>
 export const invalidCredentials = (message = '用户名或口令不正确') =>
   new HttpError(401, 'invalid_credentials', message)
 
+export const accountDisabled = (message = '账号已停用，请联系管理员') =>
+  new HttpError(403, 'account_disabled', message)
+
 export const forbidden = (message = '当前角色无权执行该操作') =>
   new HttpError(403, 'forbidden', message)
 
