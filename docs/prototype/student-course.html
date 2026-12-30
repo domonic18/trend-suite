@@ -11,7 +11,7 @@
 .cw{
   --c-bg:#151517; --c-surface:#1b1c20; --c-surface2:#222327; --c-surface3:#2a2b30;
   --c-text:#f4f5f7; --c-text2:#c6cbd3; --c-text3:#949aa5; --c-line:#2e2f34;
-  --c-brand:#3DBE9B; --c-brand-soft:#1c2f2a;
+  --c-brand:#818CF8; --c-brand-soft:#242636; --c-brand-ink:#0F1222;
   --c-up:#e05d68; --c-down:#31a984;
   --c-warn:#e0a44a; --c-warn-soft:#33290f; --c-danger:#ef6a5f; --c-danger-soft:#321d1b;
   --c-ok:#3ecf8e; --c-ok-soft:#152e26; --c-info-soft:#1a2635;
@@ -34,11 +34,10 @@
 /* ---- 课件内目录条 + 阅读进度 → 已迁到可折叠阅读条 .readbar（family-dsh.css） ---- */
 
 /* ---- Hero 节头 ---- */
-.cw .hero{background:linear-gradient(135deg,var(--c-brand-soft),var(--c-surface) 62%);border:1px solid var(--c-line);border-radius:20px;padding:30px 32px;margin-bottom:24px;position:relative;overflow:hidden}
-.cw .hero::after{content:"";position:absolute;right:-70px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,var(--c-brand-soft),transparent 70%);opacity:.8}
+.cw .hero{background:var(--c-surface);border:1px solid var(--c-line);border-radius:20px;padding:30px 32px;margin-bottom:24px;position:relative;overflow:hidden}
 .cw .hero-meta{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;position:relative}
 .cw .chip{font-size:12px;padding:4px 11px;border-radius:999px;background:var(--c-surface);border:1px solid var(--c-line);color:var(--c-text2)}
-.cw .chip.primary{background:var(--c-brand);color:#0b1512;border-color:transparent;font-weight:600}
+.cw .chip.primary{background:var(--c-brand);color:var(--c-brand-ink);border-color:transparent;font-weight:600}
 .cw .hero h1{position:relative;font-size:31px;line-height:1.35;margin:0 0 12px;letter-spacing:-.4px;color:var(--c-text)}
 .cw .hero .lead{max-width:620px;position:relative}
 .cw .hero-foot{display:flex;flex-wrap:wrap;gap:18px;margin-top:20px;padding-top:16px;border-top:1px solid var(--c-line);position:relative}
@@ -117,7 +116,7 @@
 .cw .kline-head .title{font-weight:650;font-size:13.5px;margin-right:auto;color:var(--c-text)}
 .cw .kbtn{border:1px solid var(--c-line);background:var(--c-surface2);color:var(--c-text2);font-size:12px;padding:5px 10px;border-radius:8px;cursor:pointer;transition:.15s}
 .cw .kbtn:hover{border-color:var(--c-brand);color:var(--c-brand)}
-.cw .kbtn.on{background:var(--c-brand);color:#0b1512;border-color:transparent;font-weight:600}
+.cw .kbtn.on{background:var(--c-brand);color:var(--c-brand-ink);border-color:transparent;font-weight:600}
 .cw .kline-head select{border:1px solid var(--c-line);background:var(--c-surface2);color:var(--c-text2);font-size:12px;padding:5px 8px;border-radius:8px;cursor:pointer}
 .cw .kline-stage{position:relative;background:var(--c-surface)}
 #kchart{display:block;width:100%;height:320px;touch-action:none}
@@ -147,7 +146,7 @@
 .cw .verdict.show{display:block}
 .cw .verdict .vh{font-weight:700;color:var(--c-brand);margin-bottom:4px}
 .cw .verdict .vmeta{margin-top:8px;font-size:11px;color:var(--c-text3)}
-.cw .verdict .vbtn{margin-top:10px;border:0;background:var(--c-brand);color:#0b1512;border-radius:8px;padding:7px 14px;font-size:12px;cursor:pointer;font-weight:600}
+.cw .verdict .vbtn{margin-top:10px;border:0;background:var(--c-brand);color:var(--c-brand-ink);border-radius:8px;padding:7px 14px;font-size:12px;cursor:pointer;font-weight:600}
 .cw .replay-summary{display:none;margin-top:14px;padding:14px 17px;border-radius:var(--c-radius);background:var(--c-surface);border:1px solid var(--c-line);box-shadow:var(--c-shadow);font-size:13px;line-height:1.8;color:var(--c-text2)}
 .cw .replay-summary.show{display:block}
 .cw .replay-summary b{color:var(--c-brand)}
@@ -180,7 +179,7 @@
 .cw .transcript{padding:10px 12px 12px;max-height:186px;overflow-y:auto}
 .cw .transcript .tl{font-size:11.5px;color:#aeb8ca;padding:5px 7px;border-radius:6px;cursor:pointer;line-height:1.6;display:flex;gap:8px}
 .cw .transcript .tl:hover{background:rgba(255,255,255,.07)}
-.cw .transcript .tl.active{background:rgba(61,190,155,.18);color:#fff}
+.cw .transcript .tl.active{background:color-mix(in srgb,var(--c-brand) 18%,transparent);color:#fff}
 .cw .transcript .tl time{color:#7f8ba3;font-variant-numeric:tabular-nums;flex:none}
 .cw .pip-chart{position:relative}
 #kchart2{display:block;width:100%;height:340px}
@@ -213,8 +212,8 @@
 .cw .checklist input{margin-top:5px;accent-color:var(--c-brand)}
 /* ---- 富内容块（:::lab，DSL v3）——模型产出的完整 HTML 作品，在正文对应位置内联渲染，不再堆到节尾 ---- */
 .cw .lab{background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--c-radius);box-shadow:var(--c-shadow);overflow:hidden;margin:18px 0;scroll-margin-top:70px}
-.cw .lab-head{display:flex;align-items:center;gap:9px;padding:9px 15px;border-bottom:1px solid var(--c-line);background:linear-gradient(90deg,var(--c-brand-soft),transparent 72%)}
-.cw .lab-head .lb-tag{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:2px 8px;border-radius:5px;background:var(--c-brand);color:#0b1512}
+.cw .lab-head{display:flex;align-items:center;gap:9px;padding:9px 15px;border-bottom:1px solid var(--c-line);background:var(--c-brand-soft)}
+.cw .lab-head .lb-tag{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:2px 8px;border-radius:5px;background:var(--c-brand);color:var(--c-brand-ink)}
 .cw .lab-head .title{font-size:13.5px;font-weight:650;color:var(--c-text)}
 .cw .lab-body{padding:18px}
 .cw .lab-grid{display:grid;grid-template-columns:1fr 196px;gap:18px;align-items:start}
@@ -247,7 +246,7 @@
 .dsh-light .cw{
   --c-bg:#ffffff; --c-surface:#f7f8fa; --c-surface2:#eef0f3; --c-surface3:#e4e7ec;
   --c-text:#171a20; --c-text2:#3f444d; --c-text3:#6b7280; --c-line:#e3e6eb;
-  --c-brand:#17936f; --c-brand-soft:#e2f4ee;
+  --c-brand:#4F46E5; --c-brand-soft:#EDEDFC; --c-brand-ink:#ffffff;
   --c-up:#e05252; --c-down:#0f9960;
   --c-warn:#b9821a; --c-warn-soft:#fdf4e3; --c-danger:#d94848; --c-danger-soft:#fdeceb;
   --c-ok:#0e9f6e; --c-ok-soft:#e6f6ef; --c-info-soft:#eaf1fb;
@@ -304,6 +303,16 @@
    <span class="chip free">浏览播放免费</span>
   </div>
   <div class="corner">
+   <!-- 账号芯片：当前登录学员（头像首字 + 昵称）；展开看账号名 / 问答余额 / 退出登录；窄屏只留头像 -->
+   <details class="acct">
+    <summary title="当前登录的学员账号"><span class="ava">本</span><span class="name">本地联调学员</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+    <div class="acct-menu">
+     <div class="am-head"><div class="am-name">本地联调学员</div><div class="am-handle">@coach-student</div></div>
+     <div class="am-balance"><span>问答余额</span><b>13 次</b></div>
+     <div class="am-sep"></div>
+     <a class="am-out" href="student-home.html">退出登录</a>
+    </div>
+   </details>
    <button class="appearance" data-action="appearance" title="外观：明亮 / 暗黑 / 跟随系统 · 点击切换" type="button"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>外观 · <span class="cv">明亮</span></button>
    <button class="icon-btn" data-action="toggle-right" title="展开 / 收起伴学助手（右栏）" type="button"><svg width="15" height="15" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 4v16" stroke="currentColor" stroke-width="1.6"/></svg><span class="rt-label">伴学</span></button>
   </div>
@@ -912,6 +921,20 @@
   if (sendBtn) sendBtn.addEventListener('click', send);
   input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+})();
+</script>
+<script>
+/* 账号芯片：点外部 / Esc 收起（details 原生开合，菜单展示账号名 / 余额 / 退出） */
+(function () {
+  'use strict';
+  var acct = document.querySelector('.acct');
+  if (!acct) return;
+  document.addEventListener('pointerdown', function (e) {
+    if (acct.open && !acct.contains(e.target)) acct.open = false;
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && acct.open) { acct.open = false; acct.querySelector('summary').focus(); }
   });
 })();
 </script>

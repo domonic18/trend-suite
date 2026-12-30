@@ -5,7 +5,9 @@
    - 侧栏：品牌行 → 新会话大按钮（#43454a · r12 · kbd 芯片）→ 导航行 36px → 工作区树 → 用户行
    - 中央：40px 头部（面包屑+chips）→ 页签行 → 845px 窄列消息流 → composer
    - 消息：用户右气泡 #2c2c2e r20 / 助手通栏 markdown / 状态 chips / 加载更早胶囊
-   - 品牌主色保留趋势伴学玉绿 #3DBE9B；零 emoji，16px 线性 SVG 图标
+   - 品牌主色靛蓝（明亮 #4F46E5 / 暗黑 #818CF8），瑞士极简：中性灰承载内容、
+     单一主色只用于动作 / 选中 / 进度，不用渐变与光晕；语义绿仅留给行情与成功态；
+     零 emoji，16px 线性 SVG 图标
    适用：student-system / setup / chat / course / class
    ------------------------------------------------------------
    学员壳（趋势伴学客户端 · 2026-12-29）：学员专用 profile 摘掉 DSH 通用
@@ -35,11 +37,11 @@
   --s-ink2: #cfd3d6;
   --s-ink3: #adb2b8;
   --s-ink4: #81858c;
-  /* ---- 品牌（趋势伴学玉绿）---- */
-  --s-brand: #3DBE9B;
-  --s-brand-deep: #2fa383;
-  --s-brand-ink: #0b1512;
-  --s-brand-soft: rgba(61, 190, 155, .13);
+  /* ---- 品牌（趋势伴学靛蓝 · 暗黑）---- */
+  --s-brand: #818CF8;
+  --s-brand-deep: #A5B4FC;   /* 暗色下 hover 更亮，保证深字对比度 */
+  --s-brand-ink: #0F1222;    /* 中性深，不带色相 */
+  --s-brand-soft: rgba(129, 140, 248, .13);
   /* ---- 状态 ---- */
   --s-warn: #e8b64c;  --s-warn-soft: rgba(232, 182, 76, .12);
   --s-err: #ef5b5b;   --s-err-soft: rgba(239, 91, 91, .12);
@@ -78,10 +80,10 @@ body.dsh-light {
   --s-ink2: #454a52;
   --s-ink3: #61666b;
   --s-ink4: #8b9099;
-  --s-brand: #17936f;          /* 玉绿加深，保证白底文字对比度 */
-  --s-brand-deep: #10795c;
+  --s-brand: #4F46E5;          /* 靛蓝，白底文字 6.3:1 */
+  --s-brand-deep: #4338CA;
   --s-brand-ink: #ffffff;
-  --s-brand-soft: rgba(23, 147, 111, .12);
+  --s-brand-soft: rgba(79, 70, 229, .10);
   --s-warn: #b9821a;  --s-warn-soft: rgba(185, 130, 26, .12);
   --s-err: #d94848;   --s-err-soft: rgba(217, 72, 72, .10);
   --s-ok: #0e9f6e;    --s-ok-soft: rgba(14, 159, 110, .12);
@@ -102,7 +104,7 @@ body.dsh-light .ccard,
 body.dsh-light .tree { box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
 body.dsh-light .qbar i,
 body.dsh-light .pbar i { background: var(--s-brand); }
-body.dsh-light ::selection { background: rgba(23, 147, 111, .22); }
+body.dsh-light ::selection { background: rgba(79, 70, 229, .18); }
 
 html, body { height: 100%; }
 body {
@@ -113,7 +115,7 @@ body {
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--s-brand); outline-offset: 1px; border-radius: 4px; }
-::selection { background: rgba(61, 190, 155, .3); }
+::selection { background: rgba(129, 140, 248, .30); }
 
 /* 滚动条（DSH 细灰）*/
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -144,7 +146,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .sb-brand { display: flex; align-items: center; gap: 9px; height: 60px; padding: 0 14px 0 16px; }
 .sb-brand .mark {
   width: 26px; height: 26px; border-radius: 8px; flex: none;
-  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  background: var(--s-brand);
   display: grid; place-items: center;
   color: var(--s-brand-ink); font-size: 13px; font-weight: 800;
 }
@@ -211,7 +213,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .ws-item .st.lock { color: var(--s-ink4); }
 .ws-item .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--s-ink4); }
 .ws-item .dot.live { background: var(--s-brand); }
-.ws-item .dot.done { background: #4a8f78; }
+.ws-item .dot.done { background: var(--s-brand); }
 .ws-item.sub { padding-left: 22px; }
 .ws-fade { pointer-events: none; height: 22px; margin-top: -22px; background: linear-gradient(transparent, var(--s-side)); }
 
@@ -234,7 +236,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 
 /* 拖拽分隔条（DSH handle 8px · 绝对定位覆盖在侧栏右缘，不占 grid 列）*/
 .handle { position: absolute; top: 0; bottom: 0; left: 260px; width: 8px; cursor: col-resize; z-index: 5; border-radius: 2px; }
-.handle:hover { background: rgba(61, 190, 155, .35); }
+.handle:hover { background: color-mix(in srgb, var(--s-brand) 35%, transparent); }
 
 /* ============================================================
    中央列（header 40px → 页签 → 滚动体 → composer）
@@ -258,7 +260,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
   font-size: 11.5px; color: var(--s-ink2); white-space: nowrap;
 }
 .chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--s-brand); }
-.chip.free { color: var(--s-brand); border-color: rgba(61, 190, 155, .35); background: var(--s-brand-soft); }
+.chip.free { color: var(--s-brand); border-color: color-mix(in srgb, var(--s-brand) 35%, transparent); background: var(--s-brand-soft); }
 .chip.mono { font-family: var(--s-mono); font-size: 11px; }
 
 /* 页签行（对话/轨迹/用量 · 25px）*/
@@ -294,7 +296,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .m-ai .who { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .m-ai .who .ava {
   width: 24px; height: 24px; border-radius: 8px;
-  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  background: var(--s-brand);
   display: grid; place-items: center; color: var(--s-brand-ink); font-size: 11.5px; font-weight: 800;
 }
 .m-ai .who .nm { font-size: 12.5px; font-weight: 600; color: var(--s-ink2); }
@@ -366,7 +368,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
   font: 500 11.5px var(--s-mono); color: var(--s-ink3); white-space: nowrap;
 }
 .quota-pill b { color: var(--s-brand); font-weight: 600; }
-.quota-pill:hover { border-color: rgba(61, 190, 155, .4); }
+.quota-pill:hover { border-color: color-mix(in srgb, var(--s-brand) 40%, transparent); }
 .send {
   margin-left: auto; width: 30px; height: 30px; border-radius: var(--s-r-sm);
   background: var(--s-brand); color: var(--s-brand-ink);
@@ -444,7 +446,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
   color: var(--s-ink2); font: 500 12px var(--s-mono); cursor: pointer; white-space: nowrap;
 }
 .tbtn:hover { border-color: var(--s-brand); color: var(--s-ink); }
-.tbtn.jade { color: var(--s-brand); }
+.tbtn.pri { color: var(--s-brand); }
 .tbtn.on { background: var(--s-brand); color: var(--s-brand-ink); border-color: transparent; font-weight: 600; }
 
 /* ============================================================
@@ -483,7 +485,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .file-row.sub { padding-left: 24px; }
 
 .term {
-  font: 400 11.5px/1.8 var(--s-mono); color: #b9e6d6;
+  font: 400 11.5px/1.8 var(--s-mono); color: #c5cbd3;
   background: var(--s-term-bg); border: 1px solid var(--s-line); border-radius: var(--s-r-sm);
   padding: 10px 12px; white-space: pre-wrap; word-break: break-all;
 }
@@ -532,7 +534,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .brandbar { gap: 10px; }
 .brandbar .mark {
   width: 24px; height: 24px; border-radius: 7px; flex: none;
-  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  background: var(--s-brand);
   display: grid; place-items: center;
   color: var(--s-brand-ink); font-size: 12px; font-weight: 800;
 }
@@ -563,6 +565,39 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .appearance:hover { background: var(--s-side2); color: var(--s-ink); }
 .appearance svg { opacity: .8; }
 .appearance .cv { color: var(--s-ink2); font-weight: 600; }
+
+/* 账号芯片（课程页头部 / 品牌栏 · 2026-12-30）：登录后常显当前学员；
+   details/summary 实现（外部点击 / Esc 收起）；点开看余额与退出登录；
+   .ava-only 用于对话面品牌栏（只头像 + title）；≤900px 只留头像 */
+.acct { position: relative; display: inline-flex; }
+.acct > summary { list-style: none; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px 0 4px;
+  border: 1px solid var(--s-line); border-radius: 999px; background: var(--s-elev); color: var(--s-ink); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.acct > summary::-webkit-details-marker { display: none; }
+.acct > summary:hover { border-color: var(--s-brand); }
+.acct .ava { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--s-brand-soft); color: var(--s-brand); font-size: 11px; font-weight: 700; }
+.acct .name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.acct .chev { opacity: .55; }
+.acct.ava-only > summary, span.acct.ava-only { padding: 2px; border: 1px solid transparent; background: none; border-radius: 50%; }
+.acct.ava-only .ava { width: 26px; height: 26px; font-size: 12px; }
+.acct[open] > summary { border-color: var(--s-brand); }
+.acct-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px;
+  padding: 6px; border: 1px solid var(--s-line); border-radius: var(--s-r); background: var(--s-elev);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
+.acct-menu .am-head { padding: 8px 10px 6px; }
+.acct-menu .am-name { font-size: 13px; font-weight: 700; color: var(--s-ink); }
+.acct-menu .am-handle { font: 400 11.5px/1.6 var(--s-mono); color: var(--s-ink4); }
+.acct-menu .am-balance { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; font-size: 12px; color: var(--s-ink3); }
+.acct-menu .am-balance b { font-family: var(--s-mono); color: var(--s-ink); font-weight: 600; }
+.acct-menu .am-sep { height: 1px; margin: 4px 6px; background: var(--s-line2); }
+.acct-menu .am-out { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border-radius: var(--s-r-sm);
+  color: var(--s-err); font-size: 12.5px; cursor: pointer; text-align: left; }
+.acct-menu .am-out:hover { background: var(--s-err-soft); }
+body.dsh-light .acct-menu { box-shadow: 0 12px 32px rgba(16, 24, 40, .12); }
+@media (max-width: 900px) {
+  .acct .name, .acct .chev { display: none; }
+  .acct > summary { padding: 3px; border-radius: 50%; }
+}
 
 /* 最近提问（课程左列树底 · 本机最近问过的问题 · 最多 20 条 · 当前行高亮）*/
 .hist {
@@ -604,7 +639,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 }
 .chat-hd .ava {
   width: 26px; height: 26px; border-radius: 8px; flex: none;
-  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  background: var(--s-brand);
   display: grid; place-items: center; color: var(--s-brand-ink); font-size: 12px; font-weight: 800;
 }
 .chat-hd .ttl { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
@@ -613,7 +648,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .chat-hd .scope {
   margin-left: auto; flex: none; display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
   border-radius: 999px; font-size: 10.5px; color: var(--s-brand); background: var(--s-brand-soft);
-  border: 1px solid rgba(61, 190, 155, .3); white-space: nowrap;
+  border: 1px solid color-mix(in srgb, var(--s-brand) 30%, transparent); white-space: nowrap;
 }
 .chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 14px 10px; }
 .chat-list .m-user { margin: 12px 0 4px; }
@@ -642,14 +677,14 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .chat-stop:hover { border-color: var(--s-brand); color: var(--s-ink); }
 .chat-retry {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
-  border-radius: 8px; border: 1px solid rgba(61, 190, 155, .4); background: var(--s-brand-soft);
+  border-radius: 8px; border: 1px solid color-mix(in srgb, var(--s-brand) 40%, transparent); background: var(--s-brand-soft);
   color: var(--s-brand); font-size: 11.5px; font-weight: 600; cursor: pointer;
 }
 .chat-stopped { font-size: 11px; color: var(--s-ink4); }
 .chat-empty { padding: 22px 6px 10px; }
 .chat-empty .ce-mark {
   width: 34px; height: 34px; border-radius: 11px; margin-bottom: 10px;
-  background: linear-gradient(135deg, #2fa383, #3DBE9B); display: grid; place-items: center;
+  background: var(--s-brand); display: grid; place-items: center;
   color: var(--s-brand-ink); font-size: 15px; font-weight: 800;
 }
 .chat-empty b { display: block; font-size: 13.5px; margin-bottom: 4px; }
@@ -717,7 +752,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .readbar .rb-foot .progress i { display: block; height: 100%; width: 0; background: var(--s-brand); transition: width .1s linear; }
 .readbar .rb-ask {
   flex: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
-  border-radius: 8px; border: 1px solid rgba(61, 190, 155, .4); background: var(--s-brand-soft);
+  border-radius: 8px; border: 1px solid color-mix(in srgb, var(--s-brand) 40%, transparent); background: var(--s-brand-soft);
   color: var(--s-brand); font-size: 11.5px; font-weight: 600; cursor: pointer;
 }
 .readbar .rb-ask:hover { border-color: var(--s-brand); }
@@ -726,10 +761,9 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .hero-col { max-width: 640px; padding-top: 11vh; text-align: center; }
 .hero-col .hero-mark {
   width: 56px; height: 56px; margin: 0 auto 18px; border-radius: 16px;
-  background: linear-gradient(135deg, #2fa383, #3DBE9B);
+  background: var(--s-brand);
   display: grid; place-items: center; color: var(--s-brand-ink); font-size: 26px; font-weight: 800;
-  box-shadow: 0 12px 40px rgba(61, 190, 155, .28);
 }
-.hero-col h1 { font-size: 26px; letter-spacing: -.3px; margin: 0 0 10px; }
-.hero-col .lead { font-size: 14.5px; line-height: 1.8; color: var(--s-ink2); margin: 0 auto 22px; max-width: 520px; }
+.hero-col h1 { font-size: 26px; letter-spacing: -.3px; margin: 0 0 10px; text-wrap: balance; }
+.hero-col .lead { font-size: 15px; line-height: 1.8; color: var(--s-ink2); margin: 0 auto 22px; max-width: 520px; text-wrap: pretty; }
 .hero-col .hero-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
