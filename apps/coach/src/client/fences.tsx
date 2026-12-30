@@ -4,28 +4,8 @@ import type {
   StudentNearestTopic,
   StudentQaUsage,
 } from '@trend-suite/contracts'
-import {
-  COACH_CITATIONS_FENCE,
-  COACH_NEAREST_FENCE,
-  COACH_USAGE_FENCE,
-} from '../shared/model.js'
 import type { Translate } from './errors.js'
-import { parseCoachFence } from './fence-model.js'
 import { requestCoachJump } from './jump.js'
-
-export interface CoachFenceProps {
-  lang?: string
-  code?: string
-  streaming?: boolean
-  children?: React.ReactNode
-  t?: Translate
-}
-
-const fallbackT: Translate = (key) => key
-
-function unparsed(props: CoachFenceProps): React.ReactNode {
-  return props.streaming === true ? null : (props.children ?? null)
-}
 
 /** 引用芯片：点击回到对应片段（课程面板内直接定位播放）。 */
 export function CitationChips({
@@ -99,22 +79,4 @@ export function UsageNote({
         : t('ask.usage', { charged, balance })}
     </div>
   )
-}
-
-export function CitationsFenceLayer(props: CoachFenceProps): React.ReactNode {
-  const fence = parseCoachFence(props.lang ?? COACH_CITATIONS_FENCE, props.code ?? '')
-  if (fence === null || fence.kind !== 'citations') return unparsed(props)
-  return <CitationChips citations={fence.citations} t={props.t ?? fallbackT} />
-}
-
-export function NearestFenceLayer(props: CoachFenceProps): React.ReactNode {
-  const fence = parseCoachFence(props.lang ?? COACH_NEAREST_FENCE, props.code ?? '')
-  if (fence === null || fence.kind !== 'nearest') return unparsed(props)
-  return <NearestTopics topics={fence.topics} t={props.t ?? fallbackT} />
-}
-
-export function UsageFenceLayer(props: CoachFenceProps): React.ReactNode {
-  const fence = parseCoachFence(props.lang ?? COACH_USAGE_FENCE, props.code ?? '')
-  if (fence === null || fence.kind !== 'usage') return unparsed(props)
-  return <UsageNote usage={fence.usage} t={props.t ?? fallbackT} />
 }

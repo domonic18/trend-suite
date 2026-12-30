@@ -1,10 +1,4 @@
-import type {
-  StudentCitation,
-  StudentDevicePollResponse,
-  StudentNearestTopic,
-  StudentQaContext,
-  StudentQaUsage,
-} from '@trend-suite/contracts'
+import type { StudentQaContext } from '@trend-suite/contracts'
 
 /** Host 与 Client 之间的本地 BFF 前缀（不是云端接口）。 */
 export const COACH_API_PREFIX = '/trend-coach/api'
@@ -13,15 +7,6 @@ export const COACH_API_PREFIX = '/trend-coach/api'
 export const COACH_GRANT_KEY = 'trend-coach/device'
 
 export const COACH_PROTOCOL_VERSION = 1
-
-/** 插件注册到 DSH LLM 适配层的 provider 与模型标识。 */
-export const COACH_PROVIDER_ID = 'trend-coach'
-export const COACH_MODEL_ID = 'trend-coach-qa'
-
-/** 回答末尾随文下发的三个围栏块语言标识（由客户端围栏层渲染成芯片/提示）。 */
-export const COACH_CITATIONS_FENCE = 'trend-citations'
-export const COACH_NEAREST_FENCE = 'trend-nearest'
-export const COACH_USAGE_FENCE = 'trend-usage'
 
 /** 面板内对话的问答幂等键前缀：`coach-ask:panel:<questionId>`（重试复用同一键不重复扣费）。 */
 export const PANEL_ASK_IDEMPOTENCY_PREFIX = 'coach-ask:panel:'
@@ -39,9 +24,6 @@ export interface CoachStatus {
   configError?: string
   canConfigure: boolean
 }
-
-/** 云端轮询响应中去掉 grant 的公开部分；grant 只进本机凭据库。 */
-export type CoachDevicePoll = Omit<StudentDevicePollResponse, 'grant'>
 
 export interface CoachErrorBody {
   error: {
@@ -61,21 +43,4 @@ export interface CoachSettingsRequest {
 export interface CoachStudyContextRequest {
   sessionId?: string
   context: StudentQaContext | null
-}
-
-/** 最近一次通过 DSH 对话框触发的云端答疑；只留追溯所需的摘要，不保存回答正文。 */
-export interface CoachLastQa {
-  requestId: string
-  outcome: 'answered' | 'not_covered' | 'error'
-  /** outcome=error 时为云端错误码（如 quota_exhausted）；成功时为空。 */
-  errorCode?: string
-  citations: StudentCitation[]
-  nearest: StudentNearestTopic[]
-  usage?: StudentQaUsage
-  recordedAt: number
-}
-
-export interface CoachStudyState {
-  context?: StudentQaContext
-  lastQa?: CoachLastQa
 }

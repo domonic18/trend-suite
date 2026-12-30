@@ -17,12 +17,6 @@ import type { Translate } from './errors.js'
 import { CitationChips, NearestTopics, UsageNote } from './fences.js'
 import { AlertIcon, InfoIcon, SendIcon } from './icons.js'
 
-export interface ChatFocusRequest {
-  courseId: string
-  questionId: string
-  seq: number
-}
-
 export interface ChatPanelProps {
   t: Translate
   courseId: string | null
@@ -34,13 +28,12 @@ export interface ChatPanelProps {
   onQuestionSent: () => void
   onAuthFailure: (error: unknown) => void
   onRequestClose: () => void
-  /** 最近提问点开后定位到该问题的最新回答。 */
-  focusRequest: ChatFocusRequest | null
+  /** 桌面端一键收起：面板保持挂载（输入草稿与消息不丢），只整列隐藏。 */
+  collapsed: boolean
 }
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 const INPUT_MAX = 2000
-const FOCUS_FLASH_MS = 1800
 
 interface BillingInfo {
   balance: number
@@ -57,7 +50,7 @@ export function ChatPanel({
   onQuestionSent,
   onAuthFailure,
   onRequestClose,
-  focusRequest,
+  collapsed,
 }: ChatPanelProps): React.ReactElement {
   const store = useSyncExternalStore(
     subscribeChatStore,
@@ -70,7 +63,6 @@ export function ChatPanel({
   const listRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
   const stickRef = useRef(true)
-  const focusDoneRef = useRef(0)
   const authReportedRef = useRef(new Set<string>())
 
   const focusInput = useCallback((): void => {
@@ -106,22 +98,6 @@ export function ChatPanel({
     if (element === null || !stickRef.current) return
     element.scrollTop = element.scrollHeight
   }, [messages])
-
-  useEffect(() => {
-    const request = focusRequest
-    if (request === null || courseId === null || request.courseId !== courseId) return
-    if (focusDoneRef.current === request.seq) return
-    const list = listRef.current
-    if (list === null) return
-    const target = Array.from(list.querySelectorAll<HTMLElement>('[data-role="assistant"]')).find(
-      (element) => element.getAttribute('data-question-id') === request.questionId,
-    )
-    if (target === undefined) return
-    focusDoneRef.current = request.seq
-    target.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    target.classList.add('tc-chatFocus')
-    window.setTimeout(() => target.classList.remove('tc-chatFocus'), FOCUS_FLASH_MS)
-  }, [focusRequest, courseId, messages])
 
   useEffect(() => {
     for (const message of messages) {
@@ -192,7 +168,12 @@ export function ChatPanel({
   }
 
   return (
-    <aside className="tc-courseChat" aria-label={t('chat.title')}>
+    <aside
+      id="tc-course-chat"
+      className={`tc-courseChat${collapsed ? ' tc-collapsed' : ''}`}
+      aria-label={t('chat.title')}
+      aria-hidden={collapsed ? 'true' : undefined}
+    >
       <header className="tc-chatHead">
         <span className="tc-chatAva" aria-hidden="true">
           势

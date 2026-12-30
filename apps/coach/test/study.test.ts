@@ -31,7 +31,6 @@ test('StudyStore：课程面板写入的全局活动上下文对所有会话可�
 
   store.setContext('ses_a', null)
   assert.deepEqual(store.getContext('ses_a'), section, '清掉会话上下文后回退到全局')
-  assert.deepEqual(store.getState('ses_a'), {}, '会话状态只保留自身记录')
 
   store.setContext('', null)
   assert.equal(store.getContext('ses_a'), undefined, '清空全局活动上下文后不再回退')

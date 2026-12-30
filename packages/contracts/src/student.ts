@@ -19,50 +19,7 @@ import { widgetView } from './widgets'
  * - POST /v1/qa/ask、POST /v1/qa/ask/stream（SSE）、GET /v1/billing/summary
  */
 
-// ---------------------------------------------------------------- 设备授权
-
-export const studentDeviceStartRequest = z.object({
-  deviceLabel: z.string().trim().min(1).max(80).optional(),
-})
-
-export const studentDeviceStartResponse = z.object({
-  deviceCode: z.string().min(1),
-  /** 人工核对的短码，例如 ABCD-EFGH。 */
-  userCode: z.string().min(1),
-  verificationUri: z.string().url(),
-  verificationUriComplete: z.string().url().optional(),
-  expiresIn: z.number().int().min(1).max(3600),
-  interval: z.number().int().min(1).max(60),
-})
-
-export const studentDevicePollRequest = z.object({
-  deviceCode: z.string().min(1),
-})
-
-export const studentDevicePollStatus = z.enum([
-  'pending',
-  'slow_down',
-  'approved',
-  'denied',
-  'expired',
-])
-
-/** 成功授权只在本机凭据库保存 grant；accessToken 不作为页面状态。 */
-export const studentDevicePollResponse = z
-  .object({
-    status: studentDevicePollStatus,
-    interval: z.number().int().min(1).max(60).optional(),
-    grant: studentGrant.optional(),
-  })
-  .superRefine((value, ctx) => {
-    if (value.status === 'approved' && value.grant === undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['grant'],
-        message: 'approved 响应必须携带 grant',
-      })
-    }
-  })
+// ---------------------------------------------------------------- 会话与刷新
 
 export const studentGrantResponse = z.object({ grant: studentGrant })
 
@@ -284,10 +241,6 @@ export const studentBillingSummaryResponse = z.object({
   rechargeUrl: z.string().url().nullable(),
 })
 
-export type StudentDeviceStartRequest = z.infer<typeof studentDeviceStartRequest>
-export type StudentDeviceStartResponse = z.infer<typeof studentDeviceStartResponse>
-export type StudentDevicePollRequest = z.infer<typeof studentDevicePollRequest>
-export type StudentDevicePollResponse = z.infer<typeof studentDevicePollResponse>
 export type StudentGrantResponse = z.infer<typeof studentGrantResponse>
 export type StudentUser = z.infer<typeof studentUser>
 export type StudentMeResponse = z.infer<typeof studentMeResponse>

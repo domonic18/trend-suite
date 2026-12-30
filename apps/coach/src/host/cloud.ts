@@ -1,10 +1,9 @@
 import {
+  loginResponse,
   meResponse,
   studentBillingSummaryResponse,
   studentCourseListResponse,
   studentCourseOutlineResponse,
-  studentDevicePollResponse,
-  studentDeviceStartResponse,
   studentGrant,
   studentGrantResponse,
   studentPlaybackResponse,
@@ -19,8 +18,6 @@ import type {
   StudentBillingSummaryResponse,
   StudentCourseListResponse,
   StudentCourseOutlineResponse,
-  StudentDeviceStartRequest,
-  StudentDeviceStartResponse,
   StudentGrant,
   StudentPlaybackRequest,
   StudentPlaybackResponse,
@@ -29,7 +26,6 @@ import type {
   StudentSectionResponse,
 } from '@trend-suite/contracts'
 import { COACH_GRANT_KEY } from '../shared/model.js'
-import type { CoachDevicePoll } from '../shared/model.js'
 import { parseSseFrame } from '../shared/sse.js'
 import { CoachError } from './errors.js'
 
@@ -211,28 +207,39 @@ export class CloudClient {
     return parsed.data
   }
 
-  async startDevice(input: StudentDeviceStartRequest): Promise<StudentDeviceStartResponse> {
-    const body = input.deviceLabel === undefined
-      ? { deviceLabel: this.deviceLabel }
-      : { ...input }
-    const response = await this.requestRaw('/v1/auth/device/code', { method: 'POST', body })
-    return this.parseSuccess(response, studentDeviceStartResponse)
+  private async signIn(
+    path: '/v1/auth/login' | '/v1/auth/register',
+    username: string,
+    password: string,
+  ): Promise<SessionUser> {
+    const response = await this.requestRaw(path, {
+      method: 'POST',
+      body: { username, password, deviceLabel: this.deviceLabel },
+    })
+    const parsed = this.parseSuccess(response, loginResponse)
+    if (parsed.grant === undefined) {
+      throw new CoachError('invalid_response', 502, '云端未签发设备凭据，请升级云端服务后重试')
+    }
+    await this.saveGrant(parsed.grant)
+    return parsed.user
   }
 
-  async pollDevice(deviceCode: string): Promise<CoachDevicePoll> {
-    const response = await this.requestRaw('/v1/auth/device/token', {
-      method: 'POST',
-      body: { deviceCode },
-    })
-    const parsed = this.parseSuccess(response, studentDevicePollResponse)
-    if (parsed.status === 'approved' && parsed.grant !== undefined) {
-      await this.saveGrant(parsed.grant)
-      return { status: 'approved', ...(parsed.interval === undefined ? {} : { interval: parsed.interval }) }
-    }
-    return {
-      status: parsed.status,
-      ...(parsed.interval === undefined ? {} : { interval: parsed.interval }),
-    }
+  async login(username: string, password: string): Promise<SessionUser> {
+    return this.signIn('/v1/auth/login', username, password)
+  }
+
+  async register(username: string, password: string): Promise<SessionUser> {
+    return this.signIn('/v1/auth/register', username, password)
+  }
+
+  /** 403 分岔：未开通课程权限保留 grant（开通后可直接重试）；账号停用与设备失配清凭据，停用保留原错误码。 */
+  private async forbiddenFromRaw(text: string): Promise<CoachError> {
+    const error = errorFromRaw({ status: 403, ok: false, text })
+    if (error.code === 'account_not_authorized') return error
+    await this.clearGrant()
+    return error.code === 'account_disabled'
+      ? error
+      : new CoachError('device_mismatch', 403, '设备与登录凭据不匹配，请重新登录')
   }
 
   private async performRefresh(previous: StudentGrant): Promise<StudentGrant> {
@@ -249,7 +256,7 @@ export class CloudClient {
     if (response.status === 401 || response.status === 403) {
       await this.clearGrant()
       throw response.status === 401
-        ? new CoachError('auth_expired', 401, '登录已过期，请重新设备授权')
+        ? new CoachError('auth_expired', 401, '登录已过期，请重新登录')
         : new CoachError('device_mismatch', 403, '设备与登录凭据不匹配，请重新登录')
     }
     const next = this.parseSuccess(response, studentGrantResponse).grant
@@ -312,12 +319,11 @@ export class CloudClient {
       })
       if (response.status === 401) {
         await this.clearGrant()
-        throw new CoachError('auth_expired', 401, '登录已过期，请重新设备授权')
+        throw new CoachError('auth_expired', 401, '登录已过期，请重新登录')
       }
     }
     if (response.status === 403) {
-      await this.clearGrant()
-      throw new CoachError('device_mismatch', 403, '设备与登录凭据不匹配，请重新登录')
+      throw await this.forbiddenFromRaw(response.text)
     }
     return this.parseSuccess(response, schema)
   }
@@ -449,16 +455,15 @@ export class CloudClient {
         opened.dispose()
         opened.abort()
         await this.clearGrant()
-        throw new CoachError('auth_expired', 401, '登录已过期，请重新设备授权')
+        throw new CoachError('auth_expired', 401, '登录已过期，请重新登录')
       }
     }
     const { response } = opened
     if (response.status === 403) {
-      await discardBody(response)
+      const text = await response.text().catch(() => '')
       opened.dispose()
       opened.abort()
-      await this.clearGrant()
-      throw new CoachError('device_mismatch', 403, '设备与登录凭据不匹配，请重新登录')
+      throw await this.forbiddenFromRaw(text)
     }
     if (!response.ok) {
       const text = await response.text().catch(() => '')

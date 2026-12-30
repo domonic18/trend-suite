@@ -420,20 +420,112 @@ test('streamAsk：流在中途断开（无中止）报 network_error', async () 
   )
 })
 
-test('设备轮询 approved 只把 grant 写入凭据记录，不返回给浏览器半边', async () => {
-  const approved = grant()
+const STUDENT = {
+  id: 'usr_0123456789abcdef',
+  username: 'xiaoming',
+  role: 'student',
+  displayName: null,
+  courseAccess: false,
+} as const
+
+test('账号口令登录 / 注册：带设备标签请求云端，只把 grant 写进凭据记录，Web 会话令牌不返回浏览器半边', async () => {
+  const issued = grant()
   const store = memoryStore()
   const { fetchImpl, calls } = scriptedFetch((call) => {
     assert.equal(call.headers.authorization, undefined)
-    return json({ status: 'approved', grant: approved })
+    return json({
+      token: 'web-session-token',
+      expiresAt: new Date(NOW + 1000).toISOString(),
+      user: STUDENT,
+      grant: issued,
+    })
   })
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW, deviceLabel: '我的 Mac' })
+
+  const user = await cloud.login('xiaoming', 'correct-horse')
+  assert.deepEqual(user, { ...STUDENT })
+  assert.equal(JSON.stringify(user).includes('web-session-token'), false)
+  assert.deepEqual(store.peek(), { kind: 'grant', payload: issued })
+  assert.equal(calls[0]?.url, `${BASE}/v1/auth/login`)
+  assert.equal(calls[0]?.method, 'POST')
+  assert.deepEqual(calls[0]?.body, {
+    username: 'xiaoming',
+    password: 'correct-horse',
+    deviceLabel: '我的 Mac',
+  })
+
+  await cloud.register('newbie', 'correct-horse')
+  assert.equal(calls[1]?.url, `${BASE}/v1/auth/register`)
+  assert.deepEqual(calls[1]?.body, { username: 'newbie', password: 'correct-horse', deviceLabel: '我的 Mac' })
+})
+
+test('登录失败：口令错误 401 与账号停用 403 原样透出错误码，不落凭据', async () => {
+  let reply = json({ error: { code: 'invalid_credentials', message: '用户名或口令不正确' } }, 401)
+  const store = memoryStore()
+  const { fetchImpl } = scriptedFetch(() => reply)
   const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
-  const result = await cloud.pollDevice('device-code-1')
-  assert.deepEqual(result, { status: 'approved' })
-  assert.equal('grant' in result, false)
-  assert.deepEqual(store.peek(), { kind: 'grant', payload: approved })
-  assert.equal(calls[0]?.url, `${BASE}/v1/auth/device/token`)
-  assert.deepEqual(calls[0]?.body, { deviceCode: 'device-code-1' })
+
+  await assert.rejects(cloud.login('xiaoming', 'wrong-password'), (error: unknown) => {
+    assert.ok(error instanceof CoachError)
+    assert.equal(error.code, 'invalid_credentials')
+    assert.equal(error.httpStatus, 401)
+    return true
+  })
+  reply = json({ error: { code: 'account_disabled', message: '账号已停用，请联系管理员' } }, 403)
+  await assert.rejects(cloud.login('xiaoming', 'correct-horse'), (error: unknown) => {
+    assert.ok(error instanceof CoachError)
+    assert.equal(error.code, 'account_disabled')
+    assert.equal(error.httpStatus, 403)
+    return true
+  })
+  assert.equal(store.peek(), undefined)
+})
+
+test('登录成功但云端没签发设备凭据（未升级云端）→ invalid_response，不落凭据', async () => {
+  const store = memoryStore()
+  const { fetchImpl } = scriptedFetch(() =>
+    json({ token: 'web-session-token', expiresAt: 'x', user: STUDENT }),
+  )
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+  await assert.rejects(cloud.login('xiaoming', 'correct-horse'), (error: unknown) => {
+    assert.ok(error instanceof CoachError)
+    assert.equal(error.code, 'invalid_response')
+    return true
+  })
+  assert.equal(store.peek(), undefined)
+})
+
+test('403 账号停用：不续期不重试，按 account_disabled 透出并清掉本机 grant', async () => {
+  const store = memoryStore({ kind: 'grant', payload: grant() })
+  const { fetchImpl, calls } = scriptedFetch(() =>
+    json({ error: { code: 'account_disabled', message: '账号已停用，请联系管理员' } }, 403),
+  )
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+  await assert.rejects(cloud.listCourses(), (error: unknown) => {
+    assert.ok(error instanceof CoachError)
+    assert.equal(error.code, 'account_disabled')
+    assert.equal(error.httpStatus, 403)
+    return true
+  })
+  assert.equal(calls.length, 1)
+  assert.equal(store.peek(), undefined)
+})
+
+test('403 课程权限未开通：不续期不重试，按 account_not_authorized 透出并保留本机 grant', async () => {
+  const issued = grant()
+  const store = memoryStore({ kind: 'grant', payload: issued })
+  const { fetchImpl, calls } = scriptedFetch(() =>
+    json({ error: { code: 'account_not_authorized', message: '账号尚未开通学习权限' } }, 403),
+  )
+  const cloud = new CloudClient(store, BASE, { fetchImpl, now: () => NOW })
+  await assert.rejects(cloud.listCourses(), (error: unknown) => {
+    assert.ok(error instanceof CoachError)
+    assert.equal(error.code, 'account_not_authorized')
+    assert.equal(error.httpStatus, 403)
+    return true
+  })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(store.peek(), { kind: 'grant', payload: issued })
 })
 
 test('登出即使云端吊销失败也删除本机 grant', async () => {

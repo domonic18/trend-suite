@@ -1,13 +1,10 @@
 import 'server-only'
-import { randomBytes, randomUUID } from 'node:crypto'
 import { createHash } from 'node:crypto'
 import {
   studentBillingEntry,
   studentBillingSummaryResponse,
   studentCourseListResponse,
   studentCourseOutlineResponse,
-  studentDevicePollResponse,
-  studentDeviceStartResponse,
   studentGrantResponse,
   studentLogoutResponse,
   studentProgressResponse,
@@ -21,23 +18,12 @@ import { signCoverUrl } from '@/server/content/cover-url'
 import { findApprovedPlan } from '@/server/content/plans/repo'
 import { listFigures } from '@/server/content/textbook/repo'
 import { loadSectionWidgets, toStudentFigure } from '@/server/content/textbook/section-content'
-import { verifyPassword } from '@/server/lib/crypto'
 import { query, queryOne } from '@/server/lib/db'
-import {
-  badRequest,
-  conflict,
-  forbidden,
-  HttpError,
-  notFound,
-  tooManyRequests,
-  unauthenticated,
-} from '@/server/lib/http'
-import { check, hit } from '@/server/lib/rate-limit'
+import { conflict, HttpError, notFound, unauthenticated } from '@/server/lib/http'
 import { createGrant } from '@/server/accounts/grant'
 import {
   findDeviceById,
   findSessionByTokenHash,
-  findUserByUsername,
   findUserById,
   revokeDeviceById,
   revokeDeviceSessions,
@@ -46,171 +32,13 @@ import {
 } from '@/server/accounts/repo'
 import { signHlsPlaybackUrl } from '@/server/pipeline/processing/hls-url'
 import { outlineChapters, sectionOrderOf } from './outline'
-import { htmlPage } from './activate-html'
 import * as repo from './repo'
 
 /**
  * 学员端服务（arch/04 §3.2 三层鉴权之「插件 ↔ 云端」）：
- * 设备码授权换 grant、目录/节只读视图、按节播放签发、进度与额度账本。
+ * 设备 grant 签发与刷新、目录/节只读视图、按节播放签发、进度与额度账本。
  * 推理不在这一层——问答见 ./qa.ts。
  */
-
-const DEVICE_CODE_TTL_MS = 10 * 60 * 1000
-const POLL_INTERVAL_S = 1
-/** 轮询最小间隔：客户端提前到达返回 slow_down，与契约一致。 */
-const RATE_LIMIT_DEVICE_CODE_PER_MINUTE = 10
-const RATE_LIMIT_DEVICE_APPROVE_PER_MINUTE = 10
-
-// ---------------------------------------------------------------- 设备码授权
-
-function clientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for')
-  return forwarded?.split(',').pop()?.trim() || 'unknown'
-}
-
-function firstForwardedValue(value: string | null): string | undefined {
-  const first = value?.split(',')[0]?.trim()
-  return first === undefined || first === '' ? undefined : first
-}
-
-/**
- * 设备授权链接必须指向用户浏览器能访问的公网 origin。反代后面的
- * `new URL(req.url)` 是容器内地址（如 https://localhost:3940），不能直接用。
- */
-export function originOf(req: Request): string {
-  const host =
-    firstForwardedValue(req.headers.get('x-forwarded-host')) ??
-    firstForwardedValue(req.headers.get('host'))
-  if (host === undefined) return new URL(req.url).origin
-  const proto =
-    firstForwardedValue(req.headers.get('x-forwarded-proto')) ??
-    new URL(req.url).protocol.replace(/:$/, '')
-  return `${proto}://${host}`
-}
-
-/** 人工核对短码：去掉易混淆字符，4+4 分组。 */
-function newUserCode(): string {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const bytes = randomBytes(8)
-  const chars = [...bytes].map((b) => alphabet[b % alphabet.length])
-  return `${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`
-}
-
-export async function startDeviceAuthorization(
-  req: Request,
-  _deviceLabel?: string,
-): Promise<Response> {
-  const key = `device-code|${clientIp(req)}`
-  const verdict = check(key, RATE_LIMIT_DEVICE_CODE_PER_MINUTE, 60_000)
-  if (!verdict.allowed) {
-    throw tooManyRequests(`设备码申请过于频繁，请 ${verdict.retryAfterS} 秒后再试`)
-  }
-
-  const deviceCode = `devcode_${randomUUID()}`
-  const userCode = newUserCode()
-  await repo.insertDeviceCode({
-    deviceCode,
-    userCode,
-    expiresAt: new Date(Date.now() + DEVICE_CODE_TTL_MS),
-  })
-  const origin = originOf(req)
-  return Response.json(
-    studentDeviceStartResponse.parse({
-      deviceCode,
-      userCode,
-      verificationUri: `${origin}/activate`,
-      verificationUriComplete: `${origin}/activate?user_code=${encodeURIComponent(userCode)}`,
-      expiresIn: Math.floor(DEVICE_CODE_TTL_MS / 1000),
-      interval: POLL_INTERVAL_S,
-    }),
-    { headers: { 'cache-control': 'no-store' } },
-  )
-}
-
-/**
- * 授权页提交：核对账号口令后批准本次设备授权。
- * TODO(门户)：门户 SSG 上线后改为已登录 Web 会话批准，不再传口令。
- */
-export async function approveDeviceCode(
-  req: Request,
-  input: Record<string, unknown>,
-): Promise<Response> {
-  const userCode = typeof input.user_code === 'string' ? input.user_code.trim().toUpperCase() : ''
-  const username = typeof input.username === 'string' ? input.username.trim() : ''
-  const password = typeof input.password === 'string' ? input.password : ''
-  if (userCode === '' || username === '' || password === '') {
-    throw badRequest('请填写授权码、用户名与口令')
-  }
-  const rlKey = `device-approve|${clientIp(req)}`
-  const verdict = check(rlKey, RATE_LIMIT_DEVICE_APPROVE_PER_MINUTE, 60_000)
-  if (!verdict.allowed) {
-    throw tooManyRequests(`授权过于频繁，请 ${verdict.retryAfterS} 秒后再试`)
-  }
-
-  const user = await findUserByUsername(username)
-  if (user === null || !(await verifyPassword(password, user.password_hash))) {
-    hit(rlKey, RATE_LIMIT_DEVICE_APPROVE_PER_MINUTE, 60_000)
-    throw forbidden('用户名或口令不正确')
-  }
-  if (user.role !== 'student' || user.status !== 'active') {
-    hit(rlKey, RATE_LIMIT_DEVICE_APPROVE_PER_MINUTE, 60_000)
-    throw new HttpError(403, 'account_not_authorized', '账号未授权，请联系管理员')
-  }
-  const attempt = await repo.findDeviceCodeByUserCode(userCode)
-  if (attempt === null) throw notFound('授权码不存在')
-  if (attempt.expires_at.getTime() <= Date.now()) {
-    await repo.markDeviceCode(attempt.device_code, 'expired')
-    throw conflict('授权码已过期，请在客户端重新发起登录')
-  }
-  if (attempt.status !== 'pending') throw conflict('授权码已被使用或已失效')
-
-  await repo.markDeviceCode(attempt.device_code, 'approved', user.id)
-  return htmlPage('已批准', '设备授权成功，可以回到趋势伴学继续学习。')
-}
-
-export async function pollDeviceGrant(
-  deviceCode: string,
-): Promise<Response> {
-  const attempt = await repo.findDeviceCode(deviceCode)
-  if (attempt === null) throw badRequest('登录码无效', { path: 'deviceCode', message: '登录码无效' })
-
-  const now = Date.now()
-  if (attempt.last_poll_at !== null && now - attempt.last_poll_at.getTime() < POLL_INTERVAL_S * 1000) {
-    return Response.json(
-      studentDevicePollResponse.parse({ status: 'slow_down', interval: POLL_INTERVAL_S + 1 }),
-      { headers: { 'cache-control': 'no-store' } },
-    )
-  }
-  await repo.touchDeviceCodePoll(deviceCode)
-
-  let status = attempt.status
-  if (attempt.expires_at.getTime() <= now && status === 'pending') {
-    status = 'expired'
-    await repo.markDeviceCode(deviceCode, 'expired')
-  }
-  if (status === 'pending') {
-    return Response.json(
-      studentDevicePollResponse.parse({ status: 'pending', interval: POLL_INTERVAL_S }),
-      { headers: { 'cache-control': 'no-store' } },
-    )
-  }
-  // used：grant 已一次性换发，重放按 expired 处理（客户端重新发起登录）。
-  if (status === 'used') status = 'expired'
-  if (status === 'denied' || status === 'expired') {
-    return Response.json(
-      studentDevicePollResponse.parse({ status }),
-      { headers: { 'cache-control': 'no-store' } },
-    )
-  }
-  // approved：一次性换发 grant，码即作废（防重放）。
-  if (attempt.user_id === null) throw new HttpError(500, 'internal_error', '授权记录缺少用户')
-  await repo.markDeviceCode(deviceCode, 'used')
-  const grant = await createGrant(attempt.user_id, null)
-  return Response.json(
-    studentDevicePollResponse.parse({ status: 'approved', grant, interval: POLL_INTERVAL_S }),
-    { headers: { 'cache-control': 'no-store' } },
-  )
-}
 
 // ---------------------------------------------------------------- 设备请求鉴权
 

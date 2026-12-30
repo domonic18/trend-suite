@@ -12,18 +12,15 @@ import { createCourse } from '@/server/content/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { newId } from '@/server/lib/ids'
 import {
-  approveDeviceCode,
   getBillingSummary,
   getStudentCourseOutline,
   getStudentSection,
   listStudentCourses,
-  pollDeviceGrant,
   refreshDeviceGrant,
   reportStudentProgress,
   requireDeviceUser,
   requireEntitledDeviceUser,
   revokeDevice,
-  startDeviceAuthorization,
 } from './service'
 import { askStudentQuestion, askStudentQuestionStream, retrieveEvidence } from './qa'
 import { EVIDENCE_HIT_THRESHOLD, selectEvidence } from './rank'
@@ -37,8 +34,6 @@ const skip = url ? false : '未配置 TEST_DATABASE_URL'
 
 type Grant = { deviceId: string; accessToken: string; refreshToken: string; expiresAt: string }
 
-type PollBody = { status?: string; grant?: Grant | undefined }
-
 let studentId = ''
 let producerId = ''
 let courseId = ''
@@ -47,20 +42,6 @@ let libraryUnitId = ''
 let widgetId = ''
 const grantByUser = new Map<string, Grant>()
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-/** 轮询最小间隔 1s：slow_down 时等待后重试，直到拿到非 slow_down 状态。 */
-async function pollUntil(deviceCode: string): Promise<PollBody> {
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const body = await pollJson(deviceCode)
-    if (body.status !== 'slow_down') return body
-    await sleep(1100)
-  }
-  throw new Error('轮询一直 slow_down')
-}
-
 function deviceReq(path: string, grant: { deviceId: string; accessToken: string }): Request {
   return new Request(`http://student.test${path}`, {
     headers: {
@@ -68,11 +49,6 @@ function deviceReq(path: string, grant: { deviceId: string; accessToken: string 
       'x-device-id': grant.deviceId,
     },
   })
-}
-
-async function pollJson(deviceCode: string): Promise<PollBody> {
-  const res = await pollDeviceGrant(deviceCode)
-  return res.json()
 }
 
 before(async () => {
@@ -208,44 +184,16 @@ after(async () => {
   if (url) await db().end()
 })
 
-test('设备码授权全流程：发起→批准→换发 grant→me 语义→刷新轮换→登出吊销', { skip }, async () => {
-  const startRes = await startDeviceAuthorization(
-    new Request('http://student.test/v1/auth/device/code', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ deviceLabel: '测试机' }),
-    }),
-    '测试机',
-  )
-  const started = await startRes.json()
-  assert.match(started.userCode, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
-  assert.equal(started.interval, 1)
-
-  // 轮询：pending（首轮之后立即再轮会 slow_down，属契约行为）
-  const pending = await pollJson(started.deviceCode)
-  assert.equal(pending.status, 'pending')
-
-  // 授权页批准（核对账号口令）
-  const form = new FormData()
-  form.set('user_code', started.userCode)
-  form.set('username', 'stu_zhang')
-  form.set('password', 'Passw0rd!stu')
-  const approveRes = await approveDeviceCode(
-    new Request('http://student.test/v1/auth/device/approve', { method: 'POST', body: form }),
-    { user_code: started.userCode, username: 'stu_zhang', password: 'Passw0rd!stu' },
-  )
-  assert.equal(approveRes.status, 200)
-
-  // 批准后一次性换发 grant；再次轮询码已 used → expired 语义
-  const approved = await pollUntil(started.deviceCode)
-  assert.equal(approved.status, 'approved')
-  assert.ok(approved.grant)
-  const approvedGrant: Grant = approved.grant
+test('账号口令登录签发 grant：设备鉴权→设备不匹配→刷新轮换→登出吊销', { skip }, async () => {
+  const login = await startSession('stu_zhang', 'Passw0rd!stu', '测试机')
+  assert.ok(login)
+  assert.equal(login.user.role, 'student')
+  assert.equal(login.user.courseAccess, false)
+  assert.ok(login.grant)
+  const approvedGrant: Grant = login.grant
   assert.ok(approvedGrant.accessToken)
   assert.ok(approvedGrant.refreshToken)
   grantByUser.set('stu', approvedGrant)
-  const again = await pollUntil(started.deviceCode)
-  assert.equal(again.status, 'expired')
 
   // 设备请求鉴权：Bearer + x-device-id
   const identity = await requireDeviceUser(deviceReq('/v1/catalog/courses', approvedGrant))
@@ -1020,111 +968,6 @@ test('检索阶梯：旧模板问法本节命中；本节未命中放宽到全�
   } finally {
     globalThis.fetch = originalFetch
   }
-})
-
-async function newDeviceCodeForTest(): Promise<{ deviceCode: string; userCode: string }> {
-  const deviceCode = `devcode_test_${randomBytes(8).toString('hex')}`
-  const userCode = `TST-${randomBytes(2).toString('hex').toUpperCase()}`
-  await repo.insertDeviceCode({
-    deviceCode,
-    userCode,
-    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-  })
-  return { deviceCode, userCode }
-}
-
-test('未授权账号批准设备：禁用学员 / 非学员 → account_not_authorized；口令错仍报口令错误；路由返回 HTML 结果页', { skip }, async () => {
-  const { HttpError } = await import('@/server/lib/http')
-  const { POST: approveRoute } = await import('@/app/api/v1/auth/device/approve/route')
-
-  const disabled = await createAccount({
-    username: 'stu_disabled',
-    password: 'Passw0rd!dis',
-    role: 'student',
-  })
-  await query(`UPDATE users SET status = 'disabled' WHERE id = $1`, [disabled.id])
-
-  const approveReq = (ip: string) =>
-    new Request('http://student.test/v1/auth/device/approve', {
-      method: 'POST',
-      headers: { 'x-forwarded-for': ip },
-    })
-
-  // 禁用学员 + 正确口令 → account_not_authorized
-  const code1 = await newDeviceCodeForTest()
-  await assert.rejects(
-    () =>
-      approveDeviceCode(approveReq('10.9.0.1'), {
-        user_code: code1.userCode,
-        username: 'stu_disabled',
-        password: 'Passw0rd!dis',
-      }),
-    (err: unknown) =>
-      err instanceof HttpError &&
-      err.code === 'account_not_authorized' &&
-      err.status === 403 &&
-      err.message === '账号未授权，请联系管理员',
-  )
-  assert.equal((await repo.findDeviceCode(code1.deviceCode))?.status, 'pending')
-
-  // 禁用学员 + 错误口令 → 仍是口令错误（不暴露账号状态）
-  await assert.rejects(
-    () =>
-      approveDeviceCode(approveReq('10.9.0.1'), {
-        user_code: code1.userCode,
-        username: 'stu_disabled',
-        password: 'wrong-pass',
-      }),
-    (err: unknown) =>
-      err instanceof HttpError && err.code === 'forbidden' && err.message === '用户名或口令不正确',
-  )
-
-  // 非学员（producer）+ 正确口令 → account_not_authorized
-  const code2 = await newDeviceCodeForTest()
-  await assert.rejects(
-    () =>
-      approveDeviceCode(approveReq('10.9.0.1'), {
-        user_code: code2.userCode,
-        username: 'stu_producer',
-        password: 'Passw0rd!pro',
-      }),
-    (err: unknown) => err instanceof HttpError && err.code === 'account_not_authorized',
-  )
-
-  // 路由层：表单 POST 返回 HTML 403 结果页（表单无 JS，业务失败不返回 JSON）
-  const form = new FormData()
-  form.set('user_code', code2.userCode)
-  form.set('username', 'stu_producer')
-  form.set('password', 'Passw0rd!pro')
-  const res = await approveRoute(
-    new Request('http://student.test/v1/auth/device/approve', {
-      method: 'POST',
-      body: form,
-      headers: { 'x-forwarded-for': '10.9.0.2' },
-    }),
-  )
-  assert.equal(res.status, 403)
-  assert.match(res.headers.get('content-type') ?? '', /text\/html/)
-  const html = await res.text()
-  assert.match(html, /授权失败/)
-  assert.match(html, /账号未授权，请联系管理员/)
-  assert.ok(html.includes(`/activate?user_code=${code2.userCode}`))
-  assert.equal((await repo.findDeviceCode(code2.deviceCode))?.status, 'pending')
-
-  // 路由层：口令错误同样返回 HTML 结果页（带回退链接）
-  const form2 = new FormData()
-  form2.set('user_code', code2.userCode)
-  form2.set('username', 'stu_zhang')
-  form2.set('password', 'not-the-password')
-  const res2 = await approveRoute(
-    new Request('http://student.test/v1/auth/device/approve', {
-      method: 'POST',
-      body: form2,
-      headers: { 'x-forwarded-for': '10.9.0.2' },
-    }),
-  )
-  assert.equal(res2.status, 403)
-  assert.match(await res2.text(), /用户名或口令不正确/)
 })
 
 test('学习接口门禁：未开通学员 403 account_not_authorized；运营开通后放行；取消开通即刻拒绝；非学员不受门禁', { skip }, async () => {

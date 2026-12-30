@@ -11,6 +11,10 @@ export function errorText(error: unknown, t: Translate): string {
         return t('error.device_mismatch')
       case 'account_not_authorized':
         return t('error.account_not_authorized')
+      case 'account_disabled':
+        return t('error.account_disabled')
+      case 'invalid_credentials':
+        return t('error.invalid_credentials')
       case 'not_signed_in':
         return t('error.not_signed_in')
       case 'network_error':
@@ -31,8 +35,14 @@ export function errorText(error: unknown, t: Translate): string {
   return t('error.unknown')
 }
 
+/** 登录态已失效的错误（过期 / 设备失配 / 账号停用）：面板退出登录态并回登录页带提示。 */
 export function isAuthError(error: unknown): boolean {
-  return error instanceof ApiError && (error.code === 'auth_expired' || error.code === 'device_mismatch')
+  if (!(error instanceof ApiError)) return false
+  return (
+    error.code === 'auth_expired' ||
+    error.code === 'device_mismatch' ||
+    error.code === 'account_disabled'
+  )
 }
 
 export function isUnavailable(error: unknown): error is ApiError {

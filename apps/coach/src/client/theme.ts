@@ -165,12 +165,6 @@ export function resolveBrandThemeId(preference: string, prefersDark: boolean): s
   return BRAND_THEME_IDS.light
 }
 
-export function nextAppearance(preference: AppearancePreference): AppearancePreference {
-  if (preference === 'light') return 'dark'
-  if (preference === 'dark') return 'system'
-  return 'light'
-}
-
 export interface ThemeSnapshotLike {
   preference: string
   active: { id: string; colorScheme: string }
@@ -201,7 +195,6 @@ export interface BrandThemeController {
   subscribe: (listener: () => void) => () => void
   /** 写入内置偏好（宿主持久化），映射层随后切到品牌主题。 */
   setAppearance: (preference: AppearancePreference) => void
-  cycleAppearance: () => void
   dispose: () => void
 }
 
@@ -258,9 +251,6 @@ export function createBrandThemeController(host: BrandThemeHost): BrandThemeCont
     },
     setAppearance: (preference) => {
       host.setTheme(preference)
-    },
-    cycleAppearance: () => {
-      host.setTheme(nextAppearance(durable))
     },
     dispose: () => {
       off()
