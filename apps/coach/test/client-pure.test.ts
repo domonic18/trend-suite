@@ -235,6 +235,61 @@ test('品牌主题：明暗两份 token 键集合一致、值非空、只用 --d
   assert.notEqual(BRAND_THEMES.light.tokens['--dsw-alias-bg-base'], BRAND_THEMES.dark.tokens['--dsw-alias-bg-base'])
 })
 
+test('品牌主题靛蓝：明亮 #4F46E5 / 暗黑 #818CF8，暗色 hover 更亮保证 on-color 对比度，语义绿保留', () => {
+  const light = BRAND_THEMES.light.tokens
+  const dark = BRAND_THEMES.dark.tokens
+  assert.equal(light['--dsw-alias-brand-primary'], '#4F46E5')
+  assert.equal(light['--dsw-alias-brand-text'], '#4338CA')
+  assert.equal(light['--dsw-alias-button-primary-fill'], '#4F46E5')
+  assert.equal(light['--dsw-alias-button-primary-hover'], '#4338CA')
+  assert.equal(light['--dsw-alias-link'], '#4338CA')
+  assert.equal(light['--dsw-alias-label-on-color'], '#ffffff')
+  assert.equal(light['--dsw-alias-state-success-primary'], '#0e9f6e')
+  assert.equal(dark['--dsw-alias-brand-primary'], '#818CF8')
+  assert.equal(dark['--dsw-alias-brand-text'], '#A5B4FC')
+  assert.equal(dark['--dsw-alias-button-primary-fill'], '#818CF8')
+  assert.equal(dark['--dsw-alias-button-primary-hover'], '#A5B4FC')
+  assert.equal(dark['--dsw-alias-link'], '#A5B4FC')
+  assert.equal(dark['--dsw-alias-label-on-color'], '#0F1222')
+  assert.equal(dark['--dsw-alias-label-primary-foreground'], '#0F1222')
+  assert.equal(dark['--dsw-alias-brand-primary-invert'], '#0F1222')
+  const legacyJade = /#17936f|#3dbe9b|#2fa383|#10795c|#2a5c4e|#a9dccd|#0b1512|rgba\(23,\s*147,\s*111|rgba\(61,\s*190,\s*155/i
+  for (const theme of [BRAND_THEMES.light, BRAND_THEMES.dark]) {
+    for (const value of Object.values(theme.tokens)) assert.doesNotMatch(value, legacyJade)
+  }
+})
+
+test('瑞士极简视觉：样式与品牌标无玉绿无渐变无光晕，K 线绿跌保留，正文单一 15px + text-wrap', () => {
+  const legacyJade = /#17936f|#3dbe9b|#2fa383|#10795c|玉绿|rgba\(61,\s*190,\s*155/i
+  assert.doesNotMatch(COACH_CSS, legacyJade)
+  assert.doesNotMatch(COACH_SHELL_CSS, legacyJade)
+  assert.match(COACH_CSS, /--k-down: #0f9d76/)
+  assert.ok(!COACH_SHELL_CSS.includes('.tc-heroMark'), 'hero 光晕应已移除')
+  assert.doesNotMatch(COACH_CSS, /linear-gradient|radial-gradient/)
+  assert.doesNotMatch(COACH_SHELL_CSS, /linear-gradient|radial-gradient/)
+  const iconsSource = readFileSync(new URL('../src/client/icons.tsx', import.meta.url), 'utf8')
+  const brandMarkStart = iconsSource.indexOf('export function BrandMark')
+  const brandMark = iconsSource.slice(brandMarkStart, brandMarkStart + 700)
+  assert.doesNotMatch(brandMark, /linear-gradient/)
+  assert.match(brandMark, /var\(--dsw-alias-brand-primary/)
+  assert.doesNotMatch(COACH_CSS + COACH_SHELL_CSS, /font-size: 14\.5px/)
+  assert.match(COACH_CSS, /\.tc-readerTitle \{[^}]*text-wrap: balance/)
+  assert.match(COACH_CSS, /\.tc-prose h2, \.tc-prose h3, \.tc-prose h4, \.tc-prose h5 \{[^}]*text-wrap: balance/)
+  assert.match(COACH_CSS, /\.tc-prose p \{[^}]*text-wrap: pretty/)
+  assert.match(COACH_CSS, /\.tc-courseTitle \{[^}]*text-wrap: balance/)
+  assert.match(COACH_SHELL_CSS, /\.tc-heroTitle \{[^}]*text-wrap: balance/)
+  assert.match(COACH_SHELL_CSS, /\.tc-heroLead \{[^}]*font-size: 15px/)
+  assert.match(COACH_SHELL_CSS, /\.tc-heroLead \{[^}]*text-wrap: pretty/)
+})
+
+test('reduced-motion：全部动画停，只留 spinner 慢转', () => {
+  const start = COACH_CSS.indexOf('@media (prefers-reduced-motion: reduce)')
+  assert.ok(start > 0)
+  const block = COACH_CSS.slice(start, COACH_CSS.indexOf('\n}', start) + 2)
+  assert.match(block, /\.tc-root \*, \.tc-root \*::before, \.tc-root \*::after \{[^}]*animation: none !important/)
+  assert.match(block, /\.tc-root \.tc-spinner \{ animation: tc-spin 2\.5s linear infinite !important; \}/)
+})
+
 test('品牌主题判定：内置三态、品牌 id 与未知值分别归一', () => {
   assert.ok(isBuiltInPreference('light'))
   assert.ok(isBuiltInPreference('dark'))

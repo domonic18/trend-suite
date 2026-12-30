@@ -204,7 +204,7 @@ export function HistoryIcon(props: GlyphProps) {
   )
 }
 
-/** 品牌标「势」字块：随宿主品牌 token 取色（原型 .mark / .hero-mark 同源）。 */
+/** 品牌标「势」字块：随宿主品牌 token 取色，纯色不渐变（原型 .mark / .hero-mark 同源）。 */
 export function BrandMark({ size = 24, className }: GlyphProps): React.ReactElement {
   return (
     <span
@@ -216,7 +216,7 @@ export function BrandMark({ size = 24, className }: GlyphProps): React.ReactElem
         inlineSize: size,
         blockSize: size,
         borderRadius: Math.round(size * 0.29),
-        background: 'linear-gradient(135deg, #2fa383, #3DBE9B)',
+        background: 'var(--dsw-alias-brand-primary, #4F46E5)',
         color: 'var(--dsw-alias-brand-primary-invert, #fff)',
         fontSize: Math.round(size * 0.5),
         fontWeight: 800,

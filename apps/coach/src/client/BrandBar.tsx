@@ -83,7 +83,7 @@ export function CoachHeroFrame({ hero, children, t, backToCourse }: CoachHeroFra
     <div style={{ display: 'contents' }}>
       {hero ? (
         <div className="tc-heroIntro" data-tc-hero="">
-          <BrandMark size={56} className="tc-heroMark" />
+          <BrandMark size={56} />
           <h1 className="tc-heroTitle">{t('hero.title')}</h1>
           <p className="tc-heroLead">{t('hero.lead')}</p>
           <div className="tc-heroActions">

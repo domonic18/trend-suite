@@ -27,7 +27,7 @@ export const COACH_CSS = `
   --c-ink: var(--dsw-alias-label-primary);
   --c-line-acc: var(--dsw-alias-border-l2);
   --c-pri: var(--dsw-alias-brand-primary);
-  --c-pri-deep: var(--dsw-alias-brand-primary);
+  --c-pri-deep: var(--dsw-alias-button-primary-hover);
   --c-pri-soft: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent);
   --r-panel: 14px;
   --r-ctrl: 10px;
@@ -226,7 +226,7 @@ export const COACH_CSS = `
 .tc-doneIcon { color: var(--dsw-alias-state-success-primary); }
 .tc-readerHeader { margin-block-end: 12px; }
 .tc-readerEyebrow { color: var(--dsw-alias-label-secondary); font-size: 11px; margin: 0 0 4px; letter-spacing: .02em; }
-.tc-readerTitle { margin: 0; font-size: 19px; line-height: 1.45; font-weight: 650; letter-spacing: -.01em; }
+.tc-readerTitle { margin: 0; font-size: 19px; line-height: 1.45; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
 .tc-readerMeta { margin: 6px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11px; }
 .tc-citationBanner {
   display: flex; align-items: center; gap: 7px; margin: 0 0 12px; padding: 7px 10px;
@@ -239,12 +239,12 @@ export const COACH_CSS = `
 .tc-prose { font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
 .tc-prose > :first-child { margin-block-start: 0; }
 .tc-prose > :last-child { margin-block-end: 0; }
-.tc-prose h2, .tc-prose h3, .tc-prose h4, .tc-prose h5 { line-height: 1.4; letter-spacing: -.005em; margin: 1.5em 0 .55em; font-weight: 650; }
+.tc-prose h2, .tc-prose h3, .tc-prose h4, .tc-prose h5 { line-height: 1.4; letter-spacing: -.005em; margin: 1.5em 0 .55em; font-weight: 650; text-wrap: balance; }
 .tc-prose h2 { font-size: 22px; }
 .tc-prose h3 { font-size: 18px; }
 .tc-prose h4 { font-size: 16px; }
 .tc-prose h5 { font-size: 14px; }
-.tc-prose p { margin: 0 0 .85em; white-space: pre-wrap; }
+.tc-prose p { margin: 0 0 .85em; white-space: pre-wrap; text-wrap: pretty; }
 .tc-prose ul, .tc-prose ol { margin: 0 0 .9em; padding-inline-start: 1.5em; }
 .tc-prose li { margin-block: .25em; }
 .tc-prose li.tc-task { list-style: none; margin-inline-start: -1.35em; display: flex; align-items: baseline; gap: 7px; }
@@ -289,7 +289,7 @@ export const COACH_CSS = `
 .tc-directiveNote { border-inline-start: 2px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); }
 .tc-directiveBoard {
   border-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, var(--dsw-alias-border-l1));
-  background: linear-gradient(135deg, var(--dsw-alias-bg-layer-1), color-mix(in srgb, var(--dsw-alias-brand-primary) 8%, var(--dsw-alias-bg-layer-1)));
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 7%, var(--dsw-alias-bg-layer-1));
 }
 .tc-directiveBoard .tc-directiveTitle { color: var(--dsw-alias-brand-primary); }
 .tc-directiveBoard p { color: var(--dsw-alias-label-primary); font-weight: 600; font-size: 15.5px; }
@@ -504,7 +504,7 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-courseRead::-webkit-scrollbar { inline-size: 8px; }
 .tc-courseRead::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
 .tc-courseReadInner { max-inline-size: 860px; margin: 0 auto; padding: 18px 24px 32px; }
-.tc-courseTitle { margin: 0; font-size: 21px; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; }
+.tc-courseTitle { margin: 0; font-size: 21px; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
 .tc-courseMetaChips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block-start: 8px; }
 .tc-courseReadInner :is(h2, h3, h4, [id]) { scroll-margin-top: 56px; }
 .tc-prose .tc-anchorOn {
@@ -593,9 +593,10 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-chatProse { font-size: 13.5px; line-height: 1.78; }
 .tc-chatProse p { margin: 0 0 8px; }
 .tc-chatProse h2 { font-size: 16px; }
-.tc-chatProse h3 { font-size: 14.5px; }
-.tc-chatProse h4 { font-size: 13.5px; }
+.tc-chatProse h3 { font-size: 15px; }
+.tc-chatProse h4 { font-size: 14px; }
 .tc-chatProse h5 { font-size: 13px; }
+.tc-chatProse h2, .tc-chatProse h3, .tc-chatProse h4, .tc-chatProse h5 { text-wrap: balance; }
 .tc-chatStreaming .tc-chatProse > :last-child::after {
   content: ""; display: inline-block; inline-size: 7px; block-size: 13px; margin-inline-start: 2px;
   vertical-align: -2px; background: var(--dsw-alias-brand-primary); border-radius: 1px;
@@ -775,7 +776,6 @@ a.tc-chatQuota:hover { border-color: var(--dsw-alias-border-l2); color: var(--ds
   .tc-chatToggleLabel { display: none; }
 }
 @container (max-width: 560px) {
-  .tc-prose { font-size: 14.5px; }
   .tc-prose h2 { font-size: 20px; }
   .tc-cardsMini { grid-template-columns: minmax(0, 1fr); }
   .tc-bignumGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -784,8 +784,8 @@ a.tc-chatQuota:hover { border-color: var(--dsw-alias-border-l2); color: var(--ds
   .tc-timelineDate { min-inline-size: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tc-spinner { animation-duration: 2.5s; }
-  .tc-root * { scroll-behavior: auto !important; transition: none !important; }
+  .tc-root *, .tc-root *::before, .tc-root *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+  .tc-root .tc-spinner { animation: tc-spin 2.5s linear infinite !important; }
 }
 @container (max-width: 300px) {
   .tc-head { padding-inline: 12px; }
@@ -871,9 +871,8 @@ export const COACH_SHELL_CSS = `
   font: 13px/1.5 var(--dsh-font-family-text, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif);
   color: var(--dsw-alias-label-primary);
 }
-.tc-heroMark { box-shadow: 0 12px 40px rgba(61, 190, 155, 0.28); }
-.tc-heroTitle { margin: 14px 0 0; font-size: 26px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
-.tc-heroLead { margin: 8px 0 0; max-inline-size: 520px; font-size: 14.5px; line-height: 1.8; color: var(--dsw-alias-label-secondary); }
+.tc-heroTitle { margin: 14px 0 0; font-size: 26px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; }
+.tc-heroLead { margin: 8px 0 0; max-inline-size: 520px; font-size: 15px; line-height: 1.8; color: var(--dsw-alias-label-secondary); text-wrap: pretty; }
 .tc-heroActions { display: flex; align-items: center; justify-content: center; gap: 8px; margin-block-start: 16px; }
 .tc-heroBtn {
   display: inline-flex; align-items: center; justify-content: center; block-size: 32px; padding: 0 13px;
