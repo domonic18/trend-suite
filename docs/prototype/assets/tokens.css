@@ -78,9 +78,9 @@
   --d-ink: #e8eaef;
   --d-mut: #9aa1b2;
   --d-faint: #6b7284;
-  --d-pri: #3DBE9B;           /* 玉绿主操作色 */
-  --d-pri-deep: #2fa383;
-  --d-pri-soft: rgba(61, 190, 155, .14);
+  --d-pri: #818CF8;           /* 靛蓝主操作色（暗） */
+  --d-pri-deep: #A5B4FC;      /* 暗色下 hover 更亮，保证深字对比度 */
+  --d-pri-soft: rgba(129, 140, 248, .14);
   --d-canvas: #141821;        /* K 线画布 */
   --d-serif-ink: #f0ede6;     /* 衬线节标题 */
 }
