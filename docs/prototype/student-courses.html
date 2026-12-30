@@ -1,0 +1,132 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的课程 · 趋势伴学</title>
+<link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/family-dsh.css">
+</head><body class="dsh-light"><div class="dsh">
+<div class="dsh-row has-menu">
+
+<!-- ================= 左列 = 功能菜单栏（与课程页同一套）：先只放「课件」一项，后续功能在此追加 ================= -->
+<nav class="menu" aria-label="功能菜单">
+ <a class="menu-brand" href="student-courses.html" title="趋势伴学 · 我的课程"><span class="mark">势</span></a>
+ <a class="menu-item on" href="student-courses.html" aria-current="page" title="课件"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 7.5h8M8 11h5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>课件</span></a>
+ <!-- 后续功能菜单项按需追加 -->
+</nav>
+
+<!-- ================= 中央列（课程列表：登录后的默认落地；封面卡片 + 搜索 + 进度）================= -->
+<main class="main">
+ <header class="hd brandbar">
+  <b class="bnm">趋势伴学</b>
+  <nav class="crumbs" aria-label="位置"><b>我的课程</b></nav>
+  <div class="corner">
+   <!-- 外观三态：图标钮（当前模式图标）+ 三选一弹出菜单；模式存于 data-mode，交互见 assets/dsh-right.js -->
+   <details class="appear" data-mode="light">
+    <summary title="外观：明亮" aria-label="外观"><svg class="ic ic-light" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><svg class="ic ic-dark" width="16" height="16" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><svg class="ic ic-auto" width="16" height="16" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></summary>
+    <div class="appear-menu" role="menu" aria-label="外观">
+     <button type="button" class="opt" role="menuitemradio" data-mode="light" aria-checked="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>明亮<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+     <button type="button" class="opt" role="menuitemradio" data-mode="dark" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>暗黑<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+     <button type="button" class="opt" role="menuitemradio" data-mode="auto" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>跟随系统<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
+   </details>
+   <!-- 账号：头像钮（悬停看昵称）→ 弹出菜单（身份 / 问答余额 / 退出登录）；外部点击或 Esc 收起 -->
+   <details class="acct">
+    <summary title="本地联调学员 · @coach-student" aria-label="账号菜单"><span class="ava">本</span></summary>
+    <div class="acct-menu" aria-label="账号">
+     <div class="am-id"><span class="ava">本</span><div class="am-who"><b class="am-name">本地联调学员</b><span class="am-handle">@coach-student</span></div></div>
+     <div class="am-sep"></div>
+     <div class="am-balance"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-12 7.4L3 21l2.1-6A8.4 8.4 0 1 1 21 11.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>问答余额<b>13 次</b></div>
+     <div class="am-sep"></div>
+     <a class="am-out" href="student-login.html"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>退出登录</a>
+    </div>
+   </details>
+  </div>
+ </header>
+
+ <div class="body">
+  <div class="scroll">
+   <section class="courses" aria-label="我的课程">
+    <div class="courses-head">
+     <h1>我的课程</h1>
+     <p class="sub">4 门课程 · 点卡片从上次位置继续，学习进度云端保存</p>
+    </div>
+    <label class="courses-search" title="搜索课程名称">
+     <svg width="14" height="14" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+     <input type="search" id="courseSearch" placeholder="搜索课程名称" autocomplete="off">
+    </label>
+
+    <div class="courses-grid" id="coursesGrid">
+     <!-- 有封面：教师上传的封面图铺满 16:9；整卡可点，CTA 按进度定文案 -->
+     <a class="ccard" href="student-course.html" data-name="总论卷 趋势交易体系">
+      <div class="ccard-cover"><img src="assets/cover-1.svg" alt="" loading="lazy"></div>
+      <div class="ccard-body">
+       <div class="ccard-title"><h3>总论卷</h3><span class="ccard-status doing">学习中</span></div>
+       <div class="ccard-meta">6 节 · 更新 12-20</div>
+       <div class="ccard-prog"><span>第 2 节 · 进行中</span><b>46%</b></div>
+       <div class="ccard-bar"><i style="width:46%"></i></div>
+      </div>
+      <div class="ccard-cta">继续学习 · 趋势的阻尼运动<svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+     </a>
+
+     <!-- 无封面：课程名首字色块回退（教师未上传封面时）-->
+     <a class="ccard" href="student-course.html" data-name="案例卷 实战复盘">
+      <div class="ccard-cover"><span class="ccard-mono">案</span></div>
+      <div class="ccard-body">
+       <div class="ccard-title"><h3>案例卷 · 实战复盘</h3><span class="ccard-status">未开始</span></div>
+       <div class="ccard-meta">8 节 · 更新 12-18</div>
+       <div class="ccard-prog"><span>尚未开始</span><b>0%</b></div>
+       <div class="ccard-bar"><i style="width:0%"></i></div>
+      </div>
+      <div class="ccard-cta">开始学习<svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+     </a>
+
+     <a class="ccard" href="student-course.html" data-name="K 线语言 读懂盘面">
+      <div class="ccard-cover"><img src="assets/cover-2.svg" alt="" loading="lazy"></div>
+      <div class="ccard-body">
+       <div class="ccard-title"><h3>K 线语言 · 读懂盘面</h3><span class="ccard-status doing">学习中</span></div>
+       <div class="ccard-meta">10 节 · 更新 12-12</div>
+       <div class="ccard-prog"><span>第 3 节 · 进行中</span><b>20%</b></div>
+       <div class="ccard-bar"><i style="width:20%"></i></div>
+      </div>
+      <div class="ccard-cta">继续学习 · 单根 K 线的多空含义<svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+     </a>
+
+     <a class="ccard done" href="student-course.html" data-name="风控与仓位">
+      <div class="ccard-cover"><img src="assets/cover-3.svg" alt="" loading="lazy"></div>
+      <div class="ccard-body">
+       <div class="ccard-title"><h3>风控与仓位</h3><span class="ccard-status done">已完成</span></div>
+       <div class="ccard-meta">5 节 · 更新 12-05</div>
+       <div class="ccard-prog"><span>已学 5 / 5 节</span><b>100%</b></div>
+       <div class="ccard-bar"><i style="width:100%"></i></div>
+      </div>
+      <div class="ccard-cta">再次学习 · 从第 1 节<svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+     </a>
+    </div>
+
+    <!-- 无匹配（搜索不到时显示；真正没有课时文案改为「还没有课程，请联系老师开通」）-->
+    <div class="courses-empty" id="coursesEmpty" hidden><b>没有匹配的课程</b>换个关键词试试。</div>
+   </section>
+  </div>
+ </div>
+</main>
+
+</div><!-- /dsh-row -->
+
+</div>
+<script src="assets/dsh-right.js"></script>
+<script>
+/* 课程搜索：按课程名实时过滤（大小写不敏感），全部隐藏时出无匹配空态 */
+(function () {
+  'use strict';
+  var input = document.getElementById('courseSearch');
+  var cards = document.querySelectorAll('#coursesGrid .ccard');
+  var empty = document.getElementById('coursesEmpty');
+  if (!input) return;
+  input.addEventListener('input', function () {
+    var q = input.value.trim().toLowerCase(), shown = 0;
+    Array.prototype.forEach.call(cards, function (c) {
+      var hit = !q || (c.getAttribute('data-name') || '').toLowerCase().indexOf(q) >= 0 || c.querySelector('h3').textContent.toLowerCase().indexOf(q) >= 0;
+      c.hidden = !hit; if (hit) shown++;
+    });
+    empty.hidden = shown > 0;
+  });
+})();
+</script>
+</body></html>

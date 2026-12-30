@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <rect width="320" height="180" fill="#2b3555"/>
+  <text x="26" y="150" font-family="Songti SC, Noto Serif SC, Georgia, serif" font-size="150" font-weight="700" fill="#ffffff" fill-opacity=".13">势</text>
+  <g stroke="#ffffff" stroke-opacity=".10">
+    <path d="M0 60h320M0 100h320M0 140h320"/>
+  </g>
+  <polyline points="18,138 60,120 98,128 142,92 188,100 236,64 302,48" fill="none" stroke="#aab4e8" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+  <g fill="#c7cdef">
+    <circle cx="142" cy="92" r="3.5"/><circle cx="236" cy="64" r="3.5"/><circle cx="302" cy="48" r="3.5"/>
+  </g>
+</svg>

@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>未开通 · 趋势伴学</title>
+<link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/family-dsh.css">
+</head><body class="dsh-light"><div class="login-wrap">
+<header class="hd">
+ <div class="corner">
+  <!-- 外观三态：图标钮（当前模式图标）+ 三选一弹出菜单；模式存于 data-mode，交互见 assets/dsh-right.js -->
+  <details class="appear" data-mode="light">
+   <summary title="外观：明亮" aria-label="外观"><svg class="ic ic-light" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><svg class="ic ic-dark" width="16" height="16" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><svg class="ic ic-auto" width="16" height="16" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></summary>
+   <div class="appear-menu" role="menu" aria-label="外观">
+    <button type="button" class="opt" role="menuitemradio" data-mode="light" aria-checked="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>明亮<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="opt" role="menuitemradio" data-mode="dark" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>暗黑<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="opt" role="menuitemradio" data-mode="auto" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>跟随系统<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   </div>
+  </details>
+ </div>
+</header>
+
+<!-- 未开通权限：已登录但账号尚未开通课程权限——不展示课程，友好提示联系管理员；开通后点「重新检查」进我的课程 -->
+<main class="login">
+ <section class="login-card" aria-label="未开通学习权限">
+  <span class="locked-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+  <h1 class="login-title">账号尚未开通学习权限</h1>
+  <p class="login-sub">登录成功，但当前账号还没有课程权限</p>
+  <p class="locked-text">请联系管理员或老师为你开通。<br>开通后点「重新检查」即可进入我的课程。</p>
+  <span class="locked-pill">当前账号 <b>@coach-student</b></span>
+  <div class="locked-actions">
+   <a class="auth-submit" href="student-locked.html">重新检查</a>
+   <a class="btn-ghost" href="student-login.html">退出登录</a>
+  </div>
+ </section>
+
+ <div class="login-demos">
+  <a class="login-demo" href="student-courses.html">演示：管理员已开通 → 我的课程 →</a>
+  <a class="login-demo" href="student-login.html">← 返回登录页</a>
+ </div>
+ <div class="login-foot">课程权限由管理员在运营控制台开通<br>如账号被停用或忘记密码，请联系管理员</div>
+</main>
+</div>
+<script src="assets/dsh-right.js"></script>
+</body></html>

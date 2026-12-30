@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <rect width="320" height="180" fill="#1f3a36"/>
+  <text x="204" y="150" font-family="Songti SC, Noto Serif SC, Georgia, serif" font-size="150" font-weight="700" fill="#ffffff" fill-opacity=".13">K</text>
+  <g stroke="#ffffff" stroke-opacity=".10">
+    <path d="M0 50h320M0 90h320M0 130h320"/>
+  </g>
+  <g stroke-width="2" fill="none">
+    <path d="M36 70v60" stroke="#9fc7b8"/><rect x="28" y="86" width="16" height="30" fill="#5fb59a" stroke="#5fb59a"/>
+    <path d="M78 56v52" stroke="#d9a39a"/><rect x="70" y="64" width="16" height="28" fill="#d9776b" stroke="#d9776b"/>
+    <path d="M120 60v66" stroke="#9fc7b8"/><rect x="112" y="72" width="16" height="38" fill="#5fb59a" stroke="#5fb59a"/>
+    <path d="M162 44v58" stroke="#d9a39a"/><rect x="154" y="54" width="16" height="30" fill="#d9776b" stroke="#d9776b"/>
+    <path d="M204 36v62" stroke="#9fc7b8"/><rect x="196" y="46" width="16" height="36" fill="#5fb59a" stroke="#5fb59a"/>
+    <path d="M246 30v50" stroke="#9fc7b8"/><rect x="238" y="38" width="16" height="28" fill="#5fb59a" stroke="#5fb59a"/>
+  </g>
+</svg>

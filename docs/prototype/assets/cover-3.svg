@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180">
+  <rect width="320" height="180" fill="#3b2d3f"/>
+  <text x="18" y="150" font-family="Songti SC, Noto Serif SC, Georgia, serif" font-size="150" font-weight="700" fill="#ffffff" fill-opacity=".13">衡</text>
+  <g fill="none" stroke="#d9b7c4" stroke-width="2.5" stroke-linecap="round">
+    <path d="M180 120a44 44 0 0 1 88 0"/>
+    <path d="M200 120a24 24 0 0 1 48 0" stroke-opacity=".55"/>
+    <path d="M224 120v22" stroke-opacity=".55"/>
+    <path d="M196 142h56"/>
+  </g>
+  <circle cx="224" cy="56" r="4" fill="#d9b7c4"/>
+</svg>

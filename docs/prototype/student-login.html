@@ -1,0 +1,96 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录 · 趋势伴学</title>
+<link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/family-dsh.css">
+</head><body class="dsh-light"><div class="login-wrap">
+<header class="hd">
+ <div class="corner">
+  <!-- 外观三态：图标钮（当前模式图标）+ 三选一弹出菜单；模式存于 data-mode，交互见 assets/dsh-right.js -->
+  <details class="appear" data-mode="light">
+   <summary title="外观：明亮" aria-label="外观"><svg class="ic ic-light" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><svg class="ic ic-dark" width="16" height="16" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><svg class="ic ic-auto" width="16" height="16" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></summary>
+   <div class="appear-menu" role="menu" aria-label="外观">
+    <button type="button" class="opt" role="menuitemradio" data-mode="light" aria-checked="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>明亮<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="opt" role="menuitemradio" data-mode="dark" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>暗黑<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="opt" role="menuitemradio" data-mode="auto" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>跟随系统<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   </div>
+  </details>
+ </div>
+</header>
+
+<!-- 登录页 = 未登录时的入口：用户名 + 口令登录，「登录 / 注册」页签就地切换（不用二维码 / 设备码）；登录成功有权限进我的课程，未开通进未开通提示 -->
+<main class="login">
+ <section class="login-card" aria-label="登录与注册">
+  <span class="login-mark" aria-hidden="true">势</span>
+  <h1 class="login-title" id="authTitle">登录趋势伴学</h1>
+  <p class="login-sub" id="authSub">用账号和密码登录 · 推理由云端供给</p>
+
+  <div class="auth-tabs" role="tablist" aria-label="登录或注册">
+   <button type="button" class="auth-tab on" role="tab" aria-selected="true" data-auth="login">登录</button>
+   <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth="register">注册</button>
+  </div>
+
+  <form class="auth-form" data-auth="login" data-target="student-courses.html">
+   <label class="field"><span class="field-label">用户名</span><input type="text" name="username" autocomplete="username" placeholder="请输入用户名" required></label>
+   <label class="field"><span class="field-label">密码</span><input type="password" name="password" autocomplete="current-password" placeholder="请输入密码" required></label>
+   <button type="submit" class="auth-submit">登录</button>
+  </form>
+
+  <form class="auth-form" data-auth="register" data-target="student-locked.html" hidden>
+   <label class="field"><span class="field-label">用户名</span><input type="text" name="username" autocomplete="username" placeholder="3–32 位，小写字母开头" required><span class="field-hint">可包含数字、点、下划线与连字符</span></label>
+   <label class="field"><span class="field-label">密码</span><input type="password" name="password" autocomplete="new-password" placeholder="至少 8 位" required><span class="field-hint">口令至少 8 位</span></label>
+   <label class="field"><span class="field-label">确认密码</span><input type="password" name="confirm" autocomplete="new-password" placeholder="再输入一次密码" required></label>
+   <button type="submit" class="auth-submit">注册并登录</button>
+  </form>
+
+  <p class="auth-switch" data-auth="login">还没有账号？<button type="button" class="llink" data-switch="register">立即注册</button></p>
+  <p class="auth-switch" data-auth="register" hidden>已有账号？<button type="button" class="llink" data-switch="login">直接登录</button></p>
+ </section>
+
+ <div class="login-demos">
+  <a class="login-demo" href="student-welcome.html">← 返回启动页（趋势交易理论介绍）</a>
+  <a class="login-demo" href="student-courses.html">演示：登录成功（已开通）→ 我的课程 →</a>
+  <a class="login-demo" href="student-locked.html">演示：已登录但未开通权限 → 未开通提示 →</a>
+ </div>
+ <div class="login-foot">登录态只存本机凭据库 · 设备与账号绑定 · 可在门户个人中心解绑<br>注册后需管理员开通课程权限 · 忘记密码请联系管理员重置<br>课程浏览与播放免费 · 智能问答按额度计费</div>
+</main>
+</div>
+<script src="assets/dsh-right.js"></script>
+<script>
+(function () {
+  'use strict';
+  var tabs = document.querySelectorAll('.auth-tab');
+  var forms = document.querySelectorAll('.auth-form');
+  var switches = document.querySelectorAll('.auth-switch');
+  var title = document.getElementById('authTitle');
+  var sub = document.getElementById('authSub');
+  var COPY = {
+    login: ['登录趋势伴学', '用账号和密码登录 · 推理由云端供给'],
+    register: ['注册趋势伴学', '创建学员账号 · 注册后由管理员开通课程权限']
+  };
+  function show(mode) {
+    Array.prototype.forEach.call(tabs, function (t) {
+      var on = t.getAttribute('data-auth') === mode;
+      t.classList.toggle('on', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call(forms, function (f) { f.hidden = f.getAttribute('data-auth') !== mode; });
+    Array.prototype.forEach.call(switches, function (s) { s.hidden = s.getAttribute('data-auth') !== mode; });
+    title.textContent = COPY[mode][0];
+    sub.textContent = COPY[mode][1];
+  }
+  Array.prototype.forEach.call(tabs, function (t) {
+    t.addEventListener('click', function () { show(t.getAttribute('data-auth')); });
+  });
+  Array.prototype.forEach.call(switches, function (s) {
+    var b = s.querySelector('[data-switch]');
+    if (b) b.addEventListener('click', function () { show(b.getAttribute('data-switch')); });
+  });
+  // 原型示意：登录成功（已开通）→ 我的课程；注册成功（新账号未开通）→ 未开通提示
+  Array.prototype.forEach.call(forms, function (f) {
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      location.href = f.getAttribute('data-target');
+    });
+  });
+})();
+</script>
+</body></html>
