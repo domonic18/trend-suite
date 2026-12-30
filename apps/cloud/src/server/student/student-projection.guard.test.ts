@@ -18,8 +18,9 @@ test('student/service.ts 不直接查 figures 表、不自行签发图示/帧地
   )
   assert.doesNotMatch(
     source,
-    /signFigureUrl|signFrameUrl/,
-    '学员读路由禁止自行签发图示/帧地址，须经预览同源投影',
+    /signFigureUrl|signFrameUrl|createHmac/,
+    '学员读路由禁止自行签发图示/帧地址或自写 HMAC，须经同源签名器',
   )
   assert.match(source, /toStudentFigure/)
+  assert.match(source, /signCoverUrl/, '课程封面地址须经 cover-url 的 signCoverUrl 签发')
 })

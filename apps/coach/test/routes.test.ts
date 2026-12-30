@@ -540,3 +540,66 @@ test('BFF: 媒体代理返回分片字节；远程分片只放行对象存储 hl
   }
   assert.equal(upstream.length, 2, '非法远程地址不得发起上游请求')
 })
+
+test('BFF: /courses 把课程封面签名地址改写成 Host 媒体代理地址，无封面原样保留', async () => {
+  const fetchImpl = (async (input: string | URL | Request) => {
+    assert.equal(String(input), 'https://cloud.example/v1/catalog/courses')
+    return new Response(
+      JSON.stringify({
+        courses: [
+          {
+            id: 'c1',
+            title: '趋势总论',
+            overview: null,
+            coverUrl: '/v1/media/covers/c1?exp=1&sig=a',
+            sectionCount: 2,
+            completedSectionCount: 1,
+            progress: 50,
+            updatedAt: new Date(NOW).toISOString(),
+          },
+          {
+            id: 'c2',
+            title: '无封面课',
+            overview: null,
+            coverUrl: null,
+            sectionCount: 0,
+            completedSectionCount: 0,
+            progress: 0,
+            updatedAt: new Date(NOW).toISOString(),
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchImpl })
+  const call = fakeResponse()
+  await handler(fakeRequest('GET', '/courses'), call.res)
+  assert.equal(call.read().status, 200)
+  const body = call.read().body as { courses: Array<{ id: string; coverUrl?: string | null }> }
+  assert.equal(body.courses[0]?.coverUrl, `${COACH_API_PREFIX}/media/v1/media/covers/c1?exp=1&sig=a`)
+  assert.equal(body.courses[1]?.coverUrl, null)
+})
+
+test('BFF: 媒体代理放行课程封面签名路径，多余段 404', async () => {
+  const upstream: string[] = []
+  const fetchMedia = (async (input: string | URL | Request) => {
+    upstream.push(String(input))
+    return new Response(new Uint8Array([7]), {
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+    })
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchMedia })
+
+  const cover = fakeResponse()
+  await handler(fakeRequest('GET', '/media/v1/media/covers/crs_1?exp=1&sig=a'), cover.res)
+  assert.equal(cover.raw().status, 200)
+  assert.equal(cover.raw().headers['content-type'], 'image/png')
+  assert.deepEqual(upstream, ['https://cloud.example/v1/media/covers/crs_1?exp=1&sig=a'])
+
+  const bad = fakeResponse()
+  await handler(fakeRequest('GET', '/media/v1/media/covers/crs_1/extra'), bad.res)
+  assert.equal(bad.read().status, 404)
+  assert.equal(upstream.length, 1, '非法路径不得发起上游请求')
+})

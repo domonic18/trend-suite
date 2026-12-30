@@ -8,11 +8,12 @@ export type CourseRow = {
   status: string
   position: number
   theme: string
+  cover_path: string | null
   created_at: Date
   updated_at: Date
 }
 
-const COURSE_COLUMNS = 'id, owner_id, title, status, position, theme, created_at, updated_at'
+const COURSE_COLUMNS = 'id, owner_id, title, status, position, theme, cover_path, created_at, updated_at'
 
 export async function insertCourse(input: {
   id: string
@@ -91,6 +92,13 @@ export async function updateCourseTheme(id: string, theme: string): Promise<Cour
   )
 }
 
+export async function updateCourseCoverPath(id: string, coverPath: string | null): Promise<CourseRow | null> {
+  return queryOne<CourseRow>(
+    `UPDATE courses SET cover_path = $2, updated_at = now() WHERE id = $1 RETURNING ${COURSE_COLUMNS}`,
+    [id, coverPath],
+  )
+}
+
 /** 删除课程：素材 / 方案 / 生产 / 会话线程全部级联（各表外键 ON DELETE CASCADE）。 */
 export function deleteCourseById(id: string): Promise<void> {
   return query(`DELETE FROM courses WHERE id = $1`, [id]).then(() => undefined)
@@ -103,6 +111,7 @@ export type CourseSummaryRow = {
   title: string
   status: string
   theme: string
+  cover_path: string | null
   created_at: Date
   updated_at: Date
   asset_count: number
@@ -125,7 +134,7 @@ export type CourseSummaryRow = {
  */
 export function listCourseSummaries(ownerId: string | null): Promise<CourseSummaryRow[]> {
   return query<CourseSummaryRow>(
-    `SELECT c.id, c.owner_id, c.title, c.status, c.theme, c.created_at, c.updated_at,
+    `SELECT c.id, c.owner_id, c.title, c.status, c.theme, c.cover_path, c.created_at, c.updated_at,
             (SELECT count(*)::int FROM media_assets m
               WHERE m.course_id = c.id) AS asset_count,
             (SELECT count(*)::int FROM media_assets m

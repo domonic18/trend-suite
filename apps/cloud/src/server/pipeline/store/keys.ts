@@ -37,6 +37,15 @@ export function figureKeyOf(figureId: string, name: string): string {
   return `${figuresPrefixOf(figureId)}/${name}`
 }
 
+export function coversPrefixOf(courseId: string): string {
+  return `covers/${courseId}`
+}
+
+/** 课程封面键：每课一个对象，换图时先清前缀再写（扩展名按魔数定）。 */
+export function coverKeyOf(courseId: string, ext: string): string {
+  return `${coversPrefixOf(courseId)}/cover.${ext}`
+}
+
 /** 对象键安全校验：禁绝对路径、空段与 `.`/`..` 段（路由参数拼出的键必须过这里）。 */
 export function assertSafeKey(key: string): string {
   if (
@@ -51,7 +60,7 @@ export function assertSafeKey(key: string): string {
 }
 
 /**
- * 读签名白名单（arch/05 §3.2 签名范围隔离）：只有 HLS 分片、关键帧、图示成图可签。
+ * 读签名白名单（arch/05 §3.2 签名范围隔离）：只有 HLS 分片、关键帧、图示成图、课程封面可签。
  * 源视频 `sources/<assetId>/source` 永不进签名范围——换任何参数都签不出来。
  */
 export function isSignableKey(key: string): boolean {
@@ -59,6 +68,7 @@ export function isSignableKey(key: string): boolean {
   return (
     /^hls\/[^/]+\/[^/]+$/.test(key) ||
     /^figures\/[^/]+\/[^/]+$/.test(key) ||
+    /^covers\/[^/]+\/[^/]+$/.test(key) ||
     /^sources\/[^/]+\/frames\/[^/]+$/.test(key)
   )
 }

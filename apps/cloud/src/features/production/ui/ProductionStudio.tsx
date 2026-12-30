@@ -50,11 +50,14 @@ const BOARD_TOOL_PATTERN = /^(write_|submit_review)/
 export function ProductionStudio({
   courseId,
   userName = '教师',
+  coverUrl = null,
   onCourseChanged,
 }: {
   courseId: string
   userName?: string
-  /** 重做课程骨架成功后让课程列表重取（课程回到方案阶段原地切换形态）。 */
+  /** 课程封面签名地址（无封面为 null）；经右栏封面弹窗读写。 */
+  coverUrl?: string | null
+  /** 重做课程骨架 / 更换封面后让课程列表重取（课程回到方案阶段原地切换形态）。 */
   onCourseChanged?: () => void
 }) {
   const [workspace, setWorkspace] = useState<ProductionWorkspaceView | null>(null)
@@ -226,6 +229,8 @@ export function ProductionStudio({
             content={content}
             theme={theme}
             onThemeChanged={setTheme}
+            coverUrl={coverUrl}
+            onCoverChanged={onCourseChanged}
             quotes={quotes}
             assetNames={assetNames}
             error={error}

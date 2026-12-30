@@ -6,6 +6,7 @@ import {
   studentPlaybackRequest,
   studentProgressRequest,
   studentQaContext,
+  type StudentCourseListResponse,
   type StudentSectionResponse,
 } from '@trend-suite/contracts'
 import { CoachError } from './errors.js'
@@ -103,7 +104,7 @@ export function createCoachRouteHandler(
         return
       }
       if (method === 'GET' && path === '/courses') {
-        writeJson(res, 200, await cloud.listCourses())
+        writeJson(res, 200, proxiedCourseList(await cloud.listCourses()))
         return
       }
 
@@ -212,6 +213,17 @@ function errorBody(code: string, message: string): CoachErrorBody {
 /** 云端签发的是同源相对地址；插件页面在宿主源下，媒体地址改走 Host 媒体代理。 */
 function proxiedMediaUrl(url: string): string {
   return isCloudMediaPath(url) ? `${COACH_API_PREFIX}/media${url}` : url
+}
+
+/** 学员目录：课程封面签名地址改走 Host 媒体代理（无封面原样保留）。 */
+function proxiedCourseList(response: StudentCourseListResponse): StudentCourseListResponse {
+  return {
+    courses: response.courses.map((course) =>
+      typeof course.coverUrl === 'string' && course.coverUrl !== ''
+        ? { ...course, coverUrl: proxiedMediaUrl(course.coverUrl) }
+        : course,
+    ),
+  }
 }
 
 /** 节图示（关键帧 / 生成图 / 上传图）的签名地址改走 Host 媒体代理，内联 SVG 原样保留。 */

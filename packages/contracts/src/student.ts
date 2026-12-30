@@ -81,6 +81,8 @@ export const studentCourseSummary = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   overview: z.string().nullable(),
+  /** 课程封面签名地址（无封面或签名密钥缺席为 null / 缺省，前端回退首字块）。 */
+  coverUrl: z.string().min(1).nullable().optional(),
   sectionCount: z.number().int().nonnegative(),
   completedSectionCount: z.number().int().nonnegative(),
   /** 0–100（四舍五入后的学习进度）。 */

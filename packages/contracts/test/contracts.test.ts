@@ -15,6 +15,8 @@ import {
   errorBody,
   isWorkbenchRole,
   courseSummaryView,
+  courseCoverUploadResponse,
+  studentCourseSummary,
   courseThemeId,
   courseThemeIds,
   COURSE_THEMES,
@@ -140,6 +142,7 @@ test('courseSummaryView 带大纲确认位（planAcked）与主题色；ack 响�
     status: 'draft',
     ownerId: 'usr_0123456789abcdef',
     theme: 'classic',
+    coverUrl: null,
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     assetCount: 1,
@@ -224,4 +227,33 @@ test('accountView 带 courseAccess；updateAccountRequest 支持仅 courseAccess
   }
   assert.equal(accountView.safeParse(account).success, true)
   assert.equal(accountView.safeParse({ ...account, courseAccess: undefined }).success, false)
+})
+
+test('课程封面：courseView 必带 coverUrl（可空）；上传响应与学员目录 coverUrl 可选', () => {
+  const course = {
+    id: 'crs_0123456789abcdef',
+    title: '总论卷',
+    status: 'draft',
+    ownerId: 'usr_0123456789abcdef',
+    theme: 'classic',
+    coverUrl: '/v1/media/covers/crs_0123456789abcdef?exp=1&sig=a',
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  }
+  assert.equal(courseCoverUploadResponse.parse({ course }).course.coverUrl, course.coverUrl)
+  assert.equal(courseCoverUploadResponse.safeParse({ course: { ...course, coverUrl: undefined } }).success, false)
+
+  const summary = {
+    id: 'crs_0123456789abcdef',
+    title: '总论卷',
+    overview: null,
+    sectionCount: 2,
+    completedSectionCount: 1,
+    progress: 50,
+    updatedAt: '2026-01-01T00:00:00Z',
+  }
+  assert.equal(studentCourseSummary.safeParse(summary).success, true)
+  assert.equal(studentCourseSummary.safeParse({ ...summary, coverUrl: null }).success, true)
+  assert.equal(studentCourseSummary.safeParse({ ...summary, coverUrl: '/v1/media/covers/crs_1?exp=1&sig=a' }).success, true)
+  assert.equal(studentCourseSummary.safeParse({ ...summary, coverUrl: '' }).success, false)
 })

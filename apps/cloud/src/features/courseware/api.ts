@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  courseCoverUploadResponse,
   hlsPlaybackResponse,
   sectionContentResponse,
   sectionQuotesResponse,
@@ -49,4 +50,19 @@ export async function updateCourseTheme(courseId: string, theme: CourseThemeId):
     body: JSON.stringify({ theme }),
   })
   return updateCourseThemeResponse.parse(data).course.theme
+}
+
+/** 上传 / 替换课程封面（raw body 一步直传；类型由服务端按魔数识别）。 */
+export async function uploadCourseCover(courseId: string, file: File): Promise<string | null> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/cover`, {
+    method: 'PUT',
+    body: file,
+    headers: { 'content-type': 'application/octet-stream' },
+  })
+  return courseCoverUploadResponse.parse(data).course.coverUrl
+}
+
+/** 移除课程封面（204 无 body）。 */
+export async function removeCourseCover(courseId: string): Promise<void> {
+  await apiRequest<void>(`/v1/admin/content/courses/${courseId}/cover`, { method: 'DELETE' })
 }

@@ -9,8 +9,11 @@ import {
   type CourseView,
   type SessionUser,
 } from '@trend-suite/contracts'
-import { HttpError, forbidden, notFound } from '@/server/lib/http'
+import { HttpError, badRequest, forbidden, notFound, payloadTooLarge, unprocessableMedia } from '@/server/lib/http'
 import { newId } from '@/server/lib/ids'
+import { sniffImageExt } from '@/server/lib/image-sniff'
+import { coverKeyOf, coversPrefixOf, getMediaStore } from '@/server/pipeline/store'
+import { signCoverUrl } from './cover-url'
 import * as repo from './repo'
 
 /** 课程行里视图要用的那几列（整表行与摘要行都满足）。 */
@@ -20,6 +23,7 @@ type CourseViewRow = {
   title: string
   status: string
   theme: string
+  cover_path: string | null
   created_at: Date
   updated_at: Date
 }
@@ -31,6 +35,7 @@ function toCourseView(row: CourseViewRow): CourseView {
     status: row.status as CourseStatus,
     ownerId: row.owner_id,
     theme: courseThemeId.catch('classic').parse(row.theme),
+    coverUrl: row.cover_path ? signCoverUrl(row.id) : null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }
@@ -176,6 +181,40 @@ export async function updateCourseTheme(
   return toCourseView(row)
 }
 
+export const COURSE_COVER_MAX_BYTES = 5 * 1024 * 1024
+
+/**
+ * 上传 / 替换课程封面（教师端需求 T1）：raw 字节一步直传，类型按魔数识别；
+ * 每课只保留一张，先清前缀再写新键，避免旧扩展名残留。已发布课程不可改。
+ */
+export async function uploadCourseCover(
+  user: SessionUser,
+  courseId: string,
+  bytes: Uint8Array,
+): Promise<CourseView> {
+  await requireOwnedCourse(user, courseId)
+  if (bytes.byteLength === 0) throw badRequest('上传内容为空')
+  if (bytes.byteLength > COURSE_COVER_MAX_BYTES) throw payloadTooLarge('封面图片不能超过 5MB')
+  const ext = sniffImageExt(bytes)
+  if (!ext) throw unprocessableMedia('只支持 PNG / JPEG / WebP 图片（按文件内容识别）')
+
+  const store = getMediaStore()
+  await store.removePrefix(coversPrefixOf(courseId))
+  await store.putBytes(coverKeyOf(courseId, ext), Buffer.from(bytes))
+  const row = await repo.updateCourseCoverPath(courseId, coverKeyOf(courseId, ext))
+  if (!row) throw notFound('课程不存在')
+  return toCourseView(row)
+}
+
+/** 移除课程封面（已发布课程不可改）：删对象字节并把列置空。 */
+export async function removeCourseCover(user: SessionUser, courseId: string): Promise<CourseView> {
+  await requireOwnedCourse(user, courseId)
+  await getMediaStore().removePrefix(coversPrefixOf(courseId))
+  const row = await repo.updateCourseCoverPath(courseId, null)
+  if (!row) throw notFound('课程不存在')
+  return toCourseView(row)
+}
+
 /**
  * 删除课程：挂在其下的素材、方案、生产与对话线程一并级联删除，不可恢复。
  * 幂等：课程不存在（已删过 / 列表 stale）视为删除成功——前端二次点击不再报 404。
@@ -188,4 +227,9 @@ export async function deleteCourse(user: SessionUser, courseId: string): Promise
   }
   assertCourseEditable(toCourseView(row))
   await repo.deleteCourseById(courseId)
+  try {
+    await getMediaStore().removePrefix(coversPrefixOf(courseId))
+  } catch {
+    // 封面字节清理失败不阻断删课：行已删，残留对象不可达。
+  }
 }
