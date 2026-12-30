@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { isQuotaGrantRole } from '@trend-suite/contracts'
 import type {
   AccountListItem,
   AccountQuotaDetailResponse,
@@ -55,7 +56,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 /**
  * 运营控制台 · 账号管理（运营台需求 A1–A4）：
  * 账号列表（状态/角色筛选 + 搜索）、新建、编辑（显示名/角色）、重置密码、
- * 禁用/启用与学员额度发放。运营（operator）只能管理 producer/student，
+ * 禁用/启用与额度发放（学员 / 管理员，quotaGrantRoles）。运营（operator）只能管理 producer/student，
  * 不能授予 operator/admin（与建号接口同一防提权口径；服务端为准，这里同步收口）。
  */
 
@@ -526,6 +527,7 @@ export function OpsAccountsPanel() {
                 const manageable = canManage(item)
                 const self = actor !== null && actor.id === item.id
                 const isStudent = item.role === 'student'
+                const quotaEligible = isQuotaGrantRole(item.role)
                 const denyTitle = manageable ? undefined : '运营无权管理该角色的账号'
                 return (
                   <TableRow key={item.id}>
@@ -541,17 +543,17 @@ export function OpsAccountsPanel() {
                       </span>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {isStudent ? `${formatNum(item.balance)} 次` : '—'}
+                      {quotaEligible ? `${formatNum(item.balance)} 次` : '—'}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {isStudent ? `${formatNum(item.consumed)} 次` : '—'}
+                      {quotaEligible ? `${formatNum(item.consumed)} 次` : '—'}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-mut">
                       {formatDateTime(item.createdAt)}
                     </TableCell>
                     <TableCell>
                       <div className="acc-actions">
-                        {isStudent ? (
+                        {quotaEligible ? (
                           <Button
                             variant="outline"
                             size="sm"
@@ -632,8 +634,8 @@ export function OpsAccountsPanel() {
 
       <p className="settings-note">
         学员账号创建后可登记手机号，按手机号或用户名搜索后「授权 / 取消授权」（即启用 / 禁用）；
-        学员额度通过「额度」弹窗发放（单次最多 100000 次，同一提交幂等不重复入账）；producer
-        账号创建后即可登录生产工作台。
+        学员额度通过「额度」弹窗发放（单次最多 100000 次，同一提交幂等不重复入账）；管理员账号同样可发放，
+        供内部用学员端验证；producer 账号创建后即可登录生产工作台。
       </p>
 
       {/* ============ 新建账号 ============ */}
