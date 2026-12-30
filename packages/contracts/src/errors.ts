@@ -41,8 +41,7 @@ export const errorCodes = [
   'budget_exhausted',
   // 学员端（arch/07）：额度预检不足，检索与浏览不受影响。
   'quota_exhausted',
-  // 设备码授权（arch/02）：码无效/设备与令牌不匹配/登录过期/账号未授权。
-  'invalid_device_code',
+  // 学员端授权（arch/02）：设备与令牌不匹配/登录过期/账号未授权。
   'device_mismatch',
   'auth_expired',
   'account_not_authorized',

@@ -4,38 +4,8 @@ import {
   studentAskRequest,
   studentAskResponse,
   studentFigure,
-  studentDevicePollResponse,
-  studentDeviceStartResponse,
   studentPlaybackRequest,
 } from '../src/student'
-
-test('设备授权：发起响应与轮询状态', () => {
-  const started = studentDeviceStartResponse.parse({
-    deviceCode: 'device-code-1',
-    userCode: 'ABCD-EFGH',
-    verificationUri: 'https://example.test/activate',
-    expiresIn: 600,
-    interval: 3,
-  })
-  assert.equal(started.userCode, 'ABCD-EFGH')
-
-  assert.equal(studentDevicePollResponse.safeParse({ status: 'pending' }).success, true)
-  assert.equal(
-    studentDevicePollResponse.safeParse({ status: 'approved' }).success,
-    false,
-    'approved 必须携带 grant',
-  )
-  const approved = studentDevicePollResponse.parse({
-    status: 'approved',
-    grant: {
-      deviceId: 'dev_1',
-      accessToken: 'access-1',
-      refreshToken: 'refresh-1',
-      expiresAt: '2026-12-22T12:00:00.000Z',
-    },
-  })
-  assert.equal(approved.grant?.deviceId, 'dev_1')
-})
 
 test('播放请求：签名片段或显式时间窗至少有一种', () => {
   assert.equal(studentPlaybackRequest.safeParse({ segmentId: 'seg_1' }).success, true)
