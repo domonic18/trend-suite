@@ -1,14 +1,29 @@
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
 import { query } from '@/server/lib/db'
 import { createAccount } from '@/server/accounts/service'
 import { HttpError } from '@/server/lib/http'
-import { createCourse, deleteCourse, listCoursesFor, listCourseSummariesFor, updateCourseTheme } from './service'
+import { getMediaStore } from '@/server/pipeline/store'
+import {
+  createCourse,
+  deleteCourse,
+  listCoursesFor,
+  listCourseSummariesFor,
+  removeCourseCover,
+  updateCourseTheme,
+  uploadCourseCover,
+} from './service'
 
 const url = testDatabaseUrl()
 if (url) process.env.DATABASE_URL = url
 const skip = url ? false : '未配置 TEST_DATABASE_URL'
+process.env.MEDIA_STORAGE = 'local'
+process.env.MEDIA_LOCAL_DIR = join(tmpdir(), `trend-suite-cover-svc-${randomBytes(4).toString('hex')}`)
+process.env.MEDIA_UPLOAD_SECRET = 'test-secret-for-cover-signing'
 
 before(async () => {
   if (url) await resetTestDatabase()
@@ -297,4 +312,62 @@ test('课程主题色：默认 classic；教师可切自己的课且刷新保持
     () => updateCourseTheme(other, course.id, 'indigo'),
     (err: unknown) => err instanceof HttpError && err.status === 403,
   )
+})
+
+test('课程封面：上传回签名地址、换图替换旧键、别人 403、已发布 409、移除回 null', { skip }, async () => {
+  const owner = await createAccount({
+    username: 'laoshi-cover-owner',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const other = await createAccount({
+    username: 'laoshi-cover-other',
+    password: 'correct-horse',
+    role: 'producer',
+  })
+  const course = await createCourse(owner.id, '封面课')
+  assert.equal(course.coverUrl, null)
+
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])
+
+  const uploaded = await uploadCourseCover(owner, course.id, PNG)
+  assert.match(uploaded.coverUrl ?? '', new RegExp(`^/v1/media/covers/${course.id}\\?exp=\\d+&sig=`))
+  const [row] = await query<{ cover_path: string | null }>(
+    'SELECT cover_path FROM courses WHERE id = $1',
+    [course.id],
+  )
+  assert.equal(row?.cover_path, `covers/${course.id}/cover.png`)
+  assert.deepEqual(await getMediaStore().getBytes(`covers/${course.id}/cover.png`), PNG)
+
+  // 换图：旧扩展名对象清掉，只留新图
+  const replaced = await uploadCourseCover(owner, course.id, JPEG)
+  assert.match(replaced.coverUrl ?? '', new RegExp(`^/v1/media/covers/${course.id}\\?exp=\\d+&sig=`))
+  assert.equal(await getMediaStore().getBytes(`covers/${course.id}/cover.png`), null)
+  assert.deepEqual(await getMediaStore().getBytes(`covers/${course.id}/cover.jpg`), JPEG)
+
+  await assert.rejects(
+    () => uploadCourseCover(other, course.id, PNG),
+    (err: unknown) => err instanceof HttpError && err.status === 403,
+  )
+
+  await query("UPDATE courses SET status = 'published' WHERE id = $1", [course.id])
+  await assert.rejects(
+    () => uploadCourseCover(owner, course.id, PNG),
+    (err: unknown) => err instanceof HttpError && err.status === 409 && err.code === 'course_published',
+  )
+  await assert.rejects(
+    () => removeCourseCover(owner, course.id),
+    (err: unknown) => err instanceof HttpError && err.status === 409 && err.code === 'course_published',
+  )
+
+  await query("UPDATE courses SET status = 'draft' WHERE id = $1", [course.id])
+  const removed = await removeCourseCover(owner, course.id)
+  assert.equal(removed.coverUrl, null)
+  const [after] = await query<{ cover_path: string | null }>(
+    'SELECT cover_path FROM courses WHERE id = $1',
+    [course.id],
+  )
+  assert.equal(after?.cover_path, null)
+  assert.equal(await getMediaStore().getBytes(`covers/${course.id}/cover.jpg`), null)
 })

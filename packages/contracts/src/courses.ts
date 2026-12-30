@@ -39,6 +39,8 @@ export const courseView = z.object({
   ownerId: z.string(),
   /** 课件主题色（默认经典蓝）。 */
   theme: courseThemeId,
+  /** 课程封面签名地址（无封面为 null，前端回退首字块）。 */
+  coverUrl: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -72,6 +74,9 @@ export const courseListResponse = z.object({ items: z.array(courseSummaryView) }
 export const updateCourseThemeRequest = z.object({ theme: courseThemeId })
 export const updateCourseThemeResponse = z.object({ course: courseView })
 
+/** 上传 / 移除课程封面（教师端需求 T1）：返回最新课程视图。 */
+export const courseCoverUploadResponse = z.object({ course: courseView })
+
 /** 确认大纲（教师端需求 T8）：确认后进入 Agent 对话工作区。 */
 export const planAckResponse = z.object({ acked: z.boolean() })
 
@@ -84,4 +89,5 @@ export type CreateCourseResponse = z.infer<typeof createCourseResponse>
 export type CourseListResponse = z.infer<typeof courseListResponse>
 export type UpdateCourseThemeRequest = z.infer<typeof updateCourseThemeRequest>
 export type UpdateCourseThemeResponse = z.infer<typeof updateCourseThemeResponse>
+export type CourseCoverUploadResponse = z.infer<typeof courseCoverUploadResponse>
 export type PlanAckResponse = z.infer<typeof planAckResponse>

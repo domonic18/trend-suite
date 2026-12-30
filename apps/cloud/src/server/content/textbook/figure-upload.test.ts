@@ -10,7 +10,8 @@ import * as productionRepo from '@/server/production/repo'
 import { HttpError } from '@/server/lib/http'
 import { getMediaStore } from '@/server/pipeline/store'
 import { GET as serveFigure } from '@/app/api/v1/media/figures/[figureId]/route'
-import { sniffImageExt, uploadFigureImage } from './edit-service'
+import { sniffImageExt } from '@/server/lib/image-sniff'
+import { uploadFigureImage } from './edit-service'
 import * as repo from './repo'
 
 /**

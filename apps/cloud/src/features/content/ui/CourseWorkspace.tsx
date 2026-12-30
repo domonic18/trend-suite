@@ -55,6 +55,7 @@ export function CourseWorkspace({
       <ProductionStudio
         courseId={courseId}
         userName={userName}
+        coverUrl={course.coverUrl}
         onCourseChanged={() => void refreshCourses()}
       />
     )

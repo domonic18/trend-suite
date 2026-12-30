@@ -13,6 +13,8 @@ export const cloudHlsMediaPathPattern = /^\/v1\/media\/hls\/[A-Za-z0-9_-]+\/[A-Z
 export const cloudFigureMediaPathPattern = /^\/v1\/media\/figures\/[A-Za-z0-9_-]+$/
 /** 关键帧：`/v1/media/frames/<assetId>/<frameId>`。 */
 export const cloudFrameMediaPathPattern = /^\/v1\/media\/frames\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
+/** 课程封面：`/v1/media/covers/<courseId>`。 */
+export const cloudCoverMediaPathPattern = /^\/v1\/media\/covers\/[A-Za-z0-9_-]+$/
 /** 对象存储上的 HLS 分片（COS 直链）：`/hls/<assetId>/<file>`。 */
 export const objectStoreHlsPathPattern = /^\/hls\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/
 
@@ -28,6 +30,10 @@ export function frameMediaPath(assetId: string, frameId: string): string {
   return `${MEDIA_PUBLIC_PREFIX}/frames/${assetId}/${frameId}`
 }
 
+export function coverMediaPath(courseId: string): string {
+  return `${MEDIA_PUBLIC_PREFIX}/covers/${courseId}`
+}
+
 /** 是否为云端媒体相对地址（签名在查询串，路径须过 `isAllowedCloudMediaPath` 才放行）。 */
 export function isCloudMediaPath(path: string): boolean {
   return path.startsWith(`${MEDIA_PUBLIC_PREFIX}/`)
@@ -37,12 +43,13 @@ export function isCloudHlsMediaPath(path: string): boolean {
   return cloudHlsMediaPathPattern.test(path)
 }
 
-/** 云端媒体路径白名单：HLS / 图示成图 / 关键帧三种固定形态，其余不放行。 */
+/** 云端媒体路径白名单：HLS / 图示成图 / 关键帧 / 课程封面四种固定形态，其余不放行。 */
 export function isAllowedCloudMediaPath(path: string): boolean {
   return (
     cloudHlsMediaPathPattern.test(path) ||
     cloudFigureMediaPathPattern.test(path) ||
-    cloudFrameMediaPathPattern.test(path)
+    cloudFrameMediaPathPattern.test(path) ||
+    cloudCoverMediaPathPattern.test(path)
   )
 }
 

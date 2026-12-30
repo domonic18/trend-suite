@@ -5,8 +5,9 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import type { CSSProperties } from 'react'
 import type { CourseSummaryView } from '@trend-suite/contracts'
-import { BookOpen, Pencil, X } from 'lucide-react'
+import { BookOpen, ImageIcon, Pencil, X } from 'lucide-react'
 import { ApiError } from '@/features/lib/http'
+import { CoverDialog } from '@/features/courseware/ui/CoverDialog'
 import { deleteCourse, renameCourse } from '../api'
 import { useCourses } from './CoursesProvider'
 import { NewCoursePanel } from './NewCoursePanel'
@@ -44,6 +45,14 @@ export function CourseList() {
   const badges = useReadinessBadges(courses)
   const [renaming, setRenaming] = useState<CourseSummaryView | null>(null)
   const [deleting, setDeleting] = useState<CourseSummaryView | null>(null)
+  const [coverEditing, setCoverEditing] = useState<CourseSummaryView | null>(null)
+  const [coverEdited, setCoverEdited] = useState(false)
+  const closeCover = () => {
+    const changed = coverEdited
+    setCoverEditing(null)
+    setCoverEdited(false)
+    if (changed) void refresh()
+  }
   // 新建课程是页面内嵌面板（Sasan 式）：#create 锚点驱动，无弹窗无路由跳转。
   const [creating, setCreating] = useState(false)
   useEffect(() => {
@@ -107,6 +116,16 @@ export function CourseList() {
               >
                 <Link className="card-go" href={routes.workbench.course(course.id)} aria-label={`进入课程 ${course.title}`} />
                 <div className="card-cover" aria-hidden="true">
+                  {course.coverUrl ? (
+                    <img
+                      src={course.coverUrl}
+                      alt=""
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                    />
+                  ) : null}
                   <span className="card-mono">{Array.from(course.title)[0] ?? '课'}</span>
                 </div>
                 <div className="card-body">
@@ -122,6 +141,15 @@ export function CourseList() {
                   ) : null}
                 </div>
                 <span className="card-acts">
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="封面"
+                    aria-label={`设置封面 ${course.title}`}
+                    onClick={() => setCoverEditing(course)}
+                  >
+                    <ImageIcon />
+                  </Button>
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -150,6 +178,13 @@ export function CourseList() {
 
       <RenameDialog course={renaming} onClose={() => setRenaming(null)} onDone={() => void refresh()} />
       <DeleteDialog course={deleting} onClose={() => setDeleting(null)} onDone={() => void refresh()} />
+      <CoverDialog
+        courseId={coverEditing?.id ?? null}
+        title={coverEditing?.title}
+        coverUrl={coverEditing?.coverUrl ?? null}
+        onClose={closeCover}
+        onUpdated={() => setCoverEdited(true)}
+      />
     </section>
   )
 }

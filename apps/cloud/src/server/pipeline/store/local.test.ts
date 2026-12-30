@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { CosNotReadyError } from './cos'
 import {
   assertSafeKey,
+  coverKeyOf,
+  coversPrefixOf,
   figureKeyOf,
   frameKeyOf,
   hlsKeyOf,
@@ -25,6 +27,8 @@ test('对象键拼法：源 / 帧 / HLS / 图示各前缀', () => {
   assert.equal(frameKeyOf('ast_1', 1500), 'sources/ast_1/frames/1500.jpg')
   assert.equal(hlsKeyOf('ast_1'), 'hls/ast_1/index.m3u8')
   assert.equal(figureKeyOf('fig_1', 'gen.jpg'), 'figures/fig_1/gen.jpg')
+  assert.equal(coversPrefixOf('crs_1'), 'covers/crs_1')
+  assert.equal(coverKeyOf('crs_1', 'png'), 'covers/crs_1/cover.png')
 })
 
 test('assertSafeKey：拒绝空串、绝对路径、空段与穿越段', () => {
@@ -39,6 +43,7 @@ test('isSignableKey：HLS/关键帧/图示可签，源视频永不出签', () =>
   assert.equal(isSignableKey('hls/ast_1/seg_00000.ts'), true)
   assert.equal(isSignableKey('figures/fig_1/gen.jpg'), true)
   assert.equal(isSignableKey('sources/ast_1/frames/1500.jpg'), true)
+  assert.equal(isSignableKey('covers/crs_1/cover.png'), true)
   // 源视频与 sources 下非帧对象永远不可签
   assert.equal(isSignableKey('sources/ast_1/source'), false)
   assert.equal(isSignableKey('sources/ast_1/other.jpg'), false)
@@ -46,6 +51,8 @@ test('isSignableKey：HLS/关键帧/图示可签，源视频永不出签', () =>
   // 结构性拒绝：多段路径、目录前缀
   assert.equal(isSignableKey('hls/ast_1/sub/a.ts'), false)
   assert.equal(isSignableKey('hls/ast_1/'), false)
+  assert.equal(isSignableKey('covers/crs_1/'), false)
+  assert.equal(isSignableKey('covers/crs_1/sub/cover.png'), false)
   assert.equal(isSignableKey(''), false)
 })
 

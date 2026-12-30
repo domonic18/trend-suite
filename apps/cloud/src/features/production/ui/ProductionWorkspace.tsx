@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 import Link from 'next/link'
-import { Plus } from 'lucide-react'
+import { ImageIcon, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import {
   buildOutlineTree,
@@ -28,6 +28,7 @@ import {
 import { ClipCard } from '@/features/courseware/ui/ClipCard'
 import { DslRenderer } from '@/features/courseware/ui/DslRenderer'
 import { FigureCard } from '@/features/courseware/ui/FigureCard'
+import { CoverDialog } from '@/features/courseware/ui/CoverDialog'
 import { ThemePicker } from '@/features/courseware/ui/ThemePicker'
 import { assertionSummary, widgetBlurb, WIDGET_TITLES, WidgetHost } from '@trend-suite/widgets'
 import { humanizeSectionFailure, type FigureView } from '@trend-suite/contracts'
@@ -90,6 +91,8 @@ export function ProductionWorkspace({
   content,
   theme = 'classic',
   onThemeChanged,
+  coverUrl = null,
+  onCoverChanged,
   quotes,
   assetNames,
   error,
@@ -110,6 +113,10 @@ export function ProductionWorkspace({
   /** 课程主题色：课件呈现（正文/配图/互动课件）按它着色，色板入口在页头。 */
   theme?: CourseThemeId
   onThemeChanged?: (theme: CourseThemeId) => void
+  /** 课程封面签名地址（无封面为 null）；封面弹窗与主题色板同排。 */
+  coverUrl?: string | null
+  /** 封面上传 / 移除后通知父组件重取课程列表。 */
+  onCoverChanged?: (() => void) | undefined
   quotes: SectionQuotesView | null
   assetNames: Map<string, string>
   error: string | null
@@ -126,6 +133,7 @@ export function ProductionWorkspace({
   quotesError?: string | null
 }) {
   const [tab, setTab] = useState<WorkspaceTabKey>('artifact')
+  const [coverOpen, setCoverOpen] = useState(false)
 
   // 页签与宽度一样持久化：刷新后还在教师上次看的位置。
   useEffect(() => {
@@ -303,7 +311,26 @@ export function ProductionWorkspace({
             追加素材
           </Button>
         </div>
-        <ThemePicker courseId={courseId} theme={theme} onChange={(next) => onThemeChanged?.(next)} />
+        <div className="ws-tools">
+          <ThemePicker courseId={courseId} theme={theme} onChange={(next) => onThemeChanged?.(next)} />
+          <Button
+            variant="outline"
+            size="sm"
+            className="ws-cover-btn"
+            title="课程封面"
+            aria-label="课程封面"
+            onClick={() => setCoverOpen(true)}
+          >
+            <ImageIcon className="size-3.5" aria-hidden="true" />
+            封面
+          </Button>
+        </div>
+        <CoverDialog
+          courseId={coverOpen ? courseId : null}
+          coverUrl={coverUrl}
+          onClose={() => setCoverOpen(false)}
+          onUpdated={() => onCoverChanged?.()}
+        />
         <TabsList className="overflow-x-auto">
           {WORKSPACE_TABS.map((item) => (
             <TabsTrigger key={item.key} value={item.key}>

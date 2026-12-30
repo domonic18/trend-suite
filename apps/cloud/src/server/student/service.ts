@@ -17,6 +17,7 @@ import {
   type StudentCourseOutline,
   type StudentSection,
 } from '@trend-suite/contracts'
+import { signCoverUrl } from '@/server/content/cover-url'
 import { findApprovedPlan } from '@/server/content/plans/repo'
 import { listFigures } from '@/server/content/textbook/repo'
 import { loadSectionWidgets, toStudentFigure } from '@/server/content/textbook/section-content'
@@ -318,12 +319,13 @@ type CourseRow = {
   title: string
   status: string
   position: number
+  cover_path: string | null
   created_at: Date
 }
 
 export async function listStudentCourses(identity: DeviceIdentity): Promise<Response> {
   const courses = await query<CourseRow>(
-    "SELECT id, title, status, position, created_at FROM courses WHERE status = 'published' ORDER BY position ASC, created_at ASC",
+    "SELECT id, title, status, position, cover_path, created_at FROM courses WHERE status = 'published' ORDER BY position ASC, created_at ASC",
   )
   const progressRows = await repo.progressOf(
     identity.user.id,
@@ -352,6 +354,7 @@ export async function listStudentCourses(identity: DeviceIdentity): Promise<Resp
           id: course.id,
           title: course.title,
           overview: null,
+          coverUrl: course.cover_path ? signCoverUrl(course.id) : null,
           sectionCount: total,
           completedSectionCount: completed,
           progress: total === 0 ? 0 : Math.round((completed / total) * 100),
@@ -368,7 +371,7 @@ export async function getStudentCourseOutline(
   courseId: string,
 ): Promise<Response> {
   const course = await queryOne<CourseRow>(
-    "SELECT id, title, status, position, created_at FROM courses WHERE id = $1 AND status = 'published'",
+    "SELECT id, title, status, position, cover_path, created_at FROM courses WHERE id = $1 AND status = 'published'",
     [courseId],
   )
   if (course === null) throw notFound('课程不存在或未发布')
