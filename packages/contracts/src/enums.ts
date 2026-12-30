@@ -54,11 +54,17 @@ export const opsReadRoles = ['producer', 'operator', 'admin'] as const
 export const opsWriteRoles = ['admin'] as const
 /** 账号管理准入（不随运营台只读放开）：operator / admin。 */
 export const accountAdminRoles = ['operator', 'admin'] as const
+/** 额度发放对象（运营台需求 A3）：学员，以及用学员端验证 / 巡检的管理员。 */
+export const quotaGrantRoles = ['student', 'admin'] as const
 /** 签批与发布准入（教师端需求 T18）：operator / admin；教师（producer）不可签批或发布。 */
 export const publishRoles = ['operator', 'admin'] as const
 
 export function canWriteOps(role: (typeof userRoles)[number]): boolean {
   return (opsWriteRoles as readonly string[]).includes(role)
+}
+
+export function isQuotaGrantRole(role: (typeof userRoles)[number]): boolean {
+  return (quotaGrantRoles as readonly string[]).includes(role)
 }
 
 export type UserRole = z.infer<typeof userRole>

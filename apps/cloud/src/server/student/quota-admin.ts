@@ -1,5 +1,6 @@
 import 'server-only'
-import type { SessionUser } from '@trend-suite/contracts'
+import { isQuotaGrantRole } from '@trend-suite/contracts'
+import type { SessionUser, UserRole } from '@trend-suite/contracts'
 import { conflict, notFound } from '@/server/lib/http'
 import { query, queryOne } from '@/server/lib/db'
 import { newId } from '@/server/lib/ids'
@@ -79,7 +80,7 @@ export async function getAccountQuota(
   }
 }
 
-/** 发放额度：目标须为学员账号；同幂等键重放返回既有流水，不重复加额。 */
+/** 发放额度：目标须为学员或管理员（quotaGrantRoles）；同幂等键重放返回既有流水，不重复加额。 */
 export async function grantQuota(
   actor: SessionUser,
   userId: string,
@@ -90,7 +91,9 @@ export async function grantQuota(
     [userId],
   )
   if (!user) throw notFound('账号不存在')
-  if (user.role !== 'student') throw conflict('只能向学员账号发放额度')
+  if (!isQuotaGrantRole(user.role as UserRole)) {
+    throw conflict('只能向学员或管理员账号发放额度')
+  }
 
   const row = await repo.insertLedgerEntryIfAbsent({
     id: newId('ledger'),

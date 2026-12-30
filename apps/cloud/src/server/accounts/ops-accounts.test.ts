@@ -237,9 +237,9 @@ test('重置密码：旧口令失效新口令生效，旧会话全部吊销；op
   )
 })
 
-test('额度发放：写入 ops_grant 流水与余额口径，同幂等键重放不重复加额，非学员被拒', { skip }, async () => {
+test('额度发放：写入 ops_grant 流水与余额口径，同幂等键重放不重复加额，admin 可发放、producer / operator 被拒', { skip }, async () => {
   await resetTestDatabase()
-  const { admin, accountIds } = await seedAccounts()
+  const { admin, operator, accountIds } = await seedAccounts()
 
   // 已有一次消耗：余额 = 发放 - 消耗
   await query(
@@ -301,9 +301,15 @@ test('额度发放：写入 ops_grant 流水与余额口径，同幂等键重放
     isHttpError('not_found', 404),
   )
 
-  // 非学员账号不可发放
+  // 管理员账号也可发放（内部用学员端验证）；producer / operator 仍不可
+  const toAdmin = await grantQuota(admin, admin.id, { delta: 10, idempotencyKey: 'grant-key-3' })
+  assert.equal(toAdmin.balance, 10)
   await assert.rejects(
-    () => grantQuota(admin, accountIds.producer!, { delta: 10, idempotencyKey: 'grant-key-3' }),
+    () => grantQuota(admin, accountIds.producer!, { delta: 10, idempotencyKey: 'grant-key-5' }),
+    isHttpError('conflict', 409),
+  )
+  await assert.rejects(
+    () => grantQuota(admin, operator.id, { delta: 10, idempotencyKey: 'grant-key-6' }),
     isHttpError('conflict', 409),
   )
   await assert.rejects(
@@ -314,6 +320,7 @@ test('额度发放：写入 ops_grant 流水与余额口径，同幂等键重放
   // 列表汇总：一条查询给出全部账号的余额与累计消耗
   const overview = await quotaOverview()
   assert.deepEqual(overview.get(accountIds.student!), { balance: 50, consumed: 3 })
+  assert.deepEqual(overview.get(admin.id), { balance: 10, consumed: 0 })
   assert.equal(overview.get(accountIds.producer!), undefined)
 })
 
