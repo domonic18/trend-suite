@@ -182,7 +182,7 @@ test('registerRequest：3–32 位小写字母开头用户名 + ≥8 位口令�
   assert.equal(registerRequest.safeParse({ username: 'xiaoming', password: 'short' }).success, false)
 })
 
-test('loginRequest 可带 deviceLabel；sessionUser 必带 courseAccess；loginResponse 的 grant 可选', () => {
+test('loginRequest 可带 deviceLabel；sessionUser 的 courseAccess 可缺省（兼容未升级云端）；loginResponse 的 grant 可选', () => {
   assert.equal(
     loginRequest.safeParse({ username: 'laoshi', password: 'x', deviceLabel: '我的 Mac' }).success,
     true,
@@ -195,7 +195,8 @@ test('loginRequest 可带 deviceLabel；sessionUser 必带 courseAccess；loginR
     courseAccess: false,
   }
   assert.equal(sessionUser.safeParse(user).success, true)
-  assert.equal(sessionUser.safeParse({ ...user, courseAccess: undefined }).success, false)
+  assert.equal(sessionUser.safeParse({ ...user, courseAccess: undefined }).success, true)
+  assert.equal(sessionUser.safeParse({ ...user, courseAccess: 'yes' }).success, false)
   const base = { token: 't', expiresAt: '2026-01-01T00:00:00Z', user }
   assert.equal(loginResponse.safeParse(base).success, true)
   assert.equal(

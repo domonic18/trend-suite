@@ -54,8 +54,11 @@ export const sessionUser = z.object({
   username: z.string(),
   role: userRole,
   displayName: z.string().nullable(),
-  /** 是否可学习课程：学员看课程权限开通态；非学员角色恒为 true。 */
-  courseAccess: z.boolean(),
+  /**
+   * 是否可学习课程：学员看课程权限开通态；非学员角色恒为 true。
+   * 云端恒返回；学员端插件按可缺省兼容——升级窗口内插件可能对着尚未升级的云端校验响应。
+   */
+  courseAccess: z.boolean().optional(),
 })
 
 export const loginResponse = z.object({
