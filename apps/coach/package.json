@@ -33,13 +33,9 @@
       "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-chat",
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-workspace",
-        "@deepseek-ai/dsh-client-ui-theme",
-        "@deepseek-ai/dsh-client-ui-session"
+        "@deepseek-ai/dsh-client-ui-theme"
       ]
     }
   },
@@ -58,8 +54,5 @@
     "hls.js": "^1.7.5",
     "tsx": "^4.23.16",
     "typescript": "^5.6.0"
-  },
-  "dependencies": {
-    "uqr": "^0.1.3"
   }
 }

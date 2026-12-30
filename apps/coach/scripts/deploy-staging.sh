@@ -226,8 +226,19 @@ fi
 printf '%s\n' "$TOKEN_URL" > "$STAGING_DIR/.coach-url"
 chmod 600 "$STAGING_DIR/.coach-url"
 
-# ---- 业务闭环烟测：真实浏览器打开固定入口，进课程目录 → 读节 → 图示出像素
-# 未登录（设备授权待人工批准）只验学员壳；mini 未装 Playwright 时脚本显式 [SKIP]。
+# ---- 业务闭环烟测：真实浏览器打开固定入口 → 启动页 / 登录注册 →（登录后）我的课程 → 进课读节 → 图示出像素
+# 测试环境未登录时只验学员壳与登录页。要每次部署都跑课程闭环，在 mini 上放 $STAGING_DIR/.coach-smoke.env
+# （不进仓库与 CI 日志；未被 git 跟踪，部署同步源码不会带走）：
+#   STAGING_SMOKE_USERNAME='<已开通课程权限的学员账号>'
+#   STAGING_SMOKE_PASSWORD='<口令>'
+# 烟测用它登录后继续；没有这个文件或账号未开通时脚本显式 [SKIP] 课程闭环；mini 未装 Playwright 时整体 [SKIP]。
+SMOKE_ENV="$STAGING_DIR/.coach-smoke.env"
+if [ -f "$SMOKE_ENV" ]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$SMOKE_ENV"
+  set +a
+fi
 STAGING_GATE_URL="http://127.0.0.1:$GATE_PORT/" \
   node "$STAGING_DIR/apps/coach/scripts/staging-smoke.mjs"
 

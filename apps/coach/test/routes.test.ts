@@ -61,7 +61,6 @@ function makeHarness(
   options: {
     fetchImpl?: typeof fetch
     fetchMedia?: typeof fetch
-    onSignedIn?: () => Promise<void> | void
     reportError?: (error: unknown) => void
   } = {},
 ) {
@@ -113,10 +112,23 @@ function makeHarness(
       return input
     },
     ...(options.fetchMedia === undefined ? {} : { fetchMedia: options.fetchMedia }),
-    ...(options.onSignedIn === undefined ? {} : { onSignedIn: options.onSignedIn }),
     ...(options.reportError === undefined ? {} : { reportError: options.reportError }),
   })
   return { handler, status, credentials, cloud }
+}
+
+const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+
+const STUDENT = {
+  id: 'usr_0123456789abcdef',
+  username: 'xiaoming',
+  role: 'student',
+  displayName: null,
+  courseAccess: false,
 }
 
 test('BFF: /status 只返回状态；/courses 走云端的鉴权请求', async () => {
@@ -137,11 +149,11 @@ test('BFF: /status 只返回状态；/courses 走云端的鉴权请求', async (
   assert.deepEqual(coursesCall.read().body, { courses: [] })
 })
 
-test('BFF: 参数非法、未知路由、旧问答入口移除与设置保存', async () => {
+test('BFF: 参数非法、未知路由、旧问答与设备码入口移除、设置保存', async () => {
   const { handler } = makeHarness()
 
   const invalid = fakeResponse()
-  await handler(fakeRequest('POST', '/auth/device/poll', {}), invalid.res)
+  await handler(fakeRequest('POST', '/auth/login', {}), invalid.res)
   assert.equal(invalid.read().status, 400)
   assert.equal(
     (invalid.read().body as { error: { code: string } }).error.code,
@@ -163,6 +175,16 @@ test('BFF: 参数非法、未知路由、旧问答入口移除与设置保存', 
   )
   assert.equal(oldQa.read().status, 404)
 
+  // 登录改走账号口令：旧的设备码发起 / 轮询入口不再存在
+  for (const [method, path] of [
+    ['POST', '/auth/device/start'],
+    ['POST', '/auth/device/poll'],
+  ] as const) {
+    const old = fakeResponse()
+    await handler(fakeRequest(method, path, {}), old.res)
+    assert.equal(old.read().status, 404, path)
+  }
+
   const settings = fakeResponse()
   await handler(fakeRequest('POST', '/settings', { cloudBaseUrl: 'https://next.example' }), settings.res)
   assert.deepEqual(settings.read(), {
@@ -182,7 +204,7 @@ test('BFF: 未登录时权限错误映射到 401，不泄露堆栈', async () =>
   assert.equal(JSON.stringify(body).includes('stack'), false)
 })
 
-test('BFF: 学习位置只按 session 存在 Host 内存里；状态可读回', async () => {
+test('BFF: 学习位置只存在 Host 内存里；旧的会话状态读取入口随独立对话面移除', async () => {
   const { handler } = makeHarness()
   const sessionId = 'ses_study_context_test'
   const context = {
@@ -193,76 +215,93 @@ test('BFF: 学习位置只按 session 存在 Host 内存里；状态可读回', 
   }
   const saved = fakeResponse()
   await handler(fakeRequest('POST', '/study/context', { sessionId, context }), saved.res)
-  assert.equal(saved.read().status, 200)
+  assert.deepEqual(saved.read(), { status: 200, body: { ok: true } })
 
   const read = fakeResponse()
   await handler(
     fakeRequest('GET', `/study/state?sessionId=${encodeURIComponent(sessionId)}`),
     read.res,
   )
-  assert.equal(read.read().status, 200)
-  assert.deepEqual(read.read().body, { context })
-
-  const cleared = fakeResponse()
-  await handler(fakeRequest('POST', '/study/context', { sessionId, context: null }), cleared.res)
-  const after = fakeResponse()
-  await handler(
-    fakeRequest('GET', `/study/state?sessionId=${encodeURIComponent(sessionId)}`),
-    after.res,
-  )
-  assert.deepEqual(after.read().body, {})
+  assert.equal(read.read().status, 404)
 })
 
-test('BFF: 设备授权通过后触发 onSignedIn；pending 不触发；回调抛错不影响轮询结果', async () => {
-  const approvedGrant = {
+test('BFF: 账号口令登录 / 注册只把账号返回浏览器；设备 grant 只落本机凭据库', async () => {
+  const issuedGrant = {
     deviceId: 'device-1',
     accessToken: 'access-1',
     refreshToken: 'refresh-1',
     expiresAt: new Date(NOW + 3600_000).toISOString(),
   }
-  let polls = 0
-  const fetchImpl = (async (_input: string | URL | Request) => {
-    polls += 1
-    const body = polls === 1
-      ? { status: 'pending' }
-      : { status: 'approved', grant: approvedGrant }
-    return new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    })
+  const upstream: string[] = []
+  const bodies: unknown[] = []
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    upstream.push(String(input))
+    bodies.push(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined)
+    return json({ token: 'web-session-token', expiresAt: 'x', user: STUDENT, grant: issuedGrant })
   }) as typeof fetch
-  let called = 0
-  const { handler } = makeHarness({ fetchImpl, onSignedIn: () => { called += 1 } })
+  const { handler, credentials } = makeHarness({ fetchImpl })
+  await credentials.deleteRecord()
 
-  const pending = fakeResponse()
-  await handler(fakeRequest('POST', '/auth/device/poll', { deviceCode: 'dc-1' }), pending.res)
-  assert.equal(pending.read().status, 200)
-  assert.deepEqual(pending.read().body, { status: 'pending' })
-  assert.equal(called, 0)
-
-  const approved = fakeResponse()
-  await handler(fakeRequest('POST', '/auth/device/poll', { deviceCode: 'dc-1' }), approved.res)
-  assert.equal(approved.read().status, 200)
-  assert.deepEqual(approved.read().body, { status: 'approved' })
-  assert.equal(called, 1)
-
-  const errors: unknown[] = []
-  const failing = makeHarness({
-    fetchImpl: (async () =>
-      new Response(JSON.stringify({ status: 'approved', grant: approvedGrant }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      })) as typeof fetch,
-    onSignedIn: () => {
-      throw new Error('default model unavailable')
-    },
-    reportError: (error) => errors.push(error),
+  const login = fakeResponse()
+  await handler(fakeRequest('POST', '/auth/login', { username: 'xiaoming', password: 'correct-horse' }), login.res)
+  assert.equal(login.read().status, 200)
+  assert.deepEqual(login.read().body, { user: STUDENT })
+  assert.equal(JSON.stringify(login.read().body).includes('access-1'), false)
+  assert.equal(upstream[0], 'https://cloud.example/v1/auth/login')
+  assert.deepEqual(bodies[0], {
+    username: 'xiaoming',
+    password: 'correct-horse',
+    deviceLabel: '趋势伴学 DSH 插件',
   })
-  const stillOk = fakeResponse()
-  await failing.handler(fakeRequest('POST', '/auth/device/poll', { deviceCode: 'dc-1' }), stillOk.res)
-  assert.equal(stillOk.read().status, 200)
-  assert.deepEqual(stillOk.read().body, { status: 'approved' })
-  assert.equal(errors.length, 1)
+  assert.deepEqual(await credentials.readRecord(), { kind: 'grant', payload: issuedGrant })
+
+  const register = fakeResponse()
+  await handler(fakeRequest('POST', '/auth/register', { username: 'newbie', password: 'correct-horse' }), register.res)
+  assert.equal(register.read().status, 200)
+  assert.deepEqual(register.read().body, { user: STUDENT })
+  assert.equal(upstream[1], 'https://cloud.example/v1/auth/register')
+
+  // 退出登录：吊销云端设备凭据并清掉本机 grant
+  const logout = fakeResponse()
+  await handler(fakeRequest('POST', '/auth/logout'), logout.res)
+  assert.deepEqual(logout.read(), { status: 200, body: { ok: true } })
+  assert.equal(upstream.at(-1), 'https://cloud.example/v1/auth/revoke')
+  assert.equal(await credentials.readRecord(), undefined)
+})
+
+test('BFF: 登录失败按云端错误码透出（口令错误 401 / 账号停用 403），不落凭据', async () => {
+  let reply = json({ error: { code: 'invalid_credentials', message: '用户名或口令不正确' } }, 401)
+  const { handler, credentials } = makeHarness({
+    fetchImpl: (async () => reply) as typeof fetch,
+  })
+  await credentials.deleteRecord()
+
+  const wrong = fakeResponse()
+  await handler(fakeRequest('POST', '/auth/login', { username: 'xiaoming', password: 'wrong' }), wrong.res)
+  assert.equal(wrong.read().status, 401)
+  assert.equal((wrong.read().body as { error: { code: string } }).error.code, 'invalid_credentials')
+
+  reply = json({ error: { code: 'account_disabled', message: '账号已停用，请联系管理员' } }, 403)
+  const disabled = fakeResponse()
+  await handler(
+    fakeRequest('POST', '/auth/register', { username: 'xiaoming', password: 'correct-horse' }),
+    disabled.res,
+  )
+  assert.equal(disabled.read().status, 403)
+  assert.equal((disabled.read().body as { error: { code: string } }).error.code, 'account_disabled')
+  assert.equal(await credentials.readRecord(), undefined)
+})
+
+test('BFF: 课程权限未开通 → /courses 403 account_not_authorized 原样透出，登录凭据保留', async () => {
+  const { handler, credentials } = makeHarness({
+    fetchImpl: (async () =>
+      json({ error: { code: 'account_not_authorized', message: '账号尚未开通学习权限' } }, 403)) as typeof fetch,
+  })
+  const call = fakeResponse()
+  await handler(fakeRequest('GET', '/courses'), call.res)
+  assert.equal(call.read().status, 403)
+  assert.equal((call.read().body as { error: { code: string } }).error.code, 'account_not_authorized')
+  assert.equal((await credentials.readRecord())?.kind, 'grant')
 })
 
 test('BFF: /study/context 缺省 sessionId 写入全局活动上下文；非法 sessionId 拒绝', async () => {

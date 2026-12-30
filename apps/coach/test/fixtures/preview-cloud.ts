@@ -1,14 +1,22 @@
 /**
- * 本地联调用的最小学员云：只实现 packages/contracts/src/student.ts 的
- * HTTP 表面，让右侧栏的登录、课程、问答、引用播放、额度和进度能走通。
+ * 本地联调用的最小学员云：只实现 packages/contracts 里 auth / student 两个契约的
+ * HTTP 表面，让登录 / 注册、未开通提示、课程列表、阅读、问答、引用播放、额度和进度能走通。
  * 数据全是内存里的演示数据，不属于插件发布产物，也不是生产实现。
  *
  *   node --import tsx test/fixtures/preview-cloud.ts
  *   COACH_PREVIEW_PORT=8787 COACH_PREVIEW_HLS_URL=<m3u8-url> node --import tsx ...
+ *
+ * 账号（口令均为 preview-pass）：
+ * - `coach-student`：预置已开通课程权限；
+ * - `coach-disabled`：已停用，登录返回 403 account_disabled；
+ * - 其余账号在插件里注册即创建，默认未开通课程权限（登录后落未开通提示）。
+ * 开通 / 取消开通是开关式切换：
+ *   curl "http://127.0.0.1:8787/fixture/access?username=<name>"
  */
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 
 const PORT = Number(process.env.COACH_PREVIEW_PORT ?? 8787)
 const HOST = '127.0.0.1'
@@ -31,13 +39,82 @@ interface Grant {
   userId: string
 }
 
-interface Attempt {
-  userCode: string
-  status: 'pending' | 'approved' | 'used' | 'denied' | 'expired'
-  expiresAt: number
+interface Account {
+  id: string
+  username: string
+  password: string
+  displayName: string | null
+  /** 学员课程权限：未开通时学习类接口一律 403 account_not_authorized。 */
+  courseAccess: boolean
+  /** 停用账号不能登录，已有 grant 一并失效。 */
+  disabled: boolean
 }
 
-const attempts = new Map<string, Attempt>()
+interface Clip {
+  segmentId: string
+  label: string
+  fromMs: number
+  toMs: number
+  playable: boolean
+}
+
+interface FixtureSection {
+  id: string
+  courseId: string
+  order: number
+  title: string
+  body: string
+  clips: Clip[]
+}
+
+interface FixtureCourse {
+  id: string
+  title: string
+  overview: string
+  /** 封面样图序号（仓库原型的 cover-N.svg）；null = 无封面，学员端回退首字色块。 */
+  cover: number | null
+  chapterTitle: string
+  updatedAt: string
+}
+
+const accounts = new Map<string, Account>([
+  [
+    'coach-student',
+    {
+      id: USER_ID,
+      username: 'coach-student',
+      password: 'preview-pass',
+      displayName: '本地联调学员',
+      courseAccess: true,
+      disabled: false,
+    },
+  ],
+  [
+    'coach-disabled',
+    {
+      id: 'usr_disabled00000000',
+      username: 'coach-disabled',
+      password: 'preview-pass',
+      displayName: null,
+      courseAccess: true,
+      disabled: true,
+    },
+  ],
+])
+
+const accountsById = new Map<string, Account>([...accounts.values()].map((account) => [account.id, account]))
+
+/** 课程封面样图与学员端原型同源（docs/prototype/assets/cover-N.svg）；文件缺席时按无封面处理。 */
+const PROTOTYPE_ASSETS = new URL('../../../../docs/prototype/assets/', import.meta.url)
+const coverSvgCache = new Map<number, string | null>()
+function coverSvg(index: number): string | null {
+  if (coverSvgCache.has(index)) return coverSvgCache.get(index) ?? null
+  const file = new URL(`cover-${index}.svg`, PROTOTYPE_ASSETS)
+  const svg = existsSync(file) ? readFileSync(file, 'utf8') : null
+  coverSvgCache.set(index, svg)
+  return svg
+}
+
 const accessGrants = new Map<string, Grant>()
 const refreshGrants = new Map<string, Grant>()
 let balance = 20
@@ -84,25 +161,51 @@ function chunkText(text: string, size: number): string[] {
   return pieces
 }
 
-const sections = new Map<
-  string,
+/** 四门演示课：主课两节带原片片段 / 12 类课件样例，其余是只有正文的轻量节。 */
+const COURSES: FixtureCourse[] = [
   {
-    id: string
-    order: number
-    title: string
-    body: string
-    clips: Array<{
-      segmentId: string
-      label: string
-      fromMs: number
-      toMs: number
-      playable: boolean
-    }>
-  }
->()
+    id: COURSE_ID,
+    title: '趋势的阻尼运动',
+    overview: '用结构、级别与回撤节奏，建立可验证的趋势判断。',
+    cover: 1,
+    chapterTitle: '第一章 · 看结构',
+    updatedAt: NOW(),
+  },
+  {
+    id: 'crs_1111111111111111',
+    title: '趋势交易理论：结构与节奏',
+    overview: '从高低点结构出发，分清推动与回调，找到可以验证的入场位置。',
+    cover: 2,
+    chapterTitle: '第一章 · 导论',
+    updatedAt: '2026-12-21T08:00:00.000+08:00',
+  },
+  {
+    id: 'crs_2222222222222222',
+    title: '风控与仓位管理',
+    overview: '开仓前先定亏损边界，按风险分配仓位，让每一笔交易的代价可计算。',
+    cover: 3,
+    chapterTitle: '第一章 · 先定亏损',
+    updatedAt: '2026-12-12T10:30:00.000+08:00',
+  },
+  {
+    id: 'crs_3333333333333333',
+    title: '交易纪律与心态',
+    overview: '把判断写成流程：什么情况做、什么情况不做、做错怎么处理。',
+    cover: null,
+    chapterTitle: '第一章 · 纪律',
+    updatedAt: '2026-11-28T19:00:00.000+08:00',
+  },
+]
+
+function courseOf(courseId: string): FixtureCourse | undefined {
+  return COURSES.find((course) => course.id === courseId)
+}
+
+const sections = new Map<string, FixtureSection>()
 
 sections.set('1-1', {
   id: '1-1',
+  courseId: COURSE_ID,
   order: 1,
   title: '趋势的定义',
   clips: [
@@ -139,6 +242,7 @@ sections.set('1-1', {
 
 sections.set('1-2', {
   id: '1-2',
+  courseId: COURSE_ID,
   order: 2,
   title: '阻尼运动的节奏',
   clips: [
@@ -167,6 +271,71 @@ sections.set('1-2', {
     ':::',
   ].join('\n'),
 })
+
+function addSection(courseId: string, sectionId: string, order: number, title: string, body: string): void {
+  sections.set(sectionId, { id: sectionId, courseId, order, title, body, clips: [] })
+}
+
+function sectionsOf(courseId: string): FixtureSection[] {
+  return [...sections.values()]
+    .filter((section) => section.courseId === courseId)
+    .sort((left, right) => left.order - right.order)
+}
+
+const STRUCTURE = 'crs_1111111111111111'
+addSection(STRUCTURE, '2-1', 1, '趋势的三种方向', [
+  '# 方向由结构决定',
+  '',
+  '把相邻的高点与低点连起来看：**同向抬高**是上升趋势，同向降低是下降趋势，来回重叠就是震荡。',
+  '',
+  ':::think title=先想一步',
+  '一段行情里高低点不再创新高，也没有跌破前低，它更像哪一种？',
+  ':::',
+  '',
+  ':::cards',
+  '{"items":[{"num":"01","title":"上升","desc":"高点与低点依次抬高"},{"num":"02","title":"下降","desc":"高点与低点依次降低"},{"num":"03","title":"震荡","desc":"高低点在区间内重叠"}]}',
+  ':::',
+].join('\n'))
+addSection(STRUCTURE, '2-2', 2, '推动与回调', [
+  '# 回调是趋势的一部分',
+  '',
+  '趋势以**推动**与**回调**交替推进。回调的深度与时间，决定了下一次入场的位置。',
+  '',
+  ':::warn title=常见误判',
+  '把一次正常回调当成反转，是追涨杀跌的根源。',
+  ':::',
+].join('\n'))
+addSection(STRUCTURE, '2-3', 3, '级别与嵌套', [
+  '# 大级别里套着小级别',
+  '',
+  '同一段行情，在不同时间尺度上可能方向相反。先确定自己交易的**级别**，再在这个级别里看结构。',
+  '',
+  ':::note title=记住',
+  '级别不清，方向判断就没有意义。',
+  ':::',
+].join('\n'))
+
+const RISK = 'crs_2222222222222222'
+addSection(RISK, '3-1', 1, '先定亏损边界', [
+  '# 进场之前先想好在哪里认错',
+  '',
+  '每一笔交易在开仓前都要回答：**如果判断错了，在哪里退出？** 这个位置决定了单笔风险。',
+  '',
+  ':::bignum',
+  '{"items":[{"value":"1%","label":"单笔风险上限（示例）"},{"value":"0","label":"没有止损位的交易"}]}',
+  ':::',
+].join('\n'))
+addSection(RISK, '3-2', 2, '按风险分配仓位', [
+  '# 仓位 = 可承受亏损 ÷ 每股风险',
+  '',
+  '先定可承受的亏损金额，再用入场价与止损价的差去除，得到仓位。价格离止损越远，仓位越小。',
+].join('\n'))
+
+addSection('crs_3333333333333333', '4-1', 1, '纪律是一套流程', [
+  '# 把判断写成清单',
+  '',
+  '纪律不是意志力，而是**事先写好的流程**：符合条件就做，不符合就不做，做错按预案处理。',
+].join('\n'))
 
 const FIGURE_SVG = [
   '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="260" viewBox="0 0 640 260">',
@@ -210,41 +379,42 @@ function revoke(value: Grant): void {
   refreshGrants.delete(value.refreshToken)
 }
 
-function summary() {
-  const total = sections.size
-  const done = [...completed].filter((id) => sections.has(id)).length
+/** 各节上次学习位置（毫秒）：由 /v1/catalog/progress 写入，大纲与课程卡进度同源。 */
+const positions = new Map<string, number>()
+
+function summaryOf(course: FixtureCourse) {
+  const list = sectionsOf(course.id)
+  const done = list.filter((section) => completed.has(section.id)).length
   return {
-    id: COURSE_ID,
-    title: '趋势的阻尼运动（本地联调）',
-    overview: '用结构、级别与回撤节奏，建立可验证的趋势判断。',
-    sectionCount: total,
+    id: course.id,
+    title: course.title,
+    overview: course.overview,
+    coverUrl: course.cover === null ? null : `/v1/media/covers/${course.id}`,
+    sectionCount: list.length,
     completedSectionCount: done,
-    progress: total === 0 ? 0 : Math.round((done / total) * 100),
-    updatedAt: NOW(),
+    progress: list.length === 0 ? 0 : Math.round((done / list.length) * 100),
+    updatedAt: course.updatedAt,
   }
 }
 
-function outline() {
+function outlineOf(course: FixtureCourse) {
   return {
-    id: COURSE_ID,
-    title: '趋势的阻尼运动（本地联调）',
-    overview: '用结构、级别与回撤节奏，建立可验证的趋势判断。',
-    updatedAt: NOW(),
+    id: course.id,
+    title: course.title,
+    overview: course.overview,
+    updatedAt: course.updatedAt,
     chapters: [
       {
         id: 'chapter-1',
         order: 1,
-        title: '第一章 · 看结构',
-        sections: ['1-1', '1-2'].map((id) => {
-          const section = sections.get(id)!
-          return {
-            id: section.id,
-            title: section.title,
-            order: section.order,
-            completed: completed.has(section.id),
-            positionMs: 0,
-          }
-        }),
+        title: course.chapterTitle,
+        sections: sectionsOf(course.id).map((section) => ({
+          id: section.id,
+          title: section.title,
+          order: section.order,
+          completed: completed.has(section.id),
+          positionMs: positions.get(section.id) ?? 0,
+        })),
       },
     ],
   }
@@ -476,11 +646,12 @@ function widgetsFor(id: string): Array<Record<string, unknown>> {
 
 function sectionView(id: string) {
   const section = sections.get(id)
-  if (section === undefined) return undefined
+  const course = section === undefined ? undefined : courseOf(section.courseId)
+  if (section === undefined || course === undefined) return undefined
   return {
     id: section.id,
-    courseId: COURSE_ID,
-    courseTitle: '趋势的阻尼运动（本地联调）',
+    courseId: section.courseId,
+    courseTitle: course.title,
     title: section.title,
     order: section.order,
     body: section.body,
@@ -516,36 +687,32 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
+/** Bearer accessToken + x-device-id 都对上才算已登录；账号停用后旧 grant 一并失效。 */
 function grantOf(req: IncomingMessage): Grant | undefined {
   const header = req.headers.authorization
   if (typeof header !== 'string' || !header.startsWith('Bearer ')) return undefined
   const value = accessGrants.get(header.slice(7))
   if (value === undefined) return undefined
   if (req.headers['x-device-id'] !== value.deviceId) return undefined
-  return value
+  const account = accountsById.get(value.userId)
+  return account === undefined || account.disabled ? undefined : value
 }
 
-function requireGrant(req: IncomingMessage, res: ServerResponse): Grant | undefined {
-  const value = grantOf(req)
-  if (value === undefined) fail(res, 401, 'unauthenticated', '登录已失效，请重新授权')
-  return value
+function sessionUserOf(account: Account) {
+  return {
+    id: account.id,
+    username: account.username,
+    role: 'student',
+    displayName: account.displayName,
+    courseAccess: account.courseAccess,
+  }
 }
 
-function originOf(req: IncomingMessage): string {
-  return `http://${req.headers.host ?? `${HOST}:${PORT}`}`
-}
-
-function activationPage(userCode: string, req: IncomingMessage): string {
-  const origin = originOf(req)
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>趋势伴学 · 本地联调授权</title>
-<body style="font-family:system-ui;max-width:480px;margin:60px auto;padding:24px;line-height:1.7">
-<h1>趋势伴学 · 本地联调授权</h1>
-<p>核对短码：<strong style="font-size:1.6em;letter-spacing:.1em">${userCode}</strong></p>
-<p>这里只用于本地 mock cloud，不代表真实产品授权页。</p>
-<form method="get" action="/activate"><input type="hidden" name="approve" value="1" />
-<input type="hidden" name="user_code" value="${userCode}" />
-<button style="font-size:18px;padding:10px 24px">批准这次设备授权</button></form>
-<p><a href="${origin}/health">健康检查</a></p></body></html>`
+/** 学习类接口（目录 / 节详情 / 播放 / 进度 / 问答）：未开通课程权限一律 403 account_not_authorized。 */
+function requireEntitled(res: ServerResponse, account: Account): boolean {
+  if (account.courseAccess) return true
+  fail(res, 403, 'account_not_authorized', '账号尚未开通学习权限，请联系管理员开通')
+  return false
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -562,73 +729,78 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     res.end(FIGURE_SVG)
     return
   }
-  if (method === 'GET' && path === '/activate') {
-    const userCode = (url.searchParams.get('user_code') ?? '').trim().toUpperCase()
-    if (url.searchParams.get('approve') === '1') {
-      const attempt = [...attempts.values()].find((candidate) => candidate.userCode === userCode)
-      if (attempt === undefined || attempt.expiresAt <= Date.now()) {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-        res.end('<h1>登录码无效或已过期</h1>')
+  // 开通 / 取消开通课程权限（开关式）：对应运营台的「开通课程权限」。
+  if (method === 'GET' && path === '/fixture/access') {
+    const account = accounts.get(url.searchParams.get('username') ?? '')
+    if (account === undefined) {
+      fail(res, 404, 'not_found', '没有这个账号')
+      return
+    }
+    account.courseAccess = !account.courseAccess
+    console.log(`[fixture] ${account.username} 课程权限：${account.courseAccess ? '已开通' : '已取消开通'}`)
+    json(res, 200, { username: account.username, courseAccess: account.courseAccess })
+    return
+  }
+  // 课程封面签名地址的替身：Host 媒体代理不带凭据直接取图，故放在鉴权之前。
+  const cover = /^\/v1\/media\/covers\/([^/]+)$/.exec(path)
+  if (method === 'GET' && cover !== null) {
+    const course = courseOf(decodeURIComponent(cover[1]!))
+    const svg = course === undefined || course.cover === null ? null : coverSvg(course.cover)
+    if (svg === null) {
+      fail(res, 404, 'not_found', '这门课没有封面')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(svg)
+    return
+  }
+
+  const startSession = (account: Account, status: number): void => {
+    const grant = issueGrant(account.id)
+    json(res, status, {
+      token: `web_${randomUUID()}`,
+      expiresAt: grant.expiresAt,
+      user: sessionUserOf(account),
+      grant,
+    })
+  }
+  if (method === 'POST' && (path === '/v1/auth/login' || path === '/v1/auth/register')) {
+    const body = await readJson(req)
+    const username = typeof body.username === 'string' ? body.username : ''
+    const password = typeof body.password === 'string' ? body.password : ''
+    if (path === '/v1/auth/register') {
+      if (!/^[a-z][a-z0-9_.-]{2,31}$/.test(username) || password.length < 8) {
+        fail(res, 400, 'invalid_request', '用户名须为 3–32 位且以小写字母开头，口令至少 8 位')
         return
       }
-      attempt.status = 'approved'
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      res.end('<h1>已批准</h1><p>可以回到 DSH 的趋势伴学面板了。</p>')
+      if (accounts.has(username)) {
+        fail(res, 409, 'conflict', '该用户名已被占用')
+        return
+      }
+      const account: Account = {
+        id: `usr_${randomBytes(8).toString('hex')}`,
+        username,
+        password,
+        displayName: null,
+        courseAccess: false,
+        disabled: false,
+      }
+      accounts.set(username, account)
+      accountsById.set(account.id, account)
+      console.log(`[fixture] 新注册账号 ${username}（未开通）：curl "${FIXTURE_ORIGIN}/fixture/access?username=${username}" 可开通`)
+      startSession(account, 201)
       return
     }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    res.end(activationPage(userCode || '（缺少 user_code）', req))
-    return
-  }
-  if (method === 'POST' && path === '/v1/auth/device/code') {
-    const deviceCode = `devcode_${randomUUID()}`
-    const userCode = `TC-${randomBytes(2).toString('hex').toUpperCase()}`
-    attempts.set(deviceCode, {
-      userCode,
-      status: 'pending',
-      expiresAt: Date.now() + 10 * 60 * 1000,
-    })
-    const origin = originOf(req)
-    json(res, 200, {
-      deviceCode,
-      userCode,
-      verificationUri: `${origin}/activate`,
-      verificationUriComplete: `${origin}/activate?user_code=${encodeURIComponent(userCode)}`,
-      expiresIn: 600,
-      interval: 1,
-    })
-    return
-  }
-  if (method === 'POST' && path === '/v1/auth/device/token') {
-    const body = await readJson(req)
-    const deviceCode = typeof body.deviceCode === 'string' ? body.deviceCode : ''
-    const attempt = attempts.get(deviceCode)
-    if (attempt === undefined) {
-      fail(res, 400, 'invalid_device_code', '登录码无效')
+    const account = accounts.get(username)
+    if (account === undefined || account.password !== password) {
+      fail(res, 401, 'invalid_credentials', '用户名或口令不正确')
       return
     }
-    if (attempt.expiresAt <= Date.now()) {
-      attempt.status = 'expired'
-    }
-    if (attempt.status === 'pending') {
-      json(res, 200, { status: 'pending', interval: 1 })
+    if (account.disabled) {
+      fail(res, 403, 'account_disabled', '账号已停用，请联系管理员')
       return
     }
-    if (attempt.status === 'expired') {
-      json(res, 200, { status: 'expired' })
-      return
-    }
-    if (attempt.status === 'denied') {
-      json(res, 200, { status: 'denied' })
-      return
-    }
-    if (attempt.status === 'approved') {
-      attempt.status = 'used'
-      const value = issueGrant(USER_ID)
-      json(res, 200, { status: 'approved', grant: value })
-      return
-    }
-    json(res, 200, { status: 'expired' })
+    startSession(account, 200)
     return
   }
   if (method === 'POST' && path === '/v1/auth/refresh') {
@@ -639,8 +811,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       return
     }
     revoke(current)
-    const next = issueGrant(current.userId)
-    json(res, 200, { grant: next })
+    json(res, 200, { grant: issueGrant(current.userId) })
     return
   }
   if (method === 'POST' && path === '/v1/auth/revoke') {
@@ -651,26 +822,48 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   if (path.startsWith('/v1/')) {
-    if (requireGrant(req, res) === undefined) return
+    const grant = grantOf(req)
+    if (grant === undefined) {
+      fail(res, 401, 'unauthenticated', '登录已失效，请重新登录')
+      return
+    }
+    await handleApi(req, res, url, accountsById.get(grant.userId)!)
   }
+}
+
+async function handleApi(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  account: Account,
+): Promise<void> {
+  const path = url.pathname
+  const method = req.method ?? 'GET'
 
   if (method === 'GET' && path === '/v1/auth/me') {
-    json(res, 200, {
-      user: { id: USER_ID, username: 'coach-student', role: 'student', displayName: '本地联调学员', courseAccess: true },
-    })
+    json(res, 200, { user: sessionUserOf(account) })
     return
   }
   if (method === 'GET' && path === '/v1/catalog/courses') {
-    json(res, 200, { courses: [summary()] })
+    if (!requireEntitled(res, account)) return
+    json(res, 200, { courses: COURSES.map(summaryOf) })
     return
   }
-  if (method === 'GET' && path === `/v1/catalog/courses/${COURSE_ID}`) {
-    json(res, 200, { course: outline() })
+  const courseMatch = /^\/v1\/catalog\/courses\/([^/]+)$/.exec(path)
+  if (method === 'GET' && courseMatch !== null) {
+    if (!requireEntitled(res, account)) return
+    const course = courseOf(decodeURIComponent(courseMatch[1]!))
+    if (course === undefined) {
+      fail(res, 404, 'not_found', '这门课不存在')
+      return
+    }
+    json(res, 200, { course: outlineOf(course) })
     return
   }
 
   const playback = /^\/v1\/catalog\/sections\/([^/]+)\/playback$/.exec(path)
   if (method === 'POST' && playback !== null) {
+    if (!requireEntitled(res, account)) return
     const id = decodeURIComponent(playback[1]!)
     const section = sections.get(id)
     if (section === undefined) {
@@ -697,6 +890,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   const detail = /^\/v1\/catalog\/sections\/([^/]+)$/.exec(path)
   if (method === 'GET' && detail !== null) {
+    if (!requireEntitled(res, account)) return
     const section = sectionView(decodeURIComponent(detail[1]!))
     if (section === undefined) {
       fail(res, 404, 'not_found', '这一节不存在')
@@ -707,17 +901,20 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   if (method === 'POST' && path === '/v1/catalog/progress') {
+    if (!requireEntitled(res, account)) return
     const body = await readJson(req)
     const sectionId = typeof body.sectionId === 'string' ? body.sectionId : ''
     const positionMs = typeof body.positionMs === 'number' ? body.positionMs : 0
-    if (!sections.has(sectionId)) {
+    const section = sections.get(sectionId)
+    if (section === undefined) {
       fail(res, 404, 'not_found', '这一节不存在')
       return
     }
+    positions.set(sectionId, positionMs)
     if (positionMs >= 15_000) completed.add(sectionId)
     json(res, 200, {
       progress: {
-        courseId: COURSE_ID,
+        courseId: section.courseId,
         sectionId,
         positionMs,
         completed: completed.has(sectionId),
@@ -727,6 +924,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
 
   if (method === 'POST' && path === '/v1/qa/ask/stream') {
+    if (!requireEntitled(res, account)) return
     const body = await readJson(req)
     const question = typeof body.question === 'string' ? body.question.trim() : ''
     const key = typeof body.idempotencyKey === 'string' ? body.idempotencyKey : ''
@@ -848,5 +1046,6 @@ const server = createServer((req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`trend-coach preview cloud: http://${HOST}:${PORT}`)
   console.log(`HLS fixture source: ${HLS_URL}`)
+  console.log('账号（口令 preview-pass）：coach-student 已开通 · coach-disabled 已停用 · 插件内注册的账号默认未开通')
 })
 

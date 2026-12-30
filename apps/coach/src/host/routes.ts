@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   isCloudMediaPath,
-  studentDeviceStartRequest,
-  studentDevicePollRequest,
+  loginRequest,
+  registerRequest,
   studentPlaybackRequest,
   studentProgressRequest,
   studentQaContext,
@@ -22,8 +22,6 @@ export interface CoachRouteDependencies {
   study: StudyStore
   getStatus: () => Promise<CoachStatus>
   saveCloudBaseUrl: (input: unknown) => Promise<string>
-  /** 设备授权刚批准（凭据已落库）后调用：把伴学模型设为新会话默认模型。失败不影响轮询响应。 */
-  onSignedIn?: () => Promise<void> | void
   maxBodyBytes?: number
   reportError?: (error: unknown) => void
   /** 媒体代理上游取数（测试注入）；缺省用全局 fetch。 */
@@ -59,25 +57,16 @@ export function createCoachRouteHandler(
         writeJson(res, 200, { ok: true, cloudBaseUrl })
         return
       }
-      if (method === 'POST' && path === '/auth/device/start') {
-        const body = await readJsonBody(req, maxBodyBytes)
-        const parsed = studentDeviceStartRequest.safeParse(body ?? {})
+      if (method === 'POST' && path === '/auth/login') {
+        const parsed = loginRequest.safeParse(await readJsonBody(req, maxBodyBytes))
         requireValid(parsed.success)
-        writeJson(res, 200, await cloud.startDevice(parsed.data))
+        writeJson(res, 200, { user: await cloud.login(parsed.data.username, parsed.data.password) })
         return
       }
-      if (method === 'POST' && path === '/auth/device/poll') {
-        const parsed = studentDevicePollRequest.safeParse(await readJsonBody(req, maxBodyBytes))
+      if (method === 'POST' && path === '/auth/register') {
+        const parsed = registerRequest.safeParse(await readJsonBody(req, maxBodyBytes))
         requireValid(parsed.success)
-        const result = await cloud.pollDevice(parsed.data.deviceCode)
-        if (result.status === 'approved') {
-          try {
-            await dependencies.onSignedIn?.()
-          } catch (error) {
-            dependencies.reportError?.(error)
-          }
-        }
-        writeJson(res, 200, result)
+        writeJson(res, 200, { user: await cloud.register(parsed.data.username, parsed.data.password) })
         return
       }
       if (method === 'POST' && path === '/auth/logout') {
@@ -168,12 +157,6 @@ export function createCoachRouteHandler(
           parsedContext === null || !parsedContext.success ? null : parsedContext.data,
         )
         writeJson(res, 200, { ok: true })
-        return
-      }
-      if (method === 'GET' && path === '/study/state') {
-        const sessionId = url.searchParams.get('sessionId')?.trim() ?? ''
-        requireValid(sessionId !== '' && sessionId.length <= 200)
-        writeJson(res, 200, dependencies.study.getState(sessionId))
         return
       }
       throw new CoachError('not_found', 404, '接口不存在')

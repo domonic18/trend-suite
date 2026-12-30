@@ -15,22 +15,14 @@ import type {
 import { parseDsl } from '@trend-suite/dsl'
 import { WidgetHost } from '@trend-suite/widgets'
 import type { CoachStatus } from '../shared/model.js'
-import { apiRequest } from './api.js'
+import { ApiError, apiRequest } from './api.js'
 import { buildAskPrompt } from './ask-prompt.js'
 import { AccountMenu } from './AccountMenu.js'
-import { AppearanceButton } from './BrandBar.js'
-import { AuthView } from './AuthView.js'
+import { AppearanceButton } from './AppearanceButton.js'
 import { ChatPanel } from './ChatPanel.js'
-import type { ChatFocusRequest } from './ChatPanel.js'
 import { abortChatStreams, resetChatStore, setPrefill } from './chat-store.js'
-import type { RecentQuestion } from './chat-storage.js'
 import { ClipPlayer } from './ClipPlayer.js'
-import {
-  bodyHeadings,
-  flatSections,
-  sectionNeighbors,
-  splitLessonWidgets,
-} from './course.js'
+import { flatSections, sectionNeighbors, splitLessonWidgets } from './course.js'
 import {
   bumpAuthEpoch,
   clearAccount,
@@ -48,30 +40,41 @@ import {
   useCourseStore,
 } from './courseStore.js'
 import type { CourseJump } from './courseStore.js'
+import { CourseListView } from './CourseListView.js'
+import { CourseToc } from './CourseToc.js'
 import { DslBody } from './DslBody.js'
 import { errorText, isAuthError } from './errors.js'
 import type { Translate } from './errors.js'
 import { formatClock } from './format.js'
+import { CHAT_MAX_WIDTH, CHAT_MIN_WIDTH, CHAT_WIDTH_VAR } from './layout.js'
+import { LockedView } from './LockedView.js'
+import { LoginView } from './LoginView.js'
+import { MenuRail } from './MenuRail.js'
 import {
-  BookIcon,
   BrandMark,
-  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   InfoIcon,
   LogoutIcon,
+  PanelRightIcon,
   RefreshIcon,
   SparkIcon,
 } from './icons.js'
-import { ReadBar } from './ReadBar.js'
-import { RecentQuestions } from './RecentQuestions.js'
 import { COACH_CSS } from './styles.js'
 import type { BrandThemeController } from './theme.js'
 import { ErrorPanel, Footer, LoadingLine, useHostTheme } from './ui.js'
+import { usePanelLayout } from './usePanelLayout.js'
+import { WelcomeView } from './WelcomeView.js'
 import { widgetFiguresOf } from './widgets.js'
 
 const WIDGETS_ANCHOR_ID = 'tc-widgets'
 const QUIZ_ANCHOR_ID = 'tc-quiz'
+const CHAT_PANEL_ID = 'tc-course-chat'
+/** 键盘调宽对话栏：每按一次移动 16px。 */
+const CHAT_RESIZE_STEP = 16
+
+/** 未登录时的两个页面：启动页（介绍趋势交易理论）→ 登录 / 注册页。 */
+type GuestPhase = 'welcome' | 'login'
 
 interface PanelTarget {
   courseId?: string
@@ -121,18 +124,24 @@ export interface CoursePanelProps {
 }
 
 /**
- * 课程学习主面板（`main` key=course 全局面板）：左目录树 + 最近提问 / 中阅读区（顶部可折叠阅读条）/ 右伴学对话面板。
- * 提问在右栏原地完成（面板内 SSE 流式问答），不再切到 DSH 会话面；
- * 引用回跳经 courseStore 的 openRequest 驱动定位与 fromMs 播放。
+ * 学员端主面板，按登录态与权限分四页：
+ * - 未登录：启动页 → 登录 / 注册页（用户名 + 口令，不用设备码）；
+ * - 已登录未开通课程权限：未开通提示（不展示课程）；
+ * - 已开通：我的课程列表（落地页）→ 课程页（功能菜单栏 / 阅读区 + 目录块 / 伴学对话栏）。
+ * 提问在对话栏原地完成（面板内 SSE 流式问答）；引用回跳经 courseStore 的 openRequest 驱动定位与播放。
  */
 export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactElement {
   const { openRequest, authEpoch, account } = useCourseStore()
   const hostTheme = useHostTheme()
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  const panel = usePanelLayout(rootRef, bodyRef)
 
   const [reloadToken, setReloadToken] = useState(0)
   const [status, setStatus] = useState<CoachStatus | null>(null)
   const [statusError, setStatusError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
+  const [phase, setPhase] = useState<GuestPhase>('welcome')
   const [authNotice, setAuthNotice] = useState<unknown>(null)
   const [actionError, setActionError] = useState<unknown>(null)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -150,11 +159,9 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const [sectionReload, setSectionReload] = useState(0)
   const [playback, setPlayback] = useState<PlaybackState>({ status: 'idle' })
   const [activeSegmentId, setActiveSegmentId] = useState<string | undefined>(undefined)
-  const [activeAnchor, setActiveAnchor] = useState<string | null>(null)
   const [selection, setSelection] = useState<SelectionBubble | null>(null)
-  const [treeOpen, setTreeOpen] = useState(false)
+  const [tocOpen, setTocOpen] = useState(true)
   const [chatOpen, setChatOpen] = useState(false)
-  const [chatFocus, setChatFocus] = useState<ChatFocusRequest | null>(null)
   const [, setPositionTick] = useState(0)
   const [, setWatchedTick] = useState(0)
 
@@ -167,7 +174,6 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const selectionTimer = useRef<number | undefined>(undefined)
   const playbackToken = useRef(0)
   const nonceRef = useRef(0)
-  const focusSeqRef = useRef(0)
   const resolvingNonceRef = useRef<number | null>(null)
 
   const postCurrentContext = useCallback((selected: string | null): void => {
@@ -177,43 +183,60 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     postStudyContext(buildQaContext(current, position, selected))
   }, [])
 
-  const leaveSignedInState = useCallback((notice: unknown): void => {
-    setAuthNotice(notice)
-    setStatus((previous) => (previous === null ? null : { ...previous, signedIn: false }))
-    setCourses(null)
-    setCoursesError(null)
-    setActiveCourseId(null)
-    setOutline(null)
-    setOutlineError(null)
-    setOutlineLoading(false)
+  /** 清掉当前课 / 节相关的瞬时状态（回列表、切课、权限变化共用）。 */
+  const resetSectionState = useCallback((): void => {
     setTarget(null)
     setSection(null)
     setSectionError(null)
     setSectionLoading(false)
     setPlayback({ status: 'idle' })
     setActiveSegmentId(undefined)
-    setActiveAnchor(null)
     setSelection(null)
     selectionRef.current = null
     askSelectionRef.current = null
-    setTreeOpen(false)
     setChatOpen(false)
-    setChatFocus(null)
-    setActionError(null)
-    resetChatStore()
-    clearAccount()
-    postStudyContext(null)
-    clearLastLocation()
-    clearStoredPositions()
+    abortChatStreams()
   }, [])
+
+  const leaveSignedInState = useCallback(
+    (notice: unknown): void => {
+      setAuthNotice(notice)
+      setPhase('login')
+      setStatus((previous) => (previous === null ? null : { ...previous, signedIn: false }))
+      setCourses(null)
+      setCoursesError(null)
+      setActiveCourseId(null)
+      setOutline(null)
+      setOutlineError(null)
+      setOutlineLoading(false)
+      resetSectionState()
+      setActionError(null)
+      resetChatStore()
+      clearAccount()
+      postStudyContext(null)
+      clearLastLocation()
+      clearStoredPositions()
+    },
+    [resetSectionState],
+  )
 
   const handleAuthFailure = useCallback(
     (error: unknown): boolean => {
-      if (!isAuthError(error)) return false
-      leaveSignedInState(error)
-      return true
+      if (isAuthError(error)) {
+        leaveSignedInState(error)
+        return true
+      }
+      if (error instanceof ApiError && error.code === 'account_not_authorized') {
+        // 课程权限被取消：登录态保留，离开课程并回未开通提示（重新检查后可再进入）。
+        setCourses(null)
+        setCoursesError(error)
+        setActiveCourseId(null)
+        resetSectionState()
+        return true
+      }
+      return false
     },
-    [leaveSignedInState],
+    [leaveSignedInState, resetSectionState],
   )
 
   const runPlayback = useCallback(
@@ -284,7 +307,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     [applyProgress, handleAuthFailure],
   )
 
-  // 1) 登录态与课程列表；显式登录/登出通过 authEpoch 通知右栏同步重读。
+  // 1) 登录态与课程列表；显式登录/登出、回列表都经 reloadToken 重读。
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -321,11 +344,11 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     }
   }, [reloadToken, authEpoch, handleAuthFailure])
 
-  // 2) 引用芯片/最近知识点发来的打开请求（切面板由调用方完成）。
+  // 2) 对话栏引用芯片 / 相邻知识点发来的打开请求（切面板由调用方完成）：直达课程页的某一节。
   useEffect(() => {
     if (openRequest === null) return
     consumeOpenRequest(openRequest.seq)
-    setTreeOpen(false)
+    setChatOpen(false)
     if (openRequest.sectionId === undefined) {
       if (openRequest.courseId !== undefined) {
         setActiveCourseId(openRequest.courseId)
@@ -342,24 +365,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     })
   }, [openRequest])
 
-  // 3) 课程列表就绪后：恢复上次学习位置，否则进第一门课。
-  useEffect(() => {
-    if (courses === null || courses.length === 0) return
-    if (target !== null || activeCourseId !== null) return
-    const last = getLastLocation()
-    if (last !== null && courses.some((course) => course.id === last.courseId)) {
-      setActiveCourseId(last.courseId)
-      setTarget({
-        courseId: last.courseId,
-        sectionId: last.sectionId,
-        nonce: ++nonceRef.current,
-      })
-      return
-    }
-    setActiveCourseId(courses[0]!.id)
-  }, [courses, target, activeCourseId])
-
-  // 4) 目录：按当前课程读大纲，并把云端保存的学习位置灌入本机位置表。
+  // 3) 目录：按当前课程读大纲，并把云端保存的学习位置灌入本机位置表。
   useEffect(() => {
     if (activeCourseId === null) {
       setOutline(null)
@@ -398,7 +404,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     }
   }, [activeCourseId, outlineReload, handleAuthFailure])
 
-  // 5) 大纲加载后若还没有当前节（首次进入/切课）：自动选第一节未学完的节。
+  // 4) 大纲加载后若还没有当前节（从列表进课 / 切课）：自动选第一节未学完的节。
   useEffect(() => {
     if (outline === null || outline.id !== activeCourseId) return
     if (target !== null && (target.courseId === undefined || target.courseId === outline.id)) {
@@ -417,7 +423,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     })
   }, [outline, activeCourseId, target])
 
-  // 6) 打开目标只带了 sectionId 时（最近知识点可能没有 courseId）：逐门课找所属课程。
+  // 5) 打开目标只带了 sectionId 时（相邻知识点可能没有 courseId）：逐门课找所属课程。
   useEffect(() => {
     if (target === null || target.courseId !== undefined || courses === null) return
     if (outline !== null && flatSections(outline).some((item) => item.section.id === target.sectionId)) {
@@ -466,7 +472,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     }
   }, [target, courses, outline, handleAuthFailure])
 
-  // 7) 读当前节：中止进行中的对话流，重置片段/选中/锚点，写入学习位置与全局上下文。
+  // 6) 读当前节：中止进行中的对话流，重置片段/选中，写入学习位置与全局上下文。
   useEffect(() => {
     abortChatStreams()
     askSelectionRef.current = null
@@ -483,7 +489,6 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     setSection(null)
     setPlayback({ status: 'idle' })
     setActiveSegmentId(undefined)
-    setActiveAnchor(null)
     setSelection(null)
     selectionRef.current = null
     window.getSelection()?.removeAllRanges()
@@ -527,7 +532,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     }
   }, [target?.nonce, sectionReload, handleAuthFailure])
 
-  // 8) 节就绪后：引用回跳自动播引用片段；普通进入只定位到含上次位置的片段（不自动播放）。
+  // 7) 节就绪后：引用回跳自动播引用片段；普通进入只定位到含上次位置的片段（不自动播放）。
   useEffect(() => {
     if (section === null || target === null) return
     const jump = target.jump
@@ -556,7 +561,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     // 只在换节/新一次打开目标时触发；runPlayback/t 的闭包随本次节读取生效。
   }, [section?.id, target?.nonce])
 
-  // 9) 选中即问：阅读区内的选区浮出按钮，并把选中文本（≤2000 字，仅本机）写入上下文。
+  // 8) 选中即问：阅读区内的选区浮出按钮，并把选中文本（≤2000 字，仅本机）写入上下文。
   useEffect(() => {
     if (section === null) return
     const clearSelection = (): void => {
@@ -638,6 +643,24 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     return () => document.removeEventListener('keydown', onKey)
   }, [chatOpen])
 
+  // 换课重置目录块的展开态；容器变宽回到桌面形态时收掉抽屉开合态。
+  useEffect(() => {
+    setTocOpen(true)
+  }, [activeCourseId])
+
+  useEffect(() => {
+    if (panel.desktop) setChatOpen(false)
+  }, [panel.desktop])
+
+  const signedIn = status?.signedIn === true
+  const locked =
+    signedIn &&
+    (account?.courseAccess === false ||
+      (coursesError instanceof ApiError && coursesError.code === 'account_not_authorized'))
+  useEffect(() => {
+    if (signedIn) void loadAccount()
+  }, [signedIn, authEpoch, reloadToken])
+
   const handleSignedIn = useCallback((): void => {
     setAuthNotice(null)
     setReloadToken((value) => value + 1)
@@ -648,6 +671,12 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     setActionError(null)
     setReloadToken((value) => value + 1)
     if (activeCourseId !== null) setOutlineReload((value) => value + 1)
+  }
+
+  /** 未开通提示的「重新检查」：清掉账号缓存后重读登录态与课程列表。 */
+  const handleRecheck = (): void => {
+    clearAccount()
+    handleRefresh()
   }
 
   const handleLogout = async (): Promise<void> => {
@@ -666,21 +695,59 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     }
   }
 
-  const selectCourse = (courseId: string): void => {
-    setTreeOpen(false)
-    if (courseId === activeCourseId) return
+  /** 回课程列表：清掉当前课与节，并重读课程列表（进度以云端为准）。 */
+  const backToList = (): void => {
+    resetSectionState()
+    window.getSelection()?.removeAllRanges()
+    setCourses(null)
+    setActiveCourseId(null)
+    setReloadToken((value) => value + 1)
+  }
+
+  /** 从列表进课：本次运行内打开过这门课就回到上次那一节，否则等大纲就绪后选第一节未学完的节。 */
+  const openCourse = (courseId: string): void => {
+    resetSectionState()
+    const last = getLastLocation()
     setActiveCourseId(courseId)
-    setTarget(null)
-    setSection(null)
-    setSectionError(null)
-    setPlayback({ status: 'idle' })
-    setActiveSegmentId(undefined)
-    setActiveAnchor(null)
+    if (last !== null && last.courseId === courseId) {
+      setTarget({ courseId, sectionId: last.sectionId, nonce: ++nonceRef.current })
+    }
+  }
+
+  /** 面包屑点课程名：回到本课目录（滚到阅读区顶部并展开目录块）。 */
+  const scrollToToc = (): void => {
+    setTocOpen(true)
+    readRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const toggleChatPanel = (): void => {
+    if (panel.desktop) panel.toggleChat()
+    else setChatOpen((value) => !value)
+  }
+
+  /** 提问类动作（问本节 / 选中即问）之后让对话栏可见：桌面端展开折叠，窄屏开抽屉。 */
+  const revealChat = (): void => {
+    if (panel.desktop) {
+      if (panel.layout.chatCollapsed) panel.toggleChat()
+    } else {
+      setChatOpen(true)
+    }
+  }
+
+  const onResizerKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    const current = panel.layout.chatWidth
+    let next: number
+    if (event.key === 'ArrowLeft') next = current + CHAT_RESIZE_STEP
+    else if (event.key === 'ArrowRight') next = current - CHAT_RESIZE_STEP
+    else if (event.key === 'Home') next = CHAT_MIN_WIDTH
+    else if (event.key === 'End') next = CHAT_MAX_WIDTH
+    else return
+    event.preventDefault()
+    panel.setChatWidth(next)
   }
 
   const openSection = (courseId: string, sectionId: string, jump?: CourseJump): void => {
     if (courseId !== activeCourseId) setActiveCourseId(courseId)
-    setTreeOpen(false)
     setTarget({
       courseId,
       sectionId,
@@ -708,10 +775,10 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     postStudyContext(buildQaContext(current, position, null))
     askSelectionRef.current = null
     setPrefill(buildAskPrompt(t, null))
-    setChatOpen(true)
+    revealChat()
   }
 
-  /** 选中即问：选中文本写进右侧输入框并带上上下文，发送前不消耗额度。 */
+  /** 选中即问：选中文本写进对话栏输入框并带上上下文，发送前不消耗额度。 */
   const askWithSelection = (): void => {
     const current = sectionRef.current
     const text = selectionRef.current
@@ -720,46 +787,12 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     postStudyContext(buildQaContext(current, position, text))
     askSelectionRef.current = text
     setPrefill(buildAskPrompt(t, text))
-    setChatOpen(true)
+    revealChat()
     selectionRef.current = null
     setSelection(null)
     window.getSelection()?.removeAllRanges()
   }
 
-  const openRecent = useCallback(
-    (entry: RecentQuestion): void => {
-      setTreeOpen(false)
-      setChatOpen(true)
-      setChatFocus({
-        courseId: entry.courseId,
-        questionId: entry.questionId,
-        seq: ++focusSeqRef.current,
-      })
-      if (entry.courseId === activeCourseId) return
-      setActiveCourseId(entry.courseId)
-      setTarget(null)
-      setSection(null)
-      setSectionError(null)
-      setPlayback({ status: 'idle' })
-      setActiveSegmentId(undefined)
-      setActiveAnchor(null)
-    },
-    [activeCourseId],
-  )
-
-  const scrollToAnchor = (id: string): void => {
-    setActiveAnchor(id)
-    const read = readRef.current
-    if (read === null) return
-    const element = read.querySelector<HTMLElement>(`#${id}`)
-    if (element === null) return
-    element.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  const headings = useMemo(
-    () => bodyHeadings(section?.body ?? '', section?.dslVersion ?? null),
-    [section],
-  )
   const sectionAst = useMemo(() => {
     const body = section?.body ?? ''
     if (body.trim() === '') return null
@@ -775,12 +808,9 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   )
   const widgetFigures = useMemo(() => widgetFiguresOf(section?.figures ?? []), [section])
 
-  const signedIn = status?.signedIn === true
-  useEffect(() => {
-    if (signedIn) void loadAccount()
-  }, [signedIn, authEpoch, reloadToken])
   const flat = useMemo(() => (outline === null ? [] : flatSections(outline)), [outline])
   const usingOutline = outline !== null && outline.id === activeCourseId
+  const inCourse = activeCourseId !== null
   const activeSummary = courses?.find((course) => course.id === activeCourseId) ?? null
   const statsTotal = usingOutline ? flat.length : (activeSummary?.sectionCount ?? 0)
   const statsDone = usingOutline
@@ -793,6 +823,36 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     : (activeSummary?.progress ?? 0)
 
   const currentFlat = section === null ? undefined : flat.find((item) => item.section.id === section.id)
+  /**
+   * 节头进度摘要：完成态 / 播放位置百分比、已看片段数（本机内存表）与随堂测验数。
+   * 不做记忆：播放位置与已看片段都在模块级内存表里，随进度事件的重渲染现算才准。
+   */
+  const sectionMeta: string[] = []
+  if (section !== null) {
+    const position = getStoredPosition(section.courseId, section.id) ?? 0
+    const maxToMs = Math.max(0, ...section.clips.map((clip) => clip.toMs))
+    const watchPct = maxToMs > 0 ? Math.min(100, Math.round((position / maxToMs) * 100)) : position > 0 ? 100 : 0
+    sectionMeta.push(
+      currentFlat?.section.completed === true
+        ? t('course.statusDone')
+        : t('course.headPct', { progress: watchPct }),
+    )
+    if (section.clips.length > 0) {
+      sectionMeta.push(
+        t('course.watchedClips', {
+          watched: countWatched(
+            section.courseId,
+            section.id,
+            section.clips.map((clip) => clip.segmentId),
+          ),
+          total: section.clips.length,
+        }),
+      )
+    }
+    if (lessonWidgets.quizzes.length > 0) {
+      sectionMeta.push(t('course.quizCount', { count: lessonWidgets.quizzes.length }))
+    }
+  }
   const courseTitle =
     activeCourseId === null
       ? ''
@@ -800,118 +860,249 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const chapterTitle =
     currentFlat?.chapterTitle ?? (section === null ? '' : section.courseTitle)
   const currentSectionId = section?.id ?? target?.sectionId
+  const sectionTitle = section?.title ?? ''
 
-  const currentPosition = section === null ? 0 : (getStoredPosition(section.courseId, section.id) ?? 0)
-  const maxToMs =
-    section === null ? 0 : Math.max(0, ...section.clips.map((clip) => clip.toMs))
-  const watchPct =
-    maxToMs > 0
-      ? Math.min(100, Math.round((currentPosition / maxToMs) * 100))
-      : currentPosition > 0
-        ? 100
-        : 0
-  const watchedCount =
-    section === null
-      ? 0
-      : countWatched(
-          section.courseId,
-          section.id,
-          section.clips.map((clip) => clip.segmentId),
-        )
-  const completedNow = currentFlat?.section.completed === true
   const neighbors = outline !== null && section !== null ? sectionNeighbors(outline, section.id) : undefined
   const prevItem = neighbors?.prev
   const nextItem = neighbors?.next
   const hasBody = section !== null && section.body !== null && section.body.trim() !== ''
 
-  return (
-    <div className="tc-root tc-course" data-wb-theme={hostTheme}>
-      <style>{COACH_CSS}</style>
-      <header className="tc-courseBar">
-        <div className="tc-courseBarBrand">
-          <BrandMark size={26} />
-          <h1 className="tc-courseBarTitle">{t('course.title')}</h1>
-        </div>
-        {signedIn && courseTitle !== '' ? (
-          <div className="tc-courseCrumbs">
-            <span>{t('course.treeRoot')}</span>
-            <span className="tc-crumbSep">/</span>
-            <span className="tc-crumbCourse">{courseTitle}</span>
-            {chapterTitle !== '' ? (
-              <>
-                <span className="tc-crumbSep">/</span>
-                <b>{chapterTitle}</b>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="tc-courseChips">
-          {signedIn && statsTotal > 0 ? (
-            <>
-              <span className="tc-chip tc-chipMono">
-                {t('course.headProgress', { completed: statsDone, total: statsTotal })}
+  const chatCollapsed = panel.layout.chatCollapsed
+  const desktop = panel.desktop
+  const chatShown = desktop ? !chatCollapsed : chatOpen
+
+  const reader = (
+    <>
+      {actionError !== null ? (
+        <ErrorPanel title={t('error.actionFailed')} message={errorText(actionError, t)} />
+      ) : null}
+
+      {section !== null ? (
+        <header className="tc-readerHeader">
+          <p className="tc-readerEyebrow">{chapterTitle}</p>
+          <h1 className="tc-courseTitle">
+            {currentFlat === undefined ? section.title : `${currentFlat.number} ${section.title}`}
+          </h1>
+          <div className="tc-courseMetaChips">
+            {sectionMeta.length > 1 ? (
+              <span className={`tc-chip${currentFlat?.section.completed === true ? ' tc-chipDone' : ''}`}>
+                {sectionMeta.join(' · ')}
               </span>
-              <span className="tc-chip">{t('course.headPct', { progress: statsPct })}</span>
-            </>
+            ) : null}
+            <span className="tc-chip tc-chipQuiet">{t('course.metaFree')}</span>
+            <button
+              type="button"
+              className="tc-chip tc-chipAsk"
+              title={t('course.askTitle')}
+              onClick={askAboutSection}
+            >
+              <SparkIcon size={12} />
+              {t('course.askSection')}
+            </button>
+          </div>
+        </header>
+      ) : outlineError === null || outlineError === undefined ? (
+        courseTitle !== '' ? (
+          <header className="tc-readerHeader">
+            <p className="tc-readerEyebrow">{t('course.toc')}</p>
+            <h1 className="tc-courseTitle">{courseTitle}</h1>
+          </header>
+        ) : null
+      ) : null}
+
+      {usingOutline && outline !== null && outline.chapters.length > 0 ? (
+        <CourseToc
+          t={t}
+          outline={outline}
+          open={tocOpen}
+          currentSectionId={currentSectionId}
+          onToggle={setTocOpen}
+          onSelect={openSection}
+        />
+      ) : null}
+
+      {section !== null ? (
+        <>
+          {playback.status !== 'idle' ? (
+            <div className="tc-citationBanner" role="status">
+              <SparkIcon size={14} />
+              <span>{playback.label}</span>
+            </div>
           ) : null}
+          {playback.status === 'loading' ? (
+            <LoadingLine small label={t('player.loading')} />
+          ) : null}
+          {playback.status === 'error' ? (
+            <ErrorPanel
+              title={t('player.loadFailed')}
+              message={errorText(playback.error, t)}
+              actionLabel={t('action.retry')}
+              onAction={() =>
+                void runPlayback(section, playback.request, playback.label, playback.autoplay)
+              }
+            />
+          ) : null}
+          {playback.status === 'ready' ? (
+            <ClipPlayer
+              key={`${playback.seq}:${playback.data.url}|${playback.data.fromMs}|${playback.data.toMs}`}
+              t={t}
+              playback={playback.data}
+              autoplay={playback.autoplay}
+              onProgress={(ms) => handleClipProgress(section, ms, playback.request.segmentId)}
+            />
+          ) : null}
+
+          {section.clips.length > 0 ? (
+            <div className="tc-segs" role="group" aria-label={t('section.clips')}>
+              {section.clips.map((clip) => {
+                const active = clip.segmentId === activeSegmentId
+                return (
+                  <button
+                    key={clip.segmentId}
+                    type="button"
+                    className={`tc-seg${active ? ' tc-segOn' : ''}`}
+                    disabled={!clip.playable}
+                    title={`${formatClock(clip.fromMs)} – ${formatClock(clip.toMs)}`}
+                    onClick={() =>
+                      void runPlayback(
+                        section,
+                        { courseId: section.courseId, segmentId: clip.segmentId },
+                        clip.label,
+                        true,
+                      )
+                    }
+                  >
+                    <span className="tc-segTime">{formatClock(clip.fromMs)}</span>
+                    <span className="tc-segLabel">{clip.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+
+          {hasBody ? (
+            <DslBody
+              t={t}
+              body={section.body!}
+              version={section.dslVersion}
+              figures={section.figures}
+              widgets={section.widgets}
+              clips={section.clips}
+              activeSegmentId={activeSegmentId}
+              onPlayClip={(clip) =>
+                void runPlayback(
+                  section,
+                  { courseId: section.courseId, segmentId: clip.segmentId },
+                  clip.label,
+                  true,
+                )
+              }
+            />
+          ) : (
+            <div className="tc-empty">{t('section.emptyBody')}</div>
+          )}
+
+          {lessonWidgets.interactive.length > 0 ? (
+            <section className="tc-widgets" id={WIDGETS_ANCHOR_ID}>
+              <h3>{t('section.widgets', { count: lessonWidgets.interactive.length })}</h3>
+              <p className="tc-infoNote">
+                <InfoIcon size={13} />
+                <span>{t('course.localOnly')}</span>
+              </p>
+              {lessonWidgets.interactive.map((widget) => (
+                <WidgetHost key={widget.id} widget={widget} figures={widgetFigures} />
+              ))}
+            </section>
+          ) : null}
+
+          {lessonWidgets.quizzes.length > 0 ? (
+            <section className="tc-widgets tc-quiz" id={QUIZ_ANCHOR_ID}>
+              <h3>{t('course.quizzes', { count: lessonWidgets.quizzes.length })}</h3>
+              <p className="tc-infoNote">
+                <InfoIcon size={13} />
+                <span>{t('course.localOnly')}</span>
+              </p>
+              {lessonWidgets.quizzes.map((widget, index) => (
+                <WidgetHost
+                  key={widget.id}
+                  widget={widget}
+                  figures={widgetFigures}
+                  quizNo={index + 1}
+                />
+              ))}
+            </section>
+          ) : null}
+
+          {prevItem !== undefined || nextItem !== undefined ? (
+            <nav className="tc-lessonNav" aria-label={t('course.navTitle')}>
+              {prevItem !== undefined ? (
+                <button
+                  type="button"
+                  className="tc-lessonNavBtn"
+                  onClick={() => openSection(prevItem.courseId, prevItem.section.id)}
+                >
+                  <ChevronLeftIcon size={14} />
+                  <span>
+                    <small>{t('course.prev')}</small>
+                    <b>
+                      {prevItem.number} {prevItem.section.title}
+                    </b>
+                  </span>
+                </button>
+              ) : (
+                <span className="tc-lessonNavSpacer" />
+              )}
+              {nextItem !== undefined ? (
+                <button
+                  type="button"
+                  className="tc-lessonNavBtn tc-lessonNavNext"
+                  onClick={() => openSection(nextItem.courseId, nextItem.section.id)}
+                >
+                  <span>
+                    <small>{t('course.next')}</small>
+                    <b>
+                      {nextItem.number} {nextItem.section.title}
+                    </b>
+                  </span>
+                  <ChevronRightIcon size={14} />
+                </button>
+              ) : (
+                <span className="tc-lessonNavSpacer" />
+              )}
+            </nav>
+          ) : null}
+        </>
+      ) : sectionLoading ? (
+        <LoadingLine label={t('section.loading')} />
+      ) : sectionError !== null && sectionError !== undefined ? (
+        <ErrorPanel
+          title={t('error.list')}
+          message={errorText(sectionError, t)}
+          actionLabel={t('action.retry')}
+          onAction={() => setSectionReload((value) => value + 1)}
+        />
+      ) : outlineLoading ? (
+        <LoadingLine label={t('course.loading')} />
+      ) : outlineError !== null && outlineError !== undefined ? (
+        <ErrorPanel
+          title={t('error.list')}
+          message={errorText(outlineError, t)}
+          actionLabel={t('action.retry')}
+          onAction={() => setOutlineReload((value) => value + 1)}
+        />
+      ) : (
+        <div className="tc-empty">
+          {usingOutline && outline !== null && outline.chapters.length === 0
+            ? t('courses.noChapters')
+            : t('course.pickSection')}
         </div>
-        <div className="tc-headActions">
-          {signedIn ? (
-            <>
-              <button
-                type="button"
-                className="tc-btn tc-btnQuiet tc-btnSmall tc-outlineToggle"
-                aria-expanded={treeOpen}
-                onClick={() => setTreeOpen((value) => !value)}
-              >
-                <BookIcon size={14} />
-                {t('course.outlineToggle')}
-              </button>
-              <button
-                type="button"
-                className="tc-btn tc-btnQuiet tc-btnSmall tc-chatToggle"
-                aria-expanded={chatOpen}
-                title={t('chat.title')}
-                onClick={() => setChatOpen((value) => !value)}
-              >
-                <SparkIcon size={14} />
-                <span className="tc-chatToggleLabel">{t('chat.toggle')}</span>
-              </button>
-            </>
-          ) : null}
-          {signedIn ? (
-            account !== null ? (
-              <AccountMenu t={t} user={account} loggingOut={loggingOut} onLogout={() => void handleLogout()} />
-            ) : (
-              <button
-                type="button"
-                className="tc-iconBtn"
-                title={t('action.logout')}
-                aria-label={t('action.logout')}
-                disabled={loggingOut}
-                onClick={() => void handleLogout()}
-              >
-                <LogoutIcon size={16} />
-              </button>
-            )
-          ) : null}
-          {appearance !== null ? (
-            <AppearanceButton t={t} appearance={appearance} className="tc-appearance tc-headAppearance" />
-          ) : null}
-          <button
-            type="button"
-            className="tc-iconBtn"
-            title={t('action.refresh')}
-            aria-label={t('action.refresh')}
-            disabled={loading}
-            onClick={handleRefresh}
-          >
-            <span className={loading ? 'tc-spin' : undefined}>
-              <RefreshIcon size={16} />
-            </span>
-          </button>
-        </div>
-      </header>
+      )}
+    </>
+  )
+
+  return (
+    <div className="tc-root tc-course" ref={rootRef} data-wb-theme={hostTheme}>
+      <style>{COACH_CSS}</style>
 
       {status === null ? (
         <div className="tc-courseBoot">
@@ -930,403 +1121,220 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
           )}
         </div>
       ) : !signedIn ? (
-        <div className="tc-authArea">
-          <AuthView
-            status={status}
+        phase === 'login' ? (
+          <LoginView
             t={t}
+            status={status}
+            appearance={appearance}
+            notice={authNotice}
             onSignedIn={handleSignedIn}
             onReload={handleRefresh}
-            notice={authNotice}
           />
-        </div>
+        ) : (
+          <WelcomeView t={t} appearance={appearance} onStart={() => setPhase('login')} />
+        )
+      ) : locked ? (
+        <LockedView
+          t={t}
+          appearance={appearance}
+          username={account?.username ?? ''}
+          checking={loading}
+          loggingOut={loggingOut}
+          onRecheck={handleRecheck}
+          onLogout={() => void handleLogout()}
+        />
       ) : (
-        <div
-          className={`tc-courseBody${chatOpen ? ' tc-chatOpen' : ''}`}
-          onClick={(event) => {
-            if (chatOpen && event.target === event.currentTarget) setChatOpen(false)
-          }}
-        >
-          <aside
-            className={`tc-courseTree${treeOpen ? ' tc-open' : ''}`}
-            aria-label={t('course.treeTitle')}
-          >
-            <div className="tc-treeHead">
-              <span>{t('course.treeTitle')}</span>
-              {usingOutline ? <span className="tc-treePct">{statsPct}%</span> : null}
+        <>
+          <header className="tc-courseBar">
+            <div className="tc-courseBarBrand">
+              <BrandMark size={26} />
+              {inCourse ? null : <span className="tc-courseBarTitle">{t('app.title')}</span>}
             </div>
-            {usingOutline ? (
-              <div className="tc-progressTrack">
-                <div
-                  className="tc-progressFill"
-                  style={{ inlineSize: `${Math.min(Math.max(statsPct, 0), 100)}%` }}
-                />
-              </div>
-            ) : null}
-            <div className="tc-treeScroll">
-              <div className="tc-treeRoot">{t('course.treeRoot')}</div>
-              {courses === null ? (
-                coursesError !== null && coursesError !== undefined ? (
-                  <ErrorPanel
-                    title={t('error.list')}
-                    message={errorText(coursesError, t)}
-                    actionLabel={t('action.retry')}
-                    onAction={handleRefresh}
-                  />
-                ) : (
-                  <LoadingLine small label={t('courses.loading')} />
-                )
-              ) : courses.length === 0 ? (
-                <p className="tc-treeNote">{t('courses.empty')}</p>
-              ) : (
-                courses.map((course) => {
-                  const active = course.id === activeCourseId
-                  const done = active && usingOutline ? statsDone : course.completedSectionCount
-                  const total = active && usingOutline ? statsTotal : course.sectionCount
-                  const pct = active && usingOutline ? statsPct : course.progress
-                  return (
-                    <div className="tc-treeCourseWrap" key={course.id}>
-                      <button
-                        type="button"
-                        className={`tc-treeCourse${active ? ' tc-treeCourseOn' : ''}`}
-                        aria-expanded={active}
-                        onClick={() => selectCourse(course.id)}
-                      >
-                        <ChevronRightIcon size={12} className="tc-treeChevron" />
-                        <span className="tc-treeCourseTitle">{course.title}</span>
-                        <span
-                          className="tc-treeCoursePct"
-                          title={t('courses.progress', { completed: done, total })}
-                        >
-                          {pct}%
-                        </span>
-                      </button>
-                      {active ? (
-                        outline === null ? (
-                          outlineError !== null && outlineError !== undefined ? (
-                            <div className="tc-treeNote tc-error">
-                              {errorText(outlineError, t)}
-                              <button
-                                type="button"
-                                className="tc-btn tc-btnQuiet tc-btnSmall"
-                                onClick={() => setOutlineReload((value) => value + 1)}
-                              >
-                                {t('action.retry')}
-                              </button>
-                            </div>
-                          ) : outlineLoading ? (
-                            <LoadingLine small label={t('course.loading')} />
-                          ) : null
-                        ) : outline.chapters.length === 0 ? (
-                          <p className="tc-treeNote">{t('courses.noChapters')}</p>
-                        ) : (
-                          outline.chapters.map((chapter) => (
-                            <div className="tc-treeChapter" key={chapter.id}>
-                              <div className="tc-treeChapterTitle">{chapter.title}</div>
-                              {chapter.sections.map((item) => {
-                                const current = currentSectionId === item.id
-                                return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    className={`tc-treeSection${current ? ' tc-treeSectionOn' : ''}`}
-                                    aria-current={current ? 'true' : undefined}
-                                    onClick={() => openSection(outline.id, item.id)}
-                                  >
-                                    <span
-                                      className={`tc-treeState${item.completed ? ' tc-treeStateDone' : ''}`}
-                                    >
-                                      {item.completed ? (
-                                        <CheckIcon size={12} />
-                                      ) : (
-                                        `${chapter.order}.${item.order}`
-                                      )}
-                                    </span>
-                                    <span className="tc-treeSectionTitle">{item.title}</span>
-                                    {item.positionMs > 0 && !item.completed ? (
-                                      <span className="tc-treeTime">
-                                        {formatClock(item.positionMs)}
-                                      </span>
-                                    ) : null}
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          ))
-                        )
-                      ) : null}
-                    </div>
-                  )
-                })
-              )}
-            </div>
-            <RecentQuestions t={t} activeCourseId={activeCourseId} onOpen={openRecent} />
-          </aside>
-
-          <section className="tc-courseRead" ref={readRef} aria-label={t('course.title')}>
-            <div className="tc-courseReadInner">
-              {section !== null ? (
-                <ReadBar
-                  t={t}
-                  numberLabel={currentFlat?.number ?? ''}
-                  sectionTitle={section.title}
-                  headings={headings}
-                  widgetCount={lessonWidgets.interactive.length}
-                  quizCount={lessonWidgets.quizzes.length}
-                  widgetsAnchorId={WIDGETS_ANCHOR_ID}
-                  quizAnchorId={QUIZ_ANCHOR_ID}
-                  activeAnchor={activeAnchor}
-                  onScrollTo={scrollToAnchor}
-                  watchPct={watchPct}
-                  watchedCount={watchedCount}
-                  clipCount={section.clips.length}
-                  completed={completedNow}
-                  onAskSection={askAboutSection}
-                />
-              ) : null}
-              {actionError !== null ? (
-                <ErrorPanel
-                  title={t('error.actionFailed')}
-                  message={errorText(actionError, t)}
-                />
-              ) : null}
-              {courses === null ? (
-                loading ? (
-                  <LoadingLine label={t('courses.loading')} />
-                ) : coursesError !== null && coursesError !== undefined ? (
-                  <ErrorPanel
-                    title={t('error.list')}
-                    message={errorText(coursesError, t)}
-                    actionLabel={t('action.retry')}
-                    onAction={handleRefresh}
-                  />
-                ) : null
-              ) : courses.length === 0 ? (
-                <div className="tc-center">
-                  <BookIcon size={28} />
-                  <h2>{t('courses.empty')}</h2>
-                  <p>{t('courses.emptyHint')}</p>
-                </div>
-              ) : section !== null ? (
+            {inCourse ? (
+              <nav className="tc-courseCrumbs" aria-label={t('layout.crumbs')}>
+                <button type="button" className="tc-crumbLink" onClick={backToList}>
+                  {t('course.listTitle')}
+                </button>
+                <span className="tc-crumbSep" aria-hidden="true">
+                  /
+                </span>
+                <button
+                  type="button"
+                  className="tc-crumbLink tc-crumbCourse"
+                  title={t('course.backToToc')}
+                  onClick={scrollToToc}
+                >
+                  {courseTitle}
+                </button>
+                {sectionTitle !== '' ? (
+                  <>
+                    <span className="tc-crumbSep" aria-hidden="true">
+                      /
+                    </span>
+                    <b>{sectionTitle}</b>
+                  </>
+                ) : null}
+              </nav>
+            ) : (
+              <nav className="tc-courseCrumbs" aria-label={t('layout.crumbs')}>
+                <b>{t('course.listTitle')}</b>
+              </nav>
+            )}
+            <div className="tc-courseChips">
+              {inCourse && statsTotal > 0 ? (
                 <>
-                  <header className="tc-readerHeader">
-                    <p className="tc-readerEyebrow">{chapterTitle}</p>
-                    <h1 className="tc-courseTitle">
-                      {currentFlat === undefined
-                        ? section.title
-                        : `${currentFlat.number} ${section.title}`}
-                    </h1>
-                    <div className="tc-courseMetaChips">
-                      {section.clips.length > 0 ? (
-                        <span className="tc-chip">
-                          {t('course.metaClips', { count: section.clips.length })}
-                        </span>
-                      ) : null}
-                      <span className="tc-chip tc-chipQuiet">{t('course.metaFree')}</span>
-                    </div>
-                  </header>
-
-                  {playback.status !== 'idle' ? (
-                    <div className="tc-citationBanner" role="status">
-                      <SparkIcon size={14} />
-                      <span>{playback.label}</span>
-                    </div>
-                  ) : null}
-                  {playback.status === 'loading' ? (
-                    <LoadingLine small label={t('player.loading')} />
-                  ) : null}
-                  {playback.status === 'error' ? (
-                    <ErrorPanel
-                      title={t('player.loadFailed')}
-                      message={errorText(playback.error, t)}
-                      actionLabel={t('action.retry')}
-                      onAction={() =>
-                        void runPlayback(section, playback.request, playback.label, playback.autoplay)
-                      }
-                    />
-                  ) : null}
-                  {playback.status === 'ready' ? (
-                    <ClipPlayer
-                      key={`${playback.seq}:${playback.data.url}|${playback.data.fromMs}|${playback.data.toMs}`}
-                      t={t}
-                      playback={playback.data}
-                      autoplay={playback.autoplay}
-                      onProgress={(ms) =>
-                        handleClipProgress(section, ms, playback.request.segmentId)
-                      }
-                    />
-                  ) : null}
-
-                  {section.clips.length > 0 ? (
-                    <div className="tc-segs" role="group" aria-label={t('section.clips')}>
-                      {section.clips.map((clip) => {
-                        const active = clip.segmentId === activeSegmentId
-                        return (
-                          <button
-                            key={clip.segmentId}
-                            type="button"
-                            className={`tc-seg${active ? ' tc-segOn' : ''}`}
-                            disabled={!clip.playable}
-                            title={`${formatClock(clip.fromMs)} – ${formatClock(clip.toMs)}`}
-                            onClick={() =>
-                              void runPlayback(
-                                section,
-                                { courseId: section.courseId, segmentId: clip.segmentId },
-                                clip.label,
-                                true,
-                              )
-                            }
-                          >
-                            <span className="tc-segTime">{formatClock(clip.fromMs)}</span>
-                            <span className="tc-segLabel">{clip.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-
-                  {hasBody ? (
-                    <DslBody
-                      t={t}
-                      body={section.body!}
-                      version={section.dslVersion}
-                      figures={section.figures}
-                      widgets={section.widgets}
-                      clips={section.clips}
-                      activeSegmentId={activeSegmentId}
-                      onPlayClip={(clip) =>
-                        void runPlayback(
-                          section,
-                          { courseId: section.courseId, segmentId: clip.segmentId },
-                          clip.label,
-                          true,
-                        )
-                      }
-                    />
-                  ) : (
-                    <div className="tc-empty">{t('section.emptyBody')}</div>
-                  )}
-
-                  {lessonWidgets.interactive.length > 0 ? (
-                    <section className="tc-widgets" id={WIDGETS_ANCHOR_ID}>
-                      <h3>{t('section.widgets', { count: lessonWidgets.interactive.length })}</h3>
-                      <p className="tc-infoNote">
-                        <InfoIcon size={13} />
-                        <span>{t('course.localOnly')}</span>
-                      </p>
-                      {lessonWidgets.interactive.map((widget) => (
-                        <WidgetHost key={widget.id} widget={widget} figures={widgetFigures} />
-                      ))}
-                    </section>
-                  ) : null}
-
-                  {lessonWidgets.quizzes.length > 0 ? (
-                    <section className="tc-widgets tc-quiz" id={QUIZ_ANCHOR_ID}>
-                      <h3>{t('course.quizzes', { count: lessonWidgets.quizzes.length })}</h3>
-                      <p className="tc-infoNote">
-                        <InfoIcon size={13} />
-                        <span>{t('course.localOnly')}</span>
-                      </p>
-                      {lessonWidgets.quizzes.map((widget, index) => (
-                        <WidgetHost
-                          key={widget.id}
-                          widget={widget}
-                          figures={widgetFigures}
-                          quizNo={index + 1}
-                        />
-                      ))}
-                    </section>
-                  ) : null}
-
-                  {prevItem !== undefined || nextItem !== undefined ? (
-                    <nav className="tc-lessonNav" aria-label={t('course.navTitle')}>
-                      {prevItem !== undefined ? (
-                        <button
-                          type="button"
-                          className="tc-lessonNavBtn"
-                          onClick={() => openSection(prevItem.courseId, prevItem.section.id)}
-                        >
-                          <ChevronLeftIcon size={14} />
-                          <span>
-                            <small>{t('course.prev')}</small>
-                            <b>
-                              {prevItem.number} {prevItem.section.title}
-                            </b>
-                          </span>
-                        </button>
-                      ) : (
-                        <span className="tc-lessonNavSpacer" />
-                      )}
-                      {nextItem !== undefined ? (
-                        <button
-                          type="button"
-                          className="tc-lessonNavBtn tc-lessonNavNext"
-                          onClick={() => openSection(nextItem.courseId, nextItem.section.id)}
-                        >
-                          <span>
-                            <small>{t('course.next')}</small>
-                            <b>
-                              {nextItem.number} {nextItem.section.title}
-                            </b>
-                          </span>
-                          <ChevronRightIcon size={14} />
-                        </button>
-                      ) : (
-                        <span className="tc-lessonNavSpacer" />
-                      )}
-                    </nav>
-                  ) : null}
+                  <span className="tc-chip tc-chipMono">
+                    {t('course.headProgress', { completed: statsDone, total: statsTotal })}
+                  </span>
+                  <span className="tc-chip">{t('course.headPct', { progress: statsPct })}</span>
                 </>
-              ) : sectionLoading ? (
-                <LoadingLine label={t('section.loading')} />
-              ) : sectionError !== null && sectionError !== undefined ? (
-                <ErrorPanel
-                  title={t('error.list')}
-                  message={errorText(sectionError, t)}
-                  actionLabel={t('action.retry')}
-                  onAction={() => setSectionReload((value) => value + 1)}
-                />
-              ) : outlineLoading ? (
-                <LoadingLine label={t('course.loading')} />
-              ) : outlineError !== null && outlineError !== undefined ? (
-                <ErrorPanel
-                  title={t('error.list')}
-                  message={errorText(outlineError, t)}
-                  actionLabel={t('action.retry')}
-                  onAction={() => setOutlineReload((value) => value + 1)}
-                />
+              ) : null}
+            </div>
+            <div className="tc-headActions">
+              <button
+                type="button"
+                className="tc-iconBtn"
+                title={t('action.refresh')}
+                aria-label={t('action.refresh')}
+                disabled={loading}
+                onClick={handleRefresh}
+              >
+                <span className={loading ? 'tc-spin' : undefined}>
+                  <RefreshIcon size={16} />
+                </span>
+              </button>
+              {appearance !== null ? (
+                <AppearanceButton t={t} appearance={appearance} />
+              ) : null}
+              {inCourse ? (
+                <button
+                  type="button"
+                  className={`tc-btn tc-btnQuiet tc-btnSmall tc-chatToggle${chatShown ? ' tc-chatToggleOn' : ''}`}
+                  aria-expanded={chatShown}
+                  aria-controls={CHAT_PANEL_ID}
+                  title={
+                    desktop
+                      ? chatCollapsed
+                        ? t('layout.expandChat')
+                        : t('layout.collapseChat')
+                      : t('chat.title')
+                  }
+                  onClick={toggleChatPanel}
+                >
+                  <PanelRightIcon size={15} />
+                  <span className="tc-chatToggleLabel">{t('chat.toggle')}</span>
+                </button>
+              ) : null}
+              {account !== null ? (
+                <AccountMenu t={t} user={account} loggingOut={loggingOut} onLogout={() => void handleLogout()} />
               ) : (
-                <div className="tc-empty">{t('course.pickSection')}</div>
+                <button
+                  type="button"
+                  className="tc-iconBtn"
+                  title={t('action.logout')}
+                  aria-label={t('action.logout')}
+                  disabled={loggingOut}
+                  onClick={() => void handleLogout()}
+                >
+                  <LogoutIcon size={16} />
+                </button>
               )}
             </div>
-          </section>
+          </header>
 
-          <ChatPanel
-            t={t}
-            courseId={activeCourseId}
-            courseTitle={courseTitle}
-            sectionTitle={section?.title ?? null}
-            buildContext={buildChatContext}
-            onQuestionSent={handleQuestionSent}
-            onAuthFailure={handleAuthFailure}
-            onRequestClose={() => setChatOpen(false)}
-            focusRequest={chatFocus}
-          />
-
-          {selection !== null ? (
-            <button
-              type="button"
-              className="tc-selectAsk"
-              style={{ top: selection.top, left: selection.left }}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={askWithSelection}
+          {inCourse ? (
+            <div
+              ref={bodyRef}
+              className={`tc-courseBody${chatOpen ? ' tc-chatOpen' : ''}${panel.resizing ? ' tc-resizing' : ''}`}
+              style={
+                {
+                  gridTemplateColumns: panel.gridTemplate(true),
+                  [CHAT_WIDTH_VAR]: `${panel.layout.chatWidth}px`,
+                } as React.CSSProperties
+              }
+              onClick={(event) => {
+                if (chatOpen && event.target === event.currentTarget) setChatOpen(false)
+              }}
             >
-              <SparkIcon size={13} />
-              {t('course.selectionAsk')}
-            </button>
-          ) : null}
-        </div>
+              <MenuRail t={t} onHome={backToList} />
+              <section className="tc-courseRead" ref={readRef} aria-label={t('course.title')}>
+                <div className="tc-courseReadInner">{reader}</div>
+              </section>
+              <ChatPanel
+                t={t}
+                courseId={activeCourseId}
+                courseTitle={courseTitle}
+                sectionTitle={section?.title ?? null}
+                buildContext={buildChatContext}
+                onQuestionSent={handleQuestionSent}
+                onAuthFailure={handleAuthFailure}
+                onRequestClose={() => setChatOpen(false)}
+                collapsed={desktop && chatCollapsed}
+              />
+              {desktop ? (
+                chatCollapsed ? (
+                  <button
+                    type="button"
+                    className="tc-iconBtn tc-reopen tc-reopenChat"
+                    title={t('layout.expandChat')}
+                    aria-label={t('layout.expandChat')}
+                    aria-expanded="false"
+                    aria-controls={CHAT_PANEL_ID}
+                    onClick={panel.toggleChat}
+                  >
+                    <PanelRightIcon size={14} />
+                  </button>
+                ) : (
+                  <div
+                    className="tc-resizer tc-resizerChat"
+                    role="separator"
+                    data-tc-resizer=""
+                    aria-orientation="vertical"
+                    aria-label={t('layout.resizeChat')}
+                    aria-valuemin={CHAT_MIN_WIDTH}
+                    aria-valuemax={CHAT_MAX_WIDTH}
+                    aria-valuenow={panel.layout.chatWidth}
+                    aria-controls={CHAT_PANEL_ID}
+                    tabIndex={0}
+                    onPointerDown={panel.startChatDrag}
+                    onPointerMove={panel.dragMove}
+                    onPointerUp={panel.dragEnd}
+                    onPointerCancel={panel.dragEnd}
+                    onKeyDown={onResizerKeyDown}
+                  />
+                )
+              ) : null}
+              {selection !== null ? (
+                <button
+                  type="button"
+                  className="tc-selectAsk"
+                  style={{ top: selection.top, left: selection.left }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={askWithSelection}
+                >
+                  <SparkIcon size={13} />
+                  {t('course.selectionAsk')}
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div className="tc-courseBody" style={{ gridTemplateColumns: panel.gridTemplate(false) }}>
+              <MenuRail t={t} onHome={() => undefined} />
+              <section className="tc-courseList" aria-label={t('course.listTitle')}>
+                <CourseListView
+                  t={t}
+                  courses={courses}
+                  loading={loading}
+                  error={coursesError}
+                  onOpen={openCourse}
+                  onRetry={handleRefresh}
+                />
+              </section>
+            </div>
+          )}
+          <Footer t={t} />
+        </>
       )}
-      <Footer t={t} />
     </div>
   )
 }

@@ -28,29 +28,6 @@ function Glyph({
   )
 }
 
-/** Guide capsule glyph: a book page joined to a rising trend. */
-export function TrendGlyph({ size = 22, className }: GlyphProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M4 5.3c2.8-.7 5.4-.3 8 1.2 2.6-1.5 5.2-1.9 8-1.2v12.1c-2.8-.7-5.4-.3-8 1.2-2.6-1.5-5.2-1.9-8-1.2V5.3Z" />
-      <path d="M12 6.5v12.1" />
-      <path d="m6.4 13.6 2-1.8 1.7 1.1 2.2-2.8" />
-      <circle cx="6.4" cy="13.6" r=".75" fill="currentColor" stroke="none" />
-    </svg>
-  )
-}
-
 export function BookIcon(props: GlyphProps) {
   return (
     <Glyph {...props}>
@@ -131,23 +108,6 @@ export function SparkIcon(props: GlyphProps) {
   )
 }
 
-export function ExternalLinkIcon(props: GlyphProps) {
-  return (
-    <Glyph {...props}>
-      <path d="M13 5h6v6M19 5l-8 8" />
-      <path d="M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" />
-    </Glyph>
-  )
-}
-
-export function CheckIcon(props: GlyphProps) {
-  return (
-    <Glyph {...props}>
-      <path d="m5 12.5 4.2 4.2L19 6.7" />
-    </Glyph>
-  )
-}
-
 export function AlertIcon(props: GlyphProps) {
   return (
     <Glyph {...props}>
@@ -177,23 +137,6 @@ export function SettingsIcon(props: GlyphProps) {
   )
 }
 
-export function WalletIcon(props: GlyphProps) {
-  return (
-    <Glyph {...props}>
-      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-10Z" />
-      <path d="M4 9h16M15 13h5v3h-5a1.5 1.5 0 0 1 0-3Z" />
-    </Glyph>
-  )
-}
-
-export function ArrowLeftIcon(props: GlyphProps) {
-  return (
-    <Glyph {...props}>
-      <path d="M19 12H5M11 18l-6-6 6-6" />
-    </Glyph>
-  )
-}
-
 export function MoonIcon(props: GlyphProps) {
   return (
     <Glyph {...props}>
@@ -202,17 +145,70 @@ export function MoonIcon(props: GlyphProps) {
   )
 }
 
-export function HistoryIcon(props: GlyphProps) {
+export function SunIcon(props: GlyphProps) {
   return (
     <Glyph {...props}>
-      <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5" />
-      <path d="M4 4v4.5h4.5" />
-      <path d="M12 8v4.3l3 1.7" />
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3 17 7M7 17l-1.7 1.7" />
     </Glyph>
   )
 }
 
-/** 品牌标「势」字块：随宿主品牌 token 取色，纯色不渐变（原型 .mark / .hero-mark 同源）。 */
+/** 跟随系统（显示器）。 */
+export function MonitorIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </Glyph>
+  )
+}
+
+export function CheckIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M5 12.5l4.2 4.2L19 7" />
+    </Glyph>
+  )
+}
+
+/** 右侧面板（伴学对话栏）开合图标。 */
+export function PanelRightIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M15 4.5v15" />
+    </Glyph>
+  )
+}
+
+export function SearchIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m20 20-4.3-4.3" />
+    </Glyph>
+  )
+}
+
+export function ClockIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </Glyph>
+  )
+}
+
+export function ArrowRightIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </Glyph>
+  )
+}
+
+/** 品牌标「势」字块：随宿主品牌 token 取色，纯色不渐变（原型 .mark 同源）。 */
 export function BrandMark({ size = 24, className }: GlyphProps): React.ReactElement {
   return (
     <span
