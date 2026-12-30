@@ -1,43 +1,6 @@
 import 'server-only'
 import { query, queryOne } from '@/server/lib/db'
 
-// ---------------------------------------------------------------- 设备
-
-export type DeviceRow = {
-  id: string
-  user_id: string
-  label: string | null
-  status: string
-  last_seen: Date | null
-}
-
-export async function insertDevice(input: {
-  id: string
-  userId: string
-  label: string | null
-}): Promise<void> {
-  await query('INSERT INTO devices (id, user_id, label) VALUES ($1, $2, $3)', [
-    input.id,
-    input.userId,
-    input.label,
-  ])
-}
-
-export function findDeviceById(id: string): Promise<DeviceRow | null> {
-  return queryOne<DeviceRow>(
-    'SELECT id, user_id, label, status, last_seen FROM devices WHERE id = $1',
-    [id],
-  )
-}
-
-export async function touchDevice(id: string): Promise<void> {
-  await query('UPDATE devices SET last_seen = now() WHERE id = $1', [id])
-}
-
-export async function revokeDevice(id: string): Promise<void> {
-  await query("UPDATE devices SET status = 'revoked' WHERE id = $1", [id])
-}
-
 // ---------------------------------------------------------------- 设备码
 
 export type DeviceCodeRow = {
@@ -88,52 +51,6 @@ export async function markDeviceCode(
 
 export async function touchDeviceCodePoll(deviceCode: string): Promise<void> {
   await query('UPDATE device_codes SET last_poll_at = now() WHERE device_code = $1', [deviceCode])
-}
-
-// ---------------------------------------------------------------- 设备令牌（复用 sessions 表，kind 区分）
-
-export type DeviceSessionRow = {
-  id: string
-  user_id: string
-  kind: string
-  device_id: string | null
-  expires_at: Date
-  revoked_at: Date | null
-}
-
-export async function insertSession(input: {
-  id: string
-  userId: string
-  tokenHash: string
-  kind: 'access' | 'refresh'
-  deviceId: string
-  expiresAt: Date
-}): Promise<void> {
-  await query(
-    `INSERT INTO sessions (id, user_id, token_hash, kind, device_id, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [input.id, input.userId, input.tokenHash, input.kind, input.deviceId, input.expiresAt],
-  )
-}
-
-export function findSessionByTokenHash(tokenHash: string): Promise<DeviceSessionRow | null> {
-  return queryOne<DeviceSessionRow>(
-    'SELECT id, user_id, kind, device_id, expires_at, revoked_at FROM sessions WHERE token_hash = $1',
-    [tokenHash],
-  )
-}
-
-export async function revokeSessionByTokenHash(tokenHash: string): Promise<void> {
-  await query('UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL', [
-    tokenHash,
-  ])
-}
-
-export async function revokeDeviceSessions(deviceId: string): Promise<void> {
-  await query(
-    "UPDATE sessions SET revoked_at = now() WHERE device_id = $1 AND revoked_at IS NULL AND kind IN ('access', 'refresh')",
-    [deviceId],
-  )
 }
 
 // ---------------------------------------------------------------- 额度账本

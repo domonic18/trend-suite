@@ -33,7 +33,16 @@ import {
 } from '@/server/lib/http'
 import { check, hit } from '@/server/lib/rate-limit'
 import { createGrant } from '@/server/accounts/grant'
-import { findUserByUsername, findUserById } from '@/server/accounts/repo'
+import {
+  findDeviceById,
+  findSessionByTokenHash,
+  findUserByUsername,
+  findUserById,
+  revokeDeviceById,
+  revokeDeviceSessions,
+  revokeSessionByTokenHash,
+  touchDevice,
+} from '@/server/accounts/repo'
 import { signHlsPlaybackUrl } from '@/server/pipeline/processing/hls-url'
 import { outlineChapters, sectionOrderOf } from './outline'
 import { htmlPage } from './activate-html'
@@ -220,7 +229,7 @@ export async function requireDeviceUser(req: Request): Promise<DeviceIdentity> {
   const deviceId = req.headers.get('x-device-id')?.trim() ?? ''
   if (token === '' || deviceId === '') throw unauthenticated('请先登录')
 
-  const session = await repo.findSessionByTokenHash(hashToken(token))
+  const session = await findSessionByTokenHash(hashToken(token))
   if (
     session === null ||
     session.kind !== 'access' ||
@@ -232,14 +241,14 @@ export async function requireDeviceUser(req: Request): Promise<DeviceIdentity> {
   if (session.device_id !== deviceId) {
     throw new HttpError(403, 'device_mismatch', '设备与登录凭据不匹配，请重新登录')
   }
-  const device = await repo.findDeviceById(deviceId)
+  const device = await findDeviceById(deviceId)
   if (device === null || device.status !== 'active' || device.user_id !== session.user_id) {
     throw new HttpError(403, 'device_mismatch', '设备已解绑，请重新登录')
   }
   const user = await findUserById(session.user_id)
   if (user === null || user.status !== 'active') throw unauthenticated('账号不可用，请重新登录')
 
-  void repo.touchDevice(deviceId)
+  void touchDevice(deviceId)
   return {
     user: {
       id: user.id,
@@ -272,7 +281,7 @@ export async function requireEntitledDeviceUser(req: Request): Promise<DeviceIde
 /** 刷新：refreshToken 一次性轮换（旧 refresh 即作废，重放返回 401 auth_expired 语义）。 */
 export async function refreshDeviceGrant(req: Request, refreshToken: string): Promise<Response> {
   const deviceId = req.headers.get('x-device-id')?.trim() ?? ''
-  const session = await repo.findSessionByTokenHash(hashToken(refreshToken))
+  const session = await findSessionByTokenHash(hashToken(refreshToken))
   if (
     session === null ||
     session.kind !== 'refresh' ||
@@ -282,11 +291,11 @@ export async function refreshDeviceGrant(req: Request, refreshToken: string): Pr
   ) {
     throw new HttpError(401, 'auth_expired', '登录已过期，请重新登录')
   }
-  const device = await repo.findDeviceById(deviceId)
+  const device = await findDeviceById(deviceId)
   if (device === null || device.status !== 'active') {
     throw new HttpError(403, 'device_mismatch', '设备已解绑，请重新登录')
   }
-  await repo.revokeSessionByTokenHash(hashToken(refreshToken))
+  await revokeSessionByTokenHash(hashToken(refreshToken))
   const grant = await createGrant(session.user_id, device.label)
   return Response.json(studentGrantResponse.parse({ grant }), {
     headers: { 'cache-control': 'no-store' },
@@ -295,8 +304,8 @@ export async function refreshDeviceGrant(req: Request, refreshToken: string): Pr
 
 export async function revokeDevice(req: Request): Promise<Response> {
   const identity = await requireDeviceUser(req)
-  await repo.revokeDeviceSessions(identity.deviceId)
-  await repo.revokeDevice(identity.deviceId)
+  await revokeDeviceSessions(identity.deviceId)
+  await revokeDeviceById(identity.deviceId)
   return Response.json(studentLogoutResponse.parse({ ok: true }), {
     headers: { 'cache-control': 'no-store' },
   })

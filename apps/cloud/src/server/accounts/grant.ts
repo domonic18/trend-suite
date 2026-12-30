@@ -2,7 +2,7 @@ import 'server-only'
 import { createHash, randomBytes } from 'node:crypto'
 import type { StudentGrant } from '@trend-suite/contracts'
 import { newId } from '@/server/lib/ids'
-import * as repo from '@/server/student/repo'
+import * as repo from './repo'
 
 const ACCESS_TTL_MS = 60 * 60 * 1000
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000
