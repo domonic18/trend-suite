@@ -77,8 +77,9 @@
 .bcard p{font-size:13px;color:var(--p-mut);margin:0 0 12px}
 .bcard .go{margin-top:auto;font-size:13px}
 .bmini{background:#14161c;border:1px solid #23262f;border-radius:10px;padding:12px;min-height:74px;display:grid;place-items:center}
-.code4{display:flex;gap:6px}
-.code4 b{width:26px;height:32px;border:1px solid #2a2d36;border-radius:7px;background:#1a1c22;display:grid;place-items:center;font:650 15px var(--font-mono);color:#e8eaef}
+.login-mini{width:100%;display:grid;gap:6px}
+.login-mini span{display:flex;align-items:center;height:22px;padding:0 8px;border:1px solid #2a2d36;border-radius:6px;background:#1a1c22;font-size:10px;color:#9aa1b2}
+.login-mini b{height:22px;border-radius:6px;background:#4F46E5;color:#fff;font-size:10px;font-weight:600;display:grid;place-items:center}
 .quota-mini{width:100%}
 .quota-pill{display:inline-flex;gap:7px;align-items:center;border:1px solid #2a2d36;border-radius:999px;padding:3px 11px;font-size:10.5px;color:#9aa1b2}
 .quota-pill b{color:#818CF8;font-family:var(--font-mono)}
@@ -138,7 +139,7 @@
  </div>
  <p class="home-disclaimer">本站内容仅用于教学与知识检索，不构成投资建议，也不提供具体买卖信号。</p>
 </div>
-<a class="hero-shot shot" href="student-chat.html">
+<a class="hero-shot shot" href="student-course.html">
  <div class="winm">
   <div class="winm-bar"><span style="display:flex;gap:5px"><i style="background:#f0564f"></i><i style="background:#f2bd3d"></i><i style="background:#59c05a"></i></span><span class="t">趋势伴学 · 会话</span></div>
   <div style="display:grid;grid-template-columns:150px 1fr">
@@ -176,9 +177,9 @@
     <li><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 12.5l5 5L20 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>课程未覆盖时明确说明，不编造</li>
     <li><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M4 12.5l5 5L20 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg>支持文字 / 图片 / 语音提问</li>
    </ul>
-   <div class="feat-more"><a href="student-chat.html">查看对话页原型 →</a></div>
+   <div class="feat-more"><a href="student-course.html">查看课程页原型 →</a></div>
   </div>
-  <div class="shot"><a href="student-chat.html">
+  <div class="shot"><a href="student-course.html">
    <div class="winm">
     <div class="winm-bar"><span style="display:flex;gap:5px"><i style="background:#f0564f"></i><i style="background:#f2bd3d"></i><i style="background:#59c05a"></i></span><span class="t">会话 · 总论卷答疑</span><span class="hm-pill" style="margin:0 0 0 auto">余额 <b>13</b> 次</span></div>
     <div style="padding:12px 14px">
@@ -298,10 +299,10 @@
    <div class="go"><a href="#download">去下载 →</a></div>
   </div>
   <div class="bcard">
-   <div class="bmini"><div class="code4"><b>8</b><b>4</b><b>2</b><b>7</b></div></div>
-   <h3>设备码授权</h3>
-   <p>四格用户码核对后批准；令牌只存本机，可随时解绑。</p>
-   <div class="go"><a href="portal-device-auth.html">查看授权原型 →</a></div>
+   <div class="bmini"><div class="login-mini"><span>用户名</span><span>密码</span><b>登录</b></div></div>
+   <h3>账号口令登录</h3>
+   <p>注册学员账号后用用户名和口令登录；开通课程权限即可学习，令牌只存本机。</p>
+   <div class="go"><a href="portal-register.html">查看注册原型 →</a></div>
   </div>
   <div class="bcard">
    <div class="bmini"><div class="quota-mini">
@@ -353,17 +354,17 @@
 
 <!-- ============ 版本下载 ============ -->
 <section class="home-section home-section-muted" id="download">
- <div class="section-heading"><span class="page-kicker">版本下载</span><h2>一键安装包</h2><p>安装包内嵌客户端、运行时与插件；安装后首启仅需登录一步。安装完成后可查看<a href="student-setup.html">首启向导原型</a>。</p></div>
+ <div class="section-heading"><span class="page-kicker">版本下载</span><h2>一键安装包</h2><p>安装包内嵌客户端、运行时与插件；安装后首启仅需登录一步。安装完成后可查看<a href="student-login.html">登录页原型</a>。</p></div>
  <div class="dl-grid">
   <div class="dl-card">
    <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v10m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
    <div style="flex:1"><b>macOS</b><p>Apple Silicon（arm64）· .dmg · 约 180 MB</p></div>
-   <a class="btn pri" href="student-setup.html">下载</a>
+   <a class="btn pri" href="student-login.html">下载</a>
   </div>
   <div class="dl-card">
    <span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></span>
    <div style="flex:1"><b>Windows</b><p>x64 · .exe · 约 210 MB</p></div>
-   <a class="btn pri" href="student-setup.html">下载</a>
+   <a class="btn pri" href="student-login.html">下载</a>
   </div>
  </div>
  <p class="note" style="margin-top:14px">当前版本 v0.9.0 · 更新日志与历史版本以正式发布为准；暂不支持 Linux 与移动端。</p>
@@ -399,7 +400,7 @@
    <ul><li>指标上报默认关闭，可随时开启或撤回</li><li>学习上下文只在本机内存处理，不落盘</li><li>语音仅内存流转，转写后即弃</li><li>不向第三方出售个人数据</li></ul>
   </article>
   <article class="pillar-card legal-card"><h3>服务条款要点</h3>
-   <ul><li>课程内容仅供学习，不构成投资建议</li><li>问答额度按次计费，充值后不支持退款转让（法定情形除外）</li><li>生成内容经平台审核过滤，责任上移</li><li>账号仅限本人使用，设备可绑定可解绑</li></ul>
+   <ul><li>课程内容仅供学习，不构成投资建议</li><li>问答额度按次计费，充值后不支持退款转让（法定情形除外）</li><li>生成内容经平台审核过滤，责任上移</li><li>账号仅限本人使用，设备可登录可解绑</li></ul>
   </article>
   <article class="pillar-card legal-card"><h3>免责声明</h3>
    <ul><li>不提供具体买卖信号与个股推荐</li><li>历史行情与案例股仅作教学对照</li><li>平台覆盖以<a href="#download">版本下载</a>区如实告知为准</li></ul>
@@ -409,7 +410,7 @@
 
 <!-- ============ CTA ============ -->
 <section class="home-cta"><div class="home-cta-inner">
- <div><h2>准备好开始了吗？</h2><p>下载一键安装包只需几分钟，账号用于同步设备授权与学习进度。</p></div>
+ <div><h2>准备好开始了吗？</h2><p>下载一键安装包只需几分钟，账号用于同步学习进度与额度。</p></div>
  <div class="home-cta-actions">
   <a class="btn pri lg" href="portal-register.html">创建账号</a>
   <a class="btn lg ghost-w" href="#download">下载安装包</a>

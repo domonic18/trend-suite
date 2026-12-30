@@ -8,7 +8,8 @@
    6. 模式循环：[data-cycle="a,b"] 点击轮换 <span class="cv"> 的值
    7. 主题切换：[data-action=toggle-theme] 切换 body.dsh-light 并更新标签
    8. 自动上下文开关：[data-action=toggle-ctx] 开/关并置灰
-   9. 外观三态：[data-action=appearance] 明亮 → 暗黑 → 跟随（跟随取系统偏好）
+   9. 外观三态：[details.appear] 图标钮弹菜单，.opt[data-mode=light|dark|auto] 单选（当前项打勾；跟随取系统偏好）
+   10. 弹出菜单：details.appear / details.acct 外部点击或 Esc 收起
    页签是页内动作用 <button>；跨页导航不经过此脚本。
    ============================================================ */
 (function () {
@@ -105,28 +106,48 @@
     });
   });
 
-  /* 9. 外观三态：明亮 → 暗黑 → 跟随（品牌主题；跟随取系统偏好）*/
+  /* 9. 外观三态（菜单单选）：details.appear 内三选一；模式存于 data-mode（summary 图标由 CSS 按模式显示）；
+        明亮 / 暗黑 / 跟随系统；「跟随」取系统偏好并实时随系统切换（body.dsh-light 表示明亮） */
   var prefersDark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  var APPEARANCES = ['明亮', '暗黑', '跟随'];
+  var APPEARANCE_LABEL = { light: '明亮', dark: '暗黑', auto: '跟随系统' };
+  var appear = pick(document, 'details.appear')[0] || null;
   function applyAppearance(mode) {
-    var dark = mode === '暗黑' || (mode === '跟随' && prefersDark && prefersDark.matches);
+    var dark = mode === 'dark' || (mode === 'auto' && prefersDark && prefersDark.matches);
     document.body.classList.toggle('dsh-light', !dark);
   }
-  pick(document, '[data-action="appearance"]').forEach(function (btn) {
-    var cv = btn.querySelector('.cv');
-    if (!cv) return;
-    btn.addEventListener('click', function () {
-      var i = APPEARANCES.indexOf(cv.textContent.trim());
-      var mode = APPEARANCES[(i + 1) % APPEARANCES.length];
-      cv.textContent = mode;
-      applyAppearance(mode);
-    });
-  });
-  if (prefersDark) {
-    prefersDark.addEventListener('change', function () {
-      pick(document, '[data-action="appearance"] .cv').forEach(function (cv) {
-        if (cv.textContent.trim() === '跟随') applyAppearance('跟随');
+  if (appear) {
+    applyAppearance(appear.getAttribute('data-mode') || 'light');
+    pick(appear, '.opt').forEach(function (opt) {
+      opt.addEventListener('click', function () {
+        var mode = opt.getAttribute('data-mode') || 'light';
+        appear.setAttribute('data-mode', mode);
+        pick(appear, '.opt').forEach(function (o) {
+          o.setAttribute('aria-checked', o === opt ? 'true' : 'false');
+        });
+        applyAppearance(mode);
+        var sum = appear.querySelector('summary');
+        if (sum) { sum.title = '外观：' + APPEARANCE_LABEL[mode]; sum.focus(); }
+        appear.open = false;
       });
     });
   }
+  if (prefersDark) {
+    prefersDark.addEventListener('change', function () {
+      if (appear && appear.getAttribute('data-mode') === 'auto') applyAppearance('auto');
+    });
+  }
+
+  /* 10. 弹出菜单（details.appear / details.acct）：外部点击或 Esc 收起 */
+  pick(document, 'details.appear, details.acct').forEach(function (d) {
+    document.addEventListener('pointerdown', function (e) {
+      if (d.open && !d.contains(e.target)) d.open = false;
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && d.open) {
+        d.open = false;
+        var sum = d.querySelector('summary');
+        if (sum) sum.focus();
+      }
+    });
+  });
 })();

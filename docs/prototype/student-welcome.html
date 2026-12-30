@@ -1,0 +1,67 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>趋势交易理论 · 趋势伴学</title>
+<link rel="stylesheet" href="assets/tokens.css"><link rel="stylesheet" href="assets/family-dsh.css">
+</head><body class="dsh-light"><div class="login-wrap">
+<header class="hd">
+ <div class="corner">
+  <!-- 外观三态：图标钮（当前模式图标）+ 三选一弹出菜单；模式存于 data-mode，交互见 assets/dsh-right.js -->
+  <details class="appear" data-mode="light">
+   <summary title="外观：明亮" aria-label="外观"><svg class="ic ic-light" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><svg class="ic ic-dark" width="16" height="16" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><svg class="ic ic-auto" width="16" height="16" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></summary>
+   <div class="appear-menu" role="menu" aria-label="外观">
+    <button type="button" class="opt" role="menuitemradio" data-mode="light" aria-checked="true"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 2.6v2.4M12 19v2.4M2.6 12H5M19 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>明亮<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="opt" role="menuitemradio" data-mode="dark" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>暗黑<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button type="button" class="opt" role="menuitemradio" data-mode="auto" aria-checked="false"><svg width="14" height="14" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>跟随系统<svg class="ck" width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   </div>
+  </details>
+ </div>
+</header>
+
+<!-- 启动页 = 安装完成 / 未登录启动的第一个页面：介绍趋势交易理论，点「开始学习」进登录 / 注册页 -->
+<main class="welcome">
+ <div class="welcome-inner">
+  <section class="welcome-hero">
+   <div class="welcome-copy">
+    <span class="login-mark" aria-hidden="true">势</span>
+    <p class="welcome-eyebrow">趋势伴学 · 课程导览</p>
+    <h1 class="welcome-title">趋势交易理论</h1>
+    <p class="welcome-lead">价格并非随机游走：它沿趋势推进，在回调中蓄势，在衰竭处转折。课程从趋势的定义出发，讲清结构、节奏、位置与纪律。</p>
+    <div class="welcome-cta">
+     <a class="welcome-go" href="student-login.html">开始学习<svg width="15" height="15" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+     <span class="welcome-hint">登录或注册后进入我的课程</span>
+    </div>
+   </div>
+   <figure class="welcome-figure">
+    <!-- 趋势示意：实线 = 价格（推动与回调交替，高点低点依次抬高），虚线 = 趋势线（纯图元，无外部资源） -->
+    <svg viewBox="0 0 460 280" role="img" aria-label="趋势示意图：价格沿上升趋势线推动与回调交替，高点与低点依次抬高">
+     <g stroke="var(--s-line2)" stroke-width="1">
+      <path d="M16 60H444M16 120H444M16 180H444M16 240H444"/>
+     </g>
+     <polygon points="16,236 64,196 84,214 128,156 150,180 200,122 222,150 272,92 296,118 348,66 372,90 432,30 432,262 16,262" fill="var(--s-brand-soft)"/>
+     <line x1="16" y1="250" x2="444" y2="46" stroke="var(--s-ink4)" stroke-width="1.3" stroke-dasharray="5 5"/>
+     <polyline points="16,236 64,196 84,214 128,156 150,180 200,122 222,150 272,92 296,118 348,66 372,90 432,30" fill="none" stroke="var(--s-brand)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+     <g fill="var(--s-elev)" stroke="var(--s-brand)" stroke-width="1.6">
+      <circle cx="84" cy="214" r="3.6"/><circle cx="150" cy="180" r="3.6"/><circle cx="222" cy="150" r="3.6"/><circle cx="296" cy="118" r="3.6"/><circle cx="372" cy="90" r="3.6"/>
+     </g>
+     <g fill="var(--s-brand)">
+      <circle cx="64" cy="196" r="2.4"/><circle cx="128" cy="156" r="2.4"/><circle cx="200" cy="122" r="2.4"/><circle cx="272" cy="92" r="2.4"/><circle cx="348" cy="66" r="2.4"/><circle cx="432" cy="30" r="2.4"/>
+     </g>
+     <text x="20" y="150" fill="var(--s-ink4)" font-size="10.5">推动</text>
+     <text x="100" y="232" fill="var(--s-ink4)" font-size="10.5">回调</text>
+    </svg>
+    <figcaption>推动与回调交替：低点与高点依次抬高即上升趋势（实线为价格，虚线为趋势线）。</figcaption>
+   </figure>
+  </section>
+
+  <section class="welcome-points" aria-label="趋势交易理论要点">
+   <article class="wpoint"><span class="no">01</span><h3>趋势的判定</h3><p>上升趋势是高点与低点依次抬高，下降趋势相反；均线排列与结构突破确认方向。</p></article>
+   <article class="wpoint"><span class="no">02</span><h3>趋势的节奏</h3><p>推动与回调交替，像阻尼运动一样释放能量；回调的深度与时间，给出下一次入场的位置。</p></article>
+   <article class="wpoint"><span class="no">03</span><h3>位置与时机</h3><p>只在趋势方向上、在关键位置行动；等价格回到支撑或阻力，不追涨、不杀跌。</p></article>
+   <article class="wpoint"><span class="no">04</span><h3>风控与仓位</h3><p>开仓前先定亏损边界，按风险分配仓位；截断亏损，让利润奔跑。</p></article>
+  </section>
+
+  <p class="welcome-note">课程内容仅用于教学与研究，不构成任何投资建议。<br>趋势伴学 · 推理由云端供给 · 无需配置模型</p>
+ </div>
+</main>
+</div>
+<script src="assets/dsh-right.js"></script>
+</body></html>
