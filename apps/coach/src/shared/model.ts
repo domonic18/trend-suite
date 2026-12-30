@@ -11,10 +11,6 @@ export const COACH_PROTOCOL_VERSION = 1
 /** 面板内对话的问答幂等键前缀：`coach-ask:panel:<questionId>`（重试复用同一键不重复扣费）。 */
 export const PANEL_ASK_IDEMPOTENCY_PREFIX = 'coach-ask:panel:'
 
-/** 面板内对话本机持久化上限：每课保留最近 60 条消息、全局最近提问 20 条。 */
-export const CHAT_MESSAGES_PER_COURSE = 60
-export const CHAT_RECENT_LIMIT = 20
-
 /** 当前安装状态只暴露「是否已有凭据」与连接地址，不向页面返回令牌。 */
 export interface CoachStatus {
   signedIn: boolean

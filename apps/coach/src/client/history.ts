@@ -1,56 +1,7 @@
 /**
- * 课程面板「历史提问」列表的纯逻辑：从宿主的会话列表快照挑出学员可见的
- * 最近问答会话（过滤空白会话与子代理/侧会话，按最近更新排序，最多 20 条），
- * 并把更新时间格式化为可读标签。
+ * 伴学会话列表的纯逻辑：会话按更新时间分成 今天 / 昨天 / 更早 三组，
+ * 更新时间格式化为行内时间标签（今天显示时刻，昨天显示「昨天」，更早显示 N 天前或月-日）。
  */
-
-export const HISTORY_LIMIT = 20
-
-export interface HistorySessionSummaryLike {
-  id: string
-  title?: string
-  displayTitle?: string
-  origin?: string
-  blank?: boolean
-  updatedAt?: number
-}
-
-export interface HistorySessionListLike {
-  ids?: readonly string[]
-  byId?: Readonly<Record<string, HistorySessionSummaryLike>>
-}
-
-export interface HistoryRow {
-  id: string
-  title: string
-  updatedAt: number
-}
-
-const HIDDEN_ORIGINS = new Set(['subagent', 'side'])
-
-export function selectHistoryRows(
-  state: HistorySessionListLike | null | undefined,
-  limit = HISTORY_LIMIT,
-): HistoryRow[] {
-  const byId = state?.byId ?? {}
-  const ids =
-    state?.ids && state.ids.length > 0 ? state.ids : Object.keys(byId)
-  const rows: HistoryRow[] = []
-  for (const id of ids) {
-    const summary = byId[id]
-    if (!summary) continue
-    if (summary.blank === true) continue
-    if (summary.origin !== undefined && HIDDEN_ORIGINS.has(summary.origin)) continue
-    const title = (summary.title ?? '').trim()
-    rows.push({
-      id,
-      title,
-      updatedAt: typeof summary.updatedAt === 'number' ? summary.updatedAt : 0,
-    })
-  }
-  rows.sort((left, right) => right.updatedAt - left.updatedAt)
-  return rows.slice(0, Math.max(0, limit))
-}
 
 export type HistoryTimeLabel =
   | { kind: 'none'; text: '' }
@@ -86,4 +37,29 @@ export function historyTimeLabel(updatedAt: number, now: number): HistoryTimeLab
   if (days === 1) return { kind: 'yesterday', text: '' }
   if (days < 7) return { kind: 'daysAgo', text: '', days }
   return { kind: 'date', text: `${then.getMonth() + 1}-${then.getDate()}` }
+}
+
+export type SessionGroupKey = 'today' | 'yesterday' | 'earlier'
+
+export interface SessionGroup<T> {
+  key: SessionGroupKey
+  sessions: T[]
+}
+
+/** 会话按更新时间倒序后分三组；没有会话的组不出现，同组内保持倒序。 */
+export function groupSessions<T extends { id: string; updatedAt: number }>(
+  sessions: readonly T[],
+  now: number,
+): SessionGroup<T>[] {
+  const sorted = [...sessions].sort((left, right) => right.updatedAt - left.updatedAt)
+  const groups: SessionGroup<T>[] = []
+  for (const session of sorted) {
+    const label = historyTimeLabel(session.updatedAt, now)
+    const key: SessionGroupKey =
+      label.kind === 'clock' ? 'today' : label.kind === 'yesterday' ? 'yesterday' : 'earlier'
+    const last = groups.at(-1)
+    if (last?.key === key) last.sessions.push(session)
+    else groups.push({ key, sessions: [session] })
+  }
+  return groups
 }

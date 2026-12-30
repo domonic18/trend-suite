@@ -164,6 +164,30 @@ export function MonitorIcon(props: GlyphProps) {
   )
 }
 
+export function PlusIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M12 5v14M5 12h14" />
+    </Glyph>
+  )
+}
+
+export function PencilIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
+    </Glyph>
+  )
+}
+
+export function TrashIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+    </Glyph>
+  )
+}
+
 export function CheckIcon(props: GlyphProps) {
   return (
     <Glyph {...props}>

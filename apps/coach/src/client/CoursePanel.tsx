@@ -1263,7 +1263,6 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
               <ChatPanel
                 t={t}
                 courseId={activeCourseId}
-                courseTitle={courseTitle}
                 sectionTitle={section?.title ?? null}
                 buildContext={buildChatContext}
                 onQuestionSent={handleQuestionSent}
