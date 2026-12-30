@@ -88,6 +88,14 @@ export function ChevronRightIcon(props: GlyphProps) {
   )
 }
 
+export function ChevronDownIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <path d="m5 9.5 7 7 7-7" />
+    </Glyph>
+  )
+}
+
 export function LogoutIcon(props: GlyphProps) {
   return (
     <Glyph {...props}>

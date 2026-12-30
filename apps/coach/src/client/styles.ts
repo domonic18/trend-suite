@@ -500,6 +500,41 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-recentTime { flex: none; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dsw-alias-label-caption); }
 .tc-recentEmpty { margin: 0; padding: 2px 6px 4px; font-size: 12.5px; line-height: 1.7; color: var(--dsw-alias-label-caption); }
 .tc-headAppearance { flex: none; }
+.tc-accountWrap { position: relative; display: inline-flex; flex: none; }
+.tc-account {
+  display: inline-flex; align-items: center; gap: 6px; block-size: 28px; max-inline-size: 100%;
+  padding: 0 9px 0 3px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px;
+  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary);
+  font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.tc-account:hover, .tc-account[aria-expanded="true"] { border-color: var(--dsw-alias-border-selected); }
+.tc-accountAva {
+  display: inline-grid; place-items: center; flex: none; inline-size: 22px; block-size: 22px;
+  border-radius: 50%; background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-brand-text); font-size: 11px; font-weight: 700;
+}
+.tc-accountName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 180px; }
+.tc-account > svg { flex: none; opacity: .55; }
+.tc-accountMenu {
+  position: absolute; inset-block-start: calc(100% + 6px); inset-inline-end: 0; z-index: 30;
+  min-inline-size: 220px; padding: 6px; border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--tc-radius); background: var(--dsw-alias-bg-overlay);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28); color: var(--dsw-alias-label-primary);
+}
+.tc-root[data-wb-theme="light"] .tc-accountMenu { box-shadow: 0 10px 30px rgba(16, 24, 40, .12); }
+.tc-accountMenuHead { padding: 6px 8px 4px; }
+.tc-accountMenuName { font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+.tc-accountHandle { font: 11.5px/1.6 var(--p-font-mono); color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.tc-accountBalance { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px 2px; font-size: 12.5px; color: var(--dsw-alias-label-secondary); }
+.tc-accountBalance b { color: var(--dsw-alias-label-primary); font-weight: 650; }
+.tc-accountSep { block-size: 1px; margin: 6px 2px; background: var(--dsw-alias-border-l1); }
+.tc-accountLogout {
+  display: flex; align-items: center; gap: 8px; inline-size: 100%; padding: 7px 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-state-error-primary);
+  font: inherit; font-size: 13px; cursor: pointer; text-align: start;
+}
+.tc-accountLogout:hover { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent); }
+.tc-accountLogout[disabled] { opacity: .5; cursor: default; }
 .tc-courseRead { min-block-size: 0; overflow-y: auto; overflow-x: hidden; }
 .tc-courseRead::-webkit-scrollbar { inline-size: 8px; }
 .tc-courseRead::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
@@ -756,6 +791,9 @@ a.tc-chatQuota:hover { border-color: var(--dsw-alias-border-l2); color: var(--ds
   }
   .tc-chatToggle { display: inline-flex; }
   .tc-courseChips .tc-chipMono { display: none; }
+  .tc-accountName { display: none; }
+  .tc-account { padding: 3px; border-color: transparent; background: transparent; border-radius: 50%; }
+  .tc-account > svg { display: none; }
 }
 @container (max-width: 700px) {
   .tc-courseBody { grid-template-columns: minmax(0, 1fr); }
@@ -832,7 +870,7 @@ export const COACH_FENCE_CSS = `
  * 升 dsh 时随 §8 升级复验清单一并复验。
  */
 export const COACH_SHELL_CSS = `
-.tc-brandBar, .tc-brandBar *, .tc-heroIntro, .tc-heroIntro *, .tc-appearance, .tc-appearance *, .tc-composerPlaceholder { box-sizing: border-box; }
+.tc-brandBar, .tc-brandBar *, .tc-heroIntro, .tc-heroIntro *, .tc-appearance, .tc-appearance *, .tc-brandAccount, .tc-composerPlaceholder { box-sizing: border-box; }
 .tc-brandBar {
   display: flex; align-items: center; gap: 8px; min-inline-size: 0; inline-size: 100%;
   padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));
@@ -847,6 +885,12 @@ export const COACH_SHELL_CSS = `
 }
 .tc-brandBack:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .tc-brandBarSpace { flex: 1; }
+.tc-brandAccount {
+  display: inline-grid; place-items: center; flex: none; inline-size: 26px; block-size: 26px;
+  border-radius: 50%; background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-brand-text);
+  font: 700 12px/1 var(--dsh-font-family-text, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif);
+}
 .tc-appearance {
   display: inline-flex; align-items: center; gap: 5px; block-size: 28px; padding: 0 9px;
   border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-tertiary);

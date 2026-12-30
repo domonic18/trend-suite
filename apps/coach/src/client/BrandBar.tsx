@@ -1,4 +1,6 @@
-import React, { useSyncExternalStore } from 'react'
+import React, { useEffect, useSyncExternalStore } from 'react'
+import { accountInitial, accountLabel } from './account.js'
+import { loadAccount, useCourseStore } from './courseStore.js'
 import type { Translate } from './errors.js'
 import { ArrowLeftIcon, BrandMark, MoonIcon } from './icons.js'
 import type { AppearancePreference, BrandThemeController } from './theme.js'
@@ -49,8 +51,12 @@ export function AppearanceButton({
   )
 }
 
-/** 对话面头部的品牌栏（slot `conversation.header.leading`）：品牌标 + 返回课程 + 外观三态。 */
+/** 对话面头部的品牌栏（slot `conversation.header.leading`）：品牌标 + 返回课程 + 学员头像 + 外观三态。 */
 export function BrandBar({ t, backToCourse, appearance }: BrandBarProps): React.ReactElement {
+  const { account, authEpoch } = useCourseStore()
+  useEffect(() => {
+    void loadAccount()
+  }, [authEpoch])
   return (
     <div className="tc-brandBar" data-tc-brandbar="">
       <BrandMark size={24} />
@@ -65,6 +71,11 @@ export function BrandBar({ t, backToCourse, appearance }: BrandBarProps): React.
         <span>{t('brandbar.back')}</span>
       </button>
       <span className="tc-brandBarSpace" />
+      {account !== null ? (
+        <span className="tc-brandAccount" role="img" aria-label={accountLabel(account)} title={accountLabel(account)}>
+          {accountInitial(accountLabel(account))}
+        </span>
+      ) : null}
       <AppearanceButton t={t} appearance={appearance} />
     </div>
   )

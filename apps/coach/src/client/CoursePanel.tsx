@@ -17,6 +17,7 @@ import { WidgetHost } from '@trend-suite/widgets'
 import type { CoachStatus } from '../shared/model.js'
 import { apiRequest } from './api.js'
 import { buildAskPrompt } from './ask-prompt.js'
+import { AccountMenu } from './AccountMenu.js'
 import { AppearanceButton } from './BrandBar.js'
 import { AuthView } from './AuthView.js'
 import { ChatPanel } from './ChatPanel.js'
@@ -32,12 +33,14 @@ import {
 } from './course.js'
 import {
   bumpAuthEpoch,
+  clearAccount,
   clearLastLocation,
   clearStoredPositions,
   consumeOpenRequest,
   countWatched,
   getLastLocation,
   getStoredPosition,
+  loadAccount,
   markWatched,
   postStudyContext,
   rememberLocation,
@@ -123,7 +126,7 @@ export interface CoursePanelProps {
  * 引用回跳经 courseStore 的 openRequest 驱动定位与 fromMs 播放。
  */
 export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactElement {
-  const { openRequest, authEpoch } = useCourseStore()
+  const { openRequest, authEpoch, account } = useCourseStore()
   const hostTheme = useHostTheme()
 
   const [reloadToken, setReloadToken] = useState(0)
@@ -198,6 +201,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     setChatFocus(null)
     setActionError(null)
     resetChatStore()
+    clearAccount()
     postStudyContext(null)
     clearLastLocation()
     clearStoredPositions()
@@ -772,6 +776,9 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const widgetFigures = useMemo(() => widgetFiguresOf(section?.figures ?? []), [section])
 
   const signedIn = status?.signedIn === true
+  useEffect(() => {
+    if (signedIn) void loadAccount()
+  }, [signedIn, authEpoch, reloadToken])
   const flat = useMemo(() => (outline === null ? [] : flatSections(outline)), [outline])
   const usingOutline = outline !== null && outline.id === activeCourseId
   const activeSummary = courses?.find((course) => course.id === activeCourseId) ?? null
@@ -872,6 +879,22 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
               </button>
             </>
           ) : null}
+          {signedIn ? (
+            account !== null ? (
+              <AccountMenu t={t} user={account} loggingOut={loggingOut} onLogout={() => void handleLogout()} />
+            ) : (
+              <button
+                type="button"
+                className="tc-iconBtn"
+                title={t('action.logout')}
+                aria-label={t('action.logout')}
+                disabled={loggingOut}
+                onClick={() => void handleLogout()}
+              >
+                <LogoutIcon size={16} />
+              </button>
+            )
+          ) : null}
           {appearance !== null ? (
             <AppearanceButton t={t} appearance={appearance} className="tc-appearance tc-headAppearance" />
           ) : null}
@@ -887,18 +910,6 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
               <RefreshIcon size={16} />
             </span>
           </button>
-          {signedIn ? (
-            <button
-              type="button"
-              className="tc-iconBtn"
-              title={t('action.logout')}
-              aria-label={t('action.logout')}
-              disabled={loggingOut}
-              onClick={() => void handleLogout()}
-            >
-              <LogoutIcon size={16} />
-            </button>
-          ) : null}
         </div>
       </header>
 
