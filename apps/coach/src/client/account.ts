@@ -1,7 +1,7 @@
-import type { StudentUser } from '@trend-suite/contracts'
+import type { SessionUser } from '@trend-suite/contracts'
 
 /** 芯片上显示的名字：显示名优先，空白回退账号名。 */
-export function accountLabel(user: Pick<StudentUser, 'displayName' | 'username'>): string {
+export function accountLabel(user: Pick<SessionUser, 'displayName' | 'username'>): string {
   return user.displayName?.trim() || user.username
 }
 

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   StudentBillingSummaryResponse,
   StudentCitation,
-  StudentUser,
+  SessionUser,
 } from '@trend-suite/contracts'
 import type { CoachLastQa, CoachStatus, CoachStudyState } from '../shared/model.js'
 import { apiRequest } from './api.js'
@@ -24,7 +24,7 @@ import { COACH_CSS } from './styles.js'
 import { ErrorPanel, Footer, useHostTheme } from './ui.js'
 
 const EMPTY_DATA = {
-  account: null as StudentUser | null,
+  account: null as SessionUser | null,
   billing: null as StudentBillingSummaryResponse | null,
 }
 
@@ -98,7 +98,7 @@ export function CoachApp({ t, sessionId, openCourse }: CoachAppProps): React.Rea
           return
         }
         const results = await Promise.allSettled([
-          apiRequest<{ user: StudentUser }>('/account'),
+          apiRequest<{ user: SessionUser }>('/account'),
           apiRequest<StudentBillingSummaryResponse>('/billing/summary'),
         ])
         if (cancelled) return

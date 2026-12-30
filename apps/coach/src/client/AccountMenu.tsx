@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import type { StudentBillingSummaryResponse, StudentUser } from '@trend-suite/contracts'
+import type { SessionUser, StudentBillingSummaryResponse } from '@trend-suite/contracts'
 import { accountInitial, accountLabel } from './account.js'
 import { apiRequest } from './api.js'
 import type { Translate } from './errors.js'
@@ -7,7 +7,7 @@ import { ChevronDownIcon, LogoutIcon } from './icons.js'
 
 export interface AccountMenuProps {
   t: Translate
-  user: StudentUser
+  user: SessionUser
   loggingOut: boolean
   onLogout: () => void
 }

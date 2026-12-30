@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { StudentQaContext, StudentUser } from '@trend-suite/contracts'
+import type { SessionUser, StudentQaContext } from '@trend-suite/contracts'
 import type { CoachStudyContextRequest } from '../shared/model.js'
 import { ApiError, apiRequest } from './api.js'
 
@@ -30,7 +30,7 @@ export interface CourseOpenRequest extends CourseOpenTarget {
 export interface CourseStoreSnapshot {
   openRequest: CourseOpenRequest | null
   authEpoch: number
-  account: StudentUser | null
+  account: SessionUser | null
 }
 
 let snapshot: CourseStoreSnapshot = { openRequest: null, authEpoch: 0, account: null }
@@ -81,7 +81,7 @@ interface AccountLoadState {
   epoch: number
   /** 本代次鉴权类失败：置空且不再重试（登录态变了才重来）。 */
   authFailed: boolean
-  promise: Promise<StudentUser | null> | null
+  promise: Promise<SessionUser | null> | null
 }
 
 let accountLoad: AccountLoadState = { epoch: -1, authFailed: false, promise: null }
@@ -91,7 +91,7 @@ let accountLoad: AccountLoadState = { epoch: -1, authFailed: false, promise: nul
  * 成功后缓存；鉴权类失败（过期 / 设备不匹配 / 未登录 / 未授权）本代次不再重试，
  * 瞬时错误（网络）允许下次调用再试。永不 reject。
  */
-export function loadAccount(): Promise<StudentUser | null> {
+export function loadAccount(): Promise<SessionUser | null> {
   if (snapshot.account !== null) return Promise.resolve(snapshot.account)
   if (accountLoad.epoch !== snapshot.authEpoch) {
     accountLoad = { epoch: snapshot.authEpoch, authFailed: false, promise: null }
@@ -99,7 +99,7 @@ export function loadAccount(): Promise<StudentUser | null> {
   if (accountLoad.authFailed) return Promise.resolve(null)
   if (accountLoad.promise !== null) return accountLoad.promise
   const epoch = snapshot.authEpoch
-  const promise = apiRequest<{ user: StudentUser }>('/account')
+  const promise = apiRequest<{ user: SessionUser }>('/account')
     .then((result) => {
       if (snapshot.authEpoch !== epoch) return null
       snapshot = { ...snapshot, account: result.user }
