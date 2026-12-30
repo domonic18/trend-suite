@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { sessionUser } from './auth'
+import { sessionUser, studentGrant } from './auth'
 import { widgetView } from './widgets'
 
 /**
@@ -10,7 +10,7 @@ import { widgetView } from './widgets'
  * 插件只持有设备 grant；令牌续期、额度预检、检索与推理全在云端完成。
  *
  * 端点是 `/v1/*`（Next 的 `api` 段由 rewrite 隐去）：
- * - POST /v1/auth/device/code、POST /v1/auth/device/token
+ * - POST /v1/auth/login、POST /v1/auth/register（带 deviceLabel → 同时签发 grant）
  * - POST /v1/auth/refresh、POST /v1/auth/revoke、GET /v1/auth/me
  * - GET  /v1/catalog/courses、GET /v1/catalog/courses/{id}
  * - GET  /v1/catalog/sections/{id}
@@ -48,13 +48,6 @@ export const studentDevicePollStatus = z.enum([
 ])
 
 /** 成功授权只在本机凭据库保存 grant；accessToken 不作为页面状态。 */
-export const studentGrant = z.object({
-  deviceId: z.string().min(1),
-  accessToken: z.string().min(1),
-  refreshToken: z.string().min(1),
-  expiresAt: z.string().min(1),
-})
-
 export const studentDevicePollResponse = z
   .object({
     status: studentDevicePollStatus,
@@ -293,7 +286,6 @@ export type StudentDeviceStartRequest = z.infer<typeof studentDeviceStartRequest
 export type StudentDeviceStartResponse = z.infer<typeof studentDeviceStartResponse>
 export type StudentDevicePollRequest = z.infer<typeof studentDevicePollRequest>
 export type StudentDevicePollResponse = z.infer<typeof studentDevicePollResponse>
-export type StudentGrant = z.infer<typeof studentGrant>
 export type StudentGrantResponse = z.infer<typeof studentGrantResponse>
 export type StudentUser = z.infer<typeof studentUser>
 export type StudentMeResponse = z.infer<typeof studentMeResponse>

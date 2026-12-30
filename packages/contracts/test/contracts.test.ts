@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import {
   healthResponse,
   loginRequest,
+  loginResponse,
+  registerRequest,
+  sessionUser,
+  accountView,
   accountPhone,
   createAccountRequest,
   updateAccountRequest,
@@ -164,4 +168,59 @@ test('courseThemeId 六预置：未知主题拒绝；COURSE_THEMES 与枚举对�
     [...courseThemeIds],
   )
   assert.equal(new Set(COURSE_THEMES.map((theme) => theme.id)).size, COURSE_THEMES.length)
+})
+
+test('registerRequest：3–32 位小写字母开头用户名 + ≥8 位口令，deviceLabel 可选', () => {
+  assert.equal(registerRequest.safeParse({ username: 'xiaoming', password: 'correct-horse' }).success, true)
+  assert.equal(
+    registerRequest.safeParse({ username: 'xiaoming', password: 'correct-horse', deviceLabel: '我的 Mac' })
+      .success,
+    true,
+  )
+  assert.equal(registerRequest.safeParse({ username: 'Xiaoming', password: 'correct-horse' }).success, false)
+  assert.equal(registerRequest.safeParse({ username: '1ming', password: 'correct-horse' }).success, false)
+  assert.equal(registerRequest.safeParse({ username: 'xiaoming', password: 'short' }).success, false)
+})
+
+test('loginRequest 可带 deviceLabel；sessionUser 必带 courseAccess；loginResponse 的 grant 可选', () => {
+  assert.equal(
+    loginRequest.safeParse({ username: 'laoshi', password: 'x', deviceLabel: '我的 Mac' }).success,
+    true,
+  )
+  const user = {
+    id: 'usr_0123456789abcdef',
+    username: 'laoshi',
+    role: 'student' as const,
+    displayName: null,
+    courseAccess: false,
+  }
+  assert.equal(sessionUser.safeParse(user).success, true)
+  assert.equal(sessionUser.safeParse({ ...user, courseAccess: undefined }).success, false)
+  const base = { token: 't', expiresAt: '2026-01-01T00:00:00Z', user }
+  assert.equal(loginResponse.safeParse(base).success, true)
+  assert.equal(
+    loginResponse.safeParse({
+      ...base,
+      grant: { deviceId: 'd', accessToken: 'a', refreshToken: 'r', expiresAt: 'x' },
+    }).success,
+    true,
+  )
+})
+
+test('accountView 带 courseAccess；updateAccountRequest 支持仅 courseAccess', () => {
+  assert.equal(updateAccountRequest.safeParse({ courseAccess: true }).success, true)
+  assert.equal(updateAccountRequest.safeParse({ courseAccess: false }).success, true)
+  assert.equal(updateAccountRequest.safeParse({ courseAccess: 'yes' }).success, false)
+  const account = {
+    id: 'usr_0123456789abcdef',
+    username: 's',
+    role: 'student',
+    status: 'active',
+    displayName: null,
+    phone: null,
+    courseAccess: false,
+    createdAt: '2026-01-01T00:00:00Z',
+  }
+  assert.equal(accountView.safeParse(account).success, true)
+  assert.equal(accountView.safeParse({ ...account, courseAccess: undefined }).success, false)
 })

@@ -34,7 +34,11 @@ export async function POST(req: Request) {
       throw tooManyRequests(`登录尝试过于频繁，请 ${verdict.retryAfterS} 秒后再试`)
     }
 
-    const session = await startSession(parsed.data.username, parsed.data.password)
+    const session = await startSession(
+      parsed.data.username,
+      parsed.data.password,
+      parsed.data.deviceLabel,
+    )
     if (!session) {
       hit(key, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS)
       throw invalidCredentials()

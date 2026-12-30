@@ -29,6 +29,7 @@ function asActor(account: AccountView): SessionUser {
     username: account.username,
     role: account.role,
     displayName: account.displayName,
+    courseAccess: account.courseAccess,
   }
 }
 
@@ -170,7 +171,10 @@ test('禁用/启用：禁用吊销全部会话且重新启用后旧令牌不复�
   const disabled = await updateAccount(admin, accountIds.producer!, { status: 'disabled' })
   assert.equal(disabled.status, 'disabled')
   assert.equal(await resolveSession(login.token), null)
-  assert.equal(await startSession('oa_producer', 'Passw0rd!tea'), null)
+  await assert.rejects(
+    () => startSession('oa_producer', 'Passw0rd!tea'),
+    isHttpError('account_disabled', 403),
+  )
 
   // 重新启用 → 旧令牌不复活（吊销在库里已落），需重新登录
   await updateAccount(admin, accountIds.producer!, { status: 'active' })
@@ -405,4 +409,48 @@ test('手机号：创建带入并回落视图；重复手机号 409；编辑可�
   // operator 同样可管理学员手机号（非特权角色）
   const opSet = await updateAccount(operator, student.id, { phone: '13600136000' })
   assert.equal(opSet.phone, '13600136000')
+})
+
+test('学员课程权限：默认未开通；开通/取消开通不吊销登录态；非学员不可设；停用后登录 403', { skip }, async () => {
+  await resetTestDatabase()
+  const { admin, operator, accountIds } = await seedAccounts()
+
+  // 运营建号 / 自助注册的学员都默认未开通；带 deviceLabel 登录拿 grant
+  const login = await startSession('oa_student', 'Passw0rd!stu', '学员机')
+  assert.ok(login)
+  assert.equal(login.user.courseAccess, false)
+  assert.ok(login.grant)
+
+  // 开通：立即生效、不吊销已有会话（web 与设备 grant 都还有效）
+  const granted = await updateAccount(operator, accountIds.student!, { courseAccess: true })
+  assert.equal(granted.courseAccess, true)
+  assert.equal((await resolveSession(login.token))?.courseAccess, true)
+  assert.ok(await resolveSession(login.grant.accessToken))
+
+  // 取消开通：立即生效、仍不吊销会话
+  const revoked = await updateAccount(admin, accountIds.student!, { courseAccess: false })
+  assert.equal(revoked.courseAccess, false)
+  assert.equal((await resolveSession(login.token))?.courseAccess, false)
+  assert.ok(await resolveSession(login.grant.accessToken))
+
+  // 课程权限只适用于学员账号
+  await assert.rejects(
+    () => updateAccount(admin, accountIds.producer!, { courseAccess: false }),
+    isHttpError('conflict', 409),
+  )
+
+  // 停用：保留课程权限状态，吊销全部会话；口令正确登录 → 403 account_disabled
+  await updateAccount(admin, accountIds.student!, { courseAccess: true })
+  const disabled = await updateAccount(admin, accountIds.student!, { status: 'disabled' })
+  assert.equal(disabled.courseAccess, true)
+  assert.equal(await resolveSession(login.token), null)
+  await assert.rejects(
+    () => startSession('oa_student', 'Passw0rd!stu'),
+    isHttpError('account_disabled', 403),
+  )
+  // 重新启用：课程权限保留，需重新登录
+  const enabled = await updateAccount(admin, accountIds.student!, { status: 'active' })
+  assert.equal(enabled.courseAccess, true)
+  const relogin = await startSession('oa_student', 'Passw0rd!stu')
+  assert.equal(relogin?.user.courseAccess, true)
 })

@@ -10,6 +10,7 @@ export type UserRow = {
   phone: string | null
   role: string
   status: string
+  course_access: boolean
   created_at: Date
 }
 
@@ -21,7 +22,7 @@ export type SessionRow = {
   revoked_at: Date | null
 }
 
-const USER_COLUMNS = 'id, username, password_hash, display_name, phone, role, status, created_at'
+const USER_COLUMNS = 'id, username, password_hash, display_name, phone, role, status, course_access, created_at'
 
 export function findUserByUsername(username: string): Promise<UserRow | null> {
   return queryOne<UserRow>(`SELECT ${USER_COLUMNS} FROM users WHERE username = $1`, [username])
@@ -98,6 +99,7 @@ export async function updateUser(
     phone?: string | null
     role?: string
     status?: string
+    courseAccess?: boolean
   },
 ): Promise<UserRow | null> {
   const sets: string[] = []
@@ -117,6 +119,10 @@ export async function updateUser(
   if (patch.status !== undefined) {
     values.push(patch.status)
     sets.push(`status = $${values.length}`)
+  }
+  if (patch.courseAccess !== undefined) {
+    values.push(patch.courseAccess)
+    sets.push(`course_access = $${values.length}`)
   }
   if (sets.length === 0) return lockUserForUpdate(client, id)
   const result = await client.query<UserRow>(

@@ -18,8 +18,8 @@ before(async () => {
   await resetTestDatabase()
   const admin = await createAccount({ username: 'tok_admin', password: 'Passw0rd!x', role: 'admin' })
   const temp = await createAccount({ username: 'tok_temp', password: 'Passw0rd!x', role: 'producer' })
-  adminUser = { id: admin.id, username: admin.username, displayName: admin.displayName, role: admin.role }
-  tempUser = { id: temp.id, username: temp.username, displayName: temp.displayName, role: temp.role }
+  adminUser = { id: admin.id, username: admin.username, displayName: admin.displayName, role: admin.role, courseAccess: admin.courseAccess }
+  tempUser = { id: temp.id, username: temp.username, displayName: temp.displayName, role: temp.role, courseAccess: temp.courseAccess }
 })
 
 after(async () => {

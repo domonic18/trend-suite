@@ -45,6 +45,7 @@ function asActor(account: AccountView): SessionUser {
     username: account.username,
     role: account.role,
     displayName: account.displayName,
+    courseAccess: account.courseAccess,
   }
 }
 

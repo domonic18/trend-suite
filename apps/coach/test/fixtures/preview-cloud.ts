@@ -656,7 +656,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
 
   if (method === 'GET' && path === '/v1/auth/me') {
     json(res, 200, {
-      user: { id: USER_ID, username: 'coach-student', role: 'student', displayName: '本地联调学员' },
+      user: { id: USER_ID, username: 'coach-student', role: 'student', displayName: '本地联调学员', courseAccess: true },
     })
     return
   }

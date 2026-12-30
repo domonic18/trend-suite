@@ -77,7 +77,7 @@ after(async () => {
 })
 
 async function seedReadyAsset(name: string): Promise<{
-  user: { id: string; username: string; role: 'producer'; displayName: string | null }
+  user: { id: string; username: string; role: 'producer'; displayName: string | null; courseAccess: boolean }
   assetId: string
 }> {
   const username = `lijie-${randomBytes(4).toString('hex')}`
@@ -107,6 +107,7 @@ async function seedReadyAsset(name: string): Promise<{
       username: teacher.username,
       role: teacher.role as 'producer',
       displayName: teacher.displayName,
+      courseAccess: teacher.courseAccess,
     },
     assetId,
   }

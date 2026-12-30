@@ -6,7 +6,8 @@ import { listFigures } from '@/server/content/textbook/repo'
 import { toFigureView } from '@/server/content/textbook/section-content'
 import { db, query, queryOne } from '@/server/lib/db'
 import { resetTestDatabase, testDatabaseUrl } from '@/server/lib/test-db'
-import { createAccount } from '@/server/accounts/service'
+import { createAccount, registerStudent, startSession, updateAccount } from '@/server/accounts/service'
+import { HttpError } from '@/server/lib/http'
 import { createCourse } from '@/server/content/service'
 import { createModelEntry, updateTaskBinding } from '@/server/models/service'
 import { newId } from '@/server/lib/ids'
@@ -20,6 +21,7 @@ import {
   refreshDeviceGrant,
   reportStudentProgress,
   requireDeviceUser,
+  requireEntitledDeviceUser,
   revokeDevice,
   startDeviceAuthorization,
 } from './service'
@@ -1123,4 +1125,58 @@ test('未授权账号批准设备：禁用学员 / 非学员 → account_not_aut
   )
   assert.equal(res2.status, 403)
   assert.match(await res2.text(), /用户名或口令不正确/)
+})
+
+test('学习接口门禁：未开通学员 403 account_not_authorized；运营开通后放行；取消开通即刻拒绝；非学员不受门禁', { skip }, async () => {
+  const admin = await createAccount({
+    username: 'gate_admin',
+    password: 'Passw0rd!adm',
+    role: 'admin',
+  })
+  const adminActor = {
+    id: admin.id,
+    username: admin.username,
+    role: admin.role,
+    displayName: admin.displayName,
+    courseAccess: admin.courseAccess,
+  }
+
+  // 自助注册学员：可登录拿 grant，但默认未开通
+  const registered = await registerStudent({
+    username: 'gate_stu',
+    password: 'Passw0rd!stu',
+    deviceLabel: '门禁机',
+  })
+  assert.equal(registered.user.courseAccess, false)
+  assert.ok(registered.grant)
+  const grant = registered.grant
+  const identity = await requireDeviceUser(deviceReq('/v1/catalog/courses', grant))
+  assert.equal(identity.user.courseAccess, false)
+  await assert.rejects(
+    () => requireEntitledDeviceUser(deviceReq('/v1/catalog/courses', grant)),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 403 && err.code === 'account_not_authorized',
+  )
+
+  // 运营开通课程权限：同一个 grant 立即放行（不吊销登录态）
+  await updateAccount(adminActor, registered.user.id, { courseAccess: true })
+  const entitled = await requireEntitledDeviceUser(deviceReq('/v1/catalog/courses', grant))
+  assert.equal(entitled.user.id, registered.user.id)
+  assert.equal(entitled.user.courseAccess, true)
+
+  // 取消开通：同一 grant 立即被拒；web 会话仍在（不吊销登录态）
+  await updateAccount(adminActor, registered.user.id, { courseAccess: false })
+  await assert.rejects(
+    () => requireEntitledDeviceUser(deviceReq('/v1/catalog/courses', grant)),
+    (err: unknown) =>
+      err instanceof HttpError && err.status === 403 && err.code === 'account_not_authorized',
+  )
+
+  // 非学员角色（教师）带 deviceLabel 登录 → grant，直接放行
+  const producerLogin = await startSession('stu_producer', 'Passw0rd!pro', '内部验证机')
+  assert.ok(producerLogin?.grant)
+  const producerIdentity = await requireEntitledDeviceUser(
+    deviceReq('/v1/catalog/courses', producerLogin.grant),
+  )
+  assert.equal(producerIdentity.user.courseAccess, true)
 })

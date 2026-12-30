@@ -340,7 +340,7 @@ test('BFF: /account 按通用 sessionUser 校验——管理员 / 教师账号�
     assert.equal(String(input), 'https://cloud.example/v1/auth/me')
     return new Response(
       JSON.stringify({
-        user: { id: 'usr_0123456789abcdef', username: 'admin', role: 'admin', displayName: null },
+        user: { id: 'usr_0123456789abcdef', username: 'admin', role: 'admin', displayName: null, courseAccess: true },
       }),
       { status: 200, headers: { 'content-type': 'application/json' } },
     )
@@ -350,7 +350,7 @@ test('BFF: /account 按通用 sessionUser 校验——管理员 / 教师账号�
   await handler(fakeRequest('GET', '/account'), call.res)
   assert.equal(call.read().status, 200)
   assert.deepEqual(call.read().body, {
-    user: { id: 'usr_0123456789abcdef', username: 'admin', role: 'admin', displayName: null },
+    user: { id: 'usr_0123456789abcdef', username: 'admin', role: 'admin', displayName: null, courseAccess: true },
   })
 })
 

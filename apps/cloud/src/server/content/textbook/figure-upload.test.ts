@@ -49,7 +49,7 @@ async function seedCourse(name: string) {
   await productionRepo.seedProduction(course.id, [{ sectionId: '1-1', title: '节 1-1', order: 1 }])
   await repo.saveSectionBody({ courseId: course.id, sectionId: '1-1', dslVersion: 2, body: '# 标题' })
   return {
-    actor: { id: teacher.id, username: teacher.username, role: teacher.role, displayName: teacher.displayName },
+    actor: { id: teacher.id, username: teacher.username, role: teacher.role, displayName: teacher.displayName, courseAccess: teacher.courseAccess },
     courseId: course.id,
   }
 }

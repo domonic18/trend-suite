@@ -1,13 +1,26 @@
 import 'server-only'
-import type { AccountView, SessionUser, UpdateAccountRequest, UserRole, UserStatus } from '@trend-suite/contracts'
-import { conflict, forbidden, notFound } from '@/server/lib/http'
+import type {
+  AccountView,
+  LoginResponse,
+  SessionUser,
+  UpdateAccountRequest,
+  UserRole,
+  UserStatus,
+} from '@trend-suite/contracts'
+import { accountDisabled, conflict, forbidden, notFound } from '@/server/lib/http'
 import { withTransaction } from '@/server/lib/db'
 import { generateToken, hashPassword, hashToken, verifyPassword } from '@/server/lib/crypto'
 import { newId } from '@/server/lib/ids'
+import { createGrant } from './grant'
 import * as repo from './repo'
 
 /** Web 会话有效期：工作台是长任务场景，12 小时够一轮验收。 */
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000
+
+/** 是否可学习课程：学员看课程权限开通态；非学员角色不受门禁（恒 true）。 */
+function courseAccessOf(row: Pick<repo.UserRow, 'role' | 'course_access'>): boolean {
+  return row.role !== 'student' || row.course_access
+}
 
 function toAccountView(row: repo.UserRow): AccountView {
   return {
@@ -17,6 +30,7 @@ function toAccountView(row: repo.UserRow): AccountView {
     status: row.status as UserStatus,
     displayName: row.display_name,
     phone: row.phone,
+    courseAccess: courseAccessOf(row),
     createdAt: row.created_at.toISOString(),
   }
 }
@@ -27,6 +41,7 @@ function toSessionUser(row: repo.UserRow): SessionUser {
     username: row.username,
     role: row.role as UserRole,
     displayName: row.display_name,
+    courseAccess: courseAccessOf(row),
   }
 }
 
@@ -65,14 +80,21 @@ export function listAccounts(): Promise<AccountView[]> {
   return repo.listUsers().then((rows) => rows.map(toAccountView))
 }
 
+/**
+ * 账号口令登录：签发 Web 会话；带 deviceLabel 时同时签发设备 grant（学员端客户端用）。
+ * 账号不存在或口令错误返回 null（调用方按 invalid_credentials 处理）；
+ * 口令正确但账号已停用 → 403 account_disabled。
+ */
 export async function startSession(
   username: string,
   password: string,
-): Promise<{ token: string; expiresAt: string; user: SessionUser } | null> {
+  deviceLabel?: string,
+): Promise<LoginResponse | null> {
   const row = await repo.findUserByUsername(username)
-  if (!row || row.status !== 'active') return null
+  if (!row) return null
   const ok = await verifyPassword(password, row.password_hash)
   if (!ok) return null
+  if (row.status !== 'active') throw accountDisabled()
 
   const token = generateToken()
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS)
@@ -82,7 +104,25 @@ export async function startSession(
     tokenHash: hashToken(token),
     expiresAt,
   })
-  return { token, expiresAt: expiresAt.toISOString(), user: toSessionUser(row) }
+  const session: LoginResponse = {
+    token,
+    expiresAt: expiresAt.toISOString(),
+    user: toSessionUser(row),
+  }
+  if (deviceLabel === undefined) return session
+  return { ...session, grant: await createGrant(row.id, deviceLabel) }
+}
+
+/** 学员自助注册：新建 student 账号（默认未开通课程权限）并即登录。 */
+export async function registerStudent(input: {
+  username: string
+  password: string
+  deviceLabel?: string | undefined
+}): Promise<LoginResponse> {
+  await createAccount({ username: input.username, password: input.password, role: 'student' })
+  const session = await startSession(input.username, input.password, input.deviceLabel)
+  if (session === null) throw new Error('注册后登录失败')
+  return session
 }
 
 export async function resolveSession(token: string): Promise<SessionUser | null> {
@@ -136,12 +176,22 @@ export async function updateAccount(
         throw conflict('至少保留一个启用的管理员账号')
       }
     }
+    if (input.courseAccess !== undefined && nextRole !== 'student') {
+      throw conflict('课程权限只适用于学员账号')
+    }
 
-    const patch: { displayName?: string | null; phone?: string | null; role?: string; status?: string } = {}
+    const patch: {
+      displayName?: string | null
+      phone?: string | null
+      role?: string
+      status?: string
+      courseAccess?: boolean
+    } = {}
     if (input.displayName !== undefined) patch.displayName = input.displayName
     if (input.phone !== undefined) patch.phone = normalizePhone(input.phone)
     if (input.role !== undefined) patch.role = input.role
     if (input.status !== undefined) patch.status = input.status
+    if (input.courseAccess !== undefined) patch.courseAccess = input.courseAccess
     let updated: repo.UserRow | null
     try {
       updated = await repo.updateUser(client, id, patch)
