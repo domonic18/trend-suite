@@ -1,58 +1,6 @@
 import 'server-only'
 import { query, queryOne } from '@/server/lib/db'
 
-// ---------------------------------------------------------------- 设备码
-
-export type DeviceCodeRow = {
-  device_code: string
-  user_code: string
-  user_id: string | null
-  status: string
-  expires_at: Date
-  last_poll_at: Date | null
-}
-
-export async function insertDeviceCode(input: {
-  deviceCode: string
-  userCode: string
-  expiresAt: Date
-}): Promise<void> {
-  await query(
-    'INSERT INTO device_codes (device_code, user_code, expires_at) VALUES ($1, $2, $3)',
-    [input.deviceCode, input.userCode, input.expiresAt],
-  )
-}
-
-export function findDeviceCode(deviceCode: string): Promise<DeviceCodeRow | null> {
-  return queryOne<DeviceCodeRow>(
-    'SELECT device_code, user_code, user_id, status, expires_at, last_poll_at FROM device_codes WHERE device_code = $1',
-    [deviceCode],
-  )
-}
-
-export function findDeviceCodeByUserCode(userCode: string): Promise<DeviceCodeRow | null> {
-  return queryOne<DeviceCodeRow>(
-    'SELECT device_code, user_code, user_id, status, expires_at, last_poll_at FROM device_codes WHERE user_code = $1',
-    [userCode],
-  )
-}
-
-export async function markDeviceCode(
-  deviceCode: string,
-  status: string,
-  userId?: string,
-): Promise<void> {
-  await query('UPDATE device_codes SET status = $2, user_id = COALESCE($3, user_id) WHERE device_code = $1', [
-    deviceCode,
-    status,
-    userId ?? null,
-  ])
-}
-
-export async function touchDeviceCodePoll(deviceCode: string): Promise<void> {
-  await query('UPDATE device_codes SET last_poll_at = now() WHERE device_code = $1', [deviceCode])
-}
-
 // ---------------------------------------------------------------- 额度账本
 
 export type LedgerRow = {
