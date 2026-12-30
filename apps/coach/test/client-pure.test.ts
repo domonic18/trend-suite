@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { ARTIFACT_THEME_VARS } from '@trend-suite/contracts'
+import { accountInitial, accountLabel } from '../src/client/account.js'
 import { buildAskPrompt } from '../src/client/ask-prompt.js'
 import type { Translate } from '../src/client/errors.js'
 import { formatClock, formatLocalTime } from '../src/client/format.js'
@@ -288,6 +289,41 @@ test('reduced-motion：全部动画停，只留 spinner 慢转', () => {
   const block = COACH_CSS.slice(start, COACH_CSS.indexOf('\n}', start) + 2)
   assert.match(block, /\.tc-root \*, \.tc-root \*::before, \.tc-root \*::after \{[^}]*animation: none !important/)
   assert.match(block, /\.tc-root \.tc-spinner \{ animation: tc-spin 2\.5s linear infinite !important; \}/)
+})
+
+test('账号芯片纯函数：显示名优先、空白回退账号名；首字按码点取且拉丁大写', () => {
+  assert.equal(accountLabel({ displayName: '本地联调学员', username: 'coach-student' }), '本地联调学员')
+  assert.equal(accountLabel({ displayName: null, username: 'coach-student' }), 'coach-student')
+  assert.equal(accountLabel({ displayName: '   ', username: 'coach-student' }), 'coach-student')
+  assert.equal(accountInitial('本地联调学员'), '本')
+  assert.equal(accountInitial('coach-student'), 'C')
+  assert.equal(accountInitial('  élève'), 'É')
+  assert.equal(accountInitial(''), '?')
+})
+
+test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底、品牌栏头像与两套样式', () => {
+  const menu = readFileSync(new URL('../src/client/AccountMenu.tsx', import.meta.url), 'utf8')
+  assert.match(menu, /aria-haspopup="menu"/)
+  assert.match(menu, /aria-expanded=\{open\}/)
+  assert.match(menu, /role="menu"/)
+  assert.match(menu, /role="menuitem"/)
+  assert.match(menu, /apiRequest<StudentBillingSummaryResponse>\('\/billing\/summary'\)/)
+  assert.match(menu, /event\.key !== 'Escape'/)
+  const panel = readFileSync(new URL('../src/client/CoursePanel.tsx', import.meta.url), 'utf8')
+  assert.match(panel, /<AccountMenu /)
+  assert.match(panel, /void loadAccount\(\)/)
+  assert.match(panel, /clearAccount\(\)/)
+  const brandBar = readFileSync(new URL('../src/client/BrandBar.tsx', import.meta.url), 'utf8')
+  assert.match(brandBar, /className="tc-brandAccount"/)
+  assert.match(brandBar, /void loadAccount\(\)/)
+  assert.match(COACH_CSS, /\.tc-accountMenu \{[^}]*position: absolute/)
+  const narrowStart = COACH_CSS.indexOf('@container (max-width: 900px)')
+  const narrowBlock = COACH_CSS.slice(narrowStart, COACH_CSS.indexOf('@container (max-width: 700px)', narrowStart))
+  assert.match(narrowBlock, /\.tc-accountName \{ display: none; \}/)
+  assert.match(narrowBlock, /\.tc-account \{ padding: 3px;[^}]*border-radius: 50%; \}/)
+  assert.match(COACH_SHELL_CSS, /\.tc-brandAccount \{[^}]*border-radius: 50%/)
+  assert.ok(zh['account.menuLabel'].length > 0)
+  assert.ok(en['account.menuLabel'].length > 0)
 })
 
 test('品牌主题判定：内置三态、品牌 id 与未知值分别归一', () => {

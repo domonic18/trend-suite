@@ -463,8 +463,12 @@ test('chat-store: 进行中再发被拒；停止保留已流式文本并落盘 s
     const stored = loadCourseMessages('course-1')
     assert.equal(stored.at(-1)?.status, 'stopped')
 
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    assert.ok(sendQuestion('course-1', '重新问') !== null, '收尾后可再次提问')
+    let again: string | null = null
+    await waitFor(() => {
+      again = sendQuestion('course-1', '重新问')
+      return again !== null
+    })
+    assert.ok(again !== null, '收尾后可再次提问')
   })
   resetChatStore()
 })
@@ -536,7 +540,12 @@ test('chat-store: 流内 error 事件收口为 failed；abortChatStreams 中止�
 
   const hanging = sseFetch([{ type: 'delta', text: '流式内容' }], { holdOpen: true, gateAfter: 1 })
   await withGlobalFetch(hanging.fetchImpl, async () => {
-    const questionId = sendQuestion('course-1', '切课时还在流的问题')
+    // 上一条流的 controller 在 finally 里才释放（CI 负载下晚于 failed 可见）：发问前轮询到真正发出去。
+    let questionId: string | null = null
+    await waitFor(() => {
+      questionId = sendQuestion('course-1', '切课时还在流的问题')
+      return questionId !== null
+    })
     assert.ok(questionId !== null)
     await waitFor(() => getChatStoreSnapshot().byCourse['course-1']?.at(-1)?.text === '流式内容')
     abortChatStreams()

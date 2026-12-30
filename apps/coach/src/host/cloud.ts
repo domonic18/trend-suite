@@ -1,4 +1,5 @@
 import {
+  meResponse,
   studentBillingSummaryResponse,
   studentCourseListResponse,
   studentCourseOutlineResponse,
@@ -6,12 +7,13 @@ import {
   studentDeviceStartResponse,
   studentGrant,
   studentGrantResponse,
-  studentMeResponse,
   studentPlaybackResponse,
   studentProgressResponse,
   studentSectionResponse,
 } from '@trend-suite/contracts'
 import type {
+  MeResponse,
+  SessionUser,
   StudentAskRequest,
   StudentAskStreamEvent,
   StudentBillingSummaryResponse,
@@ -20,13 +22,11 @@ import type {
   StudentDeviceStartRequest,
   StudentDeviceStartResponse,
   StudentGrant,
-  StudentMeResponse,
   StudentPlaybackRequest,
   StudentPlaybackResponse,
   StudentProgressRequest,
   StudentProgressResponse,
   StudentSectionResponse,
-  StudentUser,
 } from '@trend-suite/contracts'
 import { COACH_GRANT_KEY } from '../shared/model.js'
 import type { CoachDevicePoll } from '../shared/model.js'
@@ -341,10 +341,9 @@ export class CloudClient {
     await this.clearGrant()
   }
 
-  async me(): Promise<StudentUser> {
-    return (
-      await this.authorized<StudentMeResponse>('/v1/auth/me', 'GET', undefined, studentMeResponse)
-    ).user
+  /** 当前登录账号：学员 API 虽按学员视角使用，登录的可能是管理员 / 教师（测试环境实况），按通用 sessionUser 校验。 */
+  async me(): Promise<SessionUser> {
+    return (await this.authorized<MeResponse>('/v1/auth/me', 'GET', undefined, meResponse)).user
   }
 
   async listCourses(): Promise<StudentCourseListResponse> {

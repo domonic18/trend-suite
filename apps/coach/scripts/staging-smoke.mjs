@@ -68,6 +68,19 @@ try {
     check('右侧伴学对话面板可见（.tc-courseChat）', await page.locator('.tc-courseChat').isVisible().catch(() => false))
     check('对话输入框可见（.tc-chatInput）', await page.locator('.tc-chatInput').isVisible().catch(() => false))
 
+    const accountChip = page.locator('.tc-account').first()
+    await accountChip.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {})
+    check('头部账号芯片可见（.tc-account）', await accountChip.isVisible().catch(() => false))
+    const accountName = (await page.locator('.tc-accountName').first().innerText().catch(() => '')).trim()
+    check('账号芯片显示当前学员昵称', accountName.length > 0)
+    if (accountName.length > 0) {
+      await accountChip.click()
+      check('点开账号菜单（.tc-accountMenu）', await page.locator('.tc-accountMenu').first().isVisible().catch(() => false))
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(300)
+      check('Escape 关闭账号菜单', (await page.locator('.tc-accountMenu').count()) === 0)
+    }
+
     const courseButtons = page.locator('.tc-treeCourse')
     await courseButtons.first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {})
     const courseCount = await courseButtons.count()

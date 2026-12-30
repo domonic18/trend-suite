@@ -335,6 +335,25 @@ test('BFF: /playback 把云端相对媒体地址改写成 Host 同源媒体代�
   })
 })
 
+test('BFF: /account 按通用 sessionUser 校验——管理员 / 教师账号登录也要能看见自己是谁', async () => {
+  const fetchImpl = (async (input: string | URL | Request) => {
+    assert.equal(String(input), 'https://cloud.example/v1/auth/me')
+    return new Response(
+      JSON.stringify({
+        user: { id: 'usr_0123456789abcdef', username: 'admin', role: 'admin', displayName: null },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }) as typeof fetch
+  const { handler } = makeHarness({ fetchImpl })
+  const call = fakeResponse()
+  await handler(fakeRequest('GET', '/account'), call.res)
+  assert.equal(call.read().status, 200)
+  assert.deepEqual(call.read().body, {
+    user: { id: 'usr_0123456789abcdef', username: 'admin', role: 'admin', displayName: null },
+  })
+})
+
 test('BFF: /sections 把图示签名地址改写成 Host 媒体代理地址，内联 SVG 原样返回', async () => {
   const fetchImpl = (async (input: string | URL | Request) => {
     const url = String(input)
