@@ -42,7 +42,7 @@ import {
 } from './courseStore.js'
 import type { CourseJump } from './courseStore.js'
 import { CourseListView } from './CourseListView.js'
-import { CourseToc } from './CourseToc.js'
+import { CourseToc, COURSE_TOC_ID } from './CourseToc.js'
 import { DslBody } from './DslBody.js'
 import { errorText, isAuthError } from './errors.js'
 import type { Translate } from './errors.js'
@@ -57,6 +57,7 @@ import {
   ChevronRightIcon,
   InfoIcon,
   LogoutIcon,
+  PanelLeftIcon,
   PanelRightIcon,
   RefreshIcon,
   SparkIcon,
@@ -128,7 +129,7 @@ export interface CoursePanelProps {
  * 学员端主面板，按登录态与权限分四页：
  * - 未登录：启动页 → 登录 / 注册页（用户名 + 口令，不用设备码）；
  * - 已登录未开通课程权限：未开通提示（不展示课程）；
- * - 已开通：我的课程列表（落地页）→ 课程页（功能菜单栏 / 阅读区 + 目录块 / 伴学对话栏）。
+ * - 已开通：我的课程列表（落地页）→ 课程页（功能菜单栏 / 课程目录侧栏 / 阅读区 / 伴学对话栏）。
  * 提问在对话栏原地完成（面板内 SSE 流式问答）；引用回跳经 courseStore 的 openRequest 驱动定位与播放。
  */
 export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactElement {
@@ -161,7 +162,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const [playback, setPlayback] = useState<PlaybackState>({ status: 'idle' })
   const [activeSegmentId, setActiveSegmentId] = useState<string | undefined>(undefined)
   const [selection, setSelection] = useState<SelectionBubble | null>(null)
-  const [tocOpen, setTocOpen] = useState(true)
+  const [tocDrawerOpen, setTocDrawerOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
   const [, setPositionTick] = useState(0)
   const [, setWatchedTick] = useState(0)
@@ -193,6 +194,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     setPlayback({ status: 'idle' })
     setActiveSegmentId(undefined)
     setSelection(null)
+    setTocDrawerOpen(false)
     selectionRef.current = null
     askSelectionRef.current = null
     setChatOpen(false)
@@ -636,18 +638,25 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   )
 
   useEffect(() => {
-    if (!chatOpen) return
+    if (!chatOpen && !tocDrawerOpen) return
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setChatOpen(false)
+      if (event.key === 'Escape') {
+        setChatOpen(false)
+        setTocDrawerOpen(false)
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [chatOpen])
+  }, [chatOpen, tocDrawerOpen])
 
-  // 换课重置目录块的展开态；容器变宽回到桌面形态时收掉抽屉开合态。
+  // 换课或回到宽屏时收掉目录抽屉；宽屏目录列的折叠态单独持久化。
   useEffect(() => {
-    setTocOpen(true)
+    setTocDrawerOpen(false)
   }, [activeCourseId])
+
+  useEffect(() => {
+    if (panel.tocDesktop) setTocDrawerOpen(false)
+  }, [panel.tocDesktop])
 
   useEffect(() => {
     if (panel.desktop) setChatOpen(false)
@@ -715,19 +724,32 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
     }
   }
 
-  /** 面包屑点课程名：回到本课目录（滚到阅读区顶部并展开目录块）。 */
+  /** 面包屑点课程名：展开左侧目录，并回到阅读区顶部。 */
   const scrollToToc = (): void => {
-    setTocOpen(true)
+    if (panel.tocDesktop) {
+      if (panel.layout.tocCollapsed) panel.toggleToc()
+    } else {
+      setChatOpen(false)
+      setTocDrawerOpen(true)
+    }
     readRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const toggleTocPanel = (): void => {
+    setChatOpen(false)
+    if (panel.tocDesktop) panel.toggleToc()
+    else setTocDrawerOpen((value) => !value)
+  }
+
   const toggleChatPanel = (): void => {
+    setTocDrawerOpen(false)
     if (panel.desktop) panel.toggleChat()
     else setChatOpen((value) => !value)
   }
 
   /** 提问类动作（问本节 / 选中即问）之后让对话栏可见：桌面端展开折叠，窄屏开抽屉。 */
   const revealChat = (): void => {
+    setTocDrawerOpen(false)
     if (panel.desktop) {
       if (panel.layout.chatCollapsed) panel.toggleChat()
     } else {
@@ -748,6 +770,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   }
 
   const openSection = (courseId: string, sectionId: string, jump?: CourseJump): void => {
+    setTocDrawerOpen(false)
     if (courseId !== activeCourseId) setActiveCourseId(courseId)
     setTarget({
       courseId,
@@ -811,6 +834,7 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
 
   const flat = useMemo(() => (outline === null ? [] : flatSections(outline)), [outline])
   const usingOutline = outline !== null && outline.id === activeCourseId
+  const hasToc = usingOutline && outline !== null && outline.chapters.length > 0
   const inCourse = activeCourseId !== null
   const activeSummary = courses?.find((course) => course.id === activeCourseId) ?? null
   const statsTotal = usingOutline ? flat.length : (activeSummary?.sectionCount ?? 0)
@@ -873,6 +897,9 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const chatCollapsed = panel.layout.chatCollapsed
   const desktop = panel.desktop
   const chatShown = desktop ? !chatCollapsed : chatOpen
+  const tocCollapsed = panel.layout.tocCollapsed
+  const tocDesktop = panel.tocDesktop
+  const tocShown = hasToc && (tocDesktop ? !tocCollapsed : tocDrawerOpen)
 
   const reader = (
     <>
@@ -911,17 +938,6 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
             <h1 className="tc-courseTitle">{courseTitle}</h1>
           </header>
         ) : null
-      ) : null}
-
-      {usingOutline && outline !== null && outline.chapters.length > 0 ? (
-        <CourseToc
-          t={t}
-          outline={outline}
-          open={tocOpen}
-          currentSectionId={currentSectionId}
-          onToggle={setTocOpen}
-          onSelect={openSection}
-        />
       ) : null}
 
       {section !== null ? (
@@ -1211,6 +1227,19 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
               {appearance !== null ? (
                 <AppearanceButton t={t} appearance={appearance} />
               ) : null}
+              {hasToc ? (
+                <button
+                  type="button"
+                  className={`tc-btn tc-btnQuiet tc-btnSmall tc-tocToggle${tocShown ? ' tc-tocToggleOn' : ''}`}
+                  aria-expanded={tocShown}
+                  aria-controls={COURSE_TOC_ID}
+                  title={tocShown ? t('layout.collapseToc') : t('layout.expandToc')}
+                  onClick={toggleTocPanel}
+                >
+                  <PanelLeftIcon size={15} />
+                  <span className="tc-tocToggleLabel">{t('course.toc')}</span>
+                </button>
+              ) : null}
               {inCourse ? (
                 <button
                   type="button"
@@ -1250,18 +1279,32 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
           {inCourse ? (
             <div
               ref={bodyRef}
-              className={`tc-courseBody${chatOpen ? ' tc-chatOpen' : ''}${panel.resizing ? ' tc-resizing' : ''}`}
+              className={`tc-courseBody${tocDrawerOpen ? ' tc-tocOpen' : ''}${chatOpen ? ' tc-chatOpen' : ''}${panel.resizing ? ' tc-resizing' : ''}`}
               style={
                 {
-                  gridTemplateColumns: panel.gridTemplate(true),
+                  gridTemplateColumns: panel.gridTemplate(true, hasToc),
                   [CHAT_WIDTH_VAR]: `${panel.layout.chatWidth}px`,
                 } as React.CSSProperties
               }
               onClick={(event) => {
-                if (chatOpen && event.target === event.currentTarget) setChatOpen(false)
+                if (event.target === event.currentTarget) {
+                  setTocDrawerOpen(false)
+                  setChatOpen(false)
+                }
               }}
             >
               <MenuRail t={t} onHome={backToList} />
+              {hasToc && outline !== null ? (
+                <CourseToc
+                  t={t}
+                  outline={outline}
+                  open={tocShown}
+                  collapsed={tocDesktop && tocCollapsed}
+                  currentSectionId={currentSectionId}
+                  onToggle={toggleTocPanel}
+                  onSelect={openSection}
+                />
+              ) : null}
               <section className="tc-courseRead" ref={readRef} aria-label={t('course.title')}>
                 <div className="tc-courseReadInner">{reader}</div>
               </section>

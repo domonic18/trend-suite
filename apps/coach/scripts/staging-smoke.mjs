@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 测试环境部署烟测（业务闭环）：首屏学员壳 → 启动页 / 登录注册 →（登录后）我的课程 → 进课 →
-// 目录块切节 → 真实读到正文与图示（无「读取失败 / 服务内部错误 / 图示当前不可用」，位图出像素）
+// 目录侧栏切节 → 真实读到正文与图示（无「读取失败 / 服务内部错误 / 图示当前不可用」，位图出像素）
 // → 对话栏拖宽 / 折叠重开 → 面包屑回课程列表 → 无控制台错误。部署脚本在网关校验后调用；失败即让部署失败。
 // 登录态：测试环境里已登录过（grant 留在本机凭据库）时直接跑课程闭环；未登录时先验启动页与登录页，
 // 给了烟测账号（STAGING_SMOKE_USERNAME / STAGING_SMOKE_PASSWORD）就登录后继续，否则显式 [SKIP] 课程闭环。
@@ -212,12 +212,17 @@ try {
       } else {
         check('课程页有会话切换器（.tc-chatSessionCur）', false)
       }
-      check('目录块随正文渲染（.tc-cwToc）', await visible('.tc-cwToc'))
+      if (!(await visible('.tc-courseToc', 5000))) await page.locator('.tc-tocToggle').click()
+      check('课程目录在阅读区左侧独立呈现（.tc-courseToc）', await visible('.tc-courseToc'))
+      await page.locator('.tc-tocCollapse').click()
+      check('栏内按钮收起课程目录', !(await page.locator('.tc-courseToc').first().isVisible().catch(() => true)))
+      await page.locator('.tc-tocToggle').click()
+      check('头部「目录」按钮重新展开侧栏', await visible('.tc-courseToc', 5000))
 
       const sectionButtons = page.locator('.tc-tocSec')
       await sectionButtons.first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {})
       const sectionTitles = await page.locator('.tc-tocSec .tc-tocTitle').allInnerTexts()
-      check('目录块列出课程章节', sectionTitles.length > 0)
+      check('目录侧栏列出课程章节', sectionTitles.length > 0)
 
       const rounds = Math.min(MAX_SECTIONS, sectionTitles.length)
       for (let index = 0; index < rounds; index += 1) {

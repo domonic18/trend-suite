@@ -196,6 +196,16 @@ export function CheckIcon(props: GlyphProps) {
   )
 }
 
+/** 左侧面板（课程目录）开合图标。 */
+export function PanelLeftIcon(props: GlyphProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M9 4.5v15" />
+    </Glyph>
+  )
+}
+
 /** 右侧面板（伴学对话栏）开合图标。 */
 export function PanelRightIcon(props: GlyphProps) {
   return (

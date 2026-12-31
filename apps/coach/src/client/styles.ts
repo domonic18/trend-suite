@@ -331,7 +331,7 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-accountLogout[disabled] { opacity: .5; cursor: default; }
 .tc-courseBoot { flex: 1; min-block-size: 0; display: flex; flex-direction: column; }
 .tc-courseBoot > .tc-center { flex: 1; }
-/* —— 三栏主体：功能菜单栏 / 阅读区（或课程列表）/ 伴学对话栏；列宽由 gridTemplateFor 内联给出 —— */
+/* —— 课程页主体：功能菜单栏 / 课程目录侧栏 / 阅读区（或课程列表）/ 伴学对话栏；列宽由 gridTemplateFor 内联给出 —— */
 .tc-courseBody { position: relative; flex: 1; min-block-size: 0; overflow: hidden; display: grid; }
 .tc-menuRail {
   min-block-size: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
@@ -416,7 +416,7 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-courseCard:hover .tc-courseCardCta svg { transform: translateX(2px); }
 .tc-coursesEmpty { padding: 48px 0 24px; text-align: center; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 1.8; }
 .tc-coursesEmpty b { display: block; color: var(--dsw-alias-label-secondary); font-size: 14px; margin-block-end: 4px; }
-/* —— 阅读区：节头 + markdown 式目录块 + 课件正文 —— */
+/* —— 阅读区：节头 + 课件正文；课程目录是阅读区左侧的独立栏 —— */
 .tc-courseRead { min-block-size: 0; overflow-y: auto; overflow-x: hidden; }
 .tc-courseRead::-webkit-scrollbar { inline-size: 8px; }
 .tc-courseRead::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 999px; }
@@ -436,27 +436,37 @@ html[data-windows-titlebar] .tc-courseBar {
   color: var(--dsw-alias-label-primary);
 }
 .tc-citationBanner svg { color: var(--dsw-alias-brand-primary); flex: none; }
-.tc-cwToc { margin: 0 0 24px; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--tc-radius); background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
-.tc-cwToc > summary { display: flex; align-items: center; gap: 8px; padding: 10px 16px; cursor: pointer; list-style: none; font-size: 13px; font-weight: 700; color: var(--dsw-alias-label-primary); }
-.tc-cwToc > summary::-webkit-details-marker { display: none; }
-.tc-tocChev { flex: none; color: var(--dsw-alias-label-tertiary); transition: transform .15s; }
-.tc-cwToc[open] > summary .tc-tocChev { transform: rotate(90deg); }
-.tc-cwToc > summary small { margin-inline-start: auto; min-inline-size: 0; font-size: 11.5px; font-weight: 500; color: var(--dsw-alias-label-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tc-tocBody { padding: 6px 10px 10px; border-block-start: 1px solid var(--dsw-alias-border-l1); max-block-size: 52vh; overflow-y: auto; }
-.tc-tocGrp + .tc-tocGrp { margin-block-start: 6px; }
-.tc-tocCh { font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--dsw-alias-label-tertiary); padding: 8px 8px 3px; }
-.tc-tocGrp ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+/* 课程目录侧栏：菜单栏 / 目录 / 阅读区 / 对话栏；宽屏收成 0 列但保留 grid 项，阅读区不错位 */
+.tc-courseToc {
+  min-inline-size: 0; min-block-size: 0; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--dsw-alias-bg-layer-1); border-inline-end: 1px solid var(--dsw-alias-border-l1);
+}
+.tc-tocHeader {
+  display: flex; align-items: flex-start; gap: 6px; flex: none; padding: 14px 10px 12px 16px;
+  border-block-end: 1px solid var(--dsw-alias-border-l1);
+}
+.tc-tocHeading { flex: 1; min-inline-size: 0; display: grid; gap: 4px; padding-block-start: 3px; }
+.tc-tocHeading strong { font-size: 13px; font-weight: 700; color: var(--dsw-alias-label-primary); }
+.tc-tocHeading small {
+  font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tc-tocCollapse { flex: none; inline-size: 28px; block-size: 28px; }
+.tc-tocBody { flex: 1; min-block-size: 0; overflow-y: auto; padding: 8px 10px 16px; }
+.tc-tocGrp + .tc-tocGrp { margin-block-start: 12px; }
+.tc-tocCh { font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--dsw-alias-label-tertiary); padding: 8px 8px 5px; }
+.tc-tocGrp ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .tc-tocSec {
-  display: flex; align-items: center; gap: 10px; inline-size: 100%; padding: 6px 8px;
+  display: flex; align-items: flex-start; gap: 9px; inline-size: 100%; padding: 8px;
   border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary);
-  font: inherit; font-size: 13.5px; line-height: 1.5; text-align: start; cursor: pointer;
+  font: inherit; font-size: 13px; line-height: 1.5; text-align: start; cursor: pointer;
 }
 .tc-tocSec:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.tc-tocSec.tc-on { background: var(--p-pri-soft); color: var(--dsw-alias-brand-primary); font-weight: 600; }
+.tc-tocSec.tc-on { background: var(--p-pri-soft); color: var(--dsw-alias-brand-primary); font-weight: 600; box-shadow: inset 2px 0 0 var(--dsw-alias-brand-primary); }
 .tc-tocNo { flex: none; min-inline-size: 16px; text-align: end; color: var(--dsw-alias-label-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .tc-tocSec.tc-on .tc-tocNo { color: var(--dsw-alias-brand-primary); }
-.tc-tocTitle { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-tocSt { flex: none; font-size: 11px; color: var(--dsw-alias-label-tertiary); }
+.tc-tocTitle { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+.tc-tocSt { flex: none; font-size: 10.5px; line-height: 1.8; color: var(--dsw-alias-label-tertiary); }
 .tc-tocStDone { color: var(--dsw-alias-state-success-primary); }
 .tc-prose { font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
 .tc-prose > :first-child { margin-block-start: 0; }
@@ -867,6 +877,25 @@ a.tc-chatQuota:hover { border-color: var(--dsw-alias-border-l2); color: var(--ds
 }
 .tc-root[data-wb-theme="light"] .tc-selectAsk { box-shadow: 0 6px 18px rgba(16, 24, 40, .18); }
 .tc-selectAsk:hover { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 86%, var(--dsw-alias-label-primary)); }
+@container (min-width: 1101px) {
+  .tc-courseToc.tc-collapsed { border-inline-end: 0; visibility: hidden; pointer-events: none; }
+}
+@container (max-width: 1100px) {
+  .tc-courseToc {
+    position: absolute; inset-block: 0; inset-inline-start: 64px; z-index: 30;
+    inline-size: min(300px, calc(100% - 64px)); visibility: hidden; pointer-events: none;
+    transform: translateX(-102%); transition: transform .18s ease, visibility .18s;
+    box-shadow: 12px 0 40px rgba(0, 0, 0, .32);
+  }
+  .tc-courseBody.tc-tocOpen .tc-courseToc { visibility: visible; pointer-events: auto; transform: none; }
+  .tc-courseBody.tc-tocOpen::before {
+    content: ""; position: absolute; inset: 0; z-index: 29; background: rgba(0, 0, 0, .42);
+  }
+  .tc-root[data-wb-theme="light"] .tc-courseToc { box-shadow: 12px 0 40px rgba(16, 24, 40, .16); }
+  .tc-root[data-wb-theme="light"] .tc-courseBody.tc-tocOpen::before { background: rgba(16, 24, 40, .24); }
+  .tc-tocToggle { padding-inline: 7px; }
+  .tc-tocToggleLabel { display: none; }
+}
 @container (min-width: 901px) {
   .tc-courseChat.tc-collapsed { display: none; }
 }
@@ -895,6 +924,7 @@ a.tc-chatQuota:hover { border-color: var(--dsw-alias-border-l2); color: var(--ds
 }
 @container (max-width: 700px) {
   .tc-menuRail { display: none; }
+  .tc-courseToc { inset-inline-start: 0; inline-size: min(300px, 92%); }
   .tc-courseChips { display: none; }
   .tc-courseBarTitle { display: none; }
   .tc-courseReadInner { padding: 14px 14px 26px; }
