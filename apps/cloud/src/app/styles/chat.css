@@ -48,107 +48,10 @@
   border-radius: 0;
 }
 
-.chat-center .ops-main .ws {
-  position: static;
-  flex: 1;
-  height: auto;
-  max-height: none;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-
 @media (max-width: 1280px) {
   .chat-center .ops-main .plan-split > .wb-col {
     padding: 16px 16px 40px;
   }
-  .chat-center .ops-main .ws {
-    border: 1px solid var(--p-line);
-    border-radius: var(--r-panel);
-    max-height: none;
-  }
-}
-
-/* 右栏工作区（WorkBuddy 式页签）：头部页签切换产物，正文滚动，微调即生效。 */
-.ws {
-  position: sticky;
-  top: 16px;
-  max-height: calc(100vh - 150px);
-  display: flex;
-  flex-direction: column;
-  background: var(--p-bg);
-  border: 1px solid var(--p-line);
-  border-radius: var(--r-panel);
-  overflow: hidden;
-}
-
-.ws-head {
-  flex: none;
-  border-bottom: 1px solid var(--p-line);
-  background: var(--p-soft);
-  padding: 8px 10px 0;
-}
-
-.ws-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 2px 2px 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--p-ink);
-}
-
-.ws-title .grow {
-  flex: 1;
-}
-
-/* 主题色板 + 封面入口同排（贴着页签行上方）。 */
-.ws-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 8px;
-}
-
-.ws-tools .cw-themes {
-  padding: 0;
-}
-
-.ws-cover-btn {
-  margin-left: auto;
-}
-
-.ws-title .ws-meta {
-  font: 500 10.5px var(--p-font-mono);
-  color: var(--p-faint);
-  font-weight: 500;
-}
-
-/* 制作完成进度条：贴在页签行上方，一眼看到这门课做到百分之几。 */
-.ws-prog-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 2px 8px;
-}
-.ws-prog {
-  flex: 1;
-  height: 5px;
-  background: var(--p-line);
-}
-.ws-prog-num {
-  font: 500 10.5px var(--p-font-mono);
-  color: var(--p-faint);
-  white-space: nowrap;
-}
-
-.ws-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px;
 }
 
 /* 工作区宽度可拖拽调整（把手贴住右栏左缘） */
@@ -756,13 +659,6 @@
   font-weight: 650;
 }
 
-/* 工作区页签已换 shadcn Tabs；.n 计数徽标是本域特有形态 */
-.n {
-  font: 500 10px var(--p-font-mono);
-  color: var(--p-faint);
-  margin-left: 4px;
-}
-
 .note {
   font-size: 11.5px;
   color: var(--p-faint);
@@ -772,8 +668,7 @@
 /* chat-center 融合面板：两栏头部不带横线（Sasan 形态——面板间只有
    ResizableHandle 一根 hairline，栏内不再有多余分隔线），并统一头部
    高度让两侧视觉对齐。 */
-.chat-center .ops-main .agent-head,
-.chat-center .ops-main .ws-head {
+.chat-center .ops-main .agent-head{
   border-bottom: none;
   min-height: 44px;
   box-sizing: border-box;

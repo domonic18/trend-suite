@@ -6,25 +6,20 @@ import {
   type ApplyMaterialAppendResponse,
   type MaterialAppendDecisionState,
   type MaterialAppendDisposition,
-  type MaterialAppendPreviewResponse,
   type MediaAssetView,
 } from '@trend-suite/contracts'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ApiError } from '@/features/lib/http'
+import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, Notice } from '@/components/kit/feedback'
+import { FormDialog } from '@/components/kit/form-dialog'
+import { StatusBadge, type StatusTone } from '@/components/kit/status-badge'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
+import { usePendingAction } from '@/features/lib/usePendingAction'
 import { formatMinuteSecond } from '@/features/lib/format'
-import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { listAssets } from '@/features/pipeline/api'
 import { ASSET_WALL_GRID_CLASS, AssetCard } from '@/features/pipeline/ui/AssetWall'
+import { Video } from 'lucide-react'
 import { applyMaterialAppend, getMaterialAppendPreview } from '../api'
 
 /**
@@ -53,6 +48,21 @@ const DECISION_STATE_LABEL: Record<MaterialAppendDecisionState, string> = {
   applied: '已生效',
   failed: '未生效',
 }
+
+const DECISION_STATE_TONE: Record<MaterialAppendDecisionState, StatusTone> = {
+  pending: 'neutral',
+  applied: 'success',
+  failed: 'warn',
+}
+
+const STEP_DESCRIPTION: Record<Step, string> = {
+  pick: '从素材库选一份素材，先看影响面再决定怎么处置。',
+  decide: '影响面只读：确认处置方式后才会执行。',
+  done: '处置已提交，结果如下。',
+}
+
+/** 说明小字（提示 / 局部失败）。 */
+const NOTE_CLASS = 'text-[11.5px] leading-[1.7] text-faint'
 
 const durationBadge = formatMinuteSecond
 
@@ -95,86 +105,53 @@ export function AppendMaterialDialog({
   onCourseChanged?: (() => void) | undefined
 }) {
   const [step, setStep] = useState<Step>('pick')
-  const [assets, setAssets] = useState<MediaAssetView[]>([])
-  const [assetsLoading, setAssetsLoading] = useState(false)
-  const [assetsError, setAssetsError] = useState<string | null>(null)
   const [picked, setPicked] = useState<MediaAssetView | null>(null)
-  const [preview, setPreview] = useState<MaterialAppendPreviewResponse | null>(null)
-  const [previewLoading, setPreviewLoading] = useState(false)
-  const [previewError, setPreviewError] = useState<string | null>(null)
   const [disposition, setDisposition] = useState<MaterialAppendDisposition>('store_only')
   const [targetSectionId, setTargetSectionId] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [submitError, setSubmitError] = useState<string | null>(null)
   const [result, setResult] = useState<ApplyMaterialAppendResponse | null>(null)
-  const requestSeq = useRequestSeq()
 
+  // 素材库每次打开重拉（deps = open）；关闭时不发请求。
+  const assets = useAsyncResource(listAssets, [open], {
+    enabled: open,
+    errorMessage: '素材列表加载失败',
+  })
+  // 选中素材后只读拉影响面；换素材 / 退回上一步即重取。
+  const preview = useAsyncResource(() => getMaterialAppendPreview(courseId, picked!.id), [courseId, picked?.id], {
+    enabled: picked !== null,
+    errorMessage: '影响面加载失败',
+  })
+  const submit = usePendingAction()
+  const submitting = submit.pending
+  const previewData = preview.data
+
+  // 影响面到手后定默认处置：制作空闲且素材有要点 → 默认「只补这节」，否则「只入库」。
   useEffect(() => {
-    if (!open) return
-    const seq = requestSeq.next()
-    setStep('pick')
-    setPicked(null)
-    setPreview(null)
-    setPreviewError(null)
-    setSubmitError(null)
-    setResult(null)
-    setSubmitting(false)
-    setAssetsError(null)
-    setAssetsLoading(true)
-    void listAssets()
-      .then((items) => {
-        if (requestSeq.isLatest(seq)) setAssets(items)
-      })
-      .catch((err: unknown) => {
-        if (requestSeq.isLatest(seq)) {
-          setAssetsError(err instanceof ApiError ? err.message : '素材列表加载失败')
-        }
-      })
-      .finally(() => {
-        if (requestSeq.isLatest(seq)) setAssetsLoading(false)
-      })
-  }, [open, requestSeq])
+    if (!previewData) return
+    const firstAffected = previewData.sections.find((section) => section.affected)?.sectionId
+    const defaultOk =
+      defaultSectionId !== null &&
+      previewData.sections.some((section) => section.sectionId === defaultSectionId)
+    setTargetSectionId(
+      firstAffected ?? (defaultOk ? defaultSectionId : previewData.sections[0]?.sectionId ?? ''),
+    )
+    setDisposition(previewData.productionIdle && previewData.unitCount > 0 ? 'patch_section' : 'store_only')
+  }, [previewData, defaultSectionId])
 
   function choose(asset: MediaAssetView) {
-    const seq = requestSeq.next()
     setPicked(asset)
     setStep('decide')
-    setPreview(null)
-    setPreviewError(null)
-    setSubmitError(null)
-    setPreviewLoading(true)
-    void getMaterialAppendPreview(courseId, asset.id)
-      .then((value) => {
-        if (!requestSeq.isLatest(seq)) return
-        setPreview(value)
-        const firstAffected = value.sections.find((section) => section.affected)?.sectionId
-        const defaultOk =
-          defaultSectionId !== null &&
-          value.sections.some((section) => section.sectionId === defaultSectionId)
-        setTargetSectionId(firstAffected ?? (defaultOk ? defaultSectionId : value.sections[0]?.sectionId ?? ''))
-        setDisposition(value.productionIdle && value.unitCount > 0 ? 'patch_section' : 'store_only')
-      })
-      .catch((err: unknown) => {
-        if (!requestSeq.isLatest(seq)) return
-        setPreviewError(err instanceof ApiError ? err.message : '影响面加载失败')
-      })
-      .finally(() => {
-        if (requestSeq.isLatest(seq)) setPreviewLoading(false)
-      })
+    submit.clearError()
   }
 
   function backToPick() {
-    requestSeq.invalidate()
-    setStep('pick')
     setPicked(null)
-    setPreview(null)
-    setPreviewError(null)
-    setSubmitError(null)
+    setStep('pick')
+    submit.clearError()
   }
 
-  const hasPoints = (preview?.unitCount ?? 0) > 0
-  const idle = preview?.productionIdle ?? false
-  const drafting = preview?.drafting ?? false
+  const hasPoints = (previewData?.unitCount ?? 0) > 0
+  const idle = previewData?.productionIdle ?? false
+  const drafting = previewData?.drafting ?? false
 
   function disabledReasonOf(option: MaterialAppendDisposition): string | null {
     if (option === 'store_only') return null
@@ -185,29 +162,27 @@ export function AppendMaterialDialog({
   }
   const pickedDisabled = disabledReasonOf(disposition) !== null
   const canSubmit =
-    preview !== null &&
+    previewData !== null &&
     !submitting &&
     !pickedDisabled &&
     (disposition !== 'patch_section' || targetSectionId.length > 0)
 
-  function submit() {
+  function submitAppend() {
     if (!picked || !canSubmit) return
-    setSubmitting(true)
-    setSubmitError(null)
-    void applyMaterialAppend(courseId, {
-      assetId: picked.id,
-      disposition,
-      ...(disposition === 'patch_section' ? { sectionId: targetSectionId } : {}),
-    })
-      .then((response) => {
+    void submit.run(
+      'append',
+      async () => {
+        const response = await applyMaterialAppend(courseId, {
+          assetId: picked.id,
+          disposition,
+          ...(disposition === 'patch_section' ? { sectionId: targetSectionId } : {}),
+        })
         setResult(response)
         setStep('done')
         onAppended()
-      })
-      .catch((err: unknown) => {
-        setSubmitError(err instanceof ApiError ? err.message : '追加素材失败，请稍后再试')
-      })
-      .finally(() => setSubmitting(false))
+      },
+      { errorMessage: '追加素材失败，请稍后再试' },
+    )
   }
 
   /** 重做骨架的结果先展示决策记录，关闭弹窗时才让课程列表重取（页面切回方案阶段）。 */
@@ -217,269 +192,274 @@ export function AppendMaterialDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && !submitting && finish()}>
-      <DialogContent className="sm:max-w-[640px]">
-        <DialogHeader>
-          <DialogTitle>
-            {step === 'pick'
-              ? '选择要追加的素材'
-              : step === 'decide'
-                ? `追加素材「${picked?.fileName ?? '素材'}」`
-                : '追加素材已处理'}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            追加素材：先只读查看影响面，再选择处置方式。
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="max-h-[62vh] overflow-y-auto px-4 pt-3 pb-1">
-          {step === 'pick' ? (
-            <>
-              {assetsError ? (
-                <Alert variant="destructive" className="mb-3.5">
-                  <AlertDescription>{assetsError}</AlertDescription>
-                </Alert>
-              ) : null}
-              {assetsLoading ? (
-                <div className="empty">素材加载中…</div>
-              ) : assets.length === 0 ? (
-                <div className="empty">素材库还没有视频。</div>
-              ) : (
-                <div className={ASSET_WALL_GRID_CLASS}>
-                  {assets.map((asset) => (
-                    <AssetCard
-                      key={asset.id}
-                      asset={asset}
-                      poster={asset.posterUrl ?? null}
-                      onClick={() => choose(asset)}
-                    />
-                  ))}
-                </div>
-              )}
-            </>
+    <FormDialog
+      open={open}
+      onOpenChange={(next) => !next && !submitting && finish()}
+      title={
+        step === 'pick'
+          ? '选择要追加的素材'
+          : step === 'decide'
+            ? `追加素材「${picked?.fileName ?? '素材'}」`
+            : '追加素材已处理'
+      }
+      description={STEP_DESCRIPTION[step]}
+      size="lg"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submitAppend()
+      }}
+      footer={
+        step === 'pick' ? (
+          <Button type="button" variant="outline" onClick={finish}>
+            取消
+          </Button>
+        ) : step === 'decide' ? (
+          <>
+            <Button type="button" variant="outline" onClick={backToPick} disabled={submitting}>
+              上一步
+            </Button>
+            <Button type="submit" disabled={!canSubmit}>
+              {submitting ? '执行中…' : `确认执行：${MATERIAL_APPEND_DISPOSITION_LABEL[disposition]}`}
+            </Button>
+          </>
+        ) : (
+          <Button type="button" onClick={finish}>
+            完成
+          </Button>
+        )
+      }
+    >
+      {step === 'pick' ? (
+        <>
+          {assets.error ? (
+            <Notice tone="error" className="mb-3.5">
+              {assets.error}
+            </Notice>
           ) : null}
+          {assets.loading ? (
+            <div className={ASSET_WALL_GRID_CLASS} aria-busy="true">
+              {[0, 1, 2, 3].map((index) => (
+                <Skeleton key={index} className="h-[168px] rounded-[var(--r-ctrl)]" />
+              ))}
+            </div>
+          ) : (assets.data ?? []).length === 0 ? (
+            <EmptyState compact icon={Video} title="素材库还没有视频" />
+          ) : (
+            <div className={ASSET_WALL_GRID_CLASS}>
+              {(assets.data ?? []).map((asset) => (
+                <AssetCard
+                  key={asset.id}
+                  asset={asset}
+                  poster={asset.posterUrl ?? null}
+                  onClick={() => choose(asset)}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      ) : null}
 
-          {step === 'decide' ? (
-            <>
-              {previewError ? (
-                <Alert variant="destructive" className="mb-3.5">
-                  <AlertDescription>{previewError}</AlertDescription>
-                </Alert>
-              ) : null}
-              {previewLoading ? (
-                <div className="empty">正在计算影响面…</div>
-              ) : preview ? (
-                <div className="grid gap-3.5">
-                  <p className="text-[12.5px] text-mut">
-                    {preview.asset.fileName}
-                    {preview.asset.durationS !== null ? ` · ${durationBadge(preview.asset.durationS)}` : ''}
-                    {` · 证据单元 ${preview.unitCount} 段 · 教学要点 ${preview.pointCount} 条`}
-                    {preview.asset.alreadyInCourse ? ' · 已在本课规划素材里' : ''}
-                  </p>
-
-                  {!hasPoints ? (
-                    <p className="note">
-                      该素材还没有理解要点，不能补进节或重做骨架，只能选「只入库暂不生产」。
-                    </p>
-                  ) : null}
-                  {!idle ? (
-                    <p className="note">
-                      本课制作任务正在进行中：「只补这节」与「重做课程骨架」需等本轮结束后再操作，现在只能选「只入库暂不生产」。
-                    </p>
-                  ) : null}
-                  {idle && drafting ? (
-                    <p className="note">
-                      方案起草正在进行中：「重做课程骨架」需等起草完成后操作。
-                    </p>
-                  ) : null}
-
-                  <div>
-                    <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-semibold text-ink">
-                      <span>影响面</span>
-                      <span className={`tag ${preview.affectedCount > 0 ? 'processing' : 'gray'}`}>
-                        {preview.affectedCount > 0
-                          ? `预计 ${preview.affectedCount} 节会被重评`
-                          : '没有节会被重评'}
-                      </span>
-                    </div>
-                    {preview.sections.length === 0 ? (
-                      <p className="note">本课还没有节。</p>
-                    ) : (
-                      <ul className="grid gap-1.5">
-                        {preview.sections.map((section) => (
-                          <li
-                            key={section.sectionId}
-                            className="rounded-lg border border-line bg-bg px-2.5 py-2"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <b className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
-                                {section.title}
-                              </b>
-                              <span className={`tag ${section.affected ? 'processing' : 'gray'}`}>
-                                {section.affected ? '会被重评' : '不受影响'}
-                              </span>
-                            </div>
-                            {section.reasons.length > 0 ? (
-                              <small className="mt-0.5 block text-[11.5px] text-mut">
-                                {section.reasons.join('；')}
-                              </small>
-                            ) : null}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-
-                  <div className="grid gap-2" role="radiogroup" aria-label="处置方式">
-                    {DISPOSITIONS.map((option) => {
-                      const disabledReason = disabledReasonOf(option)
-                      const on = disposition === option
-                      const disabled = disabledReason !== null || submitting
-                      return (
-                        <button
-                          key={option}
-                          type="button"
-                          role="radio"
-                          aria-checked={on}
-                          disabled={disabled}
-                          title={disabledReason ?? undefined}
-                          onClick={() => setDisposition(option)}
-                          className={`flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
-                            on ? 'border-pri bg-soft' : 'border-line bg-bg'
-                          }`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${on ? 'border-pri' : 'border-line'}`}
-                          >
-                            {on ? <span className="size-2 rounded-full bg-pri" /> : null}
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-[12.5px] font-semibold text-ink">
-                              {MATERIAL_APPEND_DISPOSITION_LABEL[option]}
-                            </span>
-                            <small className="mt-0.5 block text-[11.5px] text-mut">
-                              {DISPOSITION_HINT[option]}
-                            </small>
-                            {disabledReason !== null ? (
-                              <small className="mt-0.5 block text-[11.5px] text-faint">
-                                {disabledReason}
-                              </small>
-                            ) : null}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  {disposition === 'patch_section' && preview.sections.length > 0 ? (
-                    <div className="grid gap-1.5">
-                      <label
-                        htmlFor="append-target-section"
-                        className="text-[12px] font-medium text-mut"
-                      >
-                        目标节
-                      </label>
-                      <Select
-                        value={targetSectionId}
-                        onValueChange={setTargetSectionId}
-                        disabled={submitting}
-                      >
-                        <SelectTrigger
-                          id="append-target-section"
-                          className="w-full text-xs"
-                          size="sm"
-                          aria-label="选择要补的节"
-                        >
-                          <SelectValue placeholder="选择目标节" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {preview.sections.map((section) => (
-                            <SelectItem key={section.sectionId} value={section.sectionId}>
-                              {section.title}
-                              {section.affected ? ' · 会被重评' : ''}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ) : null}
-
-                  {preview.decisions.length > 0 ? (
-                    <div>
-                      <div className="mb-1.5 text-[12.5px] font-semibold text-ink">历史追加决策</div>
-                      <ul className="grid gap-1">
-                        {preview.decisions.map((decision) => (
-                          <li
-                            key={decision.id}
-                            className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-mut"
-                          >
-                            <span className="min-w-0 truncate text-ink">{decision.assetName}</span>
-                            <span>{MATERIAL_APPEND_DISPOSITION_LABEL[decision.disposition]}</span>
-                            <span
-                              className={`tag ${
-                                decision.state === 'applied'
-                                  ? 'ready'
-                                  : decision.state === 'failed'
-                                    ? 'draft'
-                                    : 'gray'
-                              }`}
-                            >
-                              {DECISION_STATE_LABEL[decision.state]}
-                            </span>
-                            <span>{decisionWhen(decision.createdAt)}</span>
-                            {decision.note ? <span>{decision.note}</span> : null}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  {submitError ? (
-                    <Alert variant="destructive">
-                      <AlertDescription>{submitError}</AlertDescription>
-                    </Alert>
-                  ) : null}
-                </div>
-              ) : null}
-            </>
+      {step === 'decide' ? (
+        <>
+          {preview.error ? (
+            <Notice tone="error" className="mb-3.5">
+              {preview.error}
+            </Notice>
           ) : null}
-
-          {step === 'done' && result ? (
-            <div className="grid gap-2.5 py-2">
-              <p className="text-[13px] text-ink">{resultText(result)}</p>
-              <p className="text-[12px] text-mut">
-                决策记录：{result.decision.assetName} ·{' '}
-                {MATERIAL_APPEND_DISPOSITION_LABEL[result.decision.disposition]} ·{' '}
-                {DECISION_STATE_LABEL[result.decision.state]}
-                {result.decision.note ? `（${result.decision.note}）` : ''}
+          {preview.loading ? (
+            <div className="grid gap-3" aria-busy="true">
+              <Skeleton className="h-4 w-3/5" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-16 w-full rounded-lg" />
+            </div>
+          ) : previewData ? (
+            <div className="grid gap-3.5">
+              <p className="text-[12.5px] text-mut">
+                {previewData.asset.fileName}
+                {previewData.asset.durationS !== null ? ` · ${durationBadge(previewData.asset.durationS)}` : ''}
+                {` · 证据单元 ${previewData.unitCount} 段 · 教学要点 ${previewData.pointCount} 条`}
+                {previewData.asset.alreadyInCourse ? ' · 已在本课规划素材里' : ''}
               </p>
-              {result.duplicate ? (
-                <p className="note">重复触发不会再次重置该节，也不会重复排队。</p>
+
+              {!hasPoints ? (
+                <p className={NOTE_CLASS}>
+                  该素材还没有理解要点，不能补进节或重做骨架，只能选「只入库暂不生产」。
+                </p>
               ) : null}
+              {!idle ? (
+                <p className={NOTE_CLASS}>
+                  本课制作任务正在进行中：「只补这节」与「重做课程骨架」需等本轮结束后再操作，现在只能选「只入库暂不生产」。
+                </p>
+              ) : null}
+              {idle && drafting ? (
+                <p className={NOTE_CLASS}>
+                  方案起草正在进行中：「重做课程骨架」需等起草完成后操作。
+                </p>
+              ) : null}
+
+              <div>
+                <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-semibold text-ink">
+                  <span>影响面</span>
+                  <StatusBadge
+                    tone={previewData.affectedCount > 0 ? 'info' : 'neutral'}
+                    dot={false}
+                    className="ml-auto"
+                  >
+                    {previewData.affectedCount > 0
+                      ? `预计 ${previewData.affectedCount} 节会被重评`
+                      : '没有节会被重评'}
+                  </StatusBadge>
+                </div>
+                {previewData.sections.length === 0 ? (
+                  <p className={NOTE_CLASS}>本课还没有节。</p>
+                ) : (
+                  <ul className="grid gap-1.5">
+                    {previewData.sections.map((section) => (
+                      <li
+                        key={section.sectionId}
+                        className="rounded-lg border border-line bg-bg px-2.5 py-2"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <b className="min-w-0 flex-1 truncate text-[12.5px] text-ink">
+                            {section.title}
+                          </b>
+                          <StatusBadge
+                            tone={section.affected ? 'info' : 'neutral'}
+                            dot={false}
+                            className="ml-auto"
+                          >
+                            {section.affected ? '会被重评' : '不受影响'}
+                          </StatusBadge>
+                        </div>
+                        {section.reasons.length > 0 ? (
+                          <small className="mt-0.5 block text-[11.5px] text-mut">
+                            {section.reasons.join('；')}
+                          </small>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="grid gap-2" role="radiogroup" aria-label="处置方式">
+                {DISPOSITIONS.map((option) => {
+                  const disabledReason = disabledReasonOf(option)
+                  const on = disposition === option
+                  const disabled = disabledReason !== null || submitting
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      disabled={disabled}
+                      title={disabledReason ?? undefined}
+                      onClick={() => setDisposition(option)}
+                      className={`flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-55 ${
+                        on ? 'border-pri bg-soft' : 'border-line bg-bg'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${on ? 'border-pri' : 'border-line'}`}
+                      >
+                        {on ? <span className="size-2 rounded-full bg-pri" /> : null}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[12.5px] font-semibold text-ink">
+                          {MATERIAL_APPEND_DISPOSITION_LABEL[option]}
+                        </span>
+                        <small className="mt-0.5 block text-[11.5px] text-mut">
+                          {DISPOSITION_HINT[option]}
+                        </small>
+                        {disabledReason !== null ? (
+                          <small className="mt-0.5 block text-[11.5px] text-faint">
+                            {disabledReason}
+                          </small>
+                        ) : null}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {disposition === 'patch_section' && previewData.sections.length > 0 ? (
+                <div className="grid gap-1.5">
+                  <label
+                    htmlFor="append-target-section"
+                    className="text-[12px] font-medium text-mut"
+                  >
+                    目标节
+                  </label>
+                  <Select
+                    value={targetSectionId}
+                    onValueChange={setTargetSectionId}
+                    disabled={submitting}
+                  >
+                    <SelectTrigger
+                      id="append-target-section"
+                      className="w-full text-xs"
+                      size="sm"
+                      aria-label="选择要补的节"
+                    >
+                      <SelectValue placeholder="选择目标节" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {previewData.sections.map((section) => (
+                        <SelectItem key={section.sectionId} value={section.sectionId}>
+                          {section.title}
+                          {section.affected ? ' · 会被重评' : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+
+              {previewData.decisions.length > 0 ? (
+                <div>
+                  <div className="mb-1.5 text-[12.5px] font-semibold text-ink">历史追加决策</div>
+                  <ul className="grid gap-1">
+                    {previewData.decisions.map((decision) => (
+                      <li
+                        key={decision.id}
+                        className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-mut"
+                      >
+                        <span className="min-w-0 truncate text-ink">{decision.assetName}</span>
+                        <span>{MATERIAL_APPEND_DISPOSITION_LABEL[decision.disposition]}</span>
+                        <StatusBadge tone={DECISION_STATE_TONE[decision.state]} dot={false}>
+                          {DECISION_STATE_LABEL[decision.state]}
+                        </StatusBadge>
+                        <span>{decisionWhen(decision.createdAt)}</span>
+                        {decision.note ? <span>{decision.note}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {submit.error ? <Notice tone="error">{submit.error}</Notice> : null}
             </div>
           ) : null}
-        </div>
+        </>
+      ) : null}
 
-        <DialogFooter className="gap-2 border-t border-line px-4 py-3 sm:justify-end">
-          {step === 'pick' ? (
-            <Button variant="outline" onClick={finish}>
-              取消
-            </Button>
-          ) : step === 'decide' ? (
-            <>
-              <Button variant="outline" onClick={backToPick} disabled={submitting}>
-                上一步
-              </Button>
-              <Button onClick={submit} disabled={!canSubmit}>
-                {submitting ? '执行中…' : `确认执行：${MATERIAL_APPEND_DISPOSITION_LABEL[disposition]}`}
-              </Button>
-            </>
-          ) : (
-            <Button onClick={finish}>完成</Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      {step === 'done' && result ? (
+        <div className="grid gap-2.5 py-2">
+          <p className="text-[13px] text-ink">{resultText(result)}</p>
+          <p className="text-[12px] text-mut">
+            决策记录：{result.decision.assetName} ·{' '}
+            {MATERIAL_APPEND_DISPOSITION_LABEL[result.decision.disposition]} ·{' '}
+            {DECISION_STATE_LABEL[result.decision.state]}
+            {result.decision.note ? `（${result.decision.note}）` : ''}
+          </p>
+          {result.duplicate ? (
+            <p className={NOTE_CLASS}>重复触发不会再次重置该节，也不会重复排队。</p>
+          ) : null}
+        </div>
+      ) : null}
+    </FormDialog>
   )
 }

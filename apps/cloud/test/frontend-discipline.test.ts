@@ -57,13 +57,13 @@ const RAW_ELEMENT = /<(table|thead|tbody|tr|th|td|input(?![\s/>][^>]*type="file"
 const MAX_FILE_LINES = 450
 const LONG_FILE_BASELINE: Record<string, number> = {
   'src/features/courseware/ui/DslRenderer.tsx': 665,
-  'src/features/production/ui/AppendMaterialDialog.tsx': 485,
-  'src/features/production/ui/ProductionWorkspace.tsx': 615,
+  'src/features/production/ui/AppendMaterialDialog.tsx': 465,
+  'src/features/production/ui/ProductionWorkspace.tsx': 319,
   'src/features/production/ui/editor/Inspector.tsx': 567,
 }
 
 /** src/app/styles/*.css 总行数预算（全局样式只许缩）。 */
-const STYLES_LINE_BUDGET = 3361
+const STYLES_LINE_BUDGET = 2722
 
 const STYLE_FILES = walk(join(root, 'src/app/styles')).filter((file) => file.endsWith('.css'))
 
@@ -111,8 +111,11 @@ const OPS_FILES = CODE.filter((file) => OPS_PAGE.test(file))
 /** 已迁到 kit 复合件层的工作台分区（每迁完一块就往这里加一块）。 */
 const WORKBENCH_MIGRATED = [
   /^src\/features\/pipeline\/ui\//,
-  /^src\/features\/content\/ui\/(CourseList|CourseSwitcher|AssetPickerDialog|NewCoursePanel|CoursesProvider|OutlineStage|OutlineTree|OutlineSkeleton|PlanFacts)\.tsx$/,
+  /^src\/features\/content\/ui\/(CourseList|CourseSwitcher|AssetPickerDialog|NewCoursePanel|CoursesProvider|OutlineStage|OutlineTree|OutlineSkeleton|PlanFacts|PlanWorkspace|PlanPanel)\.tsx$/,
   /^src\/features\/content\/ui\/useOutlineDraft\.ts$/,
+  /^src\/features\/production\/ui\/(ProductionWorkspace|ProductionStudio|AppendMaterialDialog)\.tsx$/,
+  /^src\/features\/production\/ui\/(quality|readiness)\//,
+  /^src\/features\/courseware\/ui\/WorkspaceShell\.tsx$/,
 ]
 const WORKBENCH_FILES = CODE.filter((file) => WORKBENCH_MIGRATED.some((pattern) => pattern.test(file)))
 const KIT_FILES = CODE.filter((file) => file.startsWith('src/components/kit/'))
