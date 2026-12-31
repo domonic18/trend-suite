@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { courseStatus } from './enums'
 import { idShape } from './ids'
+import { coursewareFormat } from './deck'
 
 export const createCourseRequest = z.object({
   title: z.string().min(1, '课程名称必填').max(120, '课程名称最长 120 个字符'),
@@ -41,6 +42,8 @@ export const courseView = z.object({
   theme: courseThemeId,
   /** 课程封面签名地址（无封面为 null，前端回退首字块）。 */
   coverUrl: z.string().nullable(),
+  /** 课件格式：文章版（DSL）或页版；决定之后重产的节走哪条生产车道。 */
+  coursewareFormat: coursewareFormat,
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -74,6 +77,13 @@ export const courseListResponse = z.object({ items: z.array(courseSummaryView) }
 export const updateCourseThemeRequest = z.object({ theme: courseThemeId })
 export const updateCourseThemeResponse = z.object({ course: courseView })
 
+/**
+ * 切换课件格式（arch/06 §14）：文章版与页版是课程级选择——之后重产的节按它走
+ * 对应车道，已产出的节保持原格式。写权限同改名；已发布课程不可改。
+ */
+export const updateCoursewareFormatRequest = z.object({ format: coursewareFormat })
+export const updateCoursewareFormatResponse = z.object({ course: courseView })
+
 /** 上传 / 移除课程封面（教师端需求 T1）：返回最新课程视图。 */
 export const courseCoverUploadResponse = z.object({ course: courseView })
 
@@ -88,6 +98,8 @@ export type CourseSummaryView = z.infer<typeof courseSummaryView>
 export type CreateCourseResponse = z.infer<typeof createCourseResponse>
 export type CourseListResponse = z.infer<typeof courseListResponse>
 export type UpdateCourseThemeRequest = z.infer<typeof updateCourseThemeRequest>
+export type UpdateCoursewareFormatRequest = z.infer<typeof updateCoursewareFormatRequest>
+export type UpdateCoursewareFormatResponse = z.infer<typeof updateCoursewareFormatResponse>
 export type UpdateCourseThemeResponse = z.infer<typeof updateCourseThemeResponse>
 export type CourseCoverUploadResponse = z.infer<typeof courseCoverUploadResponse>
 export type PlanAckResponse = z.infer<typeof planAckResponse>

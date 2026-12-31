@@ -128,6 +128,13 @@ export const integrityErrorCode = z.enum([
   'body_missing',
   'body_syntax_error',
   'figure_unrenderable',
+  // 页版课件（arch/06 §14）：片段未落库 / 未过白名单 / 引用的行情、关键帧、素材单元不存在
+  'deck_missing',
+  'deck_invalid',
+  'deck_stock_unknown',
+  'deck_stock_unavailable',
+  'deck_frame_missing',
+  'deck_unit_unknown',
 ])
 export type IntegrityErrorCode = z.infer<typeof integrityErrorCode>
 

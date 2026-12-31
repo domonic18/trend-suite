@@ -76,6 +76,8 @@ test('sectionContentView.bodyHash：无正文为 null，有正文为 64 位十�
     theme: 'classic',
     dslVersion: 2,
     bodyStatus: 'draft',
+    format: 'dsl',
+    deck: null,
     figures: [],
     units: [],
     caseStocks: [],
