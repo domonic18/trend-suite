@@ -7,7 +7,7 @@
      tw-animate-css        动画 utility（shadcn 组件用）
      console-tokens.css    工作台深色 token 族（data-wb-theme 作用域）
      styles/base.css       设计 token + 全局 reset
-     styles/content.css    课件主题色 token（.theme-scope）+ 节编辑器遗留类
+     styles/content.css    课件主题色 token（.theme-scope）
 
    尾部（本文件）：@custom-variant dark、@theme inline token 桥、
    @layer base 元素级规则——见文件尾注释。

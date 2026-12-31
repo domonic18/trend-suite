@@ -20,12 +20,13 @@ export type PendingAction = {
   clearError: () => void
   /** 由子组件回调上报失败时写入（如确认弹窗内部请求失败）。 */
   setError: (message: string | null) => void
-  run: (
+  run: <T>(
     key: string,
-    action: () => Promise<unknown>,
+    action: () => Promise<T>,
     options?: {
       errorMessage?: string
-      onSuccess?: () => void
+      /** 成功时收到 action 的返回值（如服务端给的提示文案）。 */
+      onSuccess?: (value: T) => void
       /** 失败时由调用方展示错误（接管后不写进 error）。 */
       onError?: (message: string) => void
     },
@@ -58,8 +59,8 @@ export function usePendingAction(): PendingAction {
     setKeys(next)
     setError(null)
     try {
-      await action()
-      options.onSuccess?.()
+      const value = await action()
+      options.onSuccess?.(value)
       return true
     } catch (err) {
       const message = errorMessageOf(err, options.errorMessage ?? '操作失败')
