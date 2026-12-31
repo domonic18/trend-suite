@@ -41,6 +41,12 @@
 @custom-variant max-narrow (@media (max-width: 1280px));
 
 /* ------------------------------------------------------------
+   chat-center 语境：课程页的通栏面板（ConsoleShell 按路由把 chat-center
+   挂在壳根节点，主区是 .ops-main）。对话流在这个语境下贴顶到底、无圆角。
+   ------------------------------------------------------------ */
+@custom-variant chat-center (&:where(.chat-center .ops-main *));
+
+/* ------------------------------------------------------------
    token 桥（@theme inline）：把 shadcn 语义槽位与域扩展色指向
    现有 --p-* 运行时变量——inline 使 utility 直接编译为 var(--p-*)，
    html[data-wb-theme='dark'] 覆写到哪 utility 跟到哪（双主题零额外
@@ -108,6 +114,17 @@
    ------------------------------------------------------------ */
 @theme {
   --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
+  --animate-caret-blink: caret-blink 1s steps(2) infinite;
+
+  @keyframes caret-blink {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
 
   @keyframes pulse-dot {
     0%,
