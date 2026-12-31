@@ -1,64 +1,57 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import type { MarketQuoteSourceView } from '@trend-suite/contracts'
-import { Plus, Trash2, TrendingUp } from 'lucide-react'
+import { Plus, TrendingUp } from 'lucide-react'
 import { ApiError } from '@/features/lib/http'
 import { TestStatusBadge } from '@/features/lib/TestStatusBadge'
-import { createMarketSource, deleteMarketSource, listMarketSources, testMarketSource, updateMarketSource } from '../api'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { formatDateTime } from '@/features/lib/format'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+  createMarketSource,
+  deleteMarketSource,
+  listMarketSources,
+  testMarketSource,
+  updateMarketSource,
+} from '../api'
+import { EMPTY_SOURCE_FORM, validateSourceForm, type SourceForm } from '../source-form'
+import { ACTIONS_CELL_CLASS, ACTIONS_HEAD_CLASS, DataCard, TableSkeleton } from '@/components/ops/data-card'
+import { EmptyState, ErrorState, Notice } from '@/components/ops/feedback'
+import { Field, FieldGrid, SwitchRow } from '@/components/ops/field'
+import { ConfirmDialog, FormDialog } from '@/components/ops/form-dialog'
+import { RowActions, type RowActionItem } from '@/components/ops/row-actions'
+import { StatusBadge } from '@/components/ops/status-badge'
+import { Toolbar, ToolbarCount, ToolbarSpacer } from '@/components/ops/toolbar'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-type SourceForm = {
-  id: string | null
-  name: string
-  baseUrl: string
-  note: string
-  enabled: boolean
-  isDefault: boolean
-}
-
-const EMPTY_FORM: SourceForm = {
-  id: null,
-  name: '',
-  baseUrl: '',
-  note: '',
-  enabled: true,
-  isDefault: false,
-}
-
-/** 运营控制台 · 行情源（教师端需求 P4）：K 线来源不再 hardcode，运营在此维护。 */
+/**
+ * 运营配置 · 行情源（教师端需求 P4 / 运营台需求 Q1–Q4）：K 线来源不再写死，运营在此维护。
+ * 新建 / 编辑走与模型条目同一套弹窗骨架（规范 §4），不占用列表区。
+ */
 export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
+  const id = useId()
   const [sources, setSources] = useState<MarketQuoteSourceView[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [form, setForm] = useState<SourceForm | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   /** 正在连通性测试的条目 id：行内按钮变「测试中…」，列表徽章同步。 */
   const [testingIds, setTestingIds] = useState<ReadonlySet<string>>(new Set())
-  /** 待确认删除的源（AlertDialog 受控；默认源只提示不可删）。 */
+  /** 待确认删除的源（确认弹窗受控；默认源不可删）。 */
   const [pendingDelete, setPendingDelete] = useState<MarketQuoteSourceView | null>(null)
 
   const refresh = useCallback(async () => {
     try {
       setSources(await listMarketSources())
-      setError(null)
+      setLoadError(null)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '行情源加载失败')
+      setLoadError(err instanceof ApiError ? err.message : '行情源加载失败')
+    } finally {
+      setLoading(false)
     }
   }, [])
 
@@ -66,8 +59,13 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
     void refresh()
   }, [refresh])
 
-  function edit(source: MarketQuoteSourceView) {
-    setNotice(null)
+  function openCreate() {
+    setFormError(null)
+    setForm({ ...EMPTY_SOURCE_FORM })
+  }
+
+  function openEdit(source: MarketQuoteSourceView) {
+    setFormError(null)
     setForm({
       id: source.id,
       name: source.name,
@@ -78,49 +76,54 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
     })
   }
 
+  function closeForm() {
+    if (saving) return
+    setForm(null)
+    setFormError(null)
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (!form) return
-    setBusy(true)
-    setError(null)
-    setNotice(null)
+    const problem = validateSourceForm(form)
+    if (problem) {
+      setFormError(problem)
+      return
+    }
+    setSaving(true)
+    setFormError(null)
+    const payload = {
+      name: form.name.trim(),
+      baseUrl: form.baseUrl.trim(),
+      note: form.note.trim() === '' ? null : form.note.trim(),
+      enabled: form.enabled,
+      isDefault: form.isDefault,
+    }
     try {
       if (form.id) {
-        await updateMarketSource(form.id, {
-          name: form.name,
-          baseUrl: form.baseUrl,
-          note: form.note === '' ? null : form.note,
-          enabled: form.enabled,
-          isDefault: form.isDefault,
-        })
-        setNotice('已保存')
+        await updateMarketSource(form.id, payload)
+        setNotice(`已保存「${payload.name}」`)
       } else {
-        await createMarketSource({
-          name: form.name,
-          baseUrl: form.baseUrl,
-          note: form.note === '' ? undefined : form.note,
-          enabled: form.enabled,
-          isDefault: form.isDefault,
-        })
-        setNotice('已新增')
+        await createMarketSource({ ...payload, note: payload.note ?? undefined })
+        setNotice(`已新增「${payload.name}」，可在行内测试连接`)
       }
       setForm(null)
       await refresh()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '保存失败')
+      setFormError(err instanceof ApiError ? err.message : '保存失败')
     } finally {
-      setBusy(false)
+      setSaving(false)
     }
   }
 
-  /** 测试结果随条目落库（与模型配置同一呈现口径），仅请求本身异常才横幅报错。 */
+  /** 测试结果随条目落库（与模型配置同一呈现口径），仅请求本身异常才报错。 */
   async function runTest(id: string) {
-    setError(null)
+    setActionError(null)
     setTestingIds((prev) => new Set(prev).add(id))
     try {
       await testMarketSource(id)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '测试失败')
+      setActionError(err instanceof ApiError ? err.message : '测试失败')
     } finally {
       setTestingIds((prev) => {
         const next = new Set(prev)
@@ -131,189 +134,225 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
     await refresh()
   }
 
-  async function remove(id: string) {
-    setError(null)
+  async function remove(source: MarketQuoteSourceView) {
+    setActionError(null)
     try {
-      await deleteMarketSource(id)
+      await deleteMarketSource(source.id)
+      setNotice(`已删除「${source.name}」`)
       await refresh()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : '删除失败')
+      setActionError(err instanceof ApiError ? err.message : '删除失败')
     }
   }
 
   return (
     <section>
-      <div className="settings-heading">
-        <h3>行情源</h3>
+      {actionError ? (
+        <Notice tone="error" onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Notice>
+      ) : null}
+      {notice ? (
+        <Notice tone="success" onDismiss={() => setNotice(null)}>
+          {notice}
+        </Notice>
+      ) : null}
+
+      <Toolbar>
+        <ToolbarSpacer />
+        <ToolbarCount>共 {sources.length} 个行情源</ToolbarCount>
         {canWrite ? (
-          <Button size="sm" onClick={() => setForm({ ...EMPTY_FORM })}>
-            <Plus className="size-4" /> 新增
+          <Button onClick={openCreate}>
+            <Plus className="size-4" aria-hidden="true" /> 新增行情源
           </Button>
         ) : null}
-      </div>
+      </Toolbar>
 
-        {error ? (
-          <Alert variant="destructive" className="mb-3.5">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
-        {notice ? (
-          <Alert className="mb-3.5 border-transparent bg-success-soft text-success">
-            <AlertDescription>{notice}</AlertDescription>
-          </Alert>
-        ) : null}
+      {loading ? (
+        <TableSkeleton rows={3} columns={5} />
+      ) : loadError ? (
+        <ErrorState title="行情源加载失败" message={loadError} onRetry={() => void refresh()} />
+      ) : sources.length === 0 ? (
+        <EmptyState
+          icon={TrendingUp}
+          title="还没有行情源"
+          description="新增一个行情源并设为默认，K 线取数即走它；不配置时回退环境变量里的默认地址。"
+        />
+      ) : (
+        <DataCard>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>名称</TableHead>
+                <TableHead>Base URL</TableHead>
+                <TableHead>备注</TableHead>
+                <TableHead>状态</TableHead>
+                <TableHead>上次测试</TableHead>
+                <TableHead className={ACTIONS_HEAD_CLASS}>操作</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sources.map((source) => {
+                const testing = testingIds.has(source.id)
+                const menu: RowActionItem[] = [
+                  { label: '编辑', onSelect: () => openEdit(source) },
+                  {
+                    label: '删除',
+                    destructive: true,
+                    separatorBefore: true,
+                    disabled: source.isDefault,
+                    onSelect: () => setPendingDelete(source),
+                  },
+                ]
+                return (
+                  <TableRow key={source.id}>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-ink">{source.name}</span>
+                        {source.isDefault ? (
+                          <StatusBadge tone="info" dot={false}>默认</StatusBadge>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-[12.5px]">{source.baseUrl}</TableCell>
+                    <TableCell className="max-w-[260px] truncate text-mut" title={source.note ?? undefined}>
+                      {source.note ?? '—'}
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge tone={source.enabled ? 'success' : 'neutral'}>
+                        {source.enabled ? '启用' : '已停用'}
+                      </StatusBadge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col items-start gap-0.5">
+                        <TestStatusBadge
+                          testing={testing}
+                          result={source.lastTestResult}
+                          latencyMs={source.lastTestLatencyMs}
+                          error={source.lastTestError}
+                          testedAt={source.lastTestedAt}
+                        />
+                        {source.lastTestedAt ? (
+                          <span className="text-xs text-faint">{formatDateTime(source.lastTestedAt)}</span>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className={ACTIONS_CELL_CLASS}>
+                      {canWrite ? (
+                        <RowActions
+                          items={menu}
+                          label={`更多操作 · ${source.name}`}
+                          note={source.isDefault ? '默认行情源不能删除，先把其他源设为默认' : undefined}
+                        >
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={testing}
+                            onClick={() => void runTest(source.id)}
+                          >
+                            {testing ? '测试中…' : '测试连接'}
+                          </Button>
+                        </RowActions>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </DataCard>
+      )}
+      <p className="mt-3 text-xs leading-relaxed text-faint">
+        默认源用于全部 K 线取数；删除后运行时回退环境变量默认地址。默认源不可删除，需先把其他源设为默认。
+      </p>
 
+      <FormDialog
+        open={form !== null}
+        onOpenChange={(open) => {
+          if (!open) closeForm()
+        }}
+        title={form?.id ? `编辑行情源「${form.name}」` : '新增行情源'}
+        description="保存后列表即时刷新；可在行内测试连接，确认取数可用。"
+        onSubmit={submit}
+        footer={
+          <>
+            <Button type="button" variant="outline" disabled={saving} onClick={closeForm}>
+              取消
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? '保存中…' : '保存'}
+            </Button>
+          </>
+        }
+      >
+        {formError ? (
+          <Notice tone="error" className="mb-3.5">
+            {formError}
+          </Notice>
+        ) : null}
         {form ? (
-          <form
-            className="mb-3.5 rounded-xl border border-line bg-soft px-4 py-3.5"
-            onSubmit={(event) => {
-              void submit(event)
-            }}
-          >
-            <h4 className="mb-3 text-[14.5px] font-bold">{form.id ? '编辑行情源' : '新增行情源'}</h4>
-            <div className="grid gap-x-4 [grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))]">
-              <div className="mb-3.5 grid gap-1.5">
-                <Label>名称</Label>
-                <Input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="如：腾讯 fqkline"
-                  required
-                />
-              </div>
-              <div className="mb-3.5 grid gap-1.5">
-                <Label>Base URL</Label>
-                <Input
-                  value={form.baseUrl}
-                  onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
-                  placeholder="如：https://web.ifzq.gtimg.cn"
-                  required
-                />
-              </div>
-              <div className="mb-3.5 grid gap-1.5">
-                <Label>备注</Label>
-                <Input
-                  value={form.note}
-                  onChange={(e) => setForm({ ...form, note: e.target.value })}
-                  placeholder="选填"
-                />
-              </div>
-              <div className="mb-3.5 grid gap-1.5">
-                <Label>选项</Label>
-                <label className="flex cursor-pointer items-center gap-1.5 text-sm">
-                  <Checkbox
-                    checked={form.enabled}
-                    onCheckedChange={(v) => setForm({ ...form, enabled: v === true })}
-                  />{' '}
-                  启用
-                </label>
-                <label className="flex cursor-pointer items-center gap-1.5 text-sm">
-                  <Checkbox
-                    checked={form.isDefault}
-                    onCheckedChange={(v) => setForm({ ...form, isDefault: v === true })}
-                  />{' '}
-                  设为默认源
-                </label>
-              </div>
-            </div>
-            <div className="mfoot">
-              <Button type="submit" disabled={busy}>
-                {busy ? '保存中…' : '保存'}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setForm(null)}>
-                取消
-              </Button>
-            </div>
-          </form>
+          <FieldGrid>
+            <Field label="名称" htmlFor={`${id}-name`} required>
+              <Input
+                id={`${id}-name`}
+                value={form.name}
+                maxLength={64}
+                placeholder="如：腾讯 fqkline"
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </Field>
+            <Field label="Base URL" htmlFor={`${id}-base-url`} required>
+              <Input
+                id={`${id}-base-url`}
+                value={form.baseUrl}
+                maxLength={255}
+                placeholder="如：https://web.ifzq.gtimg.cn"
+                onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
+              />
+            </Field>
+            <Field label="备注" htmlFor={`${id}-note`} className="sm:col-span-2">
+              <Input
+                id={`${id}-note`}
+                value={form.note}
+                maxLength={255}
+                placeholder="选填，如：日线 / 周线前复权"
+                onChange={(e) => setForm({ ...form, note: e.target.value })}
+              />
+            </Field>
+            <SwitchRow
+              id={`${id}-enabled`}
+              label="启用"
+              description="停用后不会被取数选中。"
+              checked={form.enabled}
+              onCheckedChange={(checked) => setForm({ ...form, enabled: checked })}
+              className="sm:col-span-2"
+            />
+            <SwitchRow
+              id={`${id}-default`}
+              label="设为默认源"
+              description="默认源不可删除；K 线取数优先用它，至多一个。"
+              checked={form.isDefault}
+              onCheckedChange={(checked) => setForm({ ...form, isDefault: checked })}
+              className="sm:col-span-2"
+            />
+          </FieldGrid>
         ) : null}
+      </FormDialog>
 
-        {sources.length === 0 ? (
-          <div className="settings-empty">
-            <TrendingUp className="size-8 text-pri" strokeWidth={1.3} aria-hidden="true" />
-            <h4>还没有行情源</h4>
-          </div>
-        ) : (
-          sources.map((source) => (
-            <div className="settings-row" key={source.id}>
-              <div className="row-info">
-                <div className="row-name">
-                  <h4>{source.name}</h4>
-                  {source.isDefault ? (
-                    <Badge className="rounded-full bg-pri-soft px-2 py-0.5 text-[11px] font-medium text-primary">默认</Badge>
-                  ) : null}
-                </div>
-                <div className="row-meta">
-                  <code>{source.baseUrl}</code>
-                  {source.note ? <span>{source.note}</span> : null}
-                  <span>{source.enabled ? '启用' : '停用'}</span>
-                </div>
-              </div>
-              <div className="row-controls">
-                <TestStatusBadge
-                  testing={testingIds.has(source.id)}
-                  result={source.lastTestResult}
-                  latencyMs={source.lastTestLatencyMs}
-                  error={source.lastTestError}
-                  testedAt={source.lastTestedAt}
-                />
-                {canWrite ? (
-                  <>
-                    <Button variant="outline" size="sm" disabled={testingIds.has(source.id)} onClick={() => void runTest(source.id)}>
-                      {testingIds.has(source.id) ? '测试中…' : '测试连接'}
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => edit(source)}>
-                      编辑
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-destructive hover:text-destructive"
-                      aria-label="删除条目"
-                      onClick={() => setPendingDelete(source)}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          ))
-        )}
-
-      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => !open && setPendingDelete(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            {pendingDelete?.isDefault ? (
-              <>
-                <AlertDialogTitle>默认行情源不能删除</AlertDialogTitle>
-                <AlertDialogDescription>请先把其他源设为默认。</AlertDialogDescription>
-              </>
-            ) : (
-              <>
-                <AlertDialogTitle>删除行情源「{pendingDelete?.name}」？</AlertDialogTitle>
-                <AlertDialogDescription>
-                  删除后运行时回退环境变量默认地址，操作不可恢复。
-                </AlertDialogDescription>
-              </>
-            )}
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            {pendingDelete?.isDefault ? (
-              <AlertDialogAction>知道了</AlertDialogAction>
-            ) : (
-              <AlertDialogAction
-                onClick={() => {
-                  if (pendingDelete) void remove(pendingDelete.id)
-                  setPendingDelete(null)
-                }}
-              >
-                删除
-              </AlertDialogAction>
-            )}
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null)
+        }}
+        title={`删除行情源「${pendingDelete?.name}」？`}
+        description="删除后运行时回退环境变量默认地址，操作不可恢复。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          if (pendingDelete) void remove(pendingDelete)
+          setPendingDelete(null)
+        }}
+      />
     </section>
   )
 }
