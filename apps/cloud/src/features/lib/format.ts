@@ -33,26 +33,42 @@ export function formatPct(part: number, total: number): string {
   return pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`
 }
 
-const TIME_FMT = new Intl.DateTimeFormat('zh-CN', {
+/**
+ * 时刻一律按 Asia/Shanghai 展示：模块级单例 Intl（别在调用处新建），
+ * 取部件自行拼装，输出格式稳定为 `YYYY-MM-DD HH:mm[:ss]`。
+ * 此前 formatDateTime 直接截 ISO 字符串（UTC），展示时刻与账本差 8 小时。
+ */
+const SHANGHAI_FMT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai',
+  year: 'numeric',
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
   minute: '2-digit',
   second: '2-digit',
-  hour12: false,
+  hourCycle: 'h23',
 })
 
-/** ISO 时刻 → MM-DD HH:mm:ss（Asia/Shanghai）；模块级单例 Intl，别在调用处新建。 */
-export function formatTime(iso: string): string {
+function shanghaiParts(iso: string): Record<string, string> | null {
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return TIME_FMT.format(date)
+  if (Number.isNaN(date.getTime())) return null
+  const parts: Record<string, string> = {}
+  for (const part of SHANGHAI_FMT.formatToParts(date)) parts[part.type] = part.value
+  return parts
 }
 
-/** ISO 时刻截断到分钟：YYYY-MM-DD HH:mm（列表里的「创建/刷新于」口径）。 */
+/** ISO 时刻 → MM-DD HH:mm:ss（Asia/Shanghai）。 */
+export function formatTime(iso: string): string {
+  const p = shanghaiParts(iso)
+  if (!p) return iso
+  return `${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`
+}
+
+/** ISO 时刻 → YYYY-MM-DD HH:mm（Asia/Shanghai；列表里的「创建 / 刷新于」口径）。 */
 export function formatDateTime(iso: string): string {
-  return iso.slice(0, 16).replace('T', ' ')
+  const p = shanghaiParts(iso)
+  if (!p) return iso
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`
 }
 
 /** 秒 → m:ss（素材时长徽标口径；小时不进位，90 分钟显示 90:00）。 */

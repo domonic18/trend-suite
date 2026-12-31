@@ -13,7 +13,8 @@
   - `assets/family-portal.css`：门户族底座（玻璃吸顶导航 / home-hero / 能力图文 / page-hero + auth-card / account 面板 / 浅色页脚）
   - `assets/family-teacher.css`：教师工作台底座（旅程步进器 / 告警条 / 节卡片状态与产物计数 / 任务计划卡 / rubric / 工具卡，浅色；shell 复用 family-ops）
   - `assets/family-agent.css`：教师端 Agent 协作层（`chat-center` 中置对话三栏 + 旧参考页 `has-agent` / 阶段条 / 单一主行动 / Agent rail / 消息与计划(todos) / 工具卡 / AskQuestion 确认卡 / HITL 决策卡 / 产物树 / 审核分栏与就绪度）
-  - `assets/family-ops.css`：运营控制台底座（后台管理布局：侧栏 + 顶栏面包屑 + 面卡表格，浅色门户色板）
+  - `assets/family-ops.css`：运营控制台底座（后台管理布局：侧栏 + 顶栏面包屑 + 面卡表格，浅色门户色板）+ **统一界面套件 `ok-*`**（页头 `.ok-page` / 工具栏 `.ok-bar` `.ok-seg` `.ok-search` / 数据表 `.ok-card` `.ok-table` / 状态标签 `.ok-badge` / 行操作菜单 `.ok-menu` / 表单弹窗 `.ok-dlg` `.ok-field` `.ok-grid2` `.ok-switch-row` / 空态 `.ok-empty` / 分页 `.ok-pager`）——后台页面骨架一律用套件，不再逐页拼行卡片与内联表单
+  - `assets/ops-kit.js`：运营后台套件交互（页签 / 弹窗开合 / 行菜单 / 分段筛选 / 搜索 / 开关 / 用途多选）
   - `assets/family-dsh.css`：dsh 客户端族底座（三栏 + 右栏 + 引用芯片 + 额度 pill + 明暗两套主题变量；**学员壳**（启动页 / 登录注册 / 未开通提示 / 课程列表 / 课程页，不设独立 AI 对话页）：**启动页** `.welcome*`（趋势交易理论导览）/ **登录注册** `.login*` `.auth-*`（居中卡片 + 页签 + 用户名口令表单）/ **未开通提示** `.locked-*` `/ 品牌栏 `.brandbar`（课程列表页：品牌名 + 面包屑）/ 外观三态 **`.appear`**（图标钮 + `.appear-menu` 三选一菜单，`.opt[aria-checked]` 打勾）/ **账号头像钮 `.acct`**（30px 圆片，details 菜单看身份 / 问答余额 / 退出登录）/ **课程列表** `.courses-* .ccard-*`（封面卡 + 首字色块回退）/ **功能菜单栏** `.menu*`（左列固定窄栏）/ **右栏拖边与折叠** `.rz-r` `.rz-toggle-r` `.reopen-r`（左列不拖不折）/ **会话列表弹层** `.sess-*`；通用壳时代的侧栏导航 / 底部终端行样式保留给旧稿页）
   - `assets/dsh-right.js`：dsh 客户端族交互集（右栏页签 / 中央视图页签 / 侧栏折叠 / 右栏开合 / 底部栏收起 / 模式循环 / 主题切换 / 上下文开关 / **外观三态** `.appear` 菜单单选（明亮 / 暗黑 / 跟随系统））
 - **页面间导航全量接线**：导航一律 `<a href>`（含锚点），页内动作用 `<button>`。
@@ -94,7 +95,8 @@
 
 | 原型 | 覆盖需求 / 流程节点 |
 |---|---|
-| [ops-models](ops-models.html) | 模型配置（Tabs）：模型条目（冷却 / 最后测试 / 行内测试编辑删除）+ 任务模型（槽位式主备 · 备用≠主）+ ASR 渠道（Descriptions 卡 · 热词注入术语表） |
+| [ops-models](ops-models.html) | **运营配置**（页头分段：模型配置 / 行情源）：模型条目表（用途筛选 · 冷却 / 最后测试 · 行内「测试连接」+「更多」菜单：编辑 / 停用 / 删除）· 任务模型（槽位式主备 · 备用≠主）· 行情源表；**语音转写即用途为语音转写的模型条目，不再单设 ASR 页签**；新建 / 编辑统一走表单弹窗。流程：`B1` |
 | [ops-usage](ops-usage.html) | 模型用量（仪表盘）：Statistic 统计卡 + 日消耗柱状 + 预算 80%/100% + 按任务/按模型分布（占比条）+ 明细（sparkline · 主备健康）+ 来源/时间筛选 |
-| [ops-accounts](ops-accounts.html) | 账号管理（标准用户表格）：状态分段 + 搜索/角色筛选 + 角色徽章 + 剩余额度/累计消耗 + 行内操作 + 分页 + 新建账号 Modal（邀请码一次性） |
+| [ops-mcp](ops-mcp.html) | **MCP 服务**（页头分段：接入第三方 MCP / 对外提供 MCP 服务）：外部服务表（传输 / 认证 · 挂载车道 · 工具数 · 行内「刷新工具」+「更多」菜单）· 对外端点与配置片段 · 令牌表（吊销二次确认）；新增 / 编辑与运营配置同一弹窗骨架 |
+| [ops-accounts](ops-accounts.html) | **账号管理**：账号表（账号状态与课程权限分列 · 角色 / 权限 / 状态筛选 + 搜索 · 行内至多两个动作 +「更多」菜单，危险动作进菜单并红色二次确认 · 分页）+ 新建 / 编辑资料 / 重置密码 / 额度弹窗。流程：`ops_account` |
 | [ops-publish](ops-publish.html) | 发布就绪度五项条件、签批（指纹 / 幂等 / 审批记录）、发布五步（迁移先行 / 回滚）、发布历史。流程：`ops_signoff` / `ops_publish` |

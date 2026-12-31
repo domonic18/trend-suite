@@ -1,12 +1,10 @@
 'use client'
 
 import {
-  asrChannelResponse,
   modelEntryListResponse,
   modelEntryView,
   modelTestResultView,
   taskBindingListResponse,
-  type AsrChannelView,
   type CreateModelEntryRequest,
   type ModelEntryView,
   type ModelTestResultView,
@@ -62,9 +60,4 @@ export async function saveBinding(input: UpdateTaskBindingRequest): Promise<Task
     body: JSON.stringify(input),
   })
   return (data as { item: TaskBindingView }).item
-}
-
-export async function getAsrChannel(): Promise<AsrChannelView> {
-  const data = await apiRequest<unknown>('/v1/ops/asr-channel')
-  return asrChannelResponse.parse(data).channel
 }

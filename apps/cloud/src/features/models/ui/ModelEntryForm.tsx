@@ -1,6 +1,6 @@
 'use client'
 
-import { memo } from 'react'
+import { memo, useId } from 'react'
 import {
   MODEL_PROVIDERS,
   OTHER_PROVIDER,
@@ -14,13 +14,8 @@ import {
   type EntryForm,
 } from '../providers'
 import type { ModelProtocol, ModelPurpose } from '@trend-suite/contracts'
-
-
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { Field, FieldGrid, SwitchRow } from '@/components/ops/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -29,17 +24,21 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
+/** 历史手填供应商（既非预置也未标「其他」）在下拉里的占位值前缀。 */
+const LEGACY_PREFIX = '__legacy__:'
+
+/**
+ * 模型条目表单主体（弹窗骨架由 FormDialog 提供，这里只出字段）：
+ * 名称 / 供应商 / 用途 / 协议 / 模型名 / Base URL / 密钥 / 默认条目。
+ */
 export const ModelEntryForm = memo(function ModelEntryForm(props: {
   form: EntryForm
-  busy: boolean
-  /** 提交失败信息（渲染在表单顶部；成功提示走页面级横幅）。 */
-  error: string | null
   setForm: (next: EntryForm) => void
-  onSubmit: (event: React.FormEvent) => void
-  onCancel: () => void
 }) {
   const { form } = props
+  const id = useId()
   const preset = findProviderPreset(form.provider)
+  const legacyProvider = !form.custom && !preset && form.provider !== ''
 
   /** 协议变了，地址跟着换成该厂商该协议的端点；手填地址不动。 */
   function syncProtocol(next: EntryForm, protocol: ModelProtocol): EntryForm {
@@ -66,6 +65,7 @@ export const ModelEntryForm = memo(function ModelEntryForm(props: {
 
   /** 选厂商：填协议（厂商支持 ∩ 用途允许）与该协议对应的端点地址。 */
   function pickProvider(provider: string) {
+    if (provider.startsWith(LEGACY_PREFIX)) return
     if (provider === '') {
       props.setForm({ ...form, provider: '', custom: false })
       return
@@ -98,135 +98,153 @@ export const ModelEntryForm = memo(function ModelEntryForm(props: {
     props.setForm(syncProtocol(form, protocol))
   }
 
+  const protocolOptions = availableProtocols(form.purposes, preset)
+
   return (
-    <form className="grid" onSubmit={props.onSubmit}>
-      {props.error ? (
-        <div className="mb-3.5">
-          <Alert variant="destructive">
-            <AlertDescription>{props.error}</AlertDescription>
-          </Alert>
-        </div>
-      ) : null}
-      <div className="grid gap-x-4 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>名称</Label>
+    <FieldGrid>
+      <Field label="名称" htmlFor={`${id}-name`} required>
+        <Input
+          id={`${id}-name`}
+          value={form.name}
+          maxLength={64}
+          placeholder="如：生产主力"
+          onChange={(e) => props.setForm({ ...form, name: e.target.value })}
+        />
+      </Field>
+
+      <Field label="供应商" htmlFor={`${id}-provider`} required>
+        <Select
+          value={form.custom ? OTHER_PROVIDER : preset ? preset.value : legacyProvider ? `${LEGACY_PREFIX}${form.provider}` : ''}
+          onValueChange={pickProvider}
+        >
+          <SelectTrigger id={`${id}-provider`} className="w-full">
+            <SelectValue placeholder="请选择供应商" />
+          </SelectTrigger>
+          <SelectContent>
+            {legacyProvider ? (
+              <SelectItem value={`${LEGACY_PREFIX}${form.provider}`}>{form.provider}</SelectItem>
+            ) : null}
+            {MODEL_PROVIDERS.map((p) => (
+              <SelectItem key={p.value} value={p.value}>
+                {p.label}
+              </SelectItem>
+            ))}
+            <SelectItem value={OTHER_PROVIDER}>其他（手动填写）</SelectItem>
+          </SelectContent>
+        </Select>
+      </Field>
+
+      {form.custom ? (
+        <Field label="供应商名称" htmlFor={`${id}-provider-name`} required className="sm:col-span-2">
           <Input
-            value={form.name}
-            onChange={(e) => props.setForm({ ...form, name: e.target.value })}
-            required
+            id={`${id}-provider-name`}
+            value={form.provider}
+            maxLength={64}
+            placeholder="如：硅基流动"
+            onChange={(e) => props.setForm({ ...form, provider: e.target.value })}
           />
-        </div>
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>用途（可多选）</Label>
-          <div className="flex flex-wrap gap-1.5">
-            {(Object.keys(PURPOSE_LABELS) as ModelPurpose[]).map((purpose) => (
+        </Field>
+      ) : null}
+
+      <Field
+        label="用途（可多选，至少一项）"
+        required
+        hint="用途决定它能绑到哪些任务槽位；多选时协议取各用途的交集。"
+        className="sm:col-span-2"
+      >
+        <div role="group" aria-label="用途" className="flex flex-wrap gap-1.5">
+          {(Object.keys(PURPOSE_LABELS) as ModelPurpose[]).map((purpose) => {
+            const pressed = form.purposes.includes(purpose)
+            return (
               <button
                 key={purpose}
                 type="button"
-                aria-pressed={form.purposes.includes(purpose)}
+                aria-pressed={pressed}
                 className={
-                  form.purposes.includes(purpose)
-                    ? 'cursor-pointer rounded-[6px] border border-primary bg-pri-soft px-3 py-[5px] text-[12.5px] font-semibold text-primary'
-                    : 'cursor-pointer rounded-[6px] border border-line bg-none px-3 py-[5px] text-[12.5px] text-mut hover:text-ink'
+                  pressed
+                    ? 'h-7 cursor-pointer rounded-[8px] border border-primary bg-pri-soft px-3 text-[12.5px] font-semibold text-primary'
+                    : 'h-7 cursor-pointer rounded-[8px] border border-line bg-bg px-3 text-[12.5px] text-mut hover:text-ink'
                 }
                 onClick={() => togglePurpose(purpose)}
               >
                 {PURPOSE_LABELS[purpose]}
               </button>
+            )
+          })}
+        </div>
+      </Field>
+
+      <Field label="调用协议" htmlFor={`${id}-protocol`} required>
+        <Select value={form.protocol} onValueChange={(v) => pickProtocol(v as ModelProtocol)}>
+          <SelectTrigger id={`${id}-protocol`} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {protocolOptions.map((protocol) => (
+              <SelectItem key={protocol} value={protocol}>
+                {PROTOCOL_LABELS[protocol]}
+              </SelectItem>
             ))}
-          </div>
-        </div>
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>供应商</Label>
-          <Select
-            value={form.custom ? OTHER_PROVIDER : preset ? preset.value : ''}
-            onValueChange={pickProvider}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MODEL_PROVIDERS.map((p) => (
-                <SelectItem key={p.value} value={p.value}>
-                  {p.label}
-                </SelectItem>
-              ))}
-              <SelectItem value={OTHER_PROVIDER}>其他（手动填写）</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        {form.custom ? (
-          <div className="mb-3.5 grid gap-1.5">
-            <Label>供应商名称</Label>
-            <Input
-              value={form.provider}
-              onChange={(e) => props.setForm({ ...form, provider: e.target.value })}
-              required
-            />
-          </div>
-        ) : null}
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>调用协议</Label>
-          <Select value={form.protocol} onValueChange={(v) => pickProtocol(v as ModelProtocol)}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {availableProtocols(form.purposes, preset).map((protocol) => (
-                <SelectItem key={protocol} value={protocol}>
-                  {PROTOCOL_LABELS[protocol]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>模型名</Label>
-          <Input
-            value={form.model}
-            list="provider-model-examples"
-            onChange={(e) => props.setForm({ ...form, model: e.target.value })}
-            required
-          />
-          <datalist id="provider-model-examples">
-            {(findProviderPreset(form.provider)?.modelExamples ?? []).map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </div>
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>Base URL</Label>
-          <Input
-            value={form.baseUrl}
-            placeholder="https://api.example.com"
-            onChange={(e) => props.setForm({ ...form, baseUrl: e.target.value })}
-          />
-        </div>
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>密钥</Label>
-          <Input
-            type="password"
-            value={form.apiKey}
-            placeholder={form.id ? '留空即保留原密钥' : ''}
-            onChange={(e) => props.setForm({ ...form, apiKey: e.target.value })}
-          />
-        </div>
-        <div className="mb-3.5 grid gap-1.5">
-          <Label>默认条目</Label>
-          <Checkbox
-            checked={form.isDefault}
-            onCheckedChange={(v) => props.setForm({ ...form, isDefault: v === true })}
-          />
-        </div>
-      </div>
-      <div className="mfoot">
-        <Button type="submit" disabled={props.busy}>
-          保存
-        </Button>
-        <Button type="button" variant="outline" onClick={props.onCancel}>
-          取消
-        </Button>
-      </div>
-    </form>
+          </SelectContent>
+        </Select>
+      </Field>
+
+      <Field label="模型名" htmlFor={`${id}-model`} required>
+        <Input
+          id={`${id}-model`}
+          value={form.model}
+          list={`${id}-model-examples`}
+          maxLength={128}
+          placeholder="如：MiniMax-M2.1"
+          onChange={(e) => props.setForm({ ...form, model: e.target.value })}
+        />
+        <datalist id={`${id}-model-examples`}>
+          {(preset?.modelExamples ?? []).map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      </Field>
+
+      <Field
+        label="Base URL"
+        htmlFor={`${id}-base-url`}
+        hint="选预置厂商后自动填入该协议端点，可手改；换协议时预置地址会跟着换。"
+        className="sm:col-span-2"
+      >
+        <Input
+          id={`${id}-base-url`}
+          value={form.baseUrl}
+          maxLength={255}
+          placeholder="https://api.example.com"
+          onChange={(e) => props.setForm({ ...form, baseUrl: e.target.value })}
+        />
+      </Field>
+
+      <Field
+        label="密钥"
+        htmlFor={`${id}-api-key`}
+        hint={form.id ? '留空即保留原密钥。' : '新建可留空，先建条目后补密钥。'}
+        className="sm:col-span-2"
+      >
+        <Input
+          id={`${id}-api-key`}
+          type="password"
+          autoComplete="new-password"
+          value={form.apiKey}
+          maxLength={512}
+          placeholder={form.id ? '留空即保留原密钥' : 'API Key'}
+          onChange={(e) => props.setForm({ ...form, apiKey: e.target.value })}
+        />
+      </Field>
+
+      <SwitchRow
+        id={`${id}-default`}
+        label="设为默认条目"
+        description="同一用途下只会有一个默认条目；素材转写用的是「语音转写」用途的默认条目。"
+        checked={form.isDefault}
+        onCheckedChange={(checked) => props.setForm({ ...form, isDefault: checked })}
+        className="sm:col-span-2"
+      />
+    </FieldGrid>
   )
 })
