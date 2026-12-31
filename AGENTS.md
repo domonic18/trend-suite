@@ -4,10 +4,11 @@
 
 ## 1. 项目概览
 
-monorepo（pnpm workspaces + Turborepo）：**一个云端服务 + 一个学员端插件 + 跨端契约包**。
+monorepo（pnpm workspaces + Turborepo）：**一个云端服务 + 一个学员端插件 + 一个学员桌面发行壳 + 跨端契约包**。
 
 - **云端**（`apps/cloud`）：**Next.js（App Router，React 19）+ shadcn/ui + Tailwind CSS v4** + PostgreSQL + pgvector——门户（SSG/ISR）、管理台、教师生产工作台、全部 `/v1/*` API（Route Handlers）、生产 Agent（langchain / deepagents TS 进程内）、媒体管线、额度计费。
 - **学员端**（`apps/coach`）：DSH（DeepSeek Harness）框架上的 trend-coach 插件；推理上云，插件零密钥。
+- **学员桌面发行壳**（`apps/coach-desktop`）：Electron 主进程 + 随包 Node / DSH 运行时；加载同一学员插件，不复制业务 UI / BFF。
 - **教师端无独立应用**：浏览器工作台由云端提供（生产端服务端化）。
 
 ## 2. 目录结构
@@ -23,7 +24,8 @@ trend-suite/
 ├── apps/
 │   ├── cloud/               # 云端：src/{app,server,features,components,lib} + db/ + deploy/ + cicd/ + compose×3（src/components/ui = shadcn vendored 组件）
 │   │   └── src/server/skills/  # 工艺技能包：<id>/SKILL.md（严格 frontmatter），随服务端构建进镜像；节 Agent 经 read_skill 按需读，见 arch/05 §6
-│   └── coach/               # 学员端插件（src/ host/client/shared 三分，见 docs/arch/04）
+│   ├── coach/               # 学员端插件（src/ host/client/shared 三分，见 docs/arch/04）
+│   └── coach-desktop/       # 学员桌面发行壳（Electron + 随包 Node / DSH；消费 coach 的 tarball，不 import 其源码）
 ├── packages/
 │   ├── contracts/           # @trend-suite/contracts：跨端契约单一真相源（zod）
 │   ├── dsl/                 # @trend-suite/dsl：教材 DSL 解析器（纯函数，云端服务端与浏览器渲染同源复用）
@@ -50,6 +52,8 @@ trend-suite/
 pnpm install && pnpm check && pnpm build && pnpm test
 pnpm dev:cloud            # 127.0.0.1:3940（Turbopack dev：路由按需编译，首次进页有编译延迟——判断性能请用 preview）
 pnpm preview:cloud        # 127.0.0.1:3940（生产构建 + next start + worker）：本地按线上性能走查
+pnpm --filter @trend-suite/coach-desktop dev       # 学员桌面开发态：隔离 profile + Electron 窗口
+pnpm --filter @trend-suite/coach-desktop pack:mac  # macOS ARM64 内测 DMG（随包 Node / DSH / 插件）
 ```
 
 ## 5. 改动规则
