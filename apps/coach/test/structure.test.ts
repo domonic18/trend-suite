@@ -58,13 +58,14 @@ function layerOf(path: string): Layer {
 const ALLOWED: Record<Layer, readonly Layer[]> = {
   shared: [],
   host: ['shared'],
-  'client-root': ['styles', 'lib', 'shared', 'feature:auth', 'feature:shell', 'feature:reader', 'feature:chat', 'feature:course'],
+  'client-root': ['styles', 'lib', 'shared', 'feature:auth', 'feature:shell', 'feature:reader', 'feature:chat', 'feature:course', 'feature:billing'],
   styles: [],
   lib: ['shared'],
   'feature:auth': ['styles', 'lib', 'shared', 'feature:shell'],
-  'feature:shell': ['styles', 'lib', 'shared'],
+  'feature:shell': ['styles', 'lib', 'shared', 'feature:billing'],
+  'feature:billing': ['lib', 'shared'],
   'feature:reader': ['styles', 'lib', 'shared'],
-  'feature:chat': ['styles', 'lib', 'shared', 'feature:reader'],
+  'feature:chat': ['styles', 'lib', 'shared', 'feature:reader', 'feature:billing'],
   'feature:course': ['styles', 'lib', 'shared', 'feature:auth', 'feature:shell', 'feature:reader', 'feature:chat'],
 }
 
@@ -114,7 +115,6 @@ test('宿主上下文只出现在两个入口：host 入口与 client 入口', (
 test('文件体量棘轮：单文件不超过 500 行；超标文件逐个登记上限，拆分后必须从表里删掉', () => {
   const LINE_BUDGET = 500
   const overBudget: Record<string, number> = {
-    'client/features/course/CoursePanel.tsx': 1400,
     'client/features/chat/ChatPanel.tsx': 750,
     'client/features/reader/DslBody.tsx': 520,
     'client/styles.ts': 1000,
@@ -132,6 +132,18 @@ test('文件体量棘轮：单文件不超过 500 行；超标文件逐个登记
   }
   for (const path of Object.keys(overBudget)) {
     assert.ok(seen.has(path), `${path} 已不超 ${LINE_BUDGET} 行，请从上限表里删除`)
+  }
+})
+
+test('接口路径收口：BFF 路径只写在 lib/api.ts、各特性的 api.ts 与问答流读取层', () => {
+  const bffPath = /['"`]\/(?:status|settings|auth|account|billing|courses|sections|progress|ask|study|media)(?:[/'"`?$}])/
+  for (const path of listSrc()) {
+    if (!path.startsWith('client/')) continue
+    if (path === 'client/lib/api.ts' || path === 'client/features/chat/chat-stream.ts') continue
+    if (/^client\/features\/[^/]+\/api\.ts$/.test(path)) continue
+    for (const line of readSrc(path).split('\n')) {
+      assert.ok(!bffPath.test(line), `${path}：接口路径应收口到 api.ts —— ${line.trim().slice(0, 90)}`)
+    }
   }
 })
 

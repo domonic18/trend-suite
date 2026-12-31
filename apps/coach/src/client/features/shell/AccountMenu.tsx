@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import type { SessionUser, StudentBillingSummaryResponse } from '@trend-suite/contracts'
+import { fetchBillingSummary } from '../billing/api.js'
 import { accountInitial, accountLabel } from './account.js'
-import { apiRequest } from '../../lib/api.js'
 import type { Translate } from '../../lib/errors.js'
 import { ChevronDownIcon, LogoutIcon } from '../../lib/icons.js'
 
@@ -26,7 +26,7 @@ export function AccountMenu({ t, user, loggingOut, onLogout }: AccountMenuProps)
   useEffect(() => {
     if (!open || balance !== null) return
     let cancelled = false
-    void apiRequest<StudentBillingSummaryResponse>('/billing/summary')
+    void fetchBillingSummary()
       .then((summary) => {
         if (!cancelled) setBalance(summary)
       })

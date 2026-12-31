@@ -109,3 +109,15 @@ export function tocProgress(outline: StudentCourseOutline): { total: number; don
   }
   return { total, done, pct: total === 0 ? 0 : Math.round((done / total) * 100) }
 }
+
+/** 键盘调宽对话栏：每按一次移动 16px；← 变宽、→ 变窄、Home / End 到两端。 */
+export const CHAT_RESIZE_STEP = 16
+
+/** 分隔条按键 → 新的对话栏宽度；不是调宽键返回 null。 */
+export function nextChatWidth(current: number, key: string): number | null {
+  if (key === 'ArrowLeft') return current + CHAT_RESIZE_STEP
+  if (key === 'ArrowRight') return current - CHAT_RESIZE_STEP
+  if (key === 'Home') return CHAT_MIN_WIDTH
+  if (key === 'End') return CHAT_MAX_WIDTH
+  return null
+}

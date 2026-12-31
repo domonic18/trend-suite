@@ -1,7 +1,6 @@
-import { useSyncExternalStore } from 'react'
-import type { SessionUser, StudentQaContext } from '@trend-suite/contracts'
-import type { CoachStudyContextRequest } from '../../../shared/model.js'
-import { ApiError, apiRequest } from '../../lib/api.js'
+import type { SessionUser } from '@trend-suite/contracts'
+import { ApiError } from '../../lib/api.js'
+import { fetchAccount } from './api.js'
 
 /**
  * 课程学习主面板与右栏/会话之间的本机共享状态（模块级、随页面存活，不落盘）：
@@ -52,10 +51,6 @@ export function getCourseStoreSnapshot(): CourseStoreSnapshot {
   return snapshot
 }
 
-export function useCourseStore(): CourseStoreSnapshot {
-  return useSyncExternalStore(subscribeCourseStore, getCourseStoreSnapshot, getCourseStoreSnapshot)
-}
-
 /** 请求切到课程面板并打开目标节（可带引用片段定位）。 */
 export function requestOpenCourse(target: CourseOpenTarget): void {
   openSeq += 1
@@ -99,12 +94,12 @@ export function loadAccount(): Promise<SessionUser | null> {
   if (accountLoad.authFailed) return Promise.resolve(null)
   if (accountLoad.promise !== null) return accountLoad.promise
   const epoch = snapshot.authEpoch
-  const promise = apiRequest<{ user: SessionUser }>('/account')
-    .then((result) => {
+  const promise = fetchAccount()
+    .then((user) => {
       if (snapshot.authEpoch !== epoch) return null
-      snapshot = { ...snapshot, account: result.user }
+      snapshot = { ...snapshot, account: user }
       emit()
-      return result.user
+      return user
     })
     .catch((error: unknown) => {
       if (error instanceof ApiError && ACCOUNT_AUTH_ERROR_CODES.has(error.code)) {
@@ -192,10 +187,4 @@ export function countWatched(
 export function clearStoredPositions(): void {
   positions.clear()
   watched.clear()
-}
-
-/** 同步全局学习上下文到 Host（无 sessionId → 进程内活动上下文；不落盘、不上云）。 */
-export function postStudyContext(context: StudentQaContext | null): void {
-  const body: CoachStudyContextRequest = { context }
-  void apiRequest<{ ok: true }>('/study/context', { method: 'POST', body }).catch(() => undefined)
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import type { CoachStatus } from '../../../shared/model.js'
-import { apiRequest } from '../../lib/api.js'
-import { authRequestBody, validateAuthForm } from './auth-form.js'
+import { submitAuth, saveCloudBaseUrl } from './api.js'
+import { validateAuthForm } from './auth-form.js'
 import type { AuthMode } from './auth-form.js'
 import { errorText, isUnavailable } from '../../lib/errors.js'
 import type { Translate } from '../../lib/errors.js'
@@ -74,7 +74,7 @@ export function LoginView({
     setSubmitting(true)
     setFailure(null)
     try {
-      await apiRequest(`/auth/${mode}`, { method: 'POST', body: authRequestBody(form) })
+      await submitAuth(mode, form)
       // 成功后保持提交态：面板重读登录态期间本页仍在，避免再点一次。
       onSignedIn()
     } catch (error) {
@@ -89,10 +89,7 @@ export function LoginView({
     setSaved(false)
     setSaving(true)
     try {
-      await apiRequest<{ ok: true; cloudBaseUrl: string }>('/settings', {
-        method: 'POST',
-        body: { cloudBaseUrl: baseUrl },
-      })
+      await saveCloudBaseUrl(baseUrl)
       setFailure(null)
       setSaved(true)
       onReload()

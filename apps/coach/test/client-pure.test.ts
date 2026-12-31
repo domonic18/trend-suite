@@ -49,6 +49,14 @@ function translator(dict: Record<string, string>): Translate {
 
 const clientFile = (path: string): URL => new URL(`../src/client/${path}`, import.meta.url)
 const source = (path: string): string => readFileSync(clientFile(path), 'utf8')
+/** 课程特性的全部源码拼在一起：断言关心「面板有这个行为」，不关心它落在哪个文件。 */
+const courseSources = (): string => {
+  const dir = clientFile('features/course/')
+  return readdirSync(dir)
+    .filter((name) => /\.tsx?$/.test(name))
+    .map((name) => readFileSync(new URL(name, dir), 'utf8'))
+    .join('\n')
+}
 /** src 下的相对路径清单（POSIX 分隔），用来查「某个文件不该存在」与遍历源码。 */
 const srcFiles = (): string[] => readdirSync(new URL('../src', import.meta.url), { recursive: true }).map((name) => String(name).replaceAll('\\', '/'))
 const twoColumn = `${MENU_WIDTH}px minmax(0, 1fr)`
@@ -460,9 +468,11 @@ test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底�
   assert.match(menu, /aria-expanded=\{open\}/)
   assert.match(menu, /role="menu"/)
   assert.match(menu, /role="menuitem"/)
-  assert.match(menu, /apiRequest<StudentBillingSummaryResponse>\('\/billing\/summary'\)/)
+  assert.match(menu, /fetchBillingSummary\(\)/)
   assert.match(menu, /event\.key !== 'Escape'/)
-  const panel = source('features/course/CoursePanel.tsx')
+  const billing = source('features/billing/api.ts')
+  assert.match(billing, /apiRequest<StudentBillingSummaryResponse>\('\/billing\/summary'\)/)
+  const panel = courseSources()
   assert.match(panel, /<AccountMenu /)
   assert.match(panel, /void loadAccount\(\)/)
   assert.match(panel, /clearAccount\(\)/)
@@ -482,7 +492,6 @@ test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底�
   assert.ok(zh['account.menuLabel'].length > 0)
   assert.ok(en['account.menuLabel'].length > 0)
 })
-
 test('外观钮：图标即当前模式，点开三选一菜单且当前项打勾（原型 .appear 同源），不再点击循环', () => {
   const button = source('features/shell/AppearanceButton.tsx')
   assert.match(button, /aria-haspopup="menu"/)
@@ -619,15 +628,18 @@ test('主题映射：system 跟随系统明暗，媒体变化只在 system 时�
 })
 
 test('课程目录：整体左侧独立侧栏，头部与栏内均可开合；不再随正文渲染 details 目录块', () => {
-  const panel = source('features/course/CoursePanel.tsx')
+  const body = source('features/course/CourseBody.tsx')
+  const panel = source('features/course/useCoursePanel.ts')
+  const drawers = source('features/course/usePanelDrawers.ts')
+  const header = source('features/course/CourseHeader.tsx')
   const toc = source('features/course/CourseToc.tsx')
-  assert.ok(panel.indexOf('<MenuRail') < panel.indexOf('<CourseToc'), '目录紧跟功能菜单栏')
-  assert.ok(panel.indexOf('<CourseToc') < panel.indexOf('<section className="tc-courseRead"'), '目录在阅读区之外')
-  assert.match(panel, /gridTemplate\(true, hasToc\)/)
-  assert.match(panel, /collapsed=\{tocDesktop && tocCollapsed\}/)
-  assert.match(panel, /aria-controls=\{COURSE_TOC_ID\}/)
-  assert.match(panel, /onClick=\{toggleTocPanel\}/)
-  assert.match(panel, /if \(panel\.tocDesktop\) panel\.toggleToc\(\)/)
+  assert.ok(body.indexOf('<MenuRail') < body.indexOf('<CourseToc'), '目录紧跟功能菜单栏')
+  assert.ok(body.indexOf('<CourseToc') < body.indexOf('<section className="tc-courseRead"'), '目录在阅读区之外')
+  assert.match(panel, /panel\.gridTemplate\(inCourse, hasToc\)/)
+  assert.match(body, /collapsed=\{toc\.collapsed\}/)
+  assert.match(header, /aria-controls=\{COURSE_TOC_ID\}/)
+  assert.match(body, /onToggle=\{model\.onToggleToc\}/)
+  assert.match(drawers, /if \(panel\.tocDesktop\) panel\.toggleToc\(\)/)
   assert.match(toc, /<aside[\s\S]*?id=\{COURSE_TOC_ID\}/)
   assert.match(toc, /className="tc-iconBtn tc-tocCollapse"/)
   assert.match(toc, /aria-current=\{current \? 'page' : undefined\}/)
@@ -635,37 +647,44 @@ test('课程目录：整体左侧独立侧栏，头部与栏内均可开合；�
   assert.ok(zh['layout.collapseToc'].length > 0 && zh['layout.expandToc'].length > 0)
   assert.ok(en['layout.collapseToc'].length > 0 && en['layout.expandToc'].length > 0)
 })
-
 test('页版节：format=deck 时整页交给 DeckFrame（零信任 iframe），不再走 DSL 正文', () => {
-  const panel = source('features/course/CoursePanel.tsx')
-  assert.match(panel, /import \{ DeckFrame \} from '@trend-suite\/widgets'/)
-  assert.match(panel, /section\?\.format === 'deck' \? \(section\.deck\?\.doc \?\? null\) : null/)
-  assert.match(panel, /<DeckFrame doc=\{deckDoc\} title=\{section\.title\} className="tc-deck" \/>/)
+  const reader = source('features/course/CourseReader.tsx')
+  assert.match(reader, /import \{ DeckFrame, WidgetHost \} from '@trend-suite\/widgets'/)
+  const view = source('features/course/courseView.ts')
+  assert.match(view, /section\?\.format === 'deck' \? \(section\.deck\?\.doc \?\? null\) : null/)
+  assert.match(reader, /<DeckFrame doc=\{model\.deckDoc\} title=\{section\.title\} className="tc-deck" \/>/)
+  assert.match(reader, /\) : model\.hasBody \? \(/, '页版节之外的非空正文才走 DSL 渲染')
   const styles = source('styles.ts')
   assert.ok(styles.includes('.tc-deck {'), '阅读区给页版帧留白')
 })
-
-test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通 → 提示；已开通 → 课程列表落地 → 课程页', () => {
-  const panel = source('features/course/CoursePanel.tsx')
+test('面板状态机：未登录 → 启动页 / 登录注册；未开通 → 提示；已开通 → 课程列表落地 → 课程页', () => {
+  const root = source('features/course/CoursePanel.tsx')
   assert.match(
-    panel,
-    /: !signedIn \? \(\s*phase === 'login' \? \(\s*<LoginView[\s\S]*?\) : \(\s*<WelcomeView[\s\S]*?\) : locked \? \(\s*<LockedView/,
+    root,
+    /!model\.signedIn \? \(\s*guest\.phase === 'login' \? \(\s*<LoginView[\s\S]*?\) : \(\s*<WelcomeView[\s\S]*?\) : model\.isLocked \? \(\s*<LockedView/,
   )
+  assert.match(root, /onStart=\{guest\.onStart\}/)
+  const state = source('features/course/panelState.ts')
+  assert.match(state, /case 'guest\/login':\s*return state\.phase === 'login' \? state : \{ \.\.\.state, phase: 'login' \}/)
   assert.match(
-    panel,
-    /account\?\.courseAccess === false \|\|\s*\(coursesError instanceof ApiError && coursesError\.code === 'account_not_authorized'\)/,
+    state,
+    /courseAccess === false \|\|[\s\S]*?state\.coursesError\.code === 'account_not_authorized'/,
     '账号摘要或课程接口任一报未开通都落未开通提示',
   )
-  assert.match(panel, /onStart=\{\(\) => setPhase\('login'\)\}/)
+
+  const panel = source('features/course/useCoursePanel.ts')
+  const reader = source('features/course/usePanelReader.ts')
+  const session = source('features/course/usePanelSession.ts')
+  assert.match(panel, /const inCourse = activeCourseId !== null/, '登录后先落课程列表，不自动进课')
+  assert.match(reader, /flat\.find\(\(item\) => !item\.section\.completed\) \?\? flat\[0\]/)
+  assert.match(reader, /getLastLocation\(\)/, '进课优先回到上次那一节')
   assert.match(
-    panel,
-    /const handleRecheck = \(\): void => \{\s*clearAccount\(\)\s*handleRefresh\(\)/,
+    session,
+    /clearAccount\(\)\s*dispatch\(\{ type: 'session\/refresh' \}\)/,
     '「重新检查」清掉账号缓存后重读',
   )
-  assert.match(panel, /const inCourse = activeCourseId !== null/, '登录后先落课程列表，不自动进课')
-  assert.match(panel, /flat\.find\(\(item\) => !item\.section\.completed\) \?\? flat\[0\]/)
-  assert.match(panel, /getLastLocation\(\)/, '进课优先回到上次那一节')
 
+  const all = `${root}\n${panel}\n${courseSources()}`
   for (const marker of [
     '<CourseListView',
     '<MenuRail',
@@ -678,16 +697,17 @@ test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通
     'gridTemplateColumns',
     '[CHAT_WIDTH_VAR]',
     'onPointerDown={panel.startChatDrag}',
-    'onKeyDown={onResizerKeyDown}',
+    'onKeyDown={model.onResizerKeyDown}',
     'tc-reopen tc-reopenChat',
-    'setTocDrawerOpen(true)',
+    "dispatch({ type: 'drawer/toc', open: true })",
     'tc-tocToggle',
-    'gridTemplate(true, hasToc)',
+    'panel.gridTemplate(inCourse, hasToc)',
   ]) {
-    assert.ok(panel.includes(marker), `CoursePanel 缺 ${marker}`)
+    assert.ok(all.includes(marker), `课程面板缺 ${marker}`)
   }
-  assert.match(panel, /event\.key === 'ArrowLeft'\) next = current \+ CHAT_RESIZE_STEP/)
-  assert.match(panel, /else if \(event\.key === 'Home'\) next = CHAT_MIN_WIDTH/)
+  const layout = source('features/course/layout.ts')
+  assert.match(layout, /key === 'ArrowLeft'\) return current \+ CHAT_RESIZE_STEP/)
+  assert.match(layout, /key === 'Home'\) return CHAT_MIN_WIDTH/)
   for (const legacy of [
     'setActiveCourseId(courses[0]',
     'tc-courseTree',
@@ -698,14 +718,13 @@ test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通
     'data-qr',
     '/auth/device/',
   ]) {
-    assert.ok(!panel.includes(legacy), `面板不应再有：${legacy}`)
+    assert.ok(!all.includes(legacy), `面板不应再有：${legacy}`)
   }
 
   const chat = source('features/chat/ChatPanel.tsx')
   assert.match(chat, /className=\{`tc-courseChat\$\{collapsed \? ' tc-collapsed' : ''\}`\}/)
   assert.match(chat, /aria-hidden=\{collapsed \? 'true' : undefined\}/)
 })
-
 test('启动页 / 登录注册 / 未开通提示：不用二维码与设备码，表单只有用户名与口令', () => {
   const welcome = source('features/auth/WelcomeView.tsx')
   assert.match(welcome, /<h1 className="tc-welcomeTitle">\{t\('welcome\.title'\)\}<\/h1>/)
@@ -714,7 +733,9 @@ test('启动页 / 登录注册 / 未开通提示：不用二维码与设备码�
   assert.match(welcome, /onClick=\{onStart\}/)
 
   const login = source('features/auth/LoginView.tsx')
-  assert.match(login, /apiRequest\(`\/auth\/\$\{mode\}`/)
+  assert.match(login, /submitAuth\(mode, form\)/)
+  const authApi = source('features/auth/api.ts')
+  assert.match(authApi, /apiRequest\(`\/auth\/\$\{mode\}`/)
   assert.match(login, /validateAuthForm\(form, t\)/)
   assert.match(login, /autoComplete="username"/)
   assert.match(login, /autoComplete=\{mode === 'login' \? 'current-password' : 'new-password'\}/)
