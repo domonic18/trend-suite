@@ -11,7 +11,7 @@ import {
   type DslSpanSize,
   type SectionContentView,
 } from '@trend-suite/contracts'
-import { ProsePreview } from '@/features/courseware/ui/DslRenderer'
+import { ProsePreview } from '@/features/courseware/ui/DocProse'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'

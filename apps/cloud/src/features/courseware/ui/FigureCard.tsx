@@ -1,8 +1,8 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
-
 import type { FigureView } from '@trend-suite/contracts'
+import { StatusBadge } from '@/components/kit/status-badge'
+import { DOC_FIG_CAPTION_CLASS, DOC_FIG_CLASS, DOC_FIG_EMPTY_CLASS, DOC_FIG_MEDIA_CLASS } from './docClasses'
 
 /**
  * 图示卡五路（arch/05 §8）：keyframe 签名帧图、diagram 内联服务端渲好的
@@ -21,18 +21,23 @@ const KIND_LABEL: Record<FigureView['kind'], string> = {
 export function FigureCard({ figure }: { figure: FigureView }) {
   const inlineSvg = (figure.kind === 'diagram' || figure.kind === 'svg') && figure.svg
   return (
-    <figure className="doc-fig">
+    <figure className={DOC_FIG_CLASS}>
       {inlineSvg ? (
         // diagram：模板白名单 + params schema 过关后服务端确定性渲染；
         // svg：模型自绘，服务端清洗器按元素/属性白名单重建后才落库（原文片段不可能存活）。
-        <div className="fig-svg" dangerouslySetInnerHTML={{ __html: figure.svg! }} />
+        <div
+          className="[&_svg]:block [&_svg]:h-auto [&_svg]:w-full [&_svg]:bg-c-bg"
+          dangerouslySetInnerHTML={{ __html: figure.svg! }}
+        />
       ) : figure.url ? (
-        <img src={figure.url} alt={figure.caption} loading="lazy" />
+        <img className={DOC_FIG_MEDIA_CLASS} src={figure.url} alt={figure.caption} loading="lazy" />
       ) : (
-        <div className="fig-empty">该图示尚无可展示的图像</div>
+        <div className={DOC_FIG_EMPTY_CLASS}>该图示尚无可展示的图像</div>
       )}
-      <figcaption>
-        <Badge className="tag gray">{KIND_LABEL[figure.kind]}</Badge>
+      <figcaption className={DOC_FIG_CAPTION_CLASS}>
+        <StatusBadge tone="neutral" dot={false} className="ml-auto">
+          {KIND_LABEL[figure.kind]}
+        </StatusBadge>
         {figure.caption}
       </figcaption>
     </figure>

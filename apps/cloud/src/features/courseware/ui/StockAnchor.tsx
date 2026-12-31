@@ -3,8 +3,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CaseStockView, SectionQuotesView } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
+import { cn } from '@/lib/utils'
 import { getSectionQuotes } from '../api'
 import { KlineChart } from './KlineChart'
+import {
+  STOCK_ANCHOR_CLASS,
+  STOCK_CHIP_CLASS,
+  STOCK_CHIP_ON_CLASS,
+  STOCK_PANEL_CLASS,
+  STOCK_PANEL_META_CLASS,
+} from './docClasses'
 
 /**
  * 个股锚 [[stock:code|名称]]：正文内联芯片，点开懒加载节行情并
@@ -50,24 +58,30 @@ export function StockAnchor({
   const matched = quotes?.stocks.find((s) => s.code === code)
 
   return (
-    <span className="stock-anchor">
-      <button type="button" className={`stock-chip${open ? ' on' : ''}`} onClick={toggle} title={label}>
+    <span className={STOCK_ANCHOR_CLASS}>
+      <button
+        type="button"
+        className={cn(STOCK_CHIP_CLASS, open && STOCK_CHIP_ON_CLASS)}
+        onClick={toggle}
+        title={label}
+        aria-expanded={open}
+      >
         {label}
       </button>
       {open ? (
-        <span className="stock-panel">
+        <span className={STOCK_PANEL_CLASS}>
           {stock ? (
-            <span className="meta">
+            <span className={STOCK_PANEL_META_CLASS}>
               {stock.exchange}
               {stock.code} · {stock.period === '1d' ? '日线' : '周线'} · {stock.windowStart} ~ {stock.windowEnd}
             </span>
           ) : (
-            <span className="meta">该代码不在本节案例股清单内</span>
+            <span className={STOCK_PANEL_META_CLASS}>该代码不在本节案例股清单内</span>
           )}
           {error ? <span className="text-destructive">{error}</span> : null}
-          {!error && !quotes ? <span className="meta">行情加载中…</span> : null}
+          {!error && !quotes ? <span className={STOCK_PANEL_META_CLASS}>行情加载中…</span> : null}
           {matched ? <KlineChart stock={matched} /> : null}
-          {quotes && !matched && !error ? <span className="meta">行情暂未覆盖该代码</span> : null}
+          {quotes && !matched && !error ? <span className={STOCK_PANEL_META_CLASS}>行情暂未覆盖该代码</span> : null}
         </span>
       ) : null}
     </span>
