@@ -423,6 +423,8 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-courseReadInner { max-inline-size: 860px; margin: 0 auto; padding: 18px 24px 32px; }
 .tc-readerHeader { margin-block-end: 12px; }
 .tc-readerEyebrow { color: var(--dsw-alias-label-secondary); font-size: 11px; margin: 0 0 4px; letter-spacing: .02em; }
+/* 页版课件（arch/06 §14）：整页 iframe 的样式在 widgets/css 的 .deck-frame（与云端同源），这里只给阅读区间距 */
+.tc-deck { margin: 12px 0 4px; }
 .tc-courseTitle { margin: 0; font-size: 21px; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
 .tc-courseMetaChips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-block-start: 8px; }
 .tc-courseReadInner :is(h2, h3, h4, [id]) { scroll-margin-top: 56px; }

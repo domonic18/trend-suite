@@ -103,6 +103,19 @@ export const WIDGET_CSS = `
   font-size: 12.5px;
 }
 
+/* 页版课件帧（arch/06 §14）：整页在零信任 iframe 里，高度由 deck:resize 桥上报 */
+.deck-host {
+  width: 100%;
+}
+
+.deck-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  transition: height 0.18s ease;
+}
+
 /* 富内容块正文内联位（:::lab，arch/06 §2.5）：标题栏 + 沙箱体，随正文排版不再是节尾小卡 */
 .widget-lab {
   margin: 20px 0;
