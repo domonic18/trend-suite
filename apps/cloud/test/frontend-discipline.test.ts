@@ -46,7 +46,6 @@ const FETCH_ALLOWED = ['src/features/lib/http.ts', 'src/features/agent-chat/api.
 const RAW_ELEMENT_BASELINE = [
   'src/features/agent-chat/AgentChat.tsx',
   'src/features/pipeline/ui/MaterialUploader.tsx',
-  'src/features/production/ui/editor/Inspector.tsx',
 ]
 const RAW_ELEMENT = /<(table|thead|tbody|tr|th|td|input(?![\s/>][^>]*type="file")|select|textarea|dialog)[\s/>]/
 
@@ -55,11 +54,10 @@ const MAX_FILE_LINES = 450
 const LONG_FILE_BASELINE: Record<string, number> = {
   'src/features/production/ui/AppendMaterialDialog.tsx': 465,
   'src/features/production/ui/ProductionWorkspace.tsx': 319,
-  'src/features/production/ui/editor/Inspector.tsx': 567,
 }
 
 /** src/app/styles/*.css 总行数预算（全局样式只许缩）。 */
-const STYLES_LINE_BUDGET = 680
+const STYLES_LINE_BUDGET = 152
 
 const STYLE_FILES = walk(join(root, 'src/app/styles')).filter((file) => file.endsWith('.css'))
 
@@ -115,6 +113,7 @@ const WORKBENCH_MIGRATED = [
   /^src\/features\/agent-chat\/[^/]+\.tsx$/,
   /^src\/features\/shell\/[^/]+\.tsx$/,
   /^src\/features\/courseware\/ui\/(DslRenderer|DocProse|DocBlocks|EditableSeg|SectionPreview|UnitAnchorCard|AnnotationCard|FigureCard|ClipCard|StockAnchor|KlineChart|ThemePicker|CoverDialog)\.tsx$/,
+  /^src\/features\/production\/ui\/editor\//,
 ]
 const WORKBENCH_FILES = CODE.filter((file) => WORKBENCH_MIGRATED.some((pattern) => pattern.test(file)))
 const KIT_FILES = CODE.filter((file) => file.startsWith('src/components/kit/'))

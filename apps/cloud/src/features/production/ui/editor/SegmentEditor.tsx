@@ -15,6 +15,8 @@ import { ProsePreview } from '@/features/courseware/ui/DocProse'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { Toggle } from '@/components/ui/toggle'
+import { cn } from '@/lib/utils'
 import { alignable, alignOf, applyMark, selectionState, toggleAlign, type Mark } from './pure/marks'
 import { segmentEditsOf } from './pure/segments'
 
@@ -27,6 +29,27 @@ import { segmentEditsOf } from './pure/segments'
 const COLOR_LABEL: Record<DslSpanColor, string> = { ink: '墨色', blue: '蓝色', green: '绿色', orange: '橙色' }
 const SIZE_LABEL: Record<DslSpanSize, string> = { sm: '小', md: '中', lg: '大', xl: '特大' }
 const ALIGN_LABEL: Record<DslAlign, string> = { left: '左对齐', center: '居中', right: '右对齐' }
+
+/** 四色色板：色点用控制台语义色（与工具条同一套 --p-*），选中态由外圈主色环表达。 */
+const SWATCH_FILL: Record<DslSpanColor, string> = {
+  ink: 'bg-ink',
+  blue: 'bg-pri',
+  green: 'bg-success',
+  orange: 'bg-warn',
+}
+
+const EDITOR_CLASS =
+  'mt-1 mb-4 cursor-default rounded-[10px] border border-pri bg-bg px-3 pt-2.5 pb-3 shadow-sm'
+const TOOLBAR_CLASS = 'mb-2 flex flex-wrap items-center gap-1'
+const SEPARATOR_CLASS = 'mx-1 h-4 w-px bg-line'
+const SWATCH_CLASS =
+  'size-5 min-w-5 rounded-full border-2 border-bg p-0 shadow-[0_0_0_1px_var(--p-line)] hover:not-disabled:border-bg hover:not-disabled:bg-transparent data-[state=on]:border-bg data-[state=on]:bg-transparent data-[state=on]:shadow-[0_0_0_2px_var(--p-pri)]'
+const SOURCE_CLASS = 'min-h-16 bg-soft font-mono text-[12.5px] leading-[1.7]'
+const CLEAR_CLASS = 'h-[26px] rounded-[6px] border border-transparent px-[7px] text-[12px] font-normal'
+
+function Separator() {
+  return <span className={SEPARATOR_CLASS} aria-hidden="true" />
+}
 
 export function SegmentEditor({
   segment,
@@ -100,66 +123,69 @@ export function SegmentEditor({
   const changed = text !== segment.text
 
   return (
-    <div className="doc-editor" onClick={(event) => event.stopPropagation()}>
+    <div className={EDITOR_CLASS} onClick={(event) => event.stopPropagation()}>
       {/* mousedown 不让默认：文本框保持焦点与选区，点完工具条还能接着加样式。 */}
       <div
-        className="doc-toolbar"
+        className={TOOLBAR_CLASS}
         role="toolbar"
         aria-label="段落样式"
         onMouseDown={(event) => event.preventDefault()}
       >
-        <button type="button" className={`ed-tool${state.bold ? ' on' : ''}`} disabled={!hasSel} title="加粗" onClick={() => click({ type: 'bold' })}>
+        <Toggle size="sm" pressed={state.bold} disabled={!hasSel} title="加粗" onPressedChange={() => click({ type: 'bold' })}>
           <b>B</b>
-        </button>
-        <button type="button" className={`ed-tool${state.italic ? ' on' : ''}`} disabled={!hasSel} title="斜体" onClick={() => click({ type: 'italic' })}>
+        </Toggle>
+        <Toggle size="sm" pressed={state.italic} disabled={!hasSel} title="斜体" onPressedChange={() => click({ type: 'italic' })}>
           <i>I</i>
-        </button>
-        <button type="button" className={`ed-tool${state.underline ? ' on' : ''}`} disabled={!hasSel} title="下划线" onClick={() => click({ type: 'underline' })}>
+        </Toggle>
+        <Toggle size="sm" pressed={state.underline} disabled={!hasSel} title="下划线" onPressedChange={() => click({ type: 'underline' })}>
           <u>U</u>
-        </button>
-        <span className="ed-sep" />
+        </Toggle>
+        <Separator />
         {DSL_SPAN_COLORS.map((color) => (
-          <button
+          <Toggle
             key={color}
-            type="button"
-            className={`ed-tool ed-swatch ed-swatch-${color}${state.color === color ? ' on' : ''}`}
+            size="sm"
+            pressed={state.color === color}
             disabled={!hasSel}
             title={COLOR_LABEL[color]}
             aria-label={COLOR_LABEL[color]}
-            onClick={() => click({ type: 'color', color })}
-          />
+            onPressedChange={() => click({ type: 'color', color })}
+            className={SWATCH_CLASS}
+          >
+            <span className={cn('pointer-events-none size-full rounded-full', SWATCH_FILL[color])} />
+          </Toggle>
         ))}
-        <span className="ed-sep" />
+        <Separator />
         {DSL_SPAN_SIZES.map((size) => (
-          <button
+          <Toggle
             key={size}
-            type="button"
-            className={`ed-tool ed-size-${size}${state.size === size ? ' on' : ''}`}
+            size="sm"
+            pressed={state.size === size}
             disabled={!hasSel}
             title={`${SIZE_LABEL[size]}字号`}
-            onClick={() => click({ type: 'size', size })}
+            onPressedChange={() => click({ type: 'size', size })}
           >
             {SIZE_LABEL[size]}
-          </button>
+          </Toggle>
         ))}
-        <span className="ed-sep" />
+        <Separator />
         {DSL_ALIGNS.map((align) => (
-          <button
+          <Toggle
             key={align}
-            type="button"
-            className={`ed-tool${currentAlign === align ? ' on' : ''}`}
+            size="sm"
+            pressed={currentAlign === align}
             disabled={!canAlign}
             title={canAlign ? ALIGN_LABEL[align] : '列表 / 表格 / 引用不支持对齐'}
-            onClick={() => setText(toggleAlign(text, align))}
+            onPressedChange={() => setText(toggleAlign(text, align))}
           >
             {ALIGN_LABEL[align].slice(0, 1)}
-          </button>
+          </Toggle>
         ))}
-        <span className="ed-sep" />
-        <button type="button" className="ed-tool" disabled={!hasSel} title="清除选区样式" onClick={() => click({ type: 'clear' })}>
+        <Separator />
+        <Button size="xs" variant="ghost" className={CLEAR_CLASS} disabled={!hasSel} title="清除选区样式" onClick={() => click({ type: 'clear' })}>
           清除
-        </button>
-        <span className="grow" />
+        </Button>
+        <span className="flex-1" />
         <Button size="xs" variant="ghost" onClick={onCancel}>
           取消
         </Button>
@@ -169,7 +195,7 @@ export function SegmentEditor({
       </div>
       <Textarea
         ref={area}
-        className="ed-source"
+        className={SOURCE_CLASS}
         value={text}
         onChange={(event) => {
           setText(event.target.value)
@@ -182,7 +208,7 @@ export function SegmentEditor({
         spellCheck={false}
         aria-label="段落源码"
       />
-      {hint ? <p className="ed-hint">{hint}</p> : null}
+      {hint ? <p className="mt-1.5 text-[12px] text-warn">{hint}</p> : null}
       {hints.length > 0 ? (
         <Alert variant="destructive" className="mt-2">
           <AlertDescription>
@@ -191,10 +217,12 @@ export function SegmentEditor({
         </Alert>
       ) : null}
       {syntaxError ? (
-        <pre className="ed-preview ed-preview-raw">{text}</pre>
+        <pre className="mt-2.5 mb-0 wrap-break-word rounded-[8px] bg-soft p-2.5 font-mono text-[12px] whitespace-pre-wrap">
+          {text}
+        </pre>
       ) : (
-        <div className="ed-preview-wrap">
-          <span className="ed-preview-label">预览</span>
+        <div className="mt-2.5 border-t border-dashed border-line pt-2">
+          <span className="mb-1 inline-block text-[11px] text-mut">预览</span>
           <ProsePreview text={text} content={content} />
         </div>
       )}
