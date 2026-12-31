@@ -14,6 +14,7 @@ import type {
 } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
 import { WidgetHost } from '@trend-suite/widgets'
+import { DeckFrame } from '@trend-suite/widgets'
 import type { CoachStatus } from '../shared/model.js'
 import { ApiError, apiRequest } from './api.js'
 import { buildAskPrompt } from './ask-prompt.js'
@@ -866,6 +867,8 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
   const prevItem = neighbors?.prev
   const nextItem = neighbors?.next
   const hasBody = section !== null && section.body !== null && section.body.trim() !== ''
+  /** 页版节（arch/06 §14）：body 为空，整页由服务端装配，宿主 iframe 零信任承载。 */
+  const deckDoc = section?.format === 'deck' ? (section.deck?.doc ?? null) : null
 
   const chatCollapsed = panel.layout.chatCollapsed
   const desktop = panel.desktop
@@ -980,7 +983,9 @@ export function CoursePanel({ t, appearance }: CoursePanelProps): React.ReactEle
             </div>
           ) : null}
 
-          {hasBody ? (
+          {deckDoc !== null ? (
+            <DeckFrame doc={deckDoc} title={section.title} className="tc-deck" />
+          ) : hasBody ? (
             <DslBody
               t={t}
               body={section.body!}

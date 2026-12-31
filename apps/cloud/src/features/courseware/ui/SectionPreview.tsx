@@ -14,6 +14,7 @@ import { parseDsl } from '@trend-suite/dsl'
 import { DslRenderer, type DslEditChrome } from './DslRenderer'
 import { ThemePicker } from './ThemePicker'
 import { WidgetHost } from '@trend-suite/widgets'
+import { DeckFrame } from '@trend-suite/widgets'
 
 /**
  * 节教材预览（迭代 6）：取 SectionContentView 单次全量（正文 + 四路图示 +
@@ -114,6 +115,7 @@ export function SectionPreview({
   )
 
   const shown = edit?.draftContent ?? content
+  const deck = content.format === 'deck' ? content.deck : null
 
   return (
     <div className={`doc-wrap theme-scope theme-${theme}${edit?.aside ? ' with-aside' : ''}`}>
@@ -125,8 +127,9 @@ export function SectionPreview({
         <div className="doc-top">
           <b>{content.title}</b>
           <span className="meta">
-            节 {content.sectionId} · DSL v{content.dslVersion ?? '-'} · {content.figures.length} 图示 ·{' '}
-            {content.caseStocks.length} 案例股 · {content.widgets.length} 课件
+            {deck
+              ? `节 ${content.sectionId} · 页版课件 · ${deck.pages} 页 · ${content.caseStocks.length} 案例股`
+              : `节 ${content.sectionId} · DSL v${content.dslVersion ?? '-'} · ${content.figures.length} 图示 · ${content.caseStocks.length} 案例股 · ${content.widgets.length} 课件`}
           </span>
           <span className="grow" />
           {edit?.toggle}
@@ -138,15 +141,21 @@ export function SectionPreview({
             刷新
           </Button>
         </div>
-        <DslRenderer content={shown} edit={edit?.dslEdit} />
-        {listedWidgets.length > 0 ? (
-          <section className="widget-list">
-            <b className="widget-list-title">本节课件（{listedWidgets.length}）</b>
-            {listedWidgets.map((widget) => (
-              <WidgetHost key={widget.id} widget={widget} figures={figuresById} />
-            ))}
-          </section>
-        ) : null}
+        {deck ? (
+          <DeckFrame doc={deck.doc} title={content.title} />
+        ) : (
+          <>
+            <DslRenderer content={shown} edit={edit?.dslEdit} />
+            {listedWidgets.length > 0 ? (
+              <section className="widget-list">
+                <b className="widget-list-title">本节课件（{listedWidgets.length}）</b>
+                {listedWidgets.map((widget) => (
+                  <WidgetHost key={widget.id} widget={widget} figures={figuresById} />
+                ))}
+              </section>
+            ) : null}
+          </>
+        )}
       </div>
       {edit?.aside ? <aside className="doc-aside">{edit.aside}</aside> : null}
     </div>

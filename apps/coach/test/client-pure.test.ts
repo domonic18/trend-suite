@@ -595,6 +595,15 @@ test('主题映射：system 跟随系统明暗，媒体变化只在 system 时�
   assert.equal(fake.calls.length, afterDispose, 'dispose 后不再响应')
 })
 
+test('页版节：format=deck 时整页交给 DeckFrame（零信任 iframe），不再走 DSL 正文', () => {
+  const panel = source('CoursePanel.tsx')
+  assert.match(panel, /import \{ DeckFrame \} from '@trend-suite\/widgets'/)
+  assert.match(panel, /section\?\.format === 'deck' \? \(section\.deck\?\.doc \?\? null\) : null/)
+  assert.match(panel, /<DeckFrame doc=\{deckDoc\} title=\{section\.title\} className="tc-deck" \/>/)
+  const styles = source('styles.ts')
+  assert.ok(styles.includes('.tc-deck {'), '阅读区给页版帧留白')
+})
+
 test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通 → 提示；已开通 → 课程列表落地 → 课程页', () => {
   const panel = source('CoursePanel.tsx')
   assert.match(

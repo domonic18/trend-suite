@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   buildOutlineTree,
   type CourseThemeId,
+  type CoursewareFormat,
   type OutlineNodeView,
   type ProductionWorkspaceView,
   type ProductionSectionRow,
@@ -30,6 +31,7 @@ import { DslRenderer } from '@/features/courseware/ui/DslRenderer'
 import { FigureCard } from '@/features/courseware/ui/FigureCard'
 import { CoverDialog } from '@/features/courseware/ui/CoverDialog'
 import { ThemePicker } from '@/features/courseware/ui/ThemePicker'
+import { CoursewareFormatPicker } from '@/features/courseware/ui/CoursewareFormatPicker'
 import { assertionSummary, widgetBlurb, WIDGET_TITLES, WidgetHost } from '@trend-suite/widgets'
 import { humanizeSectionFailure, type FigureView } from '@trend-suite/contracts'
 import { KlineChart } from '@/features/courseware/ui/KlineChart'
@@ -93,6 +95,8 @@ export function ProductionWorkspace({
   onThemeChanged,
   coverUrl = null,
   onCoverChanged,
+  coursewareFormat,
+  onFormatChanged,
   quotes,
   assetNames,
   error,
@@ -117,6 +121,10 @@ export function ProductionWorkspace({
   coverUrl?: string | null
   /** 封面上传 / 移除后通知父组件重取课程列表。 */
   onCoverChanged?: (() => void) | undefined
+  /** 课件格式（教师端需求 T22）：文章版 / 页版——决定生产车道与学员端呈现。 */
+  coursewareFormat?: CoursewareFormat | undefined
+  /** 格式切换成功后通知父组件重取课程列表（生产车道随格式走）。 */
+  onFormatChanged?: ((format: CoursewareFormat) => void) | undefined
   quotes: SectionQuotesView | null
   assetNames: Map<string, string>
   error: string | null
@@ -312,6 +320,9 @@ export function ProductionWorkspace({
           </Button>
         </div>
         <div className="ws-tools">
+          {coursewareFormat ? (
+            <CoursewareFormatPicker courseId={courseId} format={coursewareFormat} onChanged={(next) => onFormatChanged?.(next)} />
+          ) : null}
           <ThemePicker courseId={courseId} theme={theme} onChange={(next) => onThemeChanged?.(next)} />
           <Button
             variant="outline"

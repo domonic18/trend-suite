@@ -56,6 +56,7 @@ export function CourseWorkspace({
         courseId={courseId}
         userName={userName}
         coverUrl={course.coverUrl}
+        coursewareFormat={course.coursewareFormat}
         onCourseChanged={() => void refreshCourses()}
       />
     )

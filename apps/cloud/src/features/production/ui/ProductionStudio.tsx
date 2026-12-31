@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import {
   AGENT_EVENT_KIND,
   type CourseThemeId,
+  type CoursewareFormat,
   type ProductionWorkspaceView,
   type SectionContentView,
   type SectionQuotesView,
@@ -51,13 +52,16 @@ export function ProductionStudio({
   courseId,
   userName = '教师',
   coverUrl = null,
+  coursewareFormat,
   onCourseChanged,
 }: {
   courseId: string
   userName?: string
   /** 课程封面签名地址（无封面为 null）；经右栏封面弹窗读写。 */
   coverUrl?: string | null
-  /** 重做课程骨架 / 更换封面后让课程列表重取（课程回到方案阶段原地切换形态）。 */
+  /** 课件格式（教师端需求 T22）：文章版 / 页版，经右栏格式切换读写。 */
+  coursewareFormat?: CoursewareFormat | undefined
+  /** 重做课程骨架 / 更换封面 / 切换课件格式后让课程列表重取（课程回到方案阶段原地切换形态）。 */
   onCourseChanged?: () => void
 }) {
   const [workspace, setWorkspace] = useState<ProductionWorkspaceView | null>(null)
@@ -231,6 +235,8 @@ export function ProductionStudio({
             onThemeChanged={setTheme}
             coverUrl={coverUrl}
             onCoverChanged={onCourseChanged}
+            coursewareFormat={coursewareFormat}
+            onFormatChanged={onCourseChanged}
             quotes={quotes}
             assetNames={assetNames}
             error={error}
