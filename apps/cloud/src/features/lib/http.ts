@@ -1,6 +1,7 @@
 'use client'
 
 import { getToken } from '@/features/accounts/session'
+import { saveBlob } from './download'
 
 /** 浏览器侧统一错误：服务端错误体的 code + 静态文案（contracts 的 errorBody）。 */
 export class ApiError extends Error {
@@ -55,4 +56,14 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   // 把删除成功当失败——「删除失败：Unexpected end of JSON input」的根因）。
   const text = await res.text()
   return (text ? JSON.parse(text) : undefined) as T
+}
+
+/** 文件下载（CSV / JSONL 导出）：带会话令牌取 Blob，成功后触发浏览器保存。 */
+export async function apiDownload(path: string, filename: string): Promise<void> {
+  const token = getToken()
+  const res = await fetch(path, {
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  })
+  if (!res.ok) throw new ApiError(`导出失败（${res.status}）`, res.status)
+  saveBlob(await res.blob(), filename)
 }

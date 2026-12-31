@@ -14,7 +14,7 @@ import {
   type EntryForm,
 } from '../providers'
 import type { ModelProtocol, ModelPurpose } from '@trend-suite/contracts'
-import { Field, FieldGrid, SwitchRow } from '@/components/ops/field'
+import { Field, FieldGrid, SwitchRow } from '@/components/kit/field'
 import { Input } from '@/components/ui/input'
 import {
   Select,

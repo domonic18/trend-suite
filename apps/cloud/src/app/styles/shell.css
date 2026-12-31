@@ -274,12 +274,6 @@ a.btn.link {
   color: var(--p-faint);
 }
 
-.upload-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 /* ---------------- 对话框 ---------------- */
 dialog {
   border: none;
@@ -327,14 +321,6 @@ dialog::backdrop {
 
 .st-running i {
   background: var(--p-warn);
-}
-
-.st-queued {
-  color: var(--p-mut);
-}
-
-.st-stopped {
-  color: var(--p-mut);
 }
 
 .st-failed {
@@ -494,13 +480,6 @@ dialog::backdrop {
 
 .kf figcaption .ts {
   font-variant-numeric: tabular-nums;
-}
-
-.mfoot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
 }
 
 .tag.gray {

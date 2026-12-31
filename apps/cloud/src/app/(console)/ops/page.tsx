@@ -5,7 +5,7 @@ import { OpsModelsPanel } from '@/features/models/ui/OpsModelsPanel'
 import { MarketSourcesPanel } from '@/features/market/ui/MarketSourcesPanel'
 import { Cpu, TrendingUp } from 'lucide-react'
 import { canWriteOpsConfig } from '@/features/shell/ops-role'
-import { PageHeader } from '@/components/ops/page-header'
+import { PageHeader } from '@/components/kit/page-header'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 /**

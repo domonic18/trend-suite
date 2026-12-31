@@ -8,16 +8,24 @@ import { Input } from '@/components/ui/input'
 /**
  * 运营后台工具栏（规范 §2）：左筛选、右计数与主操作；控件统一 h-9、间距 gap-2。
  */
-export function Toolbar({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn('mb-3 flex flex-wrap items-center gap-2', className)}>{children}</div>
+export function Toolbar({ children, className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div className={cn('mb-3 flex flex-wrap items-center gap-2', className)} {...props}>
+      {children}
+    </div>
+  )
 }
 
 export function ToolbarSpacer() {
   return <span className="flex-1" aria-hidden="true" />
 }
 
-export function ToolbarCount({ children }: { children: React.ReactNode }) {
-  return <span className="text-xs whitespace-nowrap text-mut">{children}</span>
+export function ToolbarCount({ children, className, ...props }: React.ComponentProps<'span'>) {
+  return (
+    <span className={cn('text-xs whitespace-nowrap text-mut', className)} {...props}>
+      {children}
+    </span>
+  )
 }
 
 export type SegmentOption<T extends string> = { value: T; label: string }

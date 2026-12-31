@@ -2,7 +2,7 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * 运营后台页头（docs/standard/02运营后台界面规范.md §2）：全页唯一 h1 +
+ * 控制台页头（docs/standard/02控制台前端界面规范.md §3）：全页唯一 h1 +
  * 一句话说明 + 右侧动作区（页签分段 / 刷新 / 主操作）。
  */
 export function PageHeader({

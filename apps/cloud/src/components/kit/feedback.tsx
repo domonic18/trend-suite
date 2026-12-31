@@ -5,11 +5,12 @@ import { AlertCircle, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 
-export type NoticeTone = 'success' | 'error' | 'info'
+export type NoticeTone = 'success' | 'error' | 'warn' | 'info'
 
 const NOTICE_TONE: Record<NoticeTone, string> = {
   success: 'border-transparent bg-success-soft text-success',
   error: 'border-transparent bg-danger-soft text-destructive',
+  warn: 'border-transparent bg-warn-soft text-warn',
   info: 'border-line bg-pri-soft text-primary',
 }
 
@@ -55,14 +56,22 @@ export function EmptyState({
   title,
   description,
   action,
+  compact = false,
 }: {
   icon?: React.ComponentType<{ className?: string; strokeWidth?: number; 'aria-hidden'?: boolean }>
   title: React.ReactNode
   description?: React.ReactNode
   action?: React.ReactNode
+  /** 卡片内的小块空态（不占整页高度）。 */
+  compact?: boolean
 }) {
   return (
-    <div className="rounded-xl border border-dashed border-line bg-bg px-4 py-11 text-center">
+    <div
+      className={cn(
+        'rounded-xl border border-dashed border-line bg-bg px-4 text-center',
+        compact ? 'py-6' : 'py-11',
+      )}
+    >
       {Icon ? <Icon className="mx-auto size-8 text-pri" strokeWidth={1.3} aria-hidden={true} /> : null}
       <h3 className="mt-2 text-sm font-medium text-ink">{title}</h3>
       {description ? <p className="mt-1 text-[12.5px] text-mut">{description}</p> : null}
@@ -79,18 +88,45 @@ export function ErrorState({
 }: {
   title?: React.ReactNode
   message: React.ReactNode
-  onRetry: () => void
+  /** 省略则不给重试按钮（调用方自己提供恢复动作时）。 */
+  onRetry?: (() => void) | undefined
 }) {
   return (
     <div role="alert" className="rounded-xl border border-line bg-bg px-4 py-11 text-center">
       <AlertCircle className="mx-auto size-7 text-destructive" strokeWidth={1.5} aria-hidden="true" />
       <h3 className="mt-2 text-sm font-medium text-ink">{title}</h3>
       <p className="mt-1 text-[12.5px] text-mut">{message}</p>
-      <div className="mt-3 flex justify-center">
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          重试
-        </Button>
-      </div>
+      {onRetry ? (
+        <div className="mt-3 flex justify-center">
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            重试
+          </Button>
+        </div>
+      ) : null}
     </div>
   )
+}
+
+/**
+ * 异步区块三态（加载 / 失败 / 就绪）：把 useAsyncResource 的前两态收进一处，
+ * 就绪后渲染 children。骨架与错误态的形态由调用方给（骨架与真实版面同形）。
+ */
+export function AsyncBoundary({
+  loading,
+  error,
+  onRetry,
+  errorTitle,
+  skeleton,
+  children,
+}: {
+  loading: boolean
+  error?: React.ReactNode | null
+  onRetry?: (() => void) | undefined
+  errorTitle?: React.ReactNode
+  skeleton: React.ReactNode
+  children: React.ReactNode
+}) {
+  if (loading) return <>{skeleton}</>
+  if (error) return <ErrorState title={errorTitle} message={error} onRetry={onRetry} />
+  return <>{children}</>
 }

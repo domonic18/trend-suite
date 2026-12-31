@@ -1,6 +1,7 @@
 'use client'
 
 import { Badge } from '@/components/ui/badge'
+import { CodeBlock, Disclosure, InlineCode } from '@/components/kit/code-block'
 
 type JsonRecord = Record<string, unknown>
 
@@ -37,7 +38,7 @@ function formatSchemaType(spec: JsonRecord): string {
 /**
  * 可复用工具参数契约渲染器：
  * - 目录模式（actual === undefined）：按 JSON Schema 列出声明字段、类型、必填标与说明，附完整 Schema 折叠块。
- * - 运行态模式（actual !== undefined，供 M3 RunTraceViewer 复用）：将实参与 Schema 字段说明并排展示。
+ * - 运行态模式（actual !== undefined，供运行轨迹检查器复用）：将实参与 Schema 字段说明并排展示。
  */
 export function ToolContract({
   schema,
@@ -56,35 +57,38 @@ export function ToolContract({
   const hasComposite = Boolean(schema && (schema.$ref || schema.oneOf || schema.anyOf || schema.allOf))
 
   return (
-    <div className="tool-contract">
+    <div className="grid gap-3">
       {fieldNames.length > 0 ? (
-        <dl className="tool-params">
+        <dl className="m-0 grid gap-2">
           {fieldNames.map((name) => {
             const spec = asRecord(properties[name]) ?? {}
             const typeText = formatSchemaType(spec)
             const desc = typeof spec.description === 'string' ? spec.description : null
             const value = actualObj?.[name]
             return (
-              <div key={name} className="tool-param-row">
-                <dt className="tool-param-term">
-                  <code className="tool-param-name">{name}</code>
-                  <span className="tool-param-type">{typeText}</span>
+              <div key={name} className="grid gap-1 rounded-lg border border-line bg-soft px-3 py-2.5">
+                <dt className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono text-[12.5px] font-semibold text-ink">{name}</code>
+                  <span className="rounded-[5px] border border-line bg-bg px-1.5 font-mono text-[11px] text-mut">
+                    {typeText}
+                  </span>
                   {required.has(name) ? (
                     <Badge variant="destructive" className="h-4 px-1.5 text-[10px]">
                       必填
                     </Badge>
                   ) : null}
                 </dt>
-                {desc ? <dd className="tool-param-desc">{desc}</dd> : null}
+                {desc ? <dd className="m-0 text-[12.5px] leading-relaxed text-mut">{desc}</dd> : null}
                 {actualObj ? (
-                  <dd className="tool-param-actual">
+                  <dd className="m-0 mt-1 text-xs">
                     {value !== null && typeof value === 'object' ? (
-                      <details className="tool-actual-nested">
-                        <summary>展开实际值</summary>
-                        <pre className="catalog-code">{JSON.stringify(value, null, 2)}</pre>
-                      </details>
+                      <Disclosure
+                        trigger={<span className="text-xs font-normal text-pri">展开实际值</span>}
+                      >
+                        <CodeBlock>{JSON.stringify(value, null, 2)}</CodeBlock>
+                      </Disclosure>
                     ) : (
-                      <code>{JSON.stringify(value)}</code>
+                      <InlineCode className="break-all">{JSON.stringify(value)}</InlineCode>
                     )}
                   </dd>
                 ) : null}
@@ -93,7 +97,7 @@ export function ToolContract({
           })}
         </dl>
       ) : (
-        <p className="tool-param-empty">
+        <p className="m-0 text-[12.5px] text-mut">
           {actual !== undefined
             ? '未携带具名参数。'
             : hasComposite
@@ -103,17 +107,16 @@ export function ToolContract({
       )}
 
       {actual !== undefined ? (
-        <details className="catalog-source" open={!actualObj || fieldNames.length === 0}>
-          <summary>原始参数 JSON</summary>
-          <pre className="catalog-code">
-            {typeof actual === 'string' ? actual : JSON.stringify(actual, null, 2)}
-          </pre>
-        </details>
+        <Disclosure
+          defaultOpen={!actualObj || fieldNames.length === 0}
+          trigger={<span className="text-[13px]">原始参数 JSON</span>}
+        >
+          <CodeBlock>{typeof actual === 'string' ? actual : JSON.stringify(actual, null, 2)}</CodeBlock>
+        </Disclosure>
       ) : schema ? (
-        <details className="catalog-source">
-          <summary>查看完整 JSON Schema</summary>
-          <pre className="catalog-code">{JSON.stringify(schema, null, 2)}</pre>
-        </details>
+        <Disclosure trigger={<span className="text-[13px]">查看完整 JSON Schema</span>}>
+          <CodeBlock>{JSON.stringify(schema, null, 2)}</CodeBlock>
+        </Disclosure>
       ) : null}
     </div>
   )

@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import type { MarketQuoteSourceView } from '@trend-suite/contracts'
 import { Plus, TrendingUp } from 'lucide-react'
-import { ApiError } from '@/features/lib/http'
 import { TestStatusBadge } from '@/features/lib/TestStatusBadge'
 import { formatDateTime } from '@/features/lib/format'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
+import { usePendingAction } from '@/features/lib/usePendingAction'
 import {
   createMarketSource,
   deleteMarketSource,
@@ -14,16 +15,15 @@ import {
   updateMarketSource,
 } from '../api'
 import { EMPTY_SOURCE_FORM, validateSourceForm, type SourceForm } from '../source-form'
-import { ACTIONS_CELL_CLASS, ACTIONS_HEAD_CLASS, DataCard, TableSkeleton } from '@/components/ops/data-card'
-import { EmptyState, ErrorState, Notice } from '@/components/ops/feedback'
-import { Field, FieldGrid, SwitchRow } from '@/components/ops/field'
-import { ConfirmDialog, FormDialog } from '@/components/ops/form-dialog'
-import { RowActions, type RowActionItem } from '@/components/ops/row-actions'
-import { StatusBadge } from '@/components/ops/status-badge'
-import { Toolbar, ToolbarCount, ToolbarSpacer } from '@/components/ops/toolbar'
+import { DataTable, type DataColumn } from '@/components/kit/data-table'
+import { EmptyState, Notice } from '@/components/kit/feedback'
+import { Field, FieldGrid, SwitchRow } from '@/components/kit/field'
+import { ConfirmDialog, FormDialog } from '@/components/kit/form-dialog'
+import { RowActions, type RowActionItem } from '@/components/kit/row-actions'
+import { StatusBadge } from '@/components/kit/status-badge'
+import { Toolbar, ToolbarCount, ToolbarSpacer } from '@/components/kit/toolbar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 /**
  * 运营配置 · 行情源（教师端需求 P4 / 运营台需求 Q1–Q4）：K 线来源不再写死，运营在此维护。
@@ -31,33 +31,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
  */
 export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
   const id = useId()
-  const [sources, setSources] = useState<MarketQuoteSourceView[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const resource = useAsyncResource(listMarketSources, [], { errorMessage: '行情源加载失败' })
+  const action = usePendingAction()
   const [notice, setNotice] = useState<string | null>(null)
   const [form, setForm] = useState<SourceForm | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  /** 正在连通性测试的条目 id：行内按钮变「测试中…」，列表徽章同步。 */
-  const [testingIds, setTestingIds] = useState<ReadonlySet<string>>(new Set())
   /** 待确认删除的源（确认弹窗受控；默认源不可删）。 */
   const [pendingDelete, setPendingDelete] = useState<MarketQuoteSourceView | null>(null)
 
-  const refresh = useCallback(async () => {
-    try {
-      setSources(await listMarketSources())
-      setLoadError(null)
-    } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : '行情源加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
+  const sources = resource.data ?? []
+  const saving = action.isPending('save')
 
   function openCreate() {
     setFormError(null)
@@ -90,7 +73,6 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
       setFormError(problem)
       return
     }
-    setSaving(true)
     setFormError(null)
     const payload = {
       name: form.name.trim(),
@@ -99,57 +81,100 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
       enabled: form.enabled,
       isDefault: form.isDefault,
     }
-    try {
-      if (form.id) {
-        await updateMarketSource(form.id, payload)
-        setNotice(`已保存「${payload.name}」`)
-      } else {
-        await createMarketSource({ ...payload, note: payload.note ?? undefined })
-        setNotice(`已新增「${payload.name}」，可在行内测试连接`)
-      }
+    const ok = await action.run(
+      'save',
+      async () => {
+        if (form.id) {
+          await updateMarketSource(form.id, payload)
+          setNotice(`已保存「${payload.name}」`)
+        } else {
+          await createMarketSource({ ...payload, note: payload.note ?? undefined })
+          setNotice(`已新增「${payload.name}」，可在行内测试连接`)
+        }
+      },
+      { errorMessage: '保存失败', onError: setFormError },
+    )
+    if (ok) {
       setForm(null)
-      await refresh()
-    } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : '保存失败')
-    } finally {
-      setSaving(false)
+      resource.reload()
     }
   }
 
   /** 测试结果随条目落库（与模型配置同一呈现口径），仅请求本身异常才报错。 */
-  async function runTest(id: string) {
-    setActionError(null)
-    setTestingIds((prev) => new Set(prev).add(id))
-    try {
-      await testMarketSource(id)
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : '测试失败')
-    } finally {
-      setTestingIds((prev) => {
-        const next = new Set(prev)
-        next.delete(id)
-        return next
-      })
-    }
-    await refresh()
+  async function runTest(sourceId: string) {
+    await action.run(`test:${sourceId}`, () => testMarketSource(sourceId), { errorMessage: '测试失败' })
+    resource.reload()
   }
 
-  async function remove(source: MarketQuoteSourceView) {
-    setActionError(null)
-    try {
-      await deleteMarketSource(source.id)
-      setNotice(`已删除「${source.name}」`)
-      await refresh()
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : '删除失败')
-    }
+  function remove(source: MarketQuoteSourceView) {
+    void action.run(
+      `delete:${source.id}`,
+      async () => {
+        await deleteMarketSource(source.id)
+        setNotice(`已删除「${source.name}」`)
+        resource.reload()
+      },
+      { errorMessage: '删除失败' },
+    )
   }
+
+  const columns: DataColumn<MarketQuoteSourceView>[] = [
+    {
+      key: 'name',
+      header: '名称',
+      cell: (source) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium text-ink">{source.name}</span>
+          {source.isDefault ? (
+            <StatusBadge tone="info" dot={false}>
+              默认
+            </StatusBadge>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'baseUrl',
+      header: 'Base URL',
+      className: 'font-mono text-[12.5px]',
+      cell: (source) => source.baseUrl,
+    },
+    {
+      key: 'note',
+      header: '备注',
+      className: 'max-w-[260px] truncate text-mut',
+      cell: (source) => source.note ?? '—',
+    },
+    {
+      key: 'status',
+      header: '状态',
+      cell: (source) => (
+        <StatusBadge tone={source.enabled ? 'success' : 'neutral'}>{source.enabled ? '启用' : '已停用'}</StatusBadge>
+      ),
+    },
+    {
+      key: 'lastTest',
+      header: '上次测试',
+      cell: (source) => (
+        <div className="flex flex-col items-start gap-0.5">
+          <TestStatusBadge
+            testing={action.isPending(`test:${source.id}`)}
+            result={source.lastTestResult}
+            latencyMs={source.lastTestLatencyMs}
+            error={source.lastTestError}
+            testedAt={source.lastTestedAt}
+          />
+          {source.lastTestedAt ? <span className="text-xs text-faint">{formatDateTime(source.lastTestedAt)}</span> : null}
+        </div>
+      ),
+    },
+  ]
 
   return (
     <section>
-      {actionError ? (
-        <Notice tone="error" onDismiss={() => setActionError(null)}>
-          {actionError}
+      {action.error ? (
+        <Notice tone="error" onDismiss={action.clearError}>
+          {action.error}
         </Notice>
       ) : null}
       {notice ? (
@@ -168,32 +193,29 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
         ) : null}
       </Toolbar>
 
-      {loading ? (
-        <TableSkeleton rows={3} columns={5} />
-      ) : loadError ? (
-        <ErrorState title="行情源加载失败" message={loadError} onRetry={() => void refresh()} />
-      ) : sources.length === 0 ? (
-        <EmptyState
-          icon={TrendingUp}
-          title="还没有行情源"
-          description="新增一个行情源并设为默认，K 线取数即走它；不配置时回退环境变量里的默认地址。"
-        />
-      ) : (
-        <DataCard>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>名称</TableHead>
-                <TableHead>Base URL</TableHead>
-                <TableHead>备注</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead>上次测试</TableHead>
-                <TableHead className={ACTIONS_HEAD_CLASS}>操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sources.map((source) => {
-                const testing = testingIds.has(source.id)
+      {resource.error && resource.data ? (
+        <Notice tone="error" onDismiss={resource.clearError}>
+          刷新失败：{resource.error}
+        </Notice>
+      ) : null}
+
+      <DataTable
+        rows={sources}
+        columns={columns}
+        getRowKey={(source) => source.id}
+        loading={resource.loading}
+        error={resource.data ? null : resource.error}
+        onRetry={resource.reload}
+        empty={
+          <EmptyState
+            icon={TrendingUp}
+            title="还没有行情源"
+            description="新增一个行情源并设为默认，K 线取数即走它；不配置时回退环境变量里的默认地址。"
+          />
+        }
+        actions={
+          canWrite
+            ? (source) => {
                 const menu: RowActionItem[] = [
                   { label: '编辑', onSelect: () => openEdit(source) },
                   {
@@ -204,64 +226,22 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
                     onSelect: () => setPendingDelete(source),
                   },
                 ]
+                const testing = action.isPending(`test:${source.id}`)
                 return (
-                  <TableRow key={source.id}>
-                    <TableCell>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium text-ink">{source.name}</span>
-                        {source.isDefault ? (
-                          <StatusBadge tone="info" dot={false}>默认</StatusBadge>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="font-mono text-[12.5px]">{source.baseUrl}</TableCell>
-                    <TableCell className="max-w-[260px] truncate text-mut" title={source.note ?? undefined}>
-                      {source.note ?? '—'}
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge tone={source.enabled ? 'success' : 'neutral'}>
-                        {source.enabled ? '启用' : '已停用'}
-                      </StatusBadge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col items-start gap-0.5">
-                        <TestStatusBadge
-                          testing={testing}
-                          result={source.lastTestResult}
-                          latencyMs={source.lastTestLatencyMs}
-                          error={source.lastTestError}
-                          testedAt={source.lastTestedAt}
-                        />
-                        {source.lastTestedAt ? (
-                          <span className="text-xs text-faint">{formatDateTime(source.lastTestedAt)}</span>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className={ACTIONS_CELL_CLASS}>
-                      {canWrite ? (
-                        <RowActions
-                          items={menu}
-                          label={`更多操作 · ${source.name}`}
-                          note={source.isDefault ? '默认行情源不能删除，先把其他源设为默认' : undefined}
-                        >
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={testing}
-                            onClick={() => void runTest(source.id)}
-                          >
-                            {testing ? '测试中…' : '测试连接'}
-                          </Button>
-                        </RowActions>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
+                  <RowActions
+                    items={menu}
+                    label={`更多操作 · ${source.name}`}
+                    note={source.isDefault ? '默认行情源不能删除，先把其他源设为默认' : undefined}
+                  >
+                    <Button variant="outline" size="sm" disabled={testing} onClick={() => void runTest(source.id)}>
+                      {testing ? '测试中…' : '测试连接'}
+                    </Button>
+                  </RowActions>
                 )
-              })}
-            </TableBody>
-          </Table>
-        </DataCard>
-      )}
+              }
+            : undefined
+        }
+      />
       <p className="mt-3 text-xs leading-relaxed text-faint">
         默认源用于全部 K 线取数；删除后运行时回退环境变量默认地址。默认源不可删除，需先把其他源设为默认。
       </p>
@@ -349,7 +329,7 @@ export function MarketSourcesPanel({ canWrite }: { canWrite: boolean }) {
         confirmLabel="删除"
         destructive
         onConfirm={() => {
-          if (pendingDelete) void remove(pendingDelete)
+          if (pendingDelete) remove(pendingDelete)
           setPendingDelete(null)
         }}
       />

@@ -771,12 +771,6 @@
 /* 方案表单 */
 
 /* 参与规划的素材勾选 */
-.mat-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .mat-pick {
   display: flex;
   align-items: center;
@@ -786,14 +780,6 @@
   border-radius: var(--r-ctrl);
   font-size: 13px;
   cursor: pointer;
-}
-
-.mat-pick-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mat-pick .meta {

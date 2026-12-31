@@ -992,39 +992,6 @@
   box-shadow: 0 0 0 2px var(--p-pri);
 }
 
-.ed-swatch-ink {
-  background: var(--p-ink);
-}
-
-.ed-swatch-blue {
-  background: var(--p-pri);
-}
-
-.ed-swatch-green {
-  background: var(--p-acc);
-}
-
-.ed-swatch-orange {
-  background: var(--p-warn);
-}
-
-.ed-size-sm {
-  font-size: 11px;
-}
-
-.ed-size-md {
-  font-size: 12px;
-}
-
-.ed-size-lg {
-  font-size: 14px;
-}
-
-.ed-size-xl {
-  font-size: 16px;
-  font-weight: 600;
-}
-
 .ed-source.ed-source {
   font-family: var(--p-font-mono);
   font-size: 12.5px;
