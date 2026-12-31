@@ -9,11 +9,13 @@ export type CourseRow = {
   position: number
   theme: string
   cover_path: string | null
+  courseware_format: 'dsl' | 'deck'
   created_at: Date
   updated_at: Date
 }
 
-const COURSE_COLUMNS = 'id, owner_id, title, status, position, theme, cover_path, created_at, updated_at'
+const COURSE_COLUMNS =
+  'id, owner_id, title, status, position, theme, cover_path, courseware_format, created_at, updated_at'
 
 export async function insertCourse(input: {
   id: string
@@ -92,6 +94,14 @@ export async function updateCourseTheme(id: string, theme: string): Promise<Cour
   )
 }
 
+/** 切换课件格式（文章版 / 页版）：之后重产的节按它走，已产出的节保持原格式。 */
+export async function updateCoursewareFormat(id: string, format: 'dsl' | 'deck'): Promise<CourseRow | null> {
+  return queryOne<CourseRow>(
+    `UPDATE courses SET courseware_format = $2, updated_at = now() WHERE id = $1 RETURNING ${COURSE_COLUMNS}`,
+    [id, format],
+  )
+}
+
 export async function updateCourseCoverPath(id: string, coverPath: string | null): Promise<CourseRow | null> {
   return queryOne<CourseRow>(
     `UPDATE courses SET cover_path = $2, updated_at = now() WHERE id = $1 RETURNING ${COURSE_COLUMNS}`,
@@ -112,6 +122,7 @@ export type CourseSummaryRow = {
   status: string
   theme: string
   cover_path: string | null
+  courseware_format: 'dsl' | 'deck'
   created_at: Date
   updated_at: Date
   asset_count: number
@@ -134,7 +145,7 @@ export type CourseSummaryRow = {
  */
 export function listCourseSummaries(ownerId: string | null): Promise<CourseSummaryRow[]> {
   return query<CourseSummaryRow>(
-    `SELECT c.id, c.owner_id, c.title, c.status, c.theme, c.cover_path, c.created_at, c.updated_at,
+    `SELECT c.id, c.owner_id, c.title, c.status, c.theme, c.cover_path, c.courseware_format, c.created_at, c.updated_at,
             (SELECT count(*)::int FROM media_assets m
               WHERE m.course_id = c.id) AS asset_count,
             (SELECT count(*)::int FROM media_assets m
@@ -175,6 +186,8 @@ export type SectionRow = {
   run_heartbeat_at: Date | null
   placeholder: Record<string, unknown>
   body_status: 'none' | 'draft' | 'rejected'
+  /** 本节存的课件格式：dsl = body 是教材 DSL；deck = body 为空，内容在 deck_* 列。 */
+  body_format: 'dsl' | 'deck'
   /** 节级 Agent 的教学设计（T12 / arch/05 §7.1）；null = 还没写。 */
   design: Record<string, unknown> | null
   /** 质量复核记录 { result, error }（contracts sectionQualityRecord 的 jsonb 形态）。 */
@@ -184,7 +197,7 @@ export type SectionRow = {
 }
 
 const SECTION_COLUMNS =
-  'id, course_id, section_id, title, sort_order, status, run_status, run_attempts, run_last_error, run_heartbeat_at, placeholder, body_status, design, quality, created_at, updated_at'
+  'id, course_id, section_id, title, sort_order, status, run_status, run_attempts, run_last_error, run_heartbeat_at, placeholder, body_status, body_format, design, quality, created_at, updated_at'
 
 export { SECTION_COLUMNS }
 

@@ -54,6 +54,7 @@ const snapshot: QualitySnapshot = {
   courseTitle: '趋势理论入门',
   goal: '建立趋势的基本判断框架',
   sectionTitle: '1. 趋势的定义',
+  format: 'dsl',
   design: '无',
   units: [
     {

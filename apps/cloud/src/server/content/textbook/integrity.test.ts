@@ -208,6 +208,11 @@ function sectionRow(patch: Partial<repo.SectionContentRow> = {}): repo.SectionCo
     dsl_version: 2,
     body: ['# 趋势的定义', '', '见 [[unit:su_0123456789abcdef|原片 02:14]]。', '', ':::figure figureId=fig_0123456789abcdef caption="示意"', ':::'].join('\n'),
     body_status: 'draft',
+    body_format: 'dsl',
+    deck_html: null,
+    deck_text: null,
+    deck_kit_version: null,
+    deck_meta: {},
     placeholder: {},
     ...patch,
   }

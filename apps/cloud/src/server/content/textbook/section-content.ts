@@ -12,6 +12,7 @@ import {
   type WidgetSpec,
   type WidgetView,
 } from '@trend-suite/contracts'
+import { loadDeckView } from '@/server/content/deck/service'
 import { getCourseForUser } from '@/server/content/service'
 import { listConceptRows } from '@/server/content/plans/repo'
 import * as quotesRepo from '@/server/content/quotes/repo'
@@ -85,6 +86,40 @@ export async function getSectionContent(
   const section = await repo.findSectionContent(courseId, sectionId)
   if (!section) throw notFound('节不存在')
 
+  if (section.body_format === 'deck') {
+    // 页版节（arch/06 §14）：整页现场装配，正文 / 图示 / 课件清单都不适用。
+    const [deck, stocks] = await Promise.all([
+      section.deck_html === null
+        ? Promise.resolve(null)
+        : loadDeckView({
+            courseId,
+            sectionId,
+            html: section.deck_html,
+            sectionTitle: section.title,
+            courseTitle: course.title,
+          }),
+      quotesRepo.listCaseStocks(courseId, sectionId),
+    ])
+    return {
+      content: {
+        courseId,
+        sectionId,
+        title: section.title,
+        theme: course.theme,
+        dslVersion: null,
+        body: null,
+        bodyHash: null,
+        bodyStatus: section.body_status,
+        format: 'deck',
+        deck: deck?.view ?? null,
+        figures: [],
+        units: [],
+        widgets: [],
+        caseStocks: toCaseStockViews(stocks),
+      },
+    }
+  }
+
   const figures = await repo.listFigures(courseId, sectionId)
   const body = section.body
   const unitIds = body ? safeUnitRefs(body, section.dsl_version ?? DSL_VERSION) : []
@@ -133,22 +168,28 @@ export async function getSectionContent(
       body: section.body,
       bodyHash: bodyHashOf(section.body),
       bodyStatus: section.body_status,
+      format: 'dsl',
+      deck: null,
       figures: figures.map(toFigureView),
       units: unitViews,
       widgets,
-      caseStocks: stocks.map((stock) => ({
-        id: stock.id,
-        code: stock.code,
-        name: stock.name,
-        exchange: stock.exchange,
-        period: stock.period,
-        windowStart: stock.window_start,
-        windowEnd: stock.window_end,
-        events: stock.events,
-        notes: stock.notes,
-      })),
+      caseStocks: toCaseStockViews(stocks),
     },
   }
+}
+
+function toCaseStockViews(stocks: quotesRepo.CaseStockRow[]) {
+  return stocks.map((stock) => ({
+    id: stock.id,
+    code: stock.code,
+    name: stock.name,
+    exchange: stock.exchange,
+    period: stock.period,
+    windowStart: stock.window_start,
+    windowEnd: stock.window_end,
+    events: stock.events,
+    notes: stock.notes,
+  }))
 }
 
 async function loadUnitsByIds(

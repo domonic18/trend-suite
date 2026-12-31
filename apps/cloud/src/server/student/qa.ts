@@ -100,7 +100,7 @@ export async function retrieveEvidence(
             s.title AS section_title, s.course_id, s.sort_order, su.start_ms, su.end_ms
      FROM sections s
      JOIN courses c ON c.id = s.course_id
-     JOIN source_units su ON position(su.id in COALESCE(s.body, '')) > 0
+     JOIN source_units su ON position(su.id in COALESCE(s.body, s.deck_html, '')) > 0
        AND (su.course_id = c.id
             OR su.asset_id = ANY(COALESCE(c.plan_asset_ids, ARRAY[]::text[])))
      WHERE ${sql} AND length(su.text) > 0
@@ -134,16 +134,16 @@ async function sectionTextbook(units: readonly RankedUnit[]): Promise<string> {
   }
   const picked = sections.sort((a, b) => a.order - b.order).slice(0, MAX_TEXTBOOK_SECTIONS)
   if (picked.length === 0) return ''
-  const rows = await query<{ id: string; title: string; body: string | null }>(
-    'SELECT id, title, body FROM sections WHERE id = ANY($1::text[])',
+  const rows = await query<SectionTextRow>(
+    'SELECT id, title, body_format, body, deck_text FROM sections WHERE id = ANY($1::text[])',
     [picked.map((section) => section.rowId)],
   )
   const byId = new Map(rows.map((row) => [row.id, row]))
   const parts: string[] = []
   for (const section of picked) {
     const row = byId.get(section.rowId)
-    if (row === undefined || row.body === null) continue
-    const text = plainTextOfBody(row.body)
+    if (row === undefined) continue
+    const text = sectionPlainText(row)
     if (text.length === 0) continue
     parts.push(`《${row.title}》\n${clipTextbook(text)}`)
   }
@@ -161,15 +161,29 @@ async function currentSectionTextbook(
     params.push(courseId)
     courseClause = ` AND s.course_id = $${params.length}`
   }
-  const row = await queryOne<{ title: string; body: string | null }>(
-    `SELECT s.title, s.body FROM sections s JOIN courses c ON c.id = s.course_id
+  const row = await queryOne<SectionTextRow>(
+    `SELECT s.id, s.title, s.body_format, s.body, s.deck_text FROM sections s JOIN courses c ON c.id = s.course_id
      WHERE s.section_id = $1 AND c.status = 'published' AND s.status = 'complete'${courseClause}
      LIMIT 1`,
     params,
   )
-  if (row === null || row.body === null) return ''
-  const text = plainTextOfBody(row.body)
+  if (row === null) return ''
+  const text = sectionPlainText(row)
   return text.length === 0 ? '' : `《${row.title}》\n${clipTextbook(text)}`
+}
+
+type SectionTextRow = {
+  id: string
+  title: string
+  body_format: string
+  body: string | null
+  deck_text: string | null
+}
+
+/** 一节的教材纯文本：文章版从 DSL 取，页版直接读落库的纯文本（deck_text）。 */
+function sectionPlainText(row: SectionTextRow): string {
+  if (row.body_format === 'deck') return row.deck_text ?? ''
+  return row.body === null ? '' : plainTextOfBody(row.body)
 }
 
 async function nearestSections(

@@ -28,6 +28,7 @@ const SECTION: SectionRow = {
   run_heartbeat_at: null,
   placeholder: {},
   body_status: 'none',
+  body_format: 'dsl',
   design: null,
   quality: null,
   created_at: new Date(),

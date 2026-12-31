@@ -1,0 +1,330 @@
+/* 课件套件 · 样式。浅色 / 深色两套令牌（[data-theme]，宿主经 deck:theme 消息切换）。
+   这里只放"底子"：阅读排版和几个组件的默认长相。页面长什么样由作者决定，作者可以覆盖。 */
+.k-lesson {
+  --c-bg: #ffffff;
+  --c-panel: #f5f6f8;
+  --c-ink: #1b1f27;
+  --c-ink2: #4b5262;
+  --c-ink3: #646c7e;
+  --c-line: #e3e6ec;
+  --c-brand: #2454c7;
+  --c-brand-soft: #ecf1fd;
+  --c-up: #d9352f;
+  --c-up-soft: #fbeeeb;
+  --c-down: #12945a;
+  --c-down-soft: #e8f5ee;
+  --c-warn: #9a6208;
+  --c-warn-soft: #fdf4e3;
+  --c-ok: #137a4b;
+  --c-ok-soft: #e8f5ee;
+  --c-danger: #c0392b;
+  --c-danger-soft: #fbeeec;
+  --c-ma1: #0e7490;
+  --c-ma2: #a86a0c;
+  --c-ma3: #7a3fb8;
+  --r-s: 6px;
+  --r-m: 10px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .07), 0 1px 3px rgba(16, 24, 40, .05);
+  --col: 760px;
+  --col-wide: 1040px;
+  position: relative;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 16px;
+  line-height: 1.8;
+  -webkit-text-size-adjust: 100%;
+}
+[data-theme="dark"] .k-lesson {
+  --c-bg: #0f1115;
+  --c-panel: #171b22;
+  --c-ink: #e7e9ee;
+  --c-ink2: #b0b7c4;
+  --c-ink3: #8f98aa;
+  --c-line: #2a303b;
+  --c-brand: #8aa6ff;
+  --c-brand-soft: #18223f;
+  --c-up: #f0605a;
+  --c-up-soft: #2d1715;
+  --c-down: #2fbf78;
+  --c-down-soft: #10261b;
+  --c-warn: #e0a63a;
+  --c-warn-soft: #2a2210;
+  --c-ok: #4cc98a;
+  --c-ok-soft: #10261b;
+  --c-danger: #f0786c;
+  --c-danger-soft: #2d1715;
+  --c-ma1: #4cc3dc;
+  --c-ma2: #e0a63a;
+  --c-ma3: #b98cf0;
+  --shadow: none;
+}
+.k-lesson *, .k-lesson *::before, .k-lesson *::after { box-sizing: border-box; }
+
+/* ---------- 页头（装配器写，作者不写） ---------- */
+.k-head { max-width: var(--col-wide); margin: 0 auto; padding: 44px 24px 8px; }
+.k-head .k-eyebrow { font-size: 13.5px; font-weight: 650; color: var(--c-brand); letter-spacing: .04em; margin-bottom: 8px; }
+.k-head .k-eyebrow span { color: var(--c-ink3); font-weight: 500; }
+
+/* ---------- 阅读排版：正文走阅读列，标题层级靠字号拉开 ---------- */
+.k-lesson .k-body { padding: 0 24px 72px; }
+.k-lesson h1, .k-lesson h2, .k-lesson h3, .k-lesson h4 { line-height: 1.35; color: var(--c-ink); }
+.k-lesson h1 { font-size: 32px; font-weight: 700; margin: 0 0 10px; letter-spacing: -.01em; }
+.k-lesson h1, .k-lesson h2, .k-lesson h3, .k-lesson summary { text-wrap: balance; }
+.k-lesson p, .k-lesson li, .k-lesson figcaption { text-wrap: pretty; }
+.k-lesson .k-body > h2:first-of-type, .k-lesson .k-body > section:first-child > h2:first-of-type { margin-top: 12px; padding-top: 0; border-top: 0; }
+.k-lesson h2 { font-size: 24px; font-weight: 700; margin: 56px auto 14px; padding-top: 26px; border-top: 1px solid var(--c-line); max-width: var(--col); }
+.k-lesson h3 { font-size: 18px; font-weight: 650; margin: 26px auto 6px; max-width: var(--col); }
+.k-lesson h4 { font-size: 16px; font-weight: 650; margin: 18px auto 4px; max-width: var(--col); }
+.k-lesson p, .k-lesson ul, .k-lesson ol, .k-lesson blockquote, .k-lesson figure, .k-lesson table, .k-lesson details, .k-lesson pre { max-width: var(--col); margin-left: auto; margin-right: auto; }
+.k-lesson p { margin-top: 0; margin-bottom: 14px; }
+.k-lesson ul, .k-lesson ol { padding-left: 1.4em; margin-top: 0; margin-bottom: 14px; }
+.k-lesson li { margin-bottom: 4px; }
+.k-lesson a { color: var(--c-brand); }
+.k-lesson hr { display: none; }
+.k-lesson table { border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.k-lesson th, .k-lesson td { padding: 8px 12px; border-bottom: 1px solid var(--c-line); text-align: left; white-space: nowrap; }
+.k-lesson th { color: var(--c-ink2); font-weight: 650; background: var(--c-panel); }
+.k-lesson img { max-width: 100%; height: auto; display: block; border-radius: var(--r-m); }
+.k-lesson code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .9em; }
+.k-lesson strong, .k-lesson b { font-weight: 650; }
+
+/* 阅读列之外可以放宽的块：图、对照、卡片组 */
+.k-lesson .k-wide { max-width: var(--col-wide); }
+.k-lesson .k-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.k-lesson .k-scroll table { margin: 0; }
+
+/* ---------- 文字类 ---------- */
+.k-lesson .k-lead { font-size: 18px; line-height: 1.75; color: var(--c-ink2); margin-bottom: 22px; }
+.k-lesson .k-keyline { font-size: 21px; line-height: 1.6; font-weight: 650; color: var(--c-ink); background: var(--c-brand-soft); border-left: 4px solid var(--c-brand); border-radius: 0 var(--r-m) var(--r-m) 0; padding: 14px 18px; margin: 22px auto; }
+.k-lesson .k-quote { border-left: 3px solid var(--c-line); background: var(--c-panel); color: var(--c-ink2); padding: 12px 18px; border-radius: 0 var(--r-m) var(--r-m) 0; margin: 18px auto; }
+.k-lesson .k-quote cite { display: block; margin-top: 6px; font-style: normal; font-size: 13.5px; color: var(--c-ink3); }
+.k-lesson .k-callout { border: 1px solid var(--c-line); background: var(--c-panel); border-radius: var(--r-m); padding: 14px 18px; margin: 18px auto; }
+.k-lesson .k-callout > :last-child { margin-bottom: 0; }
+.k-lesson .k-callout .k-callout-title { display: block; font-weight: 650; margin-bottom: 4px; }
+.k-lesson .k-callout.is-warn { background: var(--c-warn-soft); border-color: transparent; }
+.k-lesson .k-callout.is-warn .k-callout-title { color: var(--c-warn); }
+.k-lesson .k-callout.is-key { background: var(--c-brand-soft); border-color: transparent; }
+.k-lesson .k-callout.is-key .k-callout-title { color: var(--c-brand); }
+.k-lesson .k-src { font-size: 12.5px; line-height: 1.6; color: var(--c-ink3); margin-top: 6px; }
+
+/* 术语：看着能点，点了有解释 */
+.k-lesson .k-term { border-bottom: 1.5px dotted var(--c-brand); color: var(--c-ink); cursor: pointer; font-style: normal; }
+.k-lesson .k-term:hover, .k-lesson .k-term:focus-visible { background: var(--c-brand-soft); outline: none; border-radius: 3px; }
+.k-term-pop { position: absolute; z-index: 50; max-width: 320px; background: var(--c-ink); color: var(--c-bg); font-size: 14px; line-height: 1.65; padding: 10px 14px; border-radius: var(--r-m); box-shadow: 0 6px 24px rgba(0, 0, 0, .22); }
+
+/* 行情数值：作者只写"哪只、哪天、哪个字段"，数由套件从真实日线取 */
+.k-lesson .k-val { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--c-ink); }
+.k-lesson .k-val.is-up { color: var(--c-up); }
+.k-lesson .k-val.is-down { color: var(--c-down); }
+.k-lesson .k-val.is-missing { color: var(--c-danger); }
+
+/* ---------- 结构类 ---------- */
+.k-lesson .k-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin: 18px auto; max-width: var(--col); }
+.k-lesson .k-card { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-m); padding: 16px 18px; }
+.k-lesson .k-card > :last-child { margin-bottom: 0; }
+.k-lesson .k-card h3, .k-lesson .k-card h4 { margin: 0 0 6px; max-width: none; }
+/* 加了 k-wide 的块才放宽到宽列（写在后面，压过上面各块的列宽） */
+.k-lesson .k-wide, .k-lesson .k-wide > * { max-width: var(--col-wide); }
+.k-lesson .k-wide > p, .k-lesson .k-wide > ul, .k-lesson .k-wide > ol { max-width: none; }
+.k-lesson .k-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; align-items: center; margin: 20px auto; max-width: var(--col); }
+.k-lesson .k-split > * { min-width: 0; max-width: none; margin: 0; }
+.k-lesson .k-num { display: inline-block; min-width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 50%; background: var(--c-brand); color: #fff; font-size: 14px; font-weight: 700; margin-right: 8px; }
+.k-lesson .k-steps { list-style: none; padding: 0; counter-reset: s; }
+.k-lesson .k-steps > li { position: relative; padding-left: 40px; margin-bottom: 14px; }
+.k-lesson .k-steps > li::before { counter-increment: s; content: counter(s); position: absolute; left: 0; top: 3px; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 50%; background: var(--c-brand-soft); color: var(--c-brand); font-size: 14px; font-weight: 700; }
+.k-lesson .k-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 18px auto; max-width: var(--col); }
+.k-lesson .k-stat { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-m); padding: 14px 16px; }
+.k-lesson .k-stat .k-val { display: block; font-size: 28px; line-height: 1.2; }
+.k-lesson .k-stat small { display: block; margin-top: 4px; font-size: 13px; color: var(--c-ink3); }
+
+/* ---------- 图与图表 ---------- */
+.k-lesson .k-figure { margin: 22px auto; background: var(--c-panel); border: 1px solid var(--c-line); border-radius: var(--r-m); padding: 14px 14px 10px; }
+.k-lesson .k-figure > img, .k-lesson .k-figure > svg { border-radius: var(--r-s); }
+.k-lesson .k-figure figcaption { margin-top: 10px; font-size: 14.5px; line-height: 1.65; color: var(--c-ink2); }
+.k-lesson .k-figure figcaption b { color: var(--c-ink); font-weight: 650; }
+.k-lesson .k-chart svg, .k-lesson .k-replay svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.k-lesson .k-chart[data-stock] { cursor: crosshair; }
+.k-lesson .k-legend { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px 16px; font-size: 13.5px; line-height: 1.55; color: var(--c-ink2); }
+.k-lesson .k-legend li { display: flex; gap: 8px; align-items: flex-start; }
+.k-lesson .k-legend i { flex: none; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 50%; background: var(--c-brand); color: #fff; font-style: normal; font-size: 12px; font-weight: 700; margin-top: 2px; }
+
+/* ---------- 回放：把时间交给学员 ---------- */
+.k-lesson .k-replay { margin: 22px auto; border: 1px solid var(--c-line); border-radius: var(--r-m); background: var(--c-bg); overflow: hidden; }
+.k-lesson .k-replay-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 14px 0; font-size: 13.5px; color: var(--c-ink3); }
+.k-lesson .k-replay-head b { color: var(--c-ink2); font-weight: 650; }
+.k-lesson .k-scrub-chart { padding: 4px 10px 0; }
+.k-lesson .k-scrub-bar { display: flex; align-items: center; gap: 10px; padding: 6px 14px 10px; border-top: 1px solid var(--c-line); background: var(--c-panel); }
+.k-lesson .k-play { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--c-line); background: var(--c-bg); color: var(--c-ink); font-size: 12px; cursor: pointer; display: grid; place-items: center; }
+.k-lesson .k-play:hover { border-color: var(--c-brand); color: var(--c-brand); }
+.k-lesson .k-scrub { flex: 1; min-width: 60px; accent-color: var(--c-brand); height: 28px; margin: 0; cursor: pointer; }
+.k-lesson .k-scrub-info { flex: none; min-width: 190px; text-align: right; font-size: 13px; line-height: 1.45; color: var(--c-ink2); font-variant-numeric: tabular-nums; }
+.k-lesson .k-stop { padding: 14px 16px 16px; border-top: 1px solid var(--c-line); background: var(--c-bg); }
+.k-lesson .k-stop:empty { display: none; }
+.k-lesson .k-stop > div > p, .k-lesson .k-quiz > p { max-width: none; }
+.k-lesson .k-stop-tag { display: inline-block; font-size: 12.5px; font-weight: 650; color: var(--c-brand); margin-bottom: 4px; }
+
+/* ---------- 测验 ---------- */
+.k-lesson .k-quiz { margin: 20px auto; border: 1px solid var(--c-line); border-radius: var(--r-m); padding: 16px 18px; background: var(--c-bg); }
+.k-lesson .k-quiz-title { font-size: 13px; font-weight: 650; color: var(--c-brand); margin-bottom: 4px; letter-spacing: .02em; }
+.k-lesson .k-quiz-q { font-weight: 650; margin-bottom: 10px; }
+.k-lesson .k-quiz-q + .k-quiz-q { margin-top: -4px; }
+.k-lesson .k-hint { font-size: 14px; color: var(--c-ink3); margin: -4px 0 10px; }
+.k-lesson .k-opts { display: grid; gap: 8px; }
+.k-lesson .k-opt { text-align: left; font: inherit; font-size: 15px; line-height: 1.6; color: var(--c-ink); background: var(--c-bg); border: 1px solid var(--c-line); border-radius: var(--r-s); padding: 10px 14px; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; }
+.k-lesson .k-opt:hover:not(:disabled) { border-color: var(--c-brand); }
+.k-lesson .k-opt:focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+.k-lesson .k-opt:disabled { cursor: default; opacity: .82; }
+.k-lesson .k-opt .k-letter { flex: none; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 50%; background: var(--c-panel); font-size: 12.5px; font-weight: 650; color: var(--c-ink2); margin-top: 2px; }
+.k-lesson .k-opt[aria-pressed="true"] { border-color: var(--c-brand); background: var(--c-brand-soft); }
+.k-lesson .k-opt.is-right { border-color: var(--c-ok); background: var(--c-ok-soft); }
+.k-lesson .k-opt.is-wrong { border-color: var(--c-danger); background: var(--c-danger-soft); }
+.k-lesson .k-feedback { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-s); font-size: 15px; line-height: 1.7; background: var(--c-panel); }
+.k-lesson .k-feedback.is-right { background: var(--c-ok-soft); }
+.k-lesson .k-feedback.is-wrong { background: var(--c-danger-soft); }
+.k-lesson .k-feedback b { font-weight: 650; }
+.k-lesson .k-skip { margin-top: 10px; font-size: 14px; }
+.k-lesson .k-skip a { color: var(--c-ink3); text-decoration: none; border-bottom: 1px dashed var(--c-ink3); cursor: pointer; }
+.k-lesson .k-skip a:hover { color: var(--c-brand); border-color: var(--c-brand); }
+
+/* ---------- 揭示与自检 ---------- */
+.k-lesson details.k-reveal { border: 1px solid var(--c-line); border-radius: var(--r-m); padding: 0 16px; margin: 18px auto; background: var(--c-bg); }
+.k-lesson details.k-reveal > summary { cursor: pointer; font-weight: 650; padding: 12px 0; list-style: none; color: var(--c-brand); display: flex; align-items: center; gap: 8px; }
+.k-lesson details.k-reveal > summary::-webkit-details-marker { display: none; }
+.k-lesson details.k-reveal > summary::before { content: ""; flex: none; width: 0; height: 0; border-left: 6px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .15s; }
+.k-lesson details.k-reveal[open] > summary::before { transform: rotate(90deg); }
+.k-lesson details.k-reveal > :not(summary) { padding-bottom: 14px; }
+.k-lesson .k-checklist { list-style: none; padding: 0; }
+.k-lesson .k-checklist li { border-bottom: 1px solid var(--c-line); padding: 8px 0; }
+.k-lesson .k-checklist label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.k-lesson .k-checklist input { margin-top: 7px; accent-color: var(--c-brand); width: 16px; height: 16px; flex: none; }
+
+.k-foot { max-width: var(--col); margin: 0 auto; padding: 0 24px 40px; font-size: 12.5px; line-height: 1.6; color: var(--c-ink3); }
+
+/* ---------- 窄屏 ---------- */
+@media (max-width: 640px) {
+  .k-lesson { font-size: 15.5px; }
+  .k-head { padding-top: 28px; }
+  .k-lesson h1 { font-size: 26px; }
+  .k-lesson h2 { font-size: 21px; margin-top: 40px; }
+  .k-lesson .k-keyline { font-size: 18px; }
+  .k-lesson .k-scrub-bar { flex-wrap: wrap; }
+  .k-lesson .k-scrub-info { min-width: 0; flex: 1 1 100%; order: 3; text-align: left; }
+  .k-lesson .k-replay-head { flex-direction: column; gap: 0; }
+  .k-lesson .k-figure { padding: 8px 8px 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .k-lesson * { transition: none !important; } }
+
+/* ================= 页：课件是一叠页，不是一篇文章 =================
+   每页一个 <section class="k-slide">。套件脚本给每页补上编号、类型标签和版式类：
+   k-slide--cover|lecture|quiz|replay|summary、k-exercise（练习 / 实战）、k-slide--split（左文右图）、k-slide--stack（通栏）。 */
+/* 页与页之间的底色画在 .k-lesson 上；body 透明，宿主的底色从 iframe 后面透出来 */
+.k-lesson { --c-deck: #f1f3f7; --c-on-brand: #ffffff; --c-inv-bg: #1b1f27; --c-inv-ink: #ffffff; --c-inv-ink2: #c9ced9; --c-inv-line: #363c49; --r-l: 16px; background: var(--c-deck); }
+[data-theme="dark"] .k-lesson { --c-deck: #0b0d11; --c-on-brand: #0f1115; --c-inv-bg: #e7e9ee; --c-inv-ink: #0f1115; --c-inv-ink2: #3b4252; --c-inv-line: #c5cad6; }
+
+.k-lesson .k-head { max-width: 1120px; margin: 0 auto; padding: 40px 28px 4px; }
+.k-lesson .k-head h1 { font-size: 36px; line-height: 1.25; margin: 0; }
+.k-lesson .k-deck-meta { margin-top: 10px; font-size: 13.5px; color: var(--c-ink3); }
+.k-lesson .k-body { max-width: 1120px; margin: 0 auto; padding: 18px 24px 72px; display: flex; flex-direction: column; gap: 22px; }
+.k-lesson .k-foot { max-width: 1120px; padding: 0 28px 40px; }
+
+.k-lesson .k-slide {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 36px; row-gap: 14px; align-content: start;
+  background: var(--c-bg); border: 1px solid var(--c-line); border-radius: var(--r-l); box-shadow: var(--shadow);
+  padding: 28px 40px 32px;
+}
+.k-lesson .k-slide > * { min-width: 0; max-width: none; margin: 0; }
+.k-lesson .k-slide > .k-slide-head { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+.k-lesson .k-slide-head > h2 { margin: 0; padding: 0; border: 0; max-width: none; font-size: 28px; line-height: 1.32; font-weight: 700; }
+.k-lesson .k-slide-tag { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 650; color: var(--c-ink3); letter-spacing: .04em; }
+.k-lesson .k-slide-no { font-variant-numeric: tabular-nums; }
+.k-lesson .k-slide-kind { padding: 2px 10px; border-radius: 999px; background: var(--c-panel); color: var(--c-ink2); letter-spacing: .08em; }
+.k-lesson .k-slide > h3 { margin: 6px 0 0; max-width: none; font-size: 19px; }
+
+/* 左文右图：说明和要点收在左列（套件脚本包成 .k-slide-text），图在右列 */
+/* 图最多占一半宽（Khan Perseus 的并排规则）；窄屏整行 */
+.k-lesson .k-slide.k-slide--split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+/* 位置写死：谁先谁后在源码里都一样，左列文字和右列主图都在第 2 行 */
+.k-lesson .k-slide--split > .k-slide-text { grid-column: 1; grid-row: 2; }
+.k-lesson .k-slide--split > figure { grid-column: 2; }
+.k-lesson .k-slide--split > figure.k-slide-main { grid-row: 2; }
+.k-lesson .k-slide-text { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.k-lesson .k-slide-text > * { min-width: 0; max-width: none; margin: 0; }
+
+/* 页里的说明与要点 */
+.k-lesson .k-note { font-size: 17px; line-height: 1.8; color: var(--c-ink); }
+.k-lesson .k-points { list-style: none; padding: 0; display: grid; gap: 10px; }
+.k-lesson .k-points > li { position: relative; margin: 0; padding-left: 22px; font-size: 18.5px; line-height: 1.6; font-weight: 500; color: var(--c-ink); }
+.k-lesson .k-points > li::before { content: ""; position: absolute; left: 2px; top: .58em; width: 8px; height: 8px; border-radius: 2px; background: var(--c-brand); }
+.k-lesson .k-points b, .k-lesson .k-points strong { font-weight: 700; }
+.k-lesson .k-slide .k-lead { font-size: 19px; line-height: 1.75; color: var(--c-ink2); }
+.k-lesson .k-slide .k-keyline { font-size: 20px; }
+.k-lesson .k-slide figcaption { margin-top: 10px; font-size: 14.5px; line-height: 1.65; color: var(--c-ink2); }
+.k-lesson .k-slide figcaption b { color: var(--c-ink); font-weight: 650; }
+
+/* 开场页 */
+.k-lesson .k-slide.k-cover { padding: 36px 40px 38px; row-gap: 18px; }
+.k-lesson .k-cover .k-slide-head > h2 { font-size: 34px; line-height: 1.3; }
+.k-lesson .k-cover .k-lead { max-width: 38em; }
+.k-lesson .k-goals { list-style: none; padding: 0; display: grid; gap: 10px; }
+.k-lesson .k-goals > li { position: relative; margin: 0; padding-left: 30px; font-size: 18px; line-height: 1.6; font-weight: 500; }
+.k-lesson .k-goals > li::before { content: "✓"; position: absolute; left: 2px; top: 0; color: var(--c-brand); font-weight: 700; }
+
+/* 练习页 / 实战页：整页换成强调色的浅底，题目和选项放大 */
+.k-lesson .k-slide.k-exercise { background: var(--c-brand-soft); border-color: transparent; box-shadow: none; }
+.k-lesson .k-exercise .k-slide-kind { background: var(--c-brand); color: var(--c-on-brand); }
+.k-lesson .k-exercise .k-slide-head > h2 { font-size: 26px; }
+/* 题目装在白底卡片里（H5P 题组的做法），选项是带底色的块 */
+.k-lesson .k-slide .k-quiz { border: 1px solid var(--c-line); background: var(--c-bg); border-radius: var(--r-m); padding: 16px 18px; }
+.k-lesson .k-slide .k-quiz + .k-quiz { margin-top: 22px; padding-top: 22px; border-top: 1px solid var(--c-line); }
+.k-lesson .k-slide .k-quiz-q { font-size: 22px; line-height: 1.5; font-weight: 650; margin-bottom: 14px; }
+.k-lesson .k-slide .k-quiz-no { font-size: 13px; font-weight: 650; color: var(--c-brand); letter-spacing: .04em; margin-bottom: 6px; }
+.k-lesson .k-slide .k-hint { font-size: 15px; margin: -6px 0 12px; }
+.k-lesson .k-slide .k-opts { gap: 10px; }
+.k-lesson .k-slide .k-opt { font-size: 17px; padding: 13px 16px; border-radius: var(--r-m); background: var(--c-panel); border-color: transparent; }
+.k-lesson .k-slide .k-opt[aria-pressed="true"] { border-color: var(--c-brand); background: var(--c-brand-soft); }
+.k-lesson .k-slide .k-opt.is-right { border-color: var(--c-ok); background: var(--c-ok-soft); opacity: 1; }
+.k-lesson .k-slide .k-opt.is-wrong { border-color: var(--c-danger); background: var(--c-danger-soft); opacity: 1; }
+.k-lesson .k-slide .k-opt .k-letter { width: 26px; height: 26px; line-height: 26px; font-size: 13.5px; margin-top: 1px; }
+.k-lesson .k-slide .k-feedback { font-size: 16px; }
+.k-lesson .k-slide > .k-replay { border-color: var(--c-line); }
+.k-lesson .k-slide .k-stop .k-quiz-q { font-size: 20px; }
+
+/* 小结页：反白 */
+.k-lesson .k-slide.k-summary { background: var(--c-inv-bg); border-color: transparent; color: var(--c-inv-ink); }
+.k-lesson .k-summary .k-slide-head > h2, .k-lesson .k-summary p, .k-lesson .k-summary li, .k-lesson .k-summary .k-note, .k-lesson .k-summary .k-points > li { color: var(--c-inv-ink); }
+.k-lesson .k-summary .k-slide-tag, .k-lesson .k-summary .k-note { color: var(--c-inv-ink2); }
+.k-lesson .k-summary .k-slide-kind { background: var(--c-inv-line); color: var(--c-inv-ink); }
+.k-lesson .k-summary .k-points > li::before { background: var(--c-inv-ink2); }
+.k-lesson .k-summary .k-checklist li { border-color: var(--c-inv-line); }
+.k-lesson .k-takeaways { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: t; }
+.k-lesson .k-takeaways > li { position: relative; margin: 0; padding-left: 46px; font-size: 20px; line-height: 1.55; font-weight: 600; counter-increment: t; }
+.k-lesson .k-takeaways > li::before { content: counter(t); position: absolute; left: 0; top: 1px; width: 32px; height: 32px; line-height: 32px; text-align: center; border-radius: 50%; background: var(--c-inv-line); color: var(--c-inv-ink); font-size: 15px; font-weight: 700; }
+
+/* 示意图 */
+.k-lesson .k-sketch svg { display: block; width: 100%; height: auto; }
+
+/* 组件没画出来时，把原因写在页面上（学员看到的是一句说明，不是一个空框） */
+.k-lesson [data-kit-error]:not(.k-val)::before { content: "这一块没画出来：" attr(data-kit-error); display: block; margin: 6px 0; padding: 10px 14px; border-radius: var(--r-s); background: var(--c-danger-soft); color: var(--c-danger); font-size: 14px; line-height: 1.6; font-weight: 400; }
+.k-lesson [data-kit-error].k-val { color: var(--c-danger); }
+.k-lesson [data-kit-error].k-val::after { content: "（这个数没取到）"; font-size: .85em; font-weight: 400; }
+
+@media (max-width: 640px) {
+  .k-lesson .k-head { padding: 26px 16px 2px; }
+  .k-lesson .k-head h1 { font-size: 28px; }
+  .k-lesson .k-body { padding: 12px 12px 56px; gap: 14px; }
+  .k-lesson .k-slide { display: flex; flex-direction: column; gap: 12px; padding: 22px 18px 24px; border-radius: 14px; }
+  .k-lesson .k-slide.k-slide--split > figure { order: 1; }
+  .k-lesson .k-slide.k-slide--split > .k-slide-text { order: 2; }
+  .k-lesson .k-slide-text { gap: 12px; }
+  .k-lesson .k-slide-head > h2 { font-size: 23px; }
+  .k-lesson .k-cover .k-slide-head > h2 { font-size: 26px; }
+  .k-lesson .k-exercise .k-slide-head > h2 { font-size: 22px; }
+  .k-lesson .k-note { font-size: 16px; }
+  .k-lesson .k-points > li { font-size: 17px; }
+  .k-lesson .k-slide .k-lead { font-size: 17px; }
+  .k-lesson .k-slide .k-quiz-q { font-size: 20px; }
+  .k-lesson .k-slide .k-opt { font-size: 16px; }
+  .k-lesson .k-takeaways > li { font-size: 18px; }
+  .k-lesson .k-foot { padding: 0 16px 32px; }
+}

@@ -152,7 +152,7 @@ export function listRunningSections(courseId: string): Promise<SectionRow[]> {
 
 export type SectionProductCounts = ProductionSectionCounts
 
-/** 看板产物计数：从产物表现算（案例股/图示/课件/回放课件/正文字数）。 */
+/** 看板产物计数：从产物表现算（案例股/图示/课件/回放课件/正文字数；页版节另给页数）。 */
 export async function sectionProductCounts(courseId: string, sectionId: string): Promise<ProductionSectionCounts> {
   const row = await queryOne<{
     case_stocks: number
@@ -160,13 +160,16 @@ export async function sectionProductCounts(courseId: string, sectionId: string):
     widgets: number
     replay_widgets: number
     body_chars: number
+    deck_pages: number
   }>(
     `SELECT
        (SELECT COUNT(*)::int FROM section_case_stocks cs WHERE cs.course_id = s.course_id AND cs.section_id = s.section_id) AS case_stocks,
        (SELECT COUNT(*)::int FROM figures f WHERE f.course_id = s.course_id AND f.section_id = s.section_id) AS figures,
        (SELECT COUNT(*)::int FROM widget_specs w WHERE w.course_id = s.course_id AND w.section_id = s.section_id AND w.type <> 'bar-replay-decision') AS widgets,
        (SELECT COUNT(*)::int FROM widget_specs w WHERE w.course_id = s.course_id AND w.section_id = s.section_id AND w.type = 'bar-replay-decision') AS replay_widgets,
-       (SELECT COALESCE(LENGTH(s.body), 0)::int FROM sections s2 WHERE s2.id = s.id) AS body_chars
+       (CASE WHEN s.body_format = 'deck' THEN COALESCE(LENGTH(s.deck_text), 0) ELSE COALESCE(LENGTH(s.body), 0) END)::int AS body_chars,
+       (CASE WHEN s.body_format = 'deck' AND s.deck_meta->>'pages' ~ '^[0-9]+$'
+             THEN (s.deck_meta->>'pages')::int ELSE 0 END) AS deck_pages
      FROM sections s
      WHERE s.course_id = $1 AND s.section_id = $2`,
     [courseId, sectionId],
@@ -177,6 +180,7 @@ export async function sectionProductCounts(courseId: string, sectionId: string):
     widgets: Number(row?.widgets ?? 0),
     replayWidgets: Number(row?.replay_widgets ?? 0),
     bodyChars: Number(row?.body_chars ?? 0),
+    deckPages: Number(row?.deck_pages ?? 0),
   }
 }
 

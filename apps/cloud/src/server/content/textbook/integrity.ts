@@ -12,6 +12,9 @@ import {
   type ReadinessIssue,
 } from '@trend-suite/contracts'
 import { parseDsl, structuralProfile, type StructuralProfile } from '@trend-suite/dsl'
+import { listSourceUnitsByCourse } from '@/server/pipeline/processing/repo'
+import { deckProfileOf, formatDeckProblems, sanitizeDeckFragment } from '@/server/content/deck/sanitizer'
+import { listSectionFrames } from '@/server/content/deck/frames'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import * as widgetsRepo from '@/server/content/widgets/repo'
 import { approvalStateOf } from '@/server/content/publish/approval'
@@ -137,6 +140,7 @@ export async function checkSectionIntegrityById(
   courseId: string,
   section: textbookRepo.SectionContentRow,
 ): Promise<ReadinessIssue[]> {
+  if (section.body_format === 'deck') return checkDeckIntegrity(courseId, section)
   if (section.body === null) {
     return [{ code: 'body_missing', line: null, message: '正文未落库' }]
   }
@@ -151,6 +155,69 @@ export async function checkSectionIntegrityById(
   const validations =
     widgets.length === 0 ? [] : await widgetsRepo.listValidations(widgets.map((row) => row.id))
   return checkSectionIntegrity({ ast, deps, widgets, validations, figures })
+}
+
+/**
+ * 页版节的完整性（arch/06 §14）：片段过白名单，且它引用的行情、关键帧、素材单元
+ * 在本节真实存在——页版没有「课件断言证明」这一层，图表与回放画的是真实行情，
+ * 引用不存在就是画不出来的空组件。
+ */
+async function checkDeckIntegrity(
+  courseId: string,
+  section: textbookRepo.SectionContentRow,
+): Promise<ReadinessIssue[]> {
+  if (section.deck_html === null) {
+    return [{ code: 'deck_missing', line: null, message: '页版课件未落库' }]
+  }
+  const clean = sanitizeDeckFragment(section.deck_html)
+  if (!clean.ok) {
+    return [
+      {
+        code: 'deck_invalid',
+        line: null,
+        message: `页版课件未过白名单：${formatDeckProblems(clean.problems).slice(0, 300)}`,
+      },
+    ]
+  }
+  const [stocks, frames, unitRows] = await Promise.all([
+    quotesRepo.listCaseStocks(courseId, section.section_id),
+    listSectionFrames(courseId, section.section_id),
+    listSourceUnitsByCourse(courseId),
+  ])
+  const issues: ReadinessIssue[] = []
+  for (const code of clean.info.stockCodes) {
+    const stock = stocks.find((row) => row.code === code)
+    if (!stock) {
+      issues.push({ code: 'deck_stock_unknown', line: null, message: `页版引用了本节案例股之外的标的 ${code}` })
+      continue
+    }
+    const bars = await quotesRepo.barsFor(code, stock.period, stock.window_start, stock.window_end)
+    if (bars.length === 0) {
+      issues.push({
+        code: 'deck_stock_unavailable',
+        line: null,
+        message: `案例股 ${code} 在窗口 ${stock.window_start} ~ ${stock.window_end} 内没有行情数据`,
+      })
+    }
+  }
+  const frameRefs = new Set<string>()
+  frames.forEach((frame, index) => {
+    frameRefs.add(`#${index + 1}`)
+    frameRefs.add(String(index + 1))
+    frameRefs.add(frame.id)
+  })
+  for (const ref of clean.info.frameRefs) {
+    if (!frameRefs.has(ref)) {
+      issues.push({ code: 'deck_frame_missing', line: null, message: `页版引用的关键帧 ${ref} 不在本节可用关键帧里` })
+    }
+  }
+  const unitIds = new Set(unitRows.map((row) => row.id))
+  for (const id of clean.info.unitIds) {
+    if (!unitIds.has(id)) {
+      issues.push({ code: 'deck_unit_unknown', line: null, message: `页版引用的素材单元 ${id} 不存在` })
+    }
+  }
+  return issues
 }
 
 /**
@@ -261,9 +328,12 @@ export function contentFingerprintOf(input: FingerprintInput, mode: FingerprintM
           row.svg,
         ],
   )
+  // 文章版各列与迁移 043 之前完全一致（既有签批的指纹不受影响）；页版节走 deck_html / 页版画像。
   const sections = input.sections.map((row) =>
     mode === 'full'
-      ? [row.section_id, row.title, row.sort_order, row.dsl_version, row.body]
+      ? row.body_format === 'deck'
+        ? [row.section_id, row.title, row.sort_order, null, null, row.deck_html]
+        : [row.section_id, row.title, row.sort_order, row.dsl_version, row.body]
       : [row.section_id, row.title, row.sort_order, profileOf(row)],
   )
   const payload =
@@ -296,7 +366,14 @@ function citationOf(row: widgetsRepo.WidgetRow): string[] {
 /** structural 指纹里 `:::figure` 的 figureId 打码：换图（走图片专用端点）不算结构性改动。 */
 const FIGURE_ID_ATTR = /(\bfigureId=)fig_[0-9a-f]{16}/g
 
-function profileOf(row: textbookRepo.SectionContentRow): StructuralProfile | null | { broken: true } {
+function profileOf(
+  row: textbookRepo.SectionContentRow,
+): StructuralProfile | null | { broken: true } | { deck: ReturnType<typeof deckProfileOf> | 'broken' } {
+  if (row.body_format === 'deck') {
+    if (row.deck_html === null) return null
+    const clean = sanitizeDeckFragment(row.deck_html)
+    return clean.ok ? { deck: deckProfileOf(clean.info) } : { deck: 'broken' }
+  }
   if (row.body === null) return null
   try {
     return structuralProfile(row.body.replace(FIGURE_ID_ATTR, '$1*'), row.dsl_version ?? DSL_VERSION)
