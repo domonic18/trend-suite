@@ -7,8 +7,7 @@
      tw-animate-css        动画 utility（shadcn 组件用）
      console-tokens.css    工作台深色 token 族（data-wb-theme 作用域）
      styles/base.css       设计 token + 全局 reset
-     styles/plan.css       方案与生产（折叠箭头、节产物 K 线预览）
-     styles/content.css    课件内容（正文预览、出处锚、交互课件、标注卡）
+     styles/content.css    课件主题色 token（.theme-scope）+ 节编辑器遗留类
 
    尾部（本文件）：@custom-variant dark、@theme inline token 桥、
    @layer base 元素级规则——见文件尾注释。
@@ -18,7 +17,6 @@
 @import 'tw-animate-css';
 @import './console-tokens.css';
 @import './styles/base.css';
-@import './styles/plan.css';
 @import './styles/content.css';
 
 /* ------------------------------------------------------------
@@ -33,6 +31,12 @@
    NARROW_QUERY（断点两源互指，test/breakpoints.test.ts 守卫）。
    ------------------------------------------------------------ */
 @custom-variant max-narrow (@media (max-width: 1280px));
+
+/* ------------------------------------------------------------
+   紧凑档：预览页两栏（文档 + 右栏检查器）→ 单栏堆叠。值同
+   src/lib/breakpoints.ts 的 CSS_BREAKPOINTS_PX 里的 1100。
+   ------------------------------------------------------------ */
+@custom-variant max-compact (@media (max-width: 1100px));
 
 /* ------------------------------------------------------------
    chat-center 语境：课程页的通栏面板（ConsoleShell 按路由把 chat-center
@@ -83,6 +87,23 @@
   --color-line: var(--p-line);
   --color-ink: var(--p-ink);
   --color-mut: var(--p-mut);
+
+  /* 课件主题面（content.css 的 .theme-scope 作用域）：正文 / 卡片 / 引言板的
+     表面与墨色，以及警示块墨色；作用域外这些变量未定义，对应 utility 失效。 */
+  --color-c-bg: var(--c-bg);
+  --color-c-bg-soft: var(--c-bg-soft);
+  --color-c-tint: var(--c-tint);
+  --color-c-line-acc: var(--c-line-acc);
+  --color-c-ink: var(--c-ink);
+  --color-c-pri: var(--c-pri);
+  --color-c-pri-deep: var(--c-pri-deep);
+  --color-c-pri-soft: var(--c-pri-soft);
+  --color-c-warn-ink: var(--c-warn-ink);
+  --color-c-warn-line: var(--c-warn-line);
+  --color-c-rule-ink: var(--c-rule-ink);
+  --color-c-misuse-ink: var(--c-misuse-ink);
+  --color-c-def-ink: var(--c-def-ink);
+  --color-c-mark: var(--c-mark);
 
   /* K 线语义色（canvas 仍经 getComputedStyle 直读 --k-*；此槽供未来 SVG 图表） */
   --color-chart-1: var(--k-up);

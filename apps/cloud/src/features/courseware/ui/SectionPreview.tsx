@@ -1,20 +1,20 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
-
-import { Alert, AlertDescription } from '@/components/ui/alert'
-
-import { Button } from '@/components/ui/button'
-
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DSL_VERSION, type CourseThemeId, type SectionContentView } from '@trend-suite/contracts'
-import { ApiError } from '@/features/lib/http'
-import { getSectionContent } from '../api'
 import { parseDsl } from '@trend-suite/dsl'
+import { DeckFrame, WidgetHost } from '@trend-suite/widgets'
+import { cn } from '@/lib/utils'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { StatusBadge } from '@/components/kit/status-badge'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
+import { getSectionContent } from '../api'
 import { DslRenderer, type DslEditChrome } from './DslRenderer'
 import { ThemePicker } from './ThemePicker'
-import { WidgetHost } from '@trend-suite/widgets'
-import { DeckFrame } from '@trend-suite/widgets'
+import { ThemeScope } from './ThemeScope'
+import { DOC_ASIDE_CLASS, DOC_ASIDE_LAYOUT_CLASS, DOC_TOP_CLASS, DOC_WRAP_CLASS } from './docClasses'
 
 /**
  * 节教材预览（迭代 6）：取 SectionContentView 单次全量（正文 + 四路图示 +
@@ -58,25 +58,16 @@ export function SectionPreview({
   /** 顶栏下方的内联提示（保存失败 / 已回退）。 */
   notice?: ReactNode
 }) {
-  const [content, setContent] = useState<SectionContentView | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  /** 主题色的本地即时值：选色乐观更新，content 重取后与服务端对齐。 */
-  const [theme, setTheme] = useState<CourseThemeId>('classic')
-
-  const load = useCallback(async () => {
-    try {
-      const next = await getSectionContent(courseId, sectionId)
-      setContent(next)
-      setTheme(next.theme)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '正文加载失败')
-    }
-  }, [courseId, sectionId])
-
-  useEffect(() => {
-    void load()
-  }, [load, reloadKey])
+  // 重取时保留旧正文（只进入刷新态）：保存 / 回退后不闪骨架。
+  const { data: content, error, reload } = useAsyncResource(
+    () => getSectionContent(courseId, sectionId),
+    [courseId, sectionId, reloadKey],
+    { errorMessage: '正文加载失败', keepPreviousData: true },
+  )
+  /** 主题色的本地即时值：选色乐观更新，正文重取后与服务端对齐。 */
+  const [picked, setPicked] = useState<CourseThemeId | null>(null)
+  useEffect(() => setPicked(null), [content])
+  const theme = picked ?? content?.theme ?? 'classic'
 
   useEffect(() => {
     if (content) onContent?.(content)
@@ -105,10 +96,14 @@ export function SectionPreview({
     }
   }, [content])
 
-  if (error && !content) return <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
-  if (!content) return <div className="empty">正文加载中…</div>
+  if (error && !content) {
+    return (
+      <Alert variant="destructive" className="mb-3.5">
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    )
+  }
+  if (!content) return <Skeleton className="h-[360px] w-full rounded-xl" />
 
   const listedWidgets = content.widgets.filter(
     (widget) => !(widget.code && inlineReplayCodes.has(widget.code)),
@@ -118,26 +113,36 @@ export function SectionPreview({
   const deck = content.format === 'deck' ? content.deck : null
 
   return (
-    <div className={`doc-wrap theme-scope theme-${theme}${edit?.aside ? ' with-aside' : ''}`}>
-      <div className="doc-main">
-        {error ? <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert> : null}
+    <ThemeScope theme={theme} className={cn(DOC_WRAP_CLASS, edit?.aside && DOC_ASIDE_LAYOUT_CLASS)}>
+      <div className="min-w-0">
+        {error ? (
+          <Alert variant="destructive" className="mb-3.5">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
         {notice}
-        <div className="doc-top">
-          <b>{content.title}</b>
-          <span className="meta">
+        <div className={DOC_TOP_CLASS}>
+          <b className="text-[13px] text-ink">{content.title}</b>
+          <span>
             {deck
               ? `节 ${content.sectionId} · 页版课件 · ${deck.pages} 页 · ${content.caseStocks.length} 案例股`
               : `节 ${content.sectionId} · DSL v${content.dslVersion ?? '-'} · ${content.figures.length} 图示 · ${content.caseStocks.length} 案例股 · ${content.widgets.length} 课件`}
           </span>
-          <span className="grow" />
+          <span className="flex-1" />
           {edit?.toggle}
           {top ? top({ bodyHash: content.bodyHash }) : null}
-          <ThemePicker courseId={courseId} theme={theme} onChange={setTheme} />
-          {content.bodyStatus === 'draft' ? <Badge className="tag ready">正文已产出</Badge> : null}
-          {content.bodyStatus === 'rejected' ? <Badge className="tag draft">正文曾被复检拒绝</Badge> : null}
-          <Button variant="outline" size="sm" onClick={() => void load()}>
+          <ThemePicker courseId={courseId} theme={theme} onChange={setPicked} />
+          {content.bodyStatus === 'draft' ? (
+            <StatusBadge tone="success" dot={false} className="ml-auto">
+              正文已产出
+            </StatusBadge>
+          ) : null}
+          {content.bodyStatus === 'rejected' ? (
+            <StatusBadge tone="warn" dot={false} className="ml-auto">
+              正文曾被复检拒绝
+            </StatusBadge>
+          ) : null}
+          <Button variant="outline" size="sm" onClick={reload}>
             刷新
           </Button>
         </div>
@@ -157,7 +162,7 @@ export function SectionPreview({
           </>
         )}
       </div>
-      {edit?.aside ? <aside className="doc-aside">{edit.aside}</aside> : null}
-    </div>
+      {edit?.aside ? <aside className={DOC_ASIDE_CLASS}>{edit.aside}</aside> : null}
+    </ThemeScope>
   )
 }

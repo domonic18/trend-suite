@@ -84,19 +84,27 @@ export function KlineChart({ stock }: { stock: StockQuotesView }) {
 
   if (stock.marketStatus === 'unavailable') {
     return (
-      <div className="kline-empty">
+      <div className="rounded-[12px] border border-dashed border-warn bg-warn-soft px-[18px] py-[26px] text-center text-warn">
         <b>行情暂不可用</b>
-        <p>行情源拉取失败，本节 K 线未产出——不编造数值。可用「重新同步行情」在源恢复后补数。</p>
+        <p className="mx-auto mt-1.5 max-w-[460px] text-[12px]">
+          行情源拉取失败，本节 K 线未产出——不编造数值。可用「重新同步行情」在源恢复后补数。
+        </p>
       </div>
     )
   }
 
   return (
-    <div className="kline-preview">
-      <div className="kline-legend">
-        <span className="kline-readout">{stock.code} · {stock.period === '1d' ? '日线' : '周线'} · {stock.windowStart} ~ {stock.windowEnd}</span>
+    <div className="overflow-hidden rounded-[12px] border border-line bg-bg">
+      <div className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2 text-[11.5px] text-mut">
+        <span className="ml-auto tabular-nums text-ink">
+          {stock.code} · {stock.period === '1d' ? '日线' : '周线'} · {stock.windowStart} ~ {stock.windowEnd}
+        </span>
       </div>
-      <div ref={wrapRef} style={{ width: '100%', height: 320 }} />
+      <div
+        ref={wrapRef}
+        className="px-1 pt-2 pb-0.5 [&_canvas]:block [&_canvas]:w-full [&_canvas]:touch-none"
+        style={{ width: '100%', height: 320 }}
+      />
     </div>
   )
 }

@@ -1,8 +1,14 @@
 'use client'
 
-import { Badge } from '@/components/ui/badge'
-
 import type { DslAnnotationBody } from '@trend-suite/contracts'
+import { StatusBadge } from '@/components/kit/status-badge'
+import {
+  DOC_ANNOTATION_CLASS,
+  DOC_ANNOTATION_HEAD_CLASS,
+  DOC_ANNOTATION_LABEL_CLASS,
+  DOC_ANNOTATION_TERM_CLASS,
+  DOC_ANNOTATION_TERMS_CLASS,
+} from './docClasses'
 
 /**
  * 老师标注卡（:::annotation，arch/06 §2.2）：日期 + 说明 + 老师原话 + 术语。
@@ -30,20 +36,22 @@ export function AnnotationCard({
   code: string
 }) {
   return (
-    <div className="doc-annotation">
-      <div className="doc-annotation-head">
-        <Badge className="tag ready">{KIND_LABELS[kind] ?? '标注'}</Badge>
-        <b>{body.label}</b>
-        <span className="mono meta">{body.d}</span>
-        <span className="grow" />
-        <span className="meta">
+    <div className={DOC_ANNOTATION_CLASS}>
+      <div className={DOC_ANNOTATION_HEAD_CLASS}>
+        <StatusBadge tone="success" dot={false} className="ml-auto">
+          {KIND_LABELS[kind] ?? '标注'}
+        </StatusBadge>
+        <b className={DOC_ANNOTATION_LABEL_CLASS}>{body.label}</b>
+        <span className="font-mono">{body.d}</span>
+        <span className="flex-1" />
+        <span>
           {code} · 素材单元 {unitId} · {(atMs / 1000).toFixed(1)}s
         </span>
       </div>
       <blockquote>{body.quote}</blockquote>
-      <div className="doc-annotation-terms">
+      <div className={DOC_ANNOTATION_TERMS_CLASS}>
         {body.glossary.map((term) => (
-          <span key={term} className="tag">
+          <span key={term} className={DOC_ANNOTATION_TERM_CLASS}>
             {term}
           </span>
         ))}

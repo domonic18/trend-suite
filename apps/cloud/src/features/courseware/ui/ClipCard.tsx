@@ -9,6 +9,7 @@ import type Hls from 'hls.js'
 import type { SourceUnitView } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
 import { getHlsPlayback } from '../api'
+import { CLIP_CARD_CLASS, CLIP_HEAD_CLASS, CLIP_PLAY_CLASS, CLIP_VIDEO_CLASS } from './docClasses'
 
 /**
  * 片段卡 :::clip（验收②的播放形态）：素材已产出 HLS 才可播；
@@ -114,20 +115,20 @@ export function ClipCard({
   }, [busy, open, close, play])
 
   return (
-    <div className="clip-card">
-      <div className="clip-head">
+    <div className={CLIP_CARD_CLASS}>
+      <div className={CLIP_HEAD_CLASS}>
         <button
           type="button"
-          className="clip-play"
+          className={CLIP_PLAY_CLASS}
           onClick={toggle}
           disabled={busy}
           aria-label={open ? '收起片段' : '播放片段'}
         >
           ▶
         </button>
-        <div className="grow">
-          <b>{caption}</b>
-          <small>
+        <div className="flex-1">
+          <b className="block text-[12px] text-ink">{caption}</b>
+          <small className="text-[10.5px] text-faint">
             原片 {from}s ~ {to}s 片段
           </small>
         </div>
@@ -145,8 +146,8 @@ export function ClipCard({
       <AlertDescription>{error}</AlertDescription>
     </Alert> : null}
       {open && src ? (
-        <div className="clip-video">
-          <video ref={videoRef} controls playsInline />
+        <div>
+          <video ref={videoRef} className={CLIP_VIDEO_CLASS} controls playsInline />
         </div>
       ) : null}
     </div>

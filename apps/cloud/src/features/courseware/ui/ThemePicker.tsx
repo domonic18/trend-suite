@@ -48,7 +48,10 @@ export function ThemePicker({
         <button
           key={item.id}
           type="button"
-          className={`cw-theme-dot ${item.id === current ? 'on' : ''}`}
+          className={cn(
+            'size-4 shrink-0 cursor-pointer rounded-full border-2 border-transparent p-0 shadow-[inset_0_0_0_1.5px_rgba(255,255,255,0.55)] transition-transform duration-[120ms] hover:scale-112',
+            item.id === current && 'border-ink shadow-[0_0_0_1.5px_var(--p-bg)]',
+          )}
           style={{ background: item.swatch }}
           title={item.label}
           aria-label={`主题色：${item.label}`}
@@ -56,7 +59,7 @@ export function ThemePicker({
           onClick={() => pick(item.id)}
         />
       ))}
-      {error ? <span className="cw-theme-err">{error}</span> : null}
+      {error ? <span className="text-[11px] text-destructive">{error}</span> : null}
     </div>
   )
 }

@@ -5,13 +5,7 @@ import { ImageIcon } from 'lucide-react'
 import { ApiError } from '@/features/lib/http'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { FormDialog } from '@/components/kit/form-dialog'
 import { removeCourseCover, uploadCourseCover } from '../api'
 
 const COVER_ACCEPT = 'image/png,image/jpeg,image/webp'
@@ -93,32 +87,12 @@ export function CoverDialog({
   }
 
   return (
-    <Dialog open={courseId !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title ? `课程封面 · ${title}` : '课程封面'}</DialogTitle>
-        </DialogHeader>
-        <div className="px-4 pt-3 pb-1">
-          <div className="cover-preview">
-            {preview ? (
-              <img src={preview} alt="当前课程封面" />
-            ) : (
-              <span className="cover-preview-empty">
-                <ImageIcon className="size-6" aria-hidden="true" />
-                暂无封面
-              </span>
-            )}
-          </div>
-          <p className="mt-2 text-[12.5px] text-mut">
-            支持 PNG / JPEG / WebP，不超过 5MB；学员端课程卡显示。
-          </p>
-          {error ? (
-            <Alert variant="destructive" className="mt-3.5">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          ) : null}
-        </div>
-        <DialogFooter className="gap-2 border-t border-line px-4 py-3 sm:justify-end">
+    <FormDialog
+      open={courseId !== null}
+      onOpenChange={(open) => !open && onClose()}
+      title={title ? `课程封面 · ${title}` : '课程封面'}
+      footer={
+        <>
           {preview ? (
             <Button variant="outline" disabled={busy} onClick={() => void remove()}>
               移除封面
@@ -141,8 +115,25 @@ export function CoverDialog({
               event.target.value = ''
             }}
           />
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <div className="grid aspect-video place-items-center overflow-hidden rounded-xl border border-line bg-soft">
+        {preview ? (
+          <img className="h-full w-full object-cover" src={preview} alt="当前课程封面" />
+        ) : (
+          <span className="inline-flex flex-col items-center gap-1 text-[12px] text-mut">
+            <ImageIcon className="size-6" aria-hidden="true" />
+            暂无封面
+          </span>
+        )}
+      </div>
+      <p className="mt-2 text-[12.5px] text-mut">支持 PNG / JPEG / WebP，不超过 5MB；学员端课程卡显示。</p>
+      {error ? (
+        <Alert variant="destructive" className="mt-3.5">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+    </FormDialog>
   )
 }
