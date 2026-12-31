@@ -8,7 +8,7 @@ export function BuildInfo() {
   const buildTime = process.env.NEXT_PUBLIC_BUILD_TIME
   const shown = buildTime ? beijingTime(buildTime) : null
   return (
-    <p className="build-info">
+    <p className="m-0 flex flex-col py-0 pr-0.5 pl-2.5 font-mono text-[10px] leading-[1.4] text-faint">
       <span>
         v{version} · {buildRef}
       </span>

@@ -1362,3 +1362,92 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ============================================================
+   遗留通用类：状态小标 .tag / 空态 .empty / 修订记录浮层 .rd-pop
+   —— 只剩课件渲染与节编辑器还在用，随这两块迁到 Tailwind 后删除。
+   ============================================================ */
+
+.tag {
+  margin-left: auto;
+  font-size: 11.5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--p-soft);
+  color: var(--p-mut);
+  white-space: nowrap;
+}
+
+.tag.draft {
+  background: var(--p-warn-soft);
+  color: var(--p-warn);
+}
+
+.tag.published {
+  background: var(--p-acc-soft);
+  color: var(--p-acc);
+}
+
+.tag.awaiting_upload {
+  background: var(--p-warn-soft);
+  color: var(--p-warn);
+}
+
+.tag.uploaded,
+.tag.ready {
+  background: var(--p-acc-soft);
+  color: var(--p-acc);
+}
+
+.tag.processing {
+  background: var(--p-pri-soft);
+  color: var(--p-pri);
+}
+
+.tag.failed {
+  background: var(--p-err-soft);
+  color: var(--p-err);
+}
+
+.tag.gray {
+  color: var(--p-mut);
+  background: var(--p-soft);
+  border-color: var(--p-line);
+}
+
+.empty {
+  background: var(--p-bg);
+  border: 1px dashed var(--p-line);
+  border-radius: var(--r-panel);
+  padding: 40px;
+  text-align: center;
+  color: var(--p-mut);
+  font-size: 13.5px;
+}
+
+/* ---------------- 节编辑器的修订记录浮层 ---------------- */
+
+.rd-pop {
+  font-size: 12.5px;
+  color: var(--p-ink);
+  overflow: hidden;
+}
+
+.rd-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--p-line);
+  background: var(--p-soft);
+}
+
+.rd-pop-head .tag {
+  margin-left: auto;
+}
+
+.rd-pop-empty {
+  padding: 12px;
+  color: var(--p-mut);
+  line-height: 1.7;
+}

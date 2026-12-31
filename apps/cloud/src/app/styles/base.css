@@ -27,7 +27,7 @@
   --r-panel: 14px;
   --r-ctrl: 10px;
   /* 外壳度量单一真相：顶栏 52px / 底栏 78px（全局 border-box 已含 1px 边线）。
-     chat-center 全高布局与左侧栏 .ops-sb-foot / 大纲页底部确认栏共引此值，边线精确齐平。 */
+     chat-center 全高布局（ConsoleShell 主区高度）与大纲页底部确认栏共引此值，边线精确齐平。 */
   --shell-header-h: 52px;
   --shell-footer-h: 78px;
   --p-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC",

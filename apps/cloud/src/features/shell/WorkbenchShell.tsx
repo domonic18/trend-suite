@@ -8,7 +8,7 @@ import { useCourses } from '@/features/content/ui/CoursesProvider'
 import { CourseSwitcher } from '@/features/content/ui/CourseSwitcher'
 import { phaseOfPath, PHASE_LABELS } from '@/features/content/ui/coursePhase'
 import { useSession } from '@/features/accounts/SessionProvider'
-import { ConsoleShell, Crumb, ShellNav } from './ConsoleShell'
+import { ConsoleShell, Crumb, ShellEntry, ShellNav } from './ConsoleShell'
 import { isOpsRole } from './ops-role'
 
 /**
@@ -54,6 +54,10 @@ const ICON_RUNS = (
     strokeLinejoin="round"
   />
 )
+
+/** 顶栏紧凑链接（运行诊断）：小号描边胶囊，hover 转主色。 */
+const TOP_LINK_CLASS =
+  'inline-flex h-7 shrink-0 items-center gap-[5px] rounded-[7px] border border-line bg-soft px-2.5 text-[12px] font-medium whitespace-nowrap text-mut no-underline transition-colors duration-[120ms] hover:border-pri hover:bg-pri-soft hover:text-pri'
 
 export function WorkbenchShell(props: { children: ReactNode }) {
   const pathname = usePathname()
@@ -104,21 +108,20 @@ export function WorkbenchShell(props: { children: ReactNode }) {
       }
       sidebarExtra={
         user && isOpsRole(user) ? (
-          <Link className="ops-entry" href={routes.ops}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">{ICON_OPS}</svg>
+          <ShellEntry href={routes.ops} icon={ICON_OPS}>
             运营控制台
-          </Link>
+          </ShellEntry>
         ) : null
       }
       crumb={<Crumb items={crumbItems} />}
       topExtra={
         courseId && user && isOpsRole(user) ? (
           <Link
-            className="ops-top-link"
+            className={TOP_LINK_CLASS}
             href={`${routes.opsRuns}?courseId=${encodeURIComponent(courseId)}`}
             title="查看本课程的 Agent 运行诊断记录"
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
+            <svg className="size-3.5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               {ICON_RUNS}
             </svg>
             运行诊断

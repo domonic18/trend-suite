@@ -62,7 +62,7 @@ const LONG_FILE_BASELINE: Record<string, number> = {
 }
 
 /** src/app/styles/*.css 总行数预算（全局样式只许缩）。 */
-const STYLES_LINE_BUDGET = 2090
+const STYLES_LINE_BUDGET = 1591
 
 const STYLE_FILES = walk(join(root, 'src/app/styles')).filter((file) => file.endsWith('.css'))
 
@@ -116,6 +116,7 @@ const WORKBENCH_MIGRATED = [
   /^src\/features\/production\/ui\/(quality|readiness)\//,
   /^src\/features\/courseware\/ui\/WorkspaceShell\.tsx$/,
   /^src\/features\/agent-chat\/[^/]+\.tsx$/,
+  /^src\/features\/shell\/[^/]+\.tsx$/,
 ]
 const WORKBENCH_FILES = CODE.filter((file) => WORKBENCH_MIGRATED.some((pattern) => pattern.test(file)))
 const KIT_FILES = CODE.filter((file) => file.startsWith('src/components/kit/'))

@@ -2,6 +2,7 @@
 
 import { routes } from '@/lib/routes'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/kit/feedback'
 
 import { useEffect, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
@@ -43,17 +44,20 @@ function skeletonOf(area: GatedArea, rows?: number) {
 
 function Denied(props: { user: SessionUser; area: GatedArea; onLogout: () => void }) {
   return (
-    <main className="wrap">
-      <div className="empty">
-        <p>
-          账号 <b>{props.user.username}</b>（{props.user.role}）不能进入
-          {DENIED[props.area].name}。
-        </p>
-        <p>{DENIED[props.area].hint}</p>
-        <Button variant="outline" size="sm" onClick={props.onLogout}>
-          退出登录
-        </Button>
-      </div>
+    <main className="mx-auto w-full max-w-[min(1160px,calc(100vw-48px))] pt-[26px] pb-[60px]">
+      <EmptyState
+        title={
+          <>
+            账号 <b>{props.user.username}</b>（{props.user.role}）不能进入{DENIED[props.area].name}
+          </>
+        }
+        description={DENIED[props.area].hint}
+        action={
+          <Button variant="outline" size="sm" onClick={props.onLogout}>
+            退出登录
+          </Button>
+        }
+      />
     </main>
   )
 }
