@@ -1,11 +1,10 @@
-import React from 'react'
-import type { CourseOpenTarget } from './courseStore.js'
-import { requestOpenCourse } from './courseStore.js'
-import { CoursePanel } from './CoursePanel.js'
-import { setCoachPanelOpener, subscribeCoachJump } from './jump.js'
+import type { CourseOpenTarget } from './features/course/courseStore.js'
+import { requestOpenCourse } from './features/course/courseStore.js'
+import { CoursePanel } from './features/course/CoursePanel.js'
+import { setCoachPanelOpener, subscribeCoachJump } from './lib/jump.js'
 import { en, NS, zh } from './locales.js'
-import { BRAND_THEMES, createBrandThemeController } from './theme.js'
-import type { BrandThemeController } from './theme.js'
+import { BRAND_THEMES, createBrandThemeController } from './features/shell/theme.js'
+import type { BrandThemeController } from './features/shell/theme.js'
 
 const PANEL_ID = 'course'
 

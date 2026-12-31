@@ -1,4 +1,4 @@
-import { PANEL_ASK_IDEMPOTENCY_PREFIX } from '../shared/model.js'
+import { PANEL_ASK_IDEMPOTENCY_PREFIX } from '../../../shared/model.js'
 
 /** 面板内提问的幂等键：同一 questionId 的重试复用同一个键，云端命中不重复扣费。 */
 export function panelAskIdempotencyKey(questionId: string): string {

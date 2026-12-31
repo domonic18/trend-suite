@@ -1,6 +1,6 @@
 import React from 'react'
 import { AppearanceButton } from './AppearanceButton.js'
-import type { Translate } from './errors.js'
+import type { Translate } from '../../lib/errors.js'
 import type { BrandThemeController } from './theme.js'
 
 /**

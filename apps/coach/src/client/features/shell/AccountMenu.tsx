@@ -1,9 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import type { SessionUser, StudentBillingSummaryResponse } from '@trend-suite/contracts'
 import { accountInitial, accountLabel } from './account.js'
-import { apiRequest } from './api.js'
-import type { Translate } from './errors.js'
-import { ChevronDownIcon, LogoutIcon } from './icons.js'
+import { apiRequest } from '../../lib/api.js'
+import type { Translate } from '../../lib/errors.js'
+import { ChevronDownIcon, LogoutIcon } from '../../lib/icons.js'
 
 export interface AccountMenuProps {
   t: Translate

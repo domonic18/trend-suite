@@ -1,11 +1,11 @@
 import React, { useState } from 'react'
 import type { StudentCourseSummary } from '@trend-suite/contracts'
-import { errorText } from './errors.js'
-import type { Translate } from './errors.js'
-import { formatMonthDay } from './format.js'
-import { ArrowRightIcon, SearchIcon } from './icons.js'
+import { errorText } from '../../lib/errors.js'
+import type { Translate } from '../../lib/errors.js'
+import { formatMonthDay } from '../../lib/format.js'
+import { ArrowRightIcon, SearchIcon } from '../../lib/icons.js'
 import { courseCardStatus, filterCourses } from './layout.js'
-import { ErrorPanel, LoadingLine } from './ui.js'
+import { ErrorPanel, LoadingLine } from '../../lib/ui.js'
 
 /** 课程卡状态文案：未开始 / 学习中 / 已完成。 */
 function statusLabel(t: Translate, course: StudentCourseSummary, status: ReturnType<typeof courseCardStatus>): string {

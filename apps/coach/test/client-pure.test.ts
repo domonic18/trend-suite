@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { ARTIFACT_THEME_VARS } from '@trend-suite/contracts'
 import type { StudentCourseOutline, StudentCourseSummary } from '@trend-suite/contracts'
-import { accountInitial, accountLabel } from '../src/client/account.js'
-import { authRequestBody, validateAuthForm } from '../src/client/auth-form.js'
-import { buildAskPrompt } from '../src/client/ask-prompt.js'
-import { ApiError } from '../src/client/api.js'
-import { errorText, isAuthError } from '../src/client/errors.js'
-import type { Translate } from '../src/client/errors.js'
-import { formatClock, formatLocalTime, formatMonthDay } from '../src/client/format.js'
-import { resolveHostTheme } from '../src/client/hostTheme.js'
-import { groupSessions, historyTimeLabel } from '../src/client/history.js'
-import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/jump.js'
+import { accountInitial, accountLabel } from '../src/client/features/shell/account.js'
+import { authRequestBody, validateAuthForm } from '../src/client/features/auth/auth-form.js'
+import { buildAskPrompt } from '../src/client/features/chat/ask-prompt.js'
+import { ApiError } from '../src/client/lib/api.js'
+import { errorText, isAuthError } from '../src/client/lib/errors.js'
+import type { Translate } from '../src/client/lib/errors.js'
+import { formatClock, formatLocalTime, formatMonthDay } from '../src/client/lib/format.js'
+import { resolveHostTheme } from '../src/client/lib/hostTheme.js'
+import { groupSessions, historyTimeLabel } from '../src/client/features/chat/history.js'
+import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/lib/jump.js'
 import {
   CHAT_DEFAULT_WIDTH,
   CHAT_MAX_WIDTH,
@@ -28,7 +28,7 @@ import {
   gridTemplateFor,
   parseLayoutJson,
   tocProgress,
-} from '../src/client/layout.js'
+} from '../src/client/features/course/layout.js'
 import { en, zh } from '../src/client/locales.js'
 import { COACH_CSS } from '../src/client/styles.js'
 import {
@@ -40,7 +40,7 @@ import {
   resolveBrandThemeId,
   type MediaQueryEventLike,
   type ThemeSnapshotLike,
-} from '../src/client/theme.js'
+} from '../src/client/features/shell/theme.js'
 
 function translator(dict: Record<string, string>): Translate {
   return (key, params) =>
@@ -49,6 +49,8 @@ function translator(dict: Record<string, string>): Translate {
 
 const clientFile = (path: string): URL => new URL(`../src/client/${path}`, import.meta.url)
 const source = (path: string): string => readFileSync(clientFile(path), 'utf8')
+/** src 下的相对路径清单（POSIX 分隔），用来查「某个文件不该存在」与遍历源码。 */
+const srcFiles = (): string[] => readdirSync(new URL('../src', import.meta.url), { recursive: true }).map((name) => String(name).replaceAll('\\', '/'))
 const twoColumn = `${MENU_WIDTH}px minmax(0, 1fr)`
 const threeColumn = `${MENU_WIDTH}px minmax(0, 1fr) var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`
 const fourColumn = `${MENU_WIDTH}px ${TOC_WIDTH}px minmax(0, 1fr) var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`
@@ -362,10 +364,10 @@ test('COACH_CSS：列宽由脚本内联给出，样式只管侧栏、抽屉与�
 })
 
 test('DslBody：Prose 传入 headingIds:false 时不渲染 tc-h-N id（对话面板防撞阅读区大纲）', () => {
-  const dsl = source('DslBody.tsx')
+  const dsl = source('features/reader/DslBody.tsx')
   assert.match(dsl, /headingIds = true/)
   assert.match(dsl, /const id = headingIds \? headingId\(headingCursor\) : undefined/)
-  const chat = source('ChatPanel.tsx')
+  const chat = source('features/chat/ChatPanel.tsx')
   assert.match(chat, /<Prose text=\{message\.text\} headingIds=\{false\} \/>/)
 })
 
@@ -415,7 +417,7 @@ test('瑞士极简视觉：样式与品牌标无玉绿无渐变无光晕，K 线
   assert.doesNotMatch(COACH_CSS, legacyJade)
   assert.match(COACH_CSS, /--k-down: #0f9d76/)
   assert.doesNotMatch(COACH_CSS, /linear-gradient|radial-gradient/)
-  const iconsSource = source('icons.tsx')
+  const iconsSource = source('lib/icons.tsx')
   const brandMarkStart = iconsSource.indexOf('export function BrandMark')
   assert.ok(brandMarkStart >= 0)
   const brandMark = iconsSource.slice(brandMarkStart, brandMarkStart + 700)
@@ -453,14 +455,14 @@ test('账号芯片纯函数：显示名优先、空白回退账号名；首字�
 })
 
 test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底；未登录页与未开通提示只有外观钮', () => {
-  const menu = source('AccountMenu.tsx')
+  const menu = source('features/shell/AccountMenu.tsx')
   assert.match(menu, /aria-haspopup="menu"/)
   assert.match(menu, /aria-expanded=\{open\}/)
   assert.match(menu, /role="menu"/)
   assert.match(menu, /role="menuitem"/)
   assert.match(menu, /apiRequest<StudentBillingSummaryResponse>\('\/billing\/summary'\)/)
   assert.match(menu, /event\.key !== 'Escape'/)
-  const panel = source('CoursePanel.tsx')
+  const panel = source('features/course/CoursePanel.tsx')
   assert.match(panel, /<AccountMenu /)
   assert.match(panel, /void loadAccount\(\)/)
   assert.match(panel, /clearAccount\(\)/)
@@ -470,9 +472,9 @@ test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底�
   assert.match(narrowBlock, /\.tc-accountName \{ display: none; \}/)
   assert.match(narrowBlock, /\.tc-account \{ padding: 3px;[^}]*border-radius: 50%; \}/)
 
-  const shell = source('ViewShell.tsx')
+  const shell = source('features/shell/ViewShell.tsx')
   assert.match(shell, /<AppearanceButton /)
-  for (const view of ['WelcomeView.tsx', 'LoginView.tsx', 'LockedView.tsx']) {
+  for (const view of ['features/auth/WelcomeView.tsx', 'features/auth/LoginView.tsx', 'features/auth/LockedView.tsx']) {
     const viewSource = source(view)
     assert.match(viewSource, /<ViewShell /, view)
     assert.ok(!viewSource.includes('AccountMenu'), `${view} 不显示账号钮`)
@@ -482,7 +484,7 @@ test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底�
 })
 
 test('外观钮：图标即当前模式，点开三选一菜单且当前项打勾（原型 .appear 同源），不再点击循环', () => {
-  const button = source('AppearanceButton.tsx')
+  const button = source('features/shell/AppearanceButton.tsx')
   assert.match(button, /aria-haspopup="menu"/)
   assert.match(button, /aria-expanded=\{open\}/)
   assert.match(button, /role="menu"/)
@@ -617,8 +619,8 @@ test('主题映射：system 跟随系统明暗，媒体变化只在 system 时�
 })
 
 test('课程目录：整体左侧独立侧栏，头部与栏内均可开合；不再随正文渲染 details 目录块', () => {
-  const panel = source('CoursePanel.tsx')
-  const toc = source('CourseToc.tsx')
+  const panel = source('features/course/CoursePanel.tsx')
+  const toc = source('features/course/CourseToc.tsx')
   assert.ok(panel.indexOf('<MenuRail') < panel.indexOf('<CourseToc'), '目录紧跟功能菜单栏')
   assert.ok(panel.indexOf('<CourseToc') < panel.indexOf('<section className="tc-courseRead"'), '目录在阅读区之外')
   assert.match(panel, /gridTemplate\(true, hasToc\)/)
@@ -635,7 +637,7 @@ test('课程目录：整体左侧独立侧栏，头部与栏内均可开合；�
 })
 
 test('页版节：format=deck 时整页交给 DeckFrame（零信任 iframe），不再走 DSL 正文', () => {
-  const panel = source('CoursePanel.tsx')
+  const panel = source('features/course/CoursePanel.tsx')
   assert.match(panel, /import \{ DeckFrame \} from '@trend-suite\/widgets'/)
   assert.match(panel, /section\?\.format === 'deck' \? \(section\.deck\?\.doc \?\? null\) : null/)
   assert.match(panel, /<DeckFrame doc=\{deckDoc\} title=\{section\.title\} className="tc-deck" \/>/)
@@ -644,7 +646,7 @@ test('页版节：format=deck 时整页交给 DeckFrame（零信任 iframe），
 })
 
 test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通 → 提示；已开通 → 课程列表落地 → 课程页', () => {
-  const panel = source('CoursePanel.tsx')
+  const panel = source('features/course/CoursePanel.tsx')
   assert.match(
     panel,
     /: !signedIn \? \(\s*phase === 'login' \? \(\s*<LoginView[\s\S]*?\) : \(\s*<WelcomeView[\s\S]*?\) : locked \? \(\s*<LockedView/,
@@ -699,19 +701,19 @@ test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通
     assert.ok(!panel.includes(legacy), `面板不应再有：${legacy}`)
   }
 
-  const chat = source('ChatPanel.tsx')
+  const chat = source('features/chat/ChatPanel.tsx')
   assert.match(chat, /className=\{`tc-courseChat\$\{collapsed \? ' tc-collapsed' : ''\}`\}/)
   assert.match(chat, /aria-hidden=\{collapsed \? 'true' : undefined\}/)
 })
 
 test('启动页 / 登录注册 / 未开通提示：不用二维码与设备码，表单只有用户名与口令', () => {
-  const welcome = source('WelcomeView.tsx')
+  const welcome = source('features/auth/WelcomeView.tsx')
   assert.match(welcome, /<h1 className="tc-welcomeTitle">\{t\('welcome\.title'\)\}<\/h1>/)
   assert.match(welcome, /t\(`welcome\.p\$\{point\}Title`\)/)
   assert.match(welcome, /POINTS = \[1, 2, 3, 4\]/)
   assert.match(welcome, /onClick=\{onStart\}/)
 
-  const login = source('LoginView.tsx')
+  const login = source('features/auth/LoginView.tsx')
   assert.match(login, /apiRequest\(`\/auth\/\$\{mode\}`/)
   assert.match(login, /validateAuthForm\(form, t\)/)
   assert.match(login, /autoComplete="username"/)
@@ -725,7 +727,7 @@ test('启动页 / 登录注册 / 未开通提示：不用二维码与设备码�
     assert.ok(!login.includes(legacy), `登录页不应再有：${legacy}`)
   }
 
-  const locked = source('LockedView.tsx')
+  const locked = source('features/auth/LockedView.tsx')
   assert.match(locked, /<h1 className="tc-loginTitle">\{t\('locked\.title'\)\}<\/h1>/)
   assert.match(locked, /onClick=\{onRecheck\}/)
   assert.match(locked, /onClick=\{onLogout\}/)
@@ -735,6 +737,7 @@ test('启动页 / 登录注册 / 未开通提示：不用二维码与设备码�
 })
 
 test('独立对话面与模型适配器已删除：客户端只挂课程主面板，不再注册模型、工具与提示段', () => {
+  const present = new Set(srcFiles())
   for (const file of [
     'client/App.tsx',
     'client/AuthView.tsx',
@@ -748,7 +751,7 @@ test('独立对话面与模型适配器已删除：客户端只挂课程主面�
     'host/llm-adapter.ts',
     'host/tools.ts',
   ]) {
-    assert.equal(existsSync(new URL(`../src/${file}`, import.meta.url)), false, `${file} 应已删除`)
+    assert.ok(!present.has(file), `${file} 应已删除`)
   }
 
   const entry = source('index.tsx')
@@ -773,8 +776,8 @@ test('字典键齐平：zh / en 键集合一致且非空；客户端用到的键
     for (const [key, value] of Object.entries(dict)) assert.ok(value.trim().length > 0, key)
   }
 
-  const files = readdirSync(clientFile('./')).filter((name) => /\.tsx?$/.test(name) && name !== 'locales.ts')
-  const text = files.map((name) => source(name)).join('\n')
+  const files = srcFiles().filter((name) => /^client\/.*\.tsx?$/.test(name) && name !== 'client/locales.ts')
+  const text = files.map((name) => readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')).join('\n')
   const used = new Set(
     [...text.matchAll(/\bt\(\s*(['"])([a-zA-Z0-9_.]+)\1/g)].map((match) => match[2]!),
   )
@@ -823,7 +826,7 @@ test('会话分组：按更新时间倒序分 今天 / 昨天 / 更早，空组�
 })
 
 test('会话列表：标题触发器 + 分组弹层、行内重命名、删除两步确认；最近提问的旧结构已删', () => {
-  const chat = source('ChatPanel.tsx')
+  const chat = source('features/chat/ChatPanel.tsx')
   assert.match(chat, /className="tc-chatSessionCur"/)
   assert.match(chat, /aria-haspopup="menu"/)
   assert.match(chat, /aria-expanded=\{open\}/)
@@ -839,15 +842,15 @@ test('会话列表：标题触发器 + 分组弹层、行内重命名、删除�
   assert.match(chat, /newSession\(courseId\)/)
   assert.doesNotMatch(chat, /courseTitle/)
 
-  const store = source('chat-store.ts')
+  const store = source('features/chat/chat-store.ts')
   assert.match(store, /sessionTitle\(text\)/)
   assert.doesNotMatch(store, /recent|RecentQuestion/)
-  const storage = source('chat-storage.ts')
+  const storage = source('features/chat/chat-storage.ts')
   assert.match(storage, /const CHAT_KEY_PREFIX = 'trend-coach\.chat\.v2\.course\.'/)
   assert.match(storage, /const LEGACY_CHAT_KEY_PREFIX = 'trend-coach\.chat\.v1\.course\.'/)
   assert.match(storage, /CHAT_SESSIONS_PER_COURSE = 20/)
   assert.match(storage, /CHAT_MESSAGES_PER_SESSION = 60/)
-  assert.doesNotMatch(source('history.ts'), /selectHistoryRows/)
+  assert.doesNotMatch(source('features/chat/history.ts'), /selectHistoryRows/)
 
   assert.match(COACH_CSS, /\.tc-chatHistoryPop \{[^}]*position: absolute/)
   assert.match(COACH_CSS, /\.tc-chatSessionRow\.tc-on \{/)

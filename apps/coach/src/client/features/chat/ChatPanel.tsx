@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { StudentBillingSummaryResponse, StudentQaContext } from '@trend-suite/contracts'
-import { ApiError, apiRequest } from './api.js'
+import { ApiError, apiRequest } from '../../lib/api.js'
 import { SESSION_TITLE_MAX } from './chat-keys.js'
 import {
   consumePrefill,
@@ -22,9 +22,9 @@ import {
   type ChatSession,
   type CourseChat,
 } from './chat-storage.js'
-import { Prose } from './DslBody.js'
-import { errorText, isAuthError } from './errors.js'
-import type { Translate } from './errors.js'
+import { Prose } from '../reader/DslBody.js'
+import { errorText, isAuthError } from '../../lib/errors.js'
+import type { Translate } from '../../lib/errors.js'
 import { CitationChips, NearestTopics, UsageNote } from './fences.js'
 import { groupSessions, historyTimeLabel, type SessionGroupKey } from './history.js'
 import {
@@ -35,7 +35,7 @@ import {
   PlusIcon,
   SendIcon,
   TrashIcon,
-} from './icons.js'
+} from '../../lib/icons.js'
 
 export interface ChatPanelProps {
   t: Translate

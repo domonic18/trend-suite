@@ -1,7 +1,7 @@
 import React from 'react'
 import type { StudentCourseOutline } from '@trend-suite/contracts'
-import type { Translate } from './errors.js'
-import { PanelLeftIcon } from './icons.js'
+import type { Translate } from '../../lib/errors.js'
+import { PanelLeftIcon } from '../../lib/icons.js'
 import { tocProgress } from './layout.js'
 
 export const COURSE_TOC_ID = 'tc-course-toc'

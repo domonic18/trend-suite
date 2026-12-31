@@ -29,6 +29,7 @@
 | [arch/08教师端Agent对话交互实现方案.md](arch/08教师端Agent对话交互实现方案.md) | 实现方案：**方案页与制作台统一的中置对话交互**——会话模型（threads/messages）、AskQuestion 确认卡与确定性动作红线、工具白名单、前端组件与旧实现清理 |
 | [standard/01项目规范.md](standard/01项目规范.md) | 分支/提交/代码纪律/测试/文档规则 |
 | [standard/02控制台前端界面规范.md](standard/02控制台前端界面规范.md) | 控制台前端（运营后台 `/ops/*` + 生产工作台 `/workbench/*`）界面规范：组件分层、取数与变更 hooks、页面骨架、列表与行操作、表单弹窗、状态语义、样式与 token 纪律、验收清单 |
+| [standard/03学员端插件代码规范.md](standard/03学员端插件代码规范.md) | 学员端插件 `apps/coach` 代码规范：host / client / shared 与 client 特性目录分层、依赖方向、接口与错误收口、样式前缀、文件体量棘轮、测试口径 |
 | [prototype/](prototype/) | 原型图（portal / student-dsh / teacher / ops 四组 + 原型索引 + 设计约定），见 [prototype/README.md](prototype/README.md) |
 | [flow/teacher-e2e.html](flow/teacher-e2e.html) | 教师端端到端流程图（Agent 驱动制作：人只把关方案与审核，异常分支闭环） |
 | [flow/student-e2e.html](flow/student-e2e.html) | 学员端端到端流程图（两步开通 · 平台供给 · 额度计费） |

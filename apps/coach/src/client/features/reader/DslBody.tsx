@@ -3,9 +3,9 @@ import { dslLabAttrs, normalizeArtifactKey, parseJsonLenient } from '@trend-suit
 import type { DslAlign, DslAst, DslBlock, StudentClip, StudentFigure, WidgetView } from '@trend-suite/contracts'
 import { parseDsl, parseInline, parseProse, type InlineToken, type SpanAttrs } from '@trend-suite/dsl'
 import { WidgetHost, type WidgetFigure } from '@trend-suite/widgets'
-import { countHeadings, headingId } from './course.js'
-import type { Translate } from './errors.js'
-import { labWidgetsByKey, replayWidgetsByCode, widgetFiguresOf } from './widgets.js'
+import { countHeadings, headingId } from './headings.js'
+import type { Translate } from '../../lib/errors.js'
+import { labWidgetsByKey, replayWidgetsByCode, widgetFiguresOf } from '../../lib/widgets.js'
 
 function objectOf(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
