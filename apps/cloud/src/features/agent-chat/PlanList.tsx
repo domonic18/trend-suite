@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useRef } from 'react'
+import { cn } from '@/lib/utils'
 import type { PlanItem } from './fold-events'
 
 /**
@@ -10,6 +11,17 @@ import type { PlanItem } from './fold-events'
  * board 形态 = 课程级总执行计划（引擎维护，每节一条）：长课列表内部滚动，
  * 进行中的节自动滚进视野——只调容器自身 scrollTop，不劫持外层对话流滚动。
  */
+
+/** 勾选框：待办空心；完成实底；进行中主色描边；挂起琥珀底。 */
+const BOX_CLASS = cn(
+  'mt-[1.5px] grid size-[14px] flex-none place-items-center rounded-[4px] border-[1.5px] border-line bg-bg text-white [&_svg]:size-2.5',
+  'group-data-[plan-state=done]:border-success group-data-[plan-state=done]:bg-success',
+  'group-data-[plan-state=active]:border-pri',
+  'group-data-[plan-state=suspended]:border-warn group-data-[plan-state=suspended]:bg-warn-soft group-data-[plan-state=suspended]:text-warn',
+)
+/** 行尾徽标（进行中 / 已跳过 / 挂起）。 */
+const TAG_CLASS = 'mt-px ml-auto flex-none rounded-full px-[7px] py-px text-[10px] font-semibold'
+
 export function PlanList({
   title,
   items,
@@ -21,6 +33,7 @@ export function PlanList({
 }) {
   const listRef = useRef<HTMLUListElement>(null)
   const firstActiveId = items.find((item) => item.state === 'active')?.id ?? null
+  const board = variant === 'board'
 
   useEffect(() => {
     if (variant !== 'board' || !firstActiveId) return
@@ -41,9 +54,9 @@ export function PlanList({
 
   const done = items.filter((item) => item.state === 'done' || item.state === 'skipped').length
   return (
-    <div className={variant === 'board' ? 'atodo atodo-board' : 'atodo'}>
-      <div className="atodo-h">
-        <svg className="atodo-ic" viewBox="0 0 16 16" aria-hidden="true">
+    <div className={cn('mt-2 mb-3 rounded-[10px] border border-line bg-soft px-2.5 pt-2 pb-1', board && 'my-0.5')}>
+      <div className="flex items-center gap-1.5 text-[11.5px] text-mut">
+        <svg className="size-[13px]" viewBox="0 0 16 16" aria-hidden="true">
           <path
             d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7"
             fill="none"
@@ -53,59 +66,72 @@ export function PlanList({
           />
         </svg>
         <b>{title ?? '执行计划'}</b>
-        <span className="grow" />
-        <span className="atodo-n">
+        <span className="flex-1" />
+        <span className="font-mono text-[10.5px] font-semibold text-faint">
           {done}/{items.length}
         </span>
       </div>
-      <ul ref={listRef} className="atodo-list">
+      <ul
+        ref={listRef}
+        className={cn('flex flex-col gap-0.5 pb-1.5', board && 'mt-1.5 max-h-[min(42vh,360px)] overflow-y-auto')}
+      >
         {items.map((item, index) => (
           <Fragment key={item.id}>
             {item.group !== null && item.group !== items[index - 1]?.group ? (
-              <li className="atodo-g">{item.group}</li>
+              <li className="mt-[3px] border-t border-dashed border-line px-0.5 pt-[7px] pb-px text-[11px] font-semibold text-faint first:mt-0 first:border-t-0 first:pt-0.5">
+                {item.group}
+              </li>
             ) : null}
-            <li className={itemClass(item.state)} data-plan-state={item.state}>
-            <span className="atodo-box" aria-hidden="true">
-              {item.state === 'done' ? (
-                <svg viewBox="0 0 12 12">
-                  <path
-                    d="M2.5 6.5l2.5 2.5 4.5-5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              ) : item.state === 'active' ? (
-                <span className="atodo-spin" />
-              ) : item.state === 'suspended' ? (
-                <svg viewBox="0 0 12 12">
-                  <path
-                    d="M6 2.6v4.2M6 9.2h.01"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                  />
-                </svg>
+            <li
+              className={cn(
+                'group flex items-start gap-2 px-0.5 py-1 text-xs leading-[1.55] text-mut',
+                item.state === 'active' && 'font-semibold text-ink',
+                item.state === 'suspended' && 'font-semibold text-warn',
+              )}
+              data-plan-state={item.state}
+            >
+              <span className={BOX_CLASS} aria-hidden="true">
+                {item.state === 'done' ? (
+                  <svg viewBox="0 0 12 12">
+                    <path
+                      d="M2.5 6.5l2.5 2.5 4.5-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : item.state === 'active' ? (
+                  <span className="size-2.5 animate-spin rounded-full border-[1.5px] border-pri/30 border-t-pri" />
+                ) : item.state === 'suspended' ? (
+                  <svg viewBox="0 0 12 12">
+                    <path
+                      d="M6 2.6v4.2M6 9.2h.01"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                ) : null}
+              </span>
+              <span
+                className={cn(
+                  (item.state === 'done' || item.state === 'skipped') && 'text-faint line-through decoration-faint',
+                )}
+              >
+                {item.label}
+              </span>
+              {item.state === 'active' ? <span className={cn(TAG_CLASS, 'bg-pri-soft text-pri')}>进行中</span> : null}
+              {item.state === 'skipped' ? <span className={cn(TAG_CLASS, 'bg-pri-soft text-pri')}>已跳过</span> : null}
+              {item.state === 'suspended' ? (
+                <span className={cn(TAG_CLASS, 'bg-warn-soft text-warn')}>挂起</span>
               ) : null}
-            </span>
-            <span className="atodo-txt">{item.label}</span>
-            {item.state === 'active' ? <span className="atodo-run">进行中</span> : null}
-            {item.state === 'skipped' ? <span className="atodo-run">已跳过</span> : null}
-            {item.state === 'suspended' ? <span className="atodo-susp">挂起</span> : null}
             </li>
           </Fragment>
         ))}
       </ul>
     </div>
   )
-}
-
-function itemClass(state: PlanItem['state']): string {
-  if (state === 'done' || state === 'skipped') return 'atodo-i done'
-  if (state === 'active') return 'atodo-i doing'
-  if (state === 'suspended') return 'atodo-i susp'
-  return 'atodo-i'
 }

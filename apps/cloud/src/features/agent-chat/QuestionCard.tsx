@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { agentLimits, type AgentQuestionOption } from '@trend-suite/contracts'
-import styles from './agent-chat.module.css'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 
 import dynamic from 'next/dynamic'
 
@@ -15,6 +17,37 @@ const ChatMarkdown = dynamic(() => import('./ChatMarkdown').then((m) => m.ChatMa
  * 已答后折叠为「问 + 答」回执（问题降灰一行、所选答案主色胶囊）可展开回看；
  * 被后续提问取代的未答卡显示取代说明。
  */
+
+/** 卡体：主色描边（待答）→ 中性描边（已答 / 已取代）。 */
+const ASK_CLASS = 'my-0.5 rounded-xl border border-[color-mix(in_srgb,var(--p-pri)_35%,var(--p-line))] bg-bg shadow-sm'
+const ASK_BODY_CLASS = 'flex flex-col gap-2.5 px-3.5 pt-2.5 pb-3'
+const ASK_Q_CLASS = 'min-w-0 flex-1 truncate text-[13px] text-ink'
+const BADGE_CLASS = 'rounded-full px-2.5 py-0.5 text-xs whitespace-nowrap'
+const SUMMARY_CLASS =
+  'flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 select-none [&::-webkit-details-marker]:hidden'
+/** 选项卡：label + 说明 + 右侧对勾圈。 */
+const OPT_CLASS = 'flex items-center gap-2.5 rounded-[var(--r-ctrl)] border border-line bg-bg px-3 py-[9px] text-left'
+const OPT_TEXT_CLASS = 'flex min-w-0 flex-1 flex-col gap-0.5 [&_b]:text-[13px] [&_b]:text-ink [&_small]:text-xs [&_small]:leading-[1.5] [&_small]:text-mut'
+const OPT_CHECK_CLASS =
+  'inline-flex size-5 flex-none items-center justify-center rounded-full border-[1.5px] border-line text-xs text-transparent'
+/** 已选：主色描边 + 对勾圈实底。 */
+const OPT_ON_CLASS = 'border-pri bg-pri-soft [&_.opt-check]:border-pri [&_.opt-check]:bg-pri [&_.opt-check]:text-white'
+
+/** 选项内容（label + 推荐徽章 + 说明）：三种形态共用。 */
+function OptionText({ option }: { option: AgentQuestionOption }) {
+  return (
+    <span className={OPT_TEXT_CLASS}>
+      <span className="flex min-w-0 items-center gap-[7px] [&_b]:wrap-anywhere">
+        <b>{option.label}</b>
+        {option.recommended ? (
+          <span className="flex-none rounded-full bg-pri-soft px-2 py-px text-[11px] font-semibold text-pri">推荐</span>
+        ) : null}
+      </span>
+      {option.description ? <small>{option.description}</small> : null}
+    </span>
+  )
+}
+
 export function QuestionCard({
   question,
   options,
@@ -62,33 +95,30 @@ export function QuestionCard({
   if (locked) {
     const chosen = selectedIndex !== null ? options[selectedIndex] : undefined
     return (
-      <details className={`${styles.ask} ${styles.askDone}`}>
-        <summary className={styles.askSummaryDone}>
-          <span className={styles.askDoneQ}>
-            <span className={styles.askBadge}>已回答</span>
-            <span className={styles.askQ}>{question}</span>
+      <details className={cn(ASK_CLASS, 'border-line')}>
+        <summary className={cn(SUMMARY_CLASS, 'min-w-0 flex-col items-start gap-[7px]')}>
+          <span className="flex min-w-0 max-w-full items-center gap-2">
+            <span className={cn(BADGE_CLASS, 'bg-success-soft text-success')}>已回答</span>
+            <span className={cn(ASK_Q_CLASS, 'text-[12.5px] text-mut')}>{question}</span>
           </span>
-          {chosen ? <span className={styles.askAnswer}>✓ {chosen.label}</span> : null}
+          {chosen ? (
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 wrap-anywhere rounded-full bg-pri-soft px-3 py-1 text-[13px] font-semibold text-pri-deep">
+              ✓ {chosen.label}
+            </span>
+          ) : null}
         </summary>
-        <div className={styles.askBody}>
-          <div className={styles.opts}>
+        <div className={ASK_BODY_CLASS}>
+          <div className="flex flex-col gap-2">
             {options.map((option, index) => (
-              <div
-                key={index}
-                className={`${styles.opt} ${selectedIndex === index ? styles.optOn : ''}`}
-              >
-                <span className={styles.optText}>
-                  <span className={styles.optLabel}>
-                    <b>{option.label}</b>
-                    {option.recommended ? <span className={styles.optRec}>推荐</span> : null}
-                  </span>
-                  {option.description ? <small>{option.description}</small> : null}
+              <div key={index} className={cn(OPT_CLASS, selectedIndex === index && OPT_ON_CLASS)}>
+                <OptionText option={option} />
+                <span className={cn(OPT_CHECK_CLASS, 'opt-check')} aria-hidden="true">
+                  ✓
                 </span>
-                <span className={styles.optCheck} aria-hidden="true">✓</span>
               </div>
             ))}
           </div>
-          {selectedNote ? <p className={styles.askNote}>附言：{selectedNote}</p> : null}
+          {selectedNote ? <p className="m-0 text-xs text-mut">附言：{selectedNote}</p> : null}
         </div>
       </details>
     )
@@ -97,20 +127,17 @@ export function QuestionCard({
   // 被后续提问取代：不可作答，仅可展开查看
   if (superseded) {
     return (
-      <details className={`${styles.ask} ${styles.askStale}`}>
-        <summary className={styles.askSummary}>
-          <span className={styles.askBadgeStale}>已被后续对话取代</span>
-          <span className={styles.askQ}>{question}</span>
+      <details className={cn(ASK_CLASS, 'border-line opacity-75')}>
+        <summary className={SUMMARY_CLASS}>
+          <span className={cn(BADGE_CLASS, 'bg-soft text-faint')}>已被后续对话取代</span>
+          <span className={ASK_Q_CLASS}>{question}</span>
         </summary>
-        <div className={styles.askBody}>
+        <div className={ASK_BODY_CLASS}>
           <ChatMarkdown text={question} />
-          <div className={styles.opts}>
+          <div className="flex flex-col gap-2">
             {options.map((option, index) => (
-              <div key={index} className={styles.opt}>
-                <span className={styles.optText}>
-                  <b>{option.label}</b>
-                  {option.description ? <small>{option.description}</small> : null}
-                </span>
+              <div key={index} className={OPT_CLASS}>
+                <OptionText option={option} />
               </div>
             ))}
           </div>
@@ -145,16 +172,18 @@ export function QuestionCard({
 
   return (
     <fieldset
-      className={styles.ask}
+      className={cn(ASK_CLASS, 'min-w-0 disabled:opacity-70')}
       data-pending-question
       disabled={answering}
     >
-      <legend className={styles.askBadgeLive}>制作 Agent 提问</legend>
-      <div className={styles.askBody}>
-        <div className={styles.askTitle}>
+      <legend className="ml-2.5 rounded-full bg-pri-soft px-2.5 py-0.5 text-xs font-semibold text-pri">
+        制作 Agent 提问
+      </legend>
+      <div className={ASK_BODY_CLASS}>
+        <div className="text-[15px] font-medium text-ink [&_.markdown]:text-[15px] [&_.markdown]:font-medium [&_.markdown]:text-ink">
           <ChatMarkdown text={question} />
         </div>
-        <div className={styles.opts} role="radiogroup" aria-label="选项" onKeyDown={onGroupKeyDown}>
+        <div className="flex flex-col gap-2" role="radiogroup" aria-label="选项" onKeyDown={onGroupKeyDown}>
           {options.map((option, index) => (
             <button
               key={index}
@@ -165,39 +194,39 @@ export function QuestionCard({
               role="radio"
               aria-checked={picked === index}
               tabIndex={index === activeIndex ? 0 : -1}
-              className={`${styles.opt} ${styles.optBtn} ${picked === index ? styles.optOn : ''}`}
+              className={cn(
+                OPT_CLASS,
+                'cursor-pointer transition-[border-color,background] duration-100 hover:not-disabled:border-[color-mix(in_srgb,var(--p-pri)_45%,var(--p-line))] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pri',
+                picked === index && OPT_ON_CLASS,
+              )}
               onClick={() => setPicked(index)}
             >
-              <span className={styles.optText}>
-                <span className={styles.optLabel}>
-                  <b>{option.label}</b>
-                  {option.recommended ? <span className={styles.optRec}>推荐</span> : null}
-                </span>
-                {option.description ? <small>{option.description}</small> : null}
+              <OptionText option={option} />
+              <span className={cn(OPT_CHECK_CLASS, 'opt-check')} aria-hidden="true">
+                ✓
               </span>
-              <span className={styles.optCheck} aria-hidden="true">✓</span>
             </button>
           ))}
         </div>
-        <textarea
+        <Textarea
           ref={noteRef}
-          className={styles.noteInput}
+          className="min-h-[44px] resize-y rounded-[var(--r-ctrl)] text-[13px]"
           value={note}
           maxLength={agentLimits.answerNote}
           rows={2}
           placeholder="填写其他想法（可选，随所选选项一起交给 Agent）"
           onChange={(event) => setNote(event.target.value)}
         />
-        <div className={styles.askActions}>
-          <button
+        <div className="flex items-center gap-2.5">
+          <Button
             type="button"
-            className={styles.askSubmit}
+            className="rounded-[var(--r-ctrl)]"
             disabled={picked === null || answering}
             onClick={() => picked !== null && onAnswer(picked, note.trim())}
           >
             {answering ? '提交中…' : '提交回答'}
-          </button>
-          <span className={styles.askHint}>或跳过这张卡，直接在下方输入框回复</span>
+          </Button>
+          <span className="text-xs text-faint">或跳过这张卡，直接在下方输入框回复</span>
         </div>
       </div>
     </fieldset>

@@ -2,15 +2,22 @@
 
 import { MessageSquareText } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { ActivityRows, PlanRow } from './ActivityRows'
+import { cn } from '@/lib/utils'
+import { A_DETAIL_CLASS, A_ICON_CLASS, A_ROW_CLASS, A_ROW_DETAIL_CLASS, A_TEXT_CLASS, ActivityRows, PlanRow } from './ActivityRows'
 import { PlanList } from './PlanList'
 import { ChatMarkdown } from './ChatMarkdown'
+import { Message, MESSAGE_TEXT_CLASS } from './Message'
 import { QuestionCard } from './QuestionCard'
 import type { ActivityRow, RunBlock, RunEntry } from './fold-events'
 import { AnswerLine, clockOf, isSuperseded } from './cards'
-import styles from './agent-chat.module.css'
+
+/** 并行节的 assistant 气泡徽标：节标题小 chip，分辨气泡归属。 */
+const SECTION_TAG_CLASS = 'max-w-[220px] truncate rounded-full bg-success-soft px-2 py-px text-[11px] text-success'
 
 // ---------------------------------------------------------------- 轮次块
+
+/** 收口块的收口语底：中性提示条；失败轮换危险色。 */
+const SETTLE_CLASS = 'mt-1.5 mb-0.5 rounded-[8px] bg-soft px-2.5 py-1.5 text-[12.5px] text-mut'
 
 type AnsweredBy = Map<string, { optionIndex: number; label: string; note: string | null }>
 
@@ -89,50 +96,48 @@ export function RunBlockView({
       else outside.push(entry)
     })
     return (
-      <div className="msg">
-        <span className="m-av">A</span>
-        <div className="m-body">
-          <BlockMeta block={block} />
-          <WorkedRows entries={worked} />
-          {outside.map((entry, index) => renderEntry(entry, index, ctx))}
-          <SettleLine block={block} />
-        </div>
-      </div>
+      <Message from="agent" meta={<BlockMeta block={block} />}>
+        <WorkedRows entries={worked} />
+        {outside.map((entry, index) => renderEntry(entry, index, ctx))}
+        <SettleLine block={block} />
+      </Message>
     )
   }
   return (
-    <div className="msg">
-      <span className="m-av">A</span>
-      <div className="m-body">
-        <BlockMeta block={block} />
-        {segments.map((segment, index) => {
+    <Message from="agent" meta={<BlockMeta block={block} />}>
+      {segments.map((segment, index) => {
           if (segment.kind !== 'work') {
             return renderEntry(segment, index, ctx)
           }
-          // 在途块：计划前置（流内活挂件），「正在处理」转圈行在活动行之上。
-          return (
-            <div key={`work-${index}`}>
-              {segment.plan ? (
-                <PlanList title={segment.plan.plan.title} items={segment.plan.plan.items} />
-              ) : null}
-              {block.liveActive && index === segments.length - 1 ? (
-                <div className={styles.working}>
-                  <span className={styles.workingSpin} aria-hidden="true" />
-                  {hint ?? '正在处理'}
-                </div>
-              ) : null}
-              <ActivityRows rows={segment.rows} />
-            </div>
-          )
-        })}
-        {block.liveText ? (
-          <div className="m-text">
-            <p className={`streaming ${styles.liveText}`}>{block.liveText}</p>
+        // 在途块：计划前置（流内活挂件），「正在处理」转圈行在活动行之上。
+        return (
+          <div key={`work-${index}`}>
+            {segment.plan ? (
+              <PlanList title={segment.plan.plan.title} items={segment.plan.plan.items} />
+            ) : null}
+            {block.liveActive && index === segments.length - 1 ? (
+              <div className="mt-0.5 mb-1.5 inline-flex items-center gap-[9px] text-[12.5px] font-semibold text-ink">
+                <span
+                  className="size-[13px] flex-none animate-spin rounded-full border-[1.8px] border-pri border-t-transparent"
+                  aria-hidden="true"
+                />
+                {hint ?? '正在处理'}
+              </div>
+            ) : null}
+            <ActivityRows rows={segment.rows} />
           </div>
-        ) : null}
-        <SettleLine block={block} />
-      </div>
-    </div>
+        )
+      })}
+      {block.liveText ? (
+        <div className={MESSAGE_TEXT_CLASS}>
+          {/* 流式正文保留换行：逐字蹦出来时换行被吞掉，整段会挤成一行 */}
+          <p className="whitespace-pre-wrap wrap-anywhere [&::after]:ml-px [&::after]:animate-caret-blink [&::after]:text-pri [&::after]:content-['▍']">
+            {block.liveText}
+          </p>
+        </div>
+      ) : null}
+      <SettleLine block={block} />
+    </Message>
   )
 }
 
@@ -146,12 +151,12 @@ function SettleLine({ block }: { block: RunBlock }) {
   return (
     <>
       {block.ended.summary ? (
-        <div className={`${styles.settleLine} ${block.ended.outcome === 'failed' ? styles.settleErr : ''}`}>
+        <div className={cn(SETTLE_CLASS, block.ended.outcome === 'failed' && 'bg-danger-soft text-destructive')}>
           {block.ended.summary}
         </div>
       ) : null}
       {block.ended.outcome === 'failed' ? (
-        <div className={styles.settleLine}>本轮已写入的产物已保留——可让 Agent 重试或继续</div>
+        <div className={SETTLE_CLASS}>本轮已写入的产物已保留——可让 Agent 重试或继续</div>
       ) : null}
     </>
   )
@@ -159,16 +164,16 @@ function SettleLine({ block }: { block: RunBlock }) {
 
 function BlockMeta({ block }: { block: RunBlock }) {
   return (
-    <div className="m-meta">
+    <>
       制作 Agent
       {block.sectionTitle ? (
-        <span className={styles.sectionTag} title={block.sectionTitle}>
+        <span className={SECTION_TAG_CLASS} title={block.sectionTitle}>
           {block.sectionTitle}
         </span>
       ) : null}
       {' · '}
       {clockOf(block.startedAt)}
-    </div>
+    </>
   )
 }
 
@@ -201,14 +206,14 @@ function WorkedRows({ entries }: { entries: RunEntry[] }) {
   flush('rows-end')
   if (narrs.length > 0) {
     nodes.push(
-      <details key="narr" className={styles.aRowDetail}>
-        <summary className={styles.aRow}>
-          <MessageSquareText className={styles.aIcon} size={14} aria-hidden="true" />
-          <span className={styles.aText}>过程叙述 {narrs.length} 条</span>
+      <details key="narr" className={A_ROW_DETAIL_CLASS}>
+        <summary className={A_ROW_CLASS}>
+          <MessageSquareText className={A_ICON_CLASS} size={14} aria-hidden="true" />
+          <span className={A_TEXT_CLASS}>过程叙述 {narrs.length} 条</span>
         </summary>
-        <div className={styles.aDetail}>
+        <div className={A_DETAIL_CLASS}>
           {narrs.map((text, index) => (
-            <div key={`narr-${index}`} className={styles.workedText}>
+            <div key={`narr-${index}`} className="my-1 pl-1 text-[12.5px] text-mut [&_.markdown]:text-[12.5px] [&_.markdown]:text-mut">
               <ChatMarkdown text={text} />
             </div>
           ))}
@@ -233,7 +238,7 @@ function renderEntry(
   switch (entry.kind) {
     case 'assistant':
       return (
-        <div key={`a-${entry.event.id}`} className="m-text">
+        <div key={`a-${entry.event.id}`} className={MESSAGE_TEXT_CLASS}>
           <ChatMarkdown text={entry.event.text} />
         </div>
       )

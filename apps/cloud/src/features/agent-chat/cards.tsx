@@ -1,7 +1,7 @@
 'use client'
 
+import { cn } from '@/lib/utils'
 import type { AgentEventView } from '@trend-suite/contracts'
-import styles from './agent-chat.module.css'
 
 // ---------------------------------------------------------------- 散件
 
@@ -20,9 +20,9 @@ export function isSuperseded(
 
 export function AnswerLine({ event }: { event: Extract<AgentEventView, { kind: 'answer' }> }) {
   return (
-    <div className="ans">
-      已选：<b>{event.label}</b>
-      {event.note ? <span className={styles.ansNote}>（附言：{event.note}）</span> : null}
+    <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-pri-soft px-2.5 py-[5px] text-xs text-pri">
+      已选：<b className="font-semibold">{event.label}</b>
+      {event.note ? <span className="text-mut">（附言：{event.note}）</span> : null}
     </div>
   )
 }
@@ -31,9 +31,16 @@ export function AnswerLine({ event }: { event: Extract<AgentEventView, { kind: '
 export function SummaryCard({ event }: { event: Extract<AgentEventView, { kind: 'note' }> }) {
   const ok = event.level === 'ok'
   return (
-    <div className={`${styles.stepCard} ${ok ? styles.stepCardDone : styles.stepCardErr}`}>
-      <div className={styles.stepCardHead}>
-        <span className={`${styles.stepStateIcon} ${ok ? styles.stepStateOk : ''}`} aria-hidden="true">
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-1 rounded-[var(--r-ctrl)] border bg-bg px-3 py-2',
+        ok
+          ? 'border-[color-mix(in_srgb,var(--p-acc)_40%,var(--p-line))]'
+          : 'border-[color-mix(in_srgb,var(--p-err)_40%,var(--p-line))] bg-danger-soft',
+      )}
+    >
+      <div className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-ink">
+        <span className={cn('w-4 flex-none text-center text-xs text-mut', ok && 'text-success')} aria-hidden="true">
           {ok ? '✓' : '⏸'}
         </span>
         <span>{event.text}</span>
