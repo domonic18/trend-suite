@@ -20,6 +20,7 @@ import {
   CHAT_WIDTH_VAR,
   DEFAULT_LAYOUT,
   MENU_WIDTH,
+  TOC_WIDTH,
   clampChatWidth,
   clampLayout,
   courseCardStatus,
@@ -50,6 +51,7 @@ const clientFile = (path: string): URL => new URL(`../src/client/${path}`, impor
 const source = (path: string): string => readFileSync(clientFile(path), 'utf8')
 const twoColumn = `${MENU_WIDTH}px minmax(0, 1fr)`
 const threeColumn = `${MENU_WIDTH}px minmax(0, 1fr) var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`
+const fourColumn = `${MENU_WIDTH}px ${TOC_WIDTH}px minmax(0, 1fr) var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`
 
 test('预填模板：只留短引导语、不拼节标题（范围走结构化上下文）；中英四个模板与云端规范化口径一致', () => {
   const text = '趋势的本质是什么'
@@ -150,38 +152,53 @@ test('宿主主题判定：DSH theme-source 优先，其次 body 暗色属性，
   assert.equal(resolveHostTheme({ dsThemeSource: undefined, dsDarkAttr: true, prefersDark: false }), 'dark')
 })
 
-test('右栏布局：宽度夹取 260–560、坏存储回默认；grid 模板按容器宽度 / 折叠态 / 有无对话栏拼装', () => {
+test('面板布局：对话宽度夹取、旧存储兼容；目录与对话各自折叠，窄屏依次改抽屉', () => {
   assert.equal(clampChatWidth(100), CHAT_MIN_WIDTH)
   assert.equal(clampChatWidth(9999), CHAT_MAX_WIDTH)
   assert.equal(clampChatWidth(420.6), 421)
   assert.equal(clampChatWidth(Number.NaN), CHAT_DEFAULT_WIDTH)
   assert.deepEqual(clampLayout(null), DEFAULT_LAYOUT)
   assert.deepEqual(clampLayout([480]), DEFAULT_LAYOUT)
-  assert.deepEqual(clampLayout({ chatWidth: 'wide', chatCollapsed: 'yes' }), DEFAULT_LAYOUT)
-  assert.deepEqual(clampLayout({ chatWidth: 480, chatCollapsed: true }), { chatWidth: 480, chatCollapsed: true })
+  assert.deepEqual(clampLayout({ chatWidth: 'wide', chatCollapsed: 'yes', tocCollapsed: 'yes' }), DEFAULT_LAYOUT)
+  assert.deepEqual(clampLayout({ chatWidth: 480, chatCollapsed: true }), {
+    chatWidth: 480,
+    chatCollapsed: true,
+    tocCollapsed: false,
+  })
   assert.deepEqual(parseLayoutJson(null), DEFAULT_LAYOUT)
   assert.deepEqual(parseLayoutJson(''), DEFAULT_LAYOUT)
   assert.deepEqual(parseLayoutJson('{not json'), DEFAULT_LAYOUT)
-  assert.deepEqual(parseLayoutJson('{"chatWidth":9999,"chatCollapsed":true}'), {
+  assert.deepEqual(parseLayoutJson('{"chatWidth":9999,"chatCollapsed":true,"tocCollapsed":true}'), {
     chatWidth: CHAT_MAX_WIDTH,
     chatCollapsed: true,
+    tocCollapsed: true,
   })
   const parsed = parseLayoutJson(null)
-  parsed.chatCollapsed = true
-  assert.equal(DEFAULT_LAYOUT.chatCollapsed, false, '返回拷贝，不污染默认值')
+  parsed.tocCollapsed = true
+  assert.equal(DEFAULT_LAYOUT.tocCollapsed, false, '返回拷贝，不污染默认值')
 
-  const open = { chatWidth: 348, chatCollapsed: false }
-  assert.equal(gridTemplateFor(1440, open, true), threeColumn)
+  const open = { chatWidth: 348, chatCollapsed: false, tocCollapsed: false }
+  assert.equal(gridTemplateFor(1440, open, true), fourColumn)
+  assert.equal(gridTemplateFor(1101, open, true), fourColumn, '1101 起目录占独立列')
+  assert.equal(gridTemplateFor(1100, open, true), threeColumn, '1100 及以下目录改抽屉、不占列')
   assert.equal(gridTemplateFor(901, open, true), threeColumn, '901 起对话栏占列')
   assert.equal(
-    gridTemplateFor(1440, { chatWidth: 480, chatCollapsed: false }, true),
-    threeColumn,
-    '列宽由 CSS 变量驱动，模板里只有默认值',
+    gridTemplateFor(1440, { chatWidth: 480, chatCollapsed: false, tocCollapsed: false }, true),
+    fourColumn,
+    '对话列宽由 CSS 变量驱动，模板里只有默认值',
   )
-  assert.equal(gridTemplateFor(1440, { ...open, chatCollapsed: true }, true), `${MENU_WIDTH}px minmax(0, 1fr) 0px`)
-  assert.equal(gridTemplateFor(900, open, true), twoColumn, '900 及以下对话栏改抽屉、不占列')
+  assert.equal(
+    gridTemplateFor(1440, { ...open, tocCollapsed: true }, true),
+    `${MENU_WIDTH}px 0px minmax(0, 1fr) var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`,
+  )
+  assert.equal(
+    gridTemplateFor(1440, { ...open, chatCollapsed: true }, true),
+    `${MENU_WIDTH}px ${TOC_WIDTH}px minmax(0, 1fr) 0px`,
+  )
+  assert.equal(gridTemplateFor(1440, open, true, false), threeColumn, '大纲未就绪时不预留目录列')
+  assert.equal(gridTemplateFor(900, open, true), twoColumn, '900 及以下对话栏也改抽屉')
   assert.equal(gridTemplateFor(701, open, true), twoColumn)
-  assert.equal(gridTemplateFor(1440, open, false), twoColumn, '课程列表视图没有对话栏')
+  assert.equal(gridTemplateFor(1440, open, false), twoColumn, '课程列表视图没有目录与对话栏')
   assert.equal(gridTemplateFor(700, open, true), 'minmax(0, 1fr)', '700 及以下菜单栏隐藏')
   assert.equal(gridTemplateFor(650, open, false), 'minmax(0, 1fr)')
 })
@@ -302,7 +319,7 @@ test('COACH_CSS：正文阅读级与阅读宽（15px / 860px），宽屏与窄�
   assert.match(COACH_CSS, /\.tc-figureSvg\b/)
 })
 
-test('COACH_CSS：三栏列宽由脚本内联给出，样式只管抽屉与折叠；面包屑可点，旧目录树 / 阅读条 / 最近提问样式已删', () => {
+test('COACH_CSS：列宽由脚本内联给出，样式只管侧栏、抽屉与折叠；面包屑可点，旧目录树 / 阅读条 / 最近提问样式已删', () => {
   assert.match(COACH_CSS, /\.tc-courseBar \.tc-headActions \{ margin-inline-start: auto; \}/)
   assert.match(COACH_CSS, /\.tc-courseBody \{[^}]*display: grid;/)
   const bodyStart = COACH_CSS.indexOf('.tc-courseBody {')
@@ -310,6 +327,9 @@ test('COACH_CSS：三栏列宽由脚本内联给出，样式只管抽屉与折�
   assert.ok(!bodyBlock.includes('grid-template-columns'), '列宽走内联 gridTemplateColumns，不在样式里写死')
   assert.match(COACH_CSS, /\.tc-crumbLink \{[^}]*cursor: pointer/)
   assert.match(COACH_CSS, /\.tc-menuRail \{[^}]*var\(--dsw-specific-sidebar-fill/)
+  assert.match(COACH_CSS, /\.tc-courseToc \{[^}]*display: flex; flex-direction: column;/)
+  assert.match(COACH_CSS, /\.tc-courseToc\.tc-collapsed \{ border-inline-end: 0; visibility: hidden; pointer-events: none; \}/)
+  assert.match(COACH_CSS, /@container \(max-width: 1100px\) \{[\s\S]*?\.tc-courseBody\.tc-tocOpen \.tc-courseToc \{[^}]*transform: none;/)
   assert.match(COACH_CSS, /\.tc-courseChat \{/)
   assert.match(COACH_CSS, /\.tc-chatInput \{/)
 
@@ -331,6 +351,7 @@ test('COACH_CSS：三栏列宽由脚本内联给出，样式只管抽屉与折�
     '.tc-histRow',
     '.tc-readBar',
     '.tc-courseTree',
+    '.tc-cwToc',
     '.tc-recentRow',
     '.tc-treeCourse',
     '.tc-outlineToggle',
@@ -595,6 +616,24 @@ test('主题映射：system 跟随系统明暗，媒体变化只在 system 时�
   assert.equal(fake.calls.length, afterDispose, 'dispose 后不再响应')
 })
 
+test('课程目录：整体左侧独立侧栏，头部与栏内均可开合；不再随正文渲染 details 目录块', () => {
+  const panel = source('CoursePanel.tsx')
+  const toc = source('CourseToc.tsx')
+  assert.ok(panel.indexOf('<MenuRail') < panel.indexOf('<CourseToc'), '目录紧跟功能菜单栏')
+  assert.ok(panel.indexOf('<CourseToc') < panel.indexOf('<section className="tc-courseRead"'), '目录在阅读区之外')
+  assert.match(panel, /gridTemplate\(true, hasToc\)/)
+  assert.match(panel, /collapsed=\{tocDesktop && tocCollapsed\}/)
+  assert.match(panel, /aria-controls=\{COURSE_TOC_ID\}/)
+  assert.match(panel, /onClick=\{toggleTocPanel\}/)
+  assert.match(panel, /if \(panel\.tocDesktop\) panel\.toggleToc\(\)/)
+  assert.match(toc, /<aside[\s\S]*?id=\{COURSE_TOC_ID\}/)
+  assert.match(toc, /className="tc-iconBtn tc-tocCollapse"/)
+  assert.match(toc, /aria-current=\{current \? 'page' : undefined\}/)
+  assert.doesNotMatch(toc, /<details|<summary|tc-cwToc/)
+  assert.ok(zh['layout.collapseToc'].length > 0 && zh['layout.expandToc'].length > 0)
+  assert.ok(en['layout.collapseToc'].length > 0 && en['layout.expandToc'].length > 0)
+})
+
 test('页版节：format=deck 时整页交给 DeckFrame（零信任 iframe），不再走 DSL 正文', () => {
   const panel = source('CoursePanel.tsx')
   assert.match(panel, /import \{ DeckFrame \} from '@trend-suite\/widgets'/)
@@ -639,7 +678,9 @@ test('面板状态机源码：未登录 → 启动页 / 登录注册；未开通
     'onPointerDown={panel.startChatDrag}',
     'onKeyDown={onResizerKeyDown}',
     'tc-reopen tc-reopenChat',
-    'setTocOpen(true)',
+    'setTocDrawerOpen(true)',
+    'tc-tocToggle',
+    'gridTemplate(true, hasToc)',
   ]) {
     assert.ok(panel.includes(marker), `CoursePanel 缺 ${marker}`)
   }

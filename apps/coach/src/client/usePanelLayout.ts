@@ -5,6 +5,7 @@ import {
   CHAT_WIDTH_VAR,
   DEFAULT_LAYOUT,
   LAYOUT_KEY,
+  TOC_DRAWER_BREAKPOINT,
   clampChatWidth,
   gridTemplateFor,
   parseLayoutJson,
@@ -26,17 +27,20 @@ export interface PanelLayoutController {
   layout: PanelLayout
   /** 容器宽度 > 900：对话栏占列、可拖宽可折叠；否则是抽屉。 */
   desktop: boolean
+  /** 容器宽度 > 1100：目录占独立列；否则由 CoursePanel 以抽屉开合。 */
+  tocDesktop: boolean
   resizing: boolean
-  gridTemplate: (withChat: boolean) => string
+  gridTemplate: (withChat: boolean, withToc?: boolean) => string
   setChatWidth: (width: number) => void
   toggleChat: () => void
+  toggleToc: () => void
   startChatDrag: (event: ReactPointerEvent<HTMLDivElement>) => void
   dragMove: (event: ReactPointerEvent<HTMLDivElement>) => void
   dragEnd: () => void
 }
 
 /**
- * 三栏布局状态：对话栏宽度与折叠态落本机存储（`trend-coach.layout.v1`），
+ * 面板布局状态：对话栏宽度与目录 / 对话栏折叠态落本机存储（`trend-coach.layout.v1`），
  * 容器宽度用 ResizeObserver 测量；拖动用 pointer capture，移动量按起点差计算。
  * 拖动中只把宽度写进面板主体的 CSS 变量（列宽由它驱动），松手才提交到状态——
  * 整篇课件不必跟着每一帧重渲染。
@@ -77,6 +81,10 @@ export function usePanelLayout(
     setLayout((previous) => ({ ...previous, chatCollapsed: !previous.chatCollapsed }))
   }, [])
 
+  const toggleToc = useCallback((): void => {
+    setLayout((previous) => ({ ...previous, tocCollapsed: !previous.tocCollapsed }))
+  }, [])
+
   const startChatDrag = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>): void => {
       if (event.button !== 0) return
@@ -109,17 +117,19 @@ export function usePanelLayout(
   }, [])
 
   const gridTemplate = useCallback(
-    (withChat: boolean): string => gridTemplateFor(width, layout, withChat),
+    (withChat: boolean, withToc = withChat): string => gridTemplateFor(width, layout, withChat, withToc),
     [width, layout],
   )
 
   return {
     layout,
     desktop: width > CHAT_DRAWER_BREAKPOINT,
+    tocDesktop: width > TOC_DRAWER_BREAKPOINT,
     resizing,
     gridTemplate,
     setChatWidth,
     toggleChat,
+    toggleToc,
     startChatDrag,
     dragMove,
     dragEnd,

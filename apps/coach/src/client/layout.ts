@@ -1,23 +1,31 @@
 import type { StudentCourseOutline, StudentCourseSummary } from '@trend-suite/contracts'
 
-/** 右栏布局（对话栏宽度 / 折叠态）的本机持久化键。 */
+/** 右栏对话宽度与课程目录折叠态的本机持久化键。 */
 export const LAYOUT_KEY = 'trend-coach.layout.v1'
 
 /** 左列功能菜单栏固定宽度（不拖不折）。 */
 export const MENU_WIDTH = 64
+/** 课程目录位于菜单栏与阅读区之间；窄屏改抽屉，不占 grid 列。 */
+export const TOC_WIDTH = 248
 export const CHAT_MIN_WIDTH = 260
 export const CHAT_MAX_WIDTH = 560
 export const CHAT_DEFAULT_WIDTH = 348
-/** ≤900：对话面板改抽屉不占列；≤700：菜单栏隐藏。 */
+/** ≤1100：目录改抽屉；≤900：对话面板改抽屉；≤700：菜单栏隐藏。 */
+export const TOC_DRAWER_BREAKPOINT = 1100
 export const CHAT_DRAWER_BREAKPOINT = 900
 export const MENU_HIDE_BREAKPOINT = 700
 
 export interface PanelLayout {
   chatWidth: number
   chatCollapsed: boolean
+  tocCollapsed: boolean
 }
 
-export const DEFAULT_LAYOUT: PanelLayout = { chatWidth: CHAT_DEFAULT_WIDTH, chatCollapsed: false }
+export const DEFAULT_LAYOUT: PanelLayout = {
+  chatWidth: CHAT_DEFAULT_WIDTH,
+  chatCollapsed: false,
+  tocCollapsed: false,
+}
 
 export function clampChatWidth(width: number): number {
   if (!Number.isFinite(width)) return CHAT_DEFAULT_WIDTH
@@ -34,6 +42,7 @@ export function clampLayout(value: unknown): PanelLayout {
   return {
     chatWidth: typeof value.chatWidth === 'number' ? clampChatWidth(value.chatWidth) : CHAT_DEFAULT_WIDTH,
     chatCollapsed: value.chatCollapsed === true,
+    tocCollapsed: value.tocCollapsed === true,
   }
 }
 
@@ -50,16 +59,23 @@ export function parseLayoutJson(text: string | null): PanelLayout {
 export const CHAT_WIDTH_VAR = '--tc-chat-w'
 
 /**
- * 面板主体的 grid 模板：菜单栏 / 阅读区 / 对话栏。
- * - ≤700：单列（菜单栏隐藏，对话栏抽屉化）
- * - ≤900 或列表视图（无对话栏）：菜单栏 + 阅读区
- * - 桌面：菜单栏 + 阅读区 + 对话栏（列宽读 CSS 变量；折叠时整列收成 0）
+ * 面板主体的 grid 模板：菜单栏 / 课程目录 / 阅读区 / 对话栏。
+ * - ≤700：单列（菜单栏隐藏，目录与对话栏都是抽屉）
+ * - ≤1100：目录改抽屉；≤900 或列表视图时对话栏也不占列
+ * - 宽屏：目录与对话栏各自折叠成 0 列，阅读区始终占满剩余空间
  */
-export function gridTemplateFor(width: number, layout: PanelLayout, withChat: boolean): string {
+export function gridTemplateFor(
+  width: number,
+  layout: PanelLayout,
+  withChat: boolean,
+  withToc = withChat,
+): string {
   if (width <= MENU_HIDE_BREAKPOINT) return 'minmax(0, 1fr)'
-  if (width <= CHAT_DRAWER_BREAKPOINT || !withChat) return `${MENU_WIDTH}px minmax(0, 1fr)`
-  if (layout.chatCollapsed) return `${MENU_WIDTH}px minmax(0, 1fr) 0px`
-  return `${MENU_WIDTH}px minmax(0, 1fr) var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`
+  const toc = withToc && width > TOC_DRAWER_BREAKPOINT ? `${layout.tocCollapsed ? 0 : TOC_WIDTH}px ` : ''
+  const reader = `${toc}minmax(0, 1fr)`
+  if (width <= CHAT_DRAWER_BREAKPOINT || !withChat) return `${MENU_WIDTH}px ${reader}`
+  if (layout.chatCollapsed) return `${MENU_WIDTH}px ${reader} 0px`
+  return `${MENU_WIDTH}px ${reader} var(${CHAT_WIDTH_VAR}, ${CHAT_DEFAULT_WIDTH}px)`
 }
 
 /** 课程名搜索：大小写不敏感的包含匹配；空查询原样返回。 */
@@ -81,7 +97,7 @@ export function courseCardStatus(course: StudentCourseSummary): CourseCardStatus
   return 'idle'
 }
 
-/** 目录块进度：按大纲里的节计数（与目录树同源）。 */
+/** 目录侧栏进度：按大纲里的节计数。 */
 export function tocProgress(outline: StudentCourseOutline): { total: number; done: number; pct: number } {
   let total = 0
   let done = 0

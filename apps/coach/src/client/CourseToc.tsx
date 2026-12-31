@@ -1,17 +1,20 @@
 import React from 'react'
 import type { StudentCourseOutline } from '@trend-suite/contracts'
 import type { Translate } from './errors.js'
-import { ChevronRightIcon } from './icons.js'
+import { PanelLeftIcon } from './icons.js'
 import { tocProgress } from './layout.js'
 
+export const COURSE_TOC_ID = 'tc-course-toc'
+
 /**
- * 课件区顶部的 markdown 式「目录」块：章 → 节，可收起；点节切换当前节。
- * 数据来自已拉取的课程大纲，不另起请求；展开态由面板持有（面包屑点课程名可回到目录）。
+ * 课件整体左侧的课程目录：功能菜单栏与阅读区之间，章 → 节，点节切换当前节。
+ * 宽屏是可收起的独立列，窄屏是左侧抽屉；数据来自已拉取的课程大纲，不另起请求。
  */
 export function CourseToc({
   t,
   outline,
   open,
+  collapsed,
   currentSectionId,
   onToggle,
   onSelect,
@@ -19,21 +22,35 @@ export function CourseToc({
   t: Translate
   outline: StudentCourseOutline
   open: boolean
+  collapsed: boolean
   currentSectionId: string | undefined
-  onToggle: (open: boolean) => void
+  onToggle: () => void
   onSelect: (courseId: string, sectionId: string) => void
 }): React.ReactElement {
   const progress = tocProgress(outline)
+  const summary = `${outline.title} · ${t('course.sections', { count: progress.total })} · ${t('course.tocProgress', { pct: progress.pct })}`
   return (
-    <details className="tc-cwToc" open={open} onToggle={(event) => onToggle(event.currentTarget.open)}>
-      <summary>
-        <ChevronRightIcon size={12} className="tc-tocChev" />
-        <span>{t('course.toc')}</span>
-        <small>
-          {outline.title} · {t('course.sections', { count: progress.total })} ·{' '}
-          {t('course.tocProgress', { pct: progress.pct })}
-        </small>
-      </summary>
+    <aside
+      id={COURSE_TOC_ID}
+      className={`tc-courseToc${collapsed ? ' tc-collapsed' : ''}`}
+      aria-label={t('course.toc')}
+      aria-hidden={!open}
+    >
+      <div className="tc-tocHeader">
+        <div className="tc-tocHeading">
+          <strong>{t('course.toc')}</strong>
+          <small title={summary}>{summary}</small>
+        </div>
+        <button
+          type="button"
+          className="tc-iconBtn tc-tocCollapse"
+          title={t('layout.collapseToc')}
+          aria-label={t('layout.collapseToc')}
+          onClick={onToggle}
+        >
+          <PanelLeftIcon size={15} />
+        </button>
+      </div>
       <nav className="tc-tocBody" aria-label={t('course.toc')}>
         {outline.chapters.map((chapter) => (
           <div className="tc-tocGrp" key={chapter.id}>
@@ -65,6 +82,6 @@ export function CourseToc({
           </div>
         ))}
       </nav>
-    </details>
+    </aside>
   )
 }
