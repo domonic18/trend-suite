@@ -35,7 +35,8 @@ export function Notice({
         className,
       )}
     >
-      <span className="min-w-0 flex-1">{children}</span>
+      {/* 内容用 div 承载：提示里可以放段落与按钮（span 只收短语内容） */}
+      <div className="min-w-0 flex-1">{children}</div>
       {onDismiss ? (
         <button
           type="button"

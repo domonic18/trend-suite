@@ -46,7 +46,6 @@ const FETCH_ALLOWED = ['src/features/lib/http.ts', 'src/features/agent-chat/api.
 const RAW_ELEMENT_BASELINE = [
   'src/features/agent-chat/AgentChat.tsx',
   'src/features/agent-chat/QuestionCard.tsx',
-  'src/features/content/ui/OutlineTree.tsx',
   'src/features/courseware/ui/CoverDialog.tsx',
   'src/features/courseware/ui/DslRenderer.tsx',
   'src/features/pipeline/ui/MaterialUploader.tsx',
@@ -64,7 +63,7 @@ const LONG_FILE_BASELINE: Record<string, number> = {
 }
 
 /** src/app/styles/*.css 总行数预算（全局样式只许缩）。 */
-const STYLES_LINE_BUDGET = 4183
+const STYLES_LINE_BUDGET = 3361
 
 const STYLE_FILES = walk(join(root, 'src/app/styles')).filter((file) => file.endsWith('.css'))
 
@@ -112,7 +111,8 @@ const OPS_FILES = CODE.filter((file) => OPS_PAGE.test(file))
 /** 已迁到 kit 复合件层的工作台分区（每迁完一块就往这里加一块）。 */
 const WORKBENCH_MIGRATED = [
   /^src\/features\/pipeline\/ui\//,
-  /^src\/features\/content\/ui\/(CourseList|CourseSwitcher|AssetPickerDialog|NewCoursePanel|CoursesProvider)\.tsx$/,
+  /^src\/features\/content\/ui\/(CourseList|CourseSwitcher|AssetPickerDialog|NewCoursePanel|CoursesProvider|OutlineStage|OutlineTree|OutlineSkeleton|PlanFacts)\.tsx$/,
+  /^src\/features\/content\/ui\/useOutlineDraft\.ts$/,
 ]
 const WORKBENCH_FILES = CODE.filter((file) => WORKBENCH_MIGRATED.some((pattern) => pattern.test(file)))
 const KIT_FILES = CODE.filter((file) => file.startsWith('src/components/kit/'))

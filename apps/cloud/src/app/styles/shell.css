@@ -10,45 +10,6 @@
   padding: 26px 0 60px;
 }
 
-.card {
-  background: var(--p-bg);
-  border: 1px solid var(--p-line);
-  border-radius: var(--r-panel);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 132px;
-  overflow: hidden; /* 封面负边距出血由圆角裁切 */
-}
-
-.card .card-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding-right: 56px; /* 给悬浮右上角的操作钮让位，标题不与它折行 */
-}
-
-.card .card-top b {
-  font-size: 14.5px;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card .card-top .tag {
-  flex: none;
-}
-
-.card .meta {
-  font-size: 12px;
-  color: var(--p-mut);
-  line-height: 1.7;
-}
-
 .tag {
   margin-left: auto;
   font-size: 11.5px;
@@ -422,7 +383,7 @@ dialog::backdrop {
   /* react-resizable-panels 的 Group 带 inline height:100%（压过一切 CSS 类），
      父级必须有确定高度，100% 才能解析——否则回退 auto，面板塌成内容高，
      对话区下方大片空白（这就是空白的根因）。
-     单列大纲页（.ogen）与窄屏堆叠（.plan-split--narrow）高于视口时在此容器内滚动，
+     单列大纲页与窄屏堆叠（.plan-split--narrow）高于视口时在此容器内滚动，
      防止内容溢出固定高的 .ops-main 带动整页滚动、把左侧栏截断在半屏。 */
   height: calc(100vh - var(--shell-header-h));
   /* dvh：移动端动态工具栏收起/展开时不遮挡（不支持的浏览器自动忽略此行） */

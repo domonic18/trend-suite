@@ -8,7 +8,7 @@
      console-tokens.css    工作台深色 token 族（data-wb-theme 作用域）
      styles/base.css       设计 token + 全局 reset
      styles/shell.css      工作台外壳、通用控件、对话框、运营台
-     styles/plan.css       方案与生产（大纲树、制作看板、K 线）
+     styles/plan.css       方案与生产（折叠箭头、节产物 K 线预览）
      styles/chat.css       Agent 对话工作台（chat-center 三栏、右栏页签）
      styles/content.css    课件内容（正文预览、出处锚、交互课件、标注卡）
      styles/workspace.css  载入骨架、状态标、制作台右栏

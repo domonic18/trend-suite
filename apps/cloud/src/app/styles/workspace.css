@@ -547,16 +547,6 @@
 
 /* 「产物」页签：运行条 + 本节产物 */
 
-@keyframes studio-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
-}
-
 .dh {
   display: flex;
   align-items: center;
