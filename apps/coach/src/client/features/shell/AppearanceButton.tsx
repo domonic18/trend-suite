@@ -1,5 +1,6 @@
-import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useSyncExternalStore } from 'react'
 import type { Translate } from '../../lib/errors.js'
+import { useDismissibleMenu } from '../../lib/hooks/useDismissibleMenu.js'
 import { CheckIcon, MonitorIcon, MoonIcon, SunIcon } from '../../lib/icons.js'
 import type { BrandThemeController } from './theme.js'
 
@@ -21,10 +22,7 @@ export function AppearanceButton({
     appearance.getDurable,
     appearance.getDurable,
   )
-  const [open, setOpen] = useState(false)
-  const menuId = useId()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+  const { open, setOpen, menuId, rootRef, triggerRef, close } = useDismissibleMenu()
   const options = [
     { value: 'light' as const, label: t('appearance.light'), Icon: SunIcon },
     { value: 'dark' as const, label: t('appearance.dark'), Icon: MoonIcon },
@@ -32,30 +30,6 @@ export function AppearanceButton({
   ]
   const current = options.find((option) => option.value === durable) ?? options[0]!
   const CurrentIcon = current.Icon
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent): void => {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target)) return
-      setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  const close = (): void => {
-    setOpen(false)
-    triggerRef.current?.focus()
-  }
 
   return (
     <div className="tc-appearanceWrap" data-mode={durable} ref={rootRef}>

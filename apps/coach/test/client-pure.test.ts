@@ -11,7 +11,7 @@ import { errorText, isAuthError } from '../src/client/lib/errors.js'
 import type { Translate } from '../src/client/lib/errors.js'
 import { formatClock, formatLocalTime, formatMonthDay } from '../src/client/lib/format.js'
 import { resolveHostTheme } from '../src/client/lib/hostTheme.js'
-import { groupSessions, historyTimeLabel } from '../src/client/features/chat/history.js'
+import { groupSessions, historyTimeLabel, sessionLabel, sessionStamp } from '../src/client/features/chat/history.js'
 import { requestCoachJump, setCoachPanelOpener, subscribeCoachJump } from '../src/client/lib/jump.js'
 import {
   CHAT_DEFAULT_WIDTH,
@@ -375,7 +375,7 @@ test('DslBody：Prose 传入 headingIds:false 时不渲染 tc-h-N id（对话面
   const dsl = source('features/reader/DslBody.tsx')
   assert.match(dsl, /headingIds = true/)
   assert.match(dsl, /const id = headingIds \? headingId\(headingCursor\) : undefined/)
-  const chat = source('features/chat/ChatPanel.tsx')
+  const chat = source('features/chat/ChatMessage.tsx')
   assert.match(chat, /<Prose text=\{message\.text\} headingIds=\{false\} \/>/)
 })
 
@@ -468,8 +468,10 @@ test('账号芯片与菜单：菜单语义与余额懒取、面板登出兜底�
   assert.match(menu, /aria-expanded=\{open\}/)
   assert.match(menu, /role="menu"/)
   assert.match(menu, /role="menuitem"/)
-  assert.match(menu, /fetchBillingSummary\(\)/)
-  assert.match(menu, /event\.key !== 'Escape'/)
+  assert.match(menu, /useBillingSummaryOnce\(open\)/)
+  const dismissible = source('lib/hooks/useDismissibleMenu.ts')
+  assert.match(menu, /useDismissibleMenu\(\)/)
+  assert.match(dismissible, /event\.key !== 'Escape'/)
   const billing = source('features/billing/api.ts')
   assert.match(billing, /apiRequest<StudentBillingSummaryResponse>\('\/billing\/summary'\)/)
   const panel = courseSources()
@@ -500,7 +502,7 @@ test('外观钮：图标即当前模式，点开三选一菜单且当前项打�
   assert.match(button, /role="menuitemradio"/)
   assert.match(button, /aria-checked=\{durable === value\}/)
   assert.match(button, /appearance\.setAppearance\(value\)/)
-  assert.match(button, /event\.key !== 'Escape'/)
+  assert.match(button, /useDismissibleMenu\(\)/)
   assert.doesNotMatch(button, /cycleAppearance|tc-appearanceValue/)
   assert.match(COACH_CSS, /\.tc-appearanceWrap \{[^}]*position: relative/)
   assert.match(COACH_CSS, /\.tc-appearanceMenu \{[^}]*position: absolute/)
@@ -846,20 +848,36 @@ test('会话分组：按更新时间倒序分 今天 / 昨天 / 更早，空组�
   )
 })
 
+test('会话标题与相对时间：无题回退未命名；一分钟内刚刚，今天时刻，昨天，更早 N 天前或月-日', () => {
+  const now = new Date(2026, 11, 31, 15, 30).getTime()
+  const t = translator(zh)
+  assert.equal(sessionLabel({ title: '' }, t), zh['chat.untitled'])
+  assert.equal(sessionLabel({ title: '趋势是什么' }, t), '趋势是什么')
+  assert.equal(sessionStamp(now - 20_000, now, t), zh['chat.justNow'])
+  assert.equal(sessionStamp(new Date(2026, 11, 31, 9, 5).getTime(), now, t), '09:05')
+  assert.equal(sessionStamp(new Date(2026, 11, 30, 9, 5).getTime(), now, t), zh['chat.groupYesterday'])
+  assert.equal(sessionStamp(now - 3 * 24 * 60 * 60 * 1000, now, t), t('chat.daysAgo', { days: 3 }))
+  assert.equal(sessionStamp(new Date(2026, 11, 1, 9, 5).getTime(), now, t), '12-1')
+  assert.equal(sessionStamp(0, now, t), '', '没有时间就不显示')
+})
+
 test('会话列表：标题触发器 + 分组弹层、行内重命名、删除两步确认；最近提问的旧结构已删', () => {
   const chat = source('features/chat/ChatPanel.tsx')
-  assert.match(chat, /className="tc-chatSessionCur"/)
-  assert.match(chat, /aria-haspopup="menu"/)
-  assert.match(chat, /aria-expanded=\{open\}/)
-  assert.match(chat, /className="tc-chatHistoryPop" id=\{menuId\} role="menu"/)
-  assert.match(chat, /className="tc-chatNew"/)
-  assert.match(chat, /maxLength=\{SESSION_TITLE_MAX\}/)
-  assert.match(chat, /event\.key === 'Enter'[\s\S]{0,120}commitRename\(false\)/)
-  assert.match(chat, /event\.key === 'Escape'[\s\S]{0,260}commitRename\(true\)/)
-  assert.match(chat, /renameSession\(courseId, session\.id, draft\)/)
-  assert.match(chat, /deleteSession\(courseId, session\.id\)/)
-  assert.match(chat, /switchSession\(courseId, session\.id\)/)
-  assert.match(chat, /groupSessions\(chat\.sessions, now\)/)
+  const menu = source('features/chat/SessionMenu.tsx')
+  const row = source('features/chat/SessionRow.tsx')
+  assert.match(menu, /className="tc-chatSessionCur"/)
+  assert.match(menu, /aria-haspopup="menu"/)
+  assert.match(menu, /aria-expanded=\{open\}/)
+  assert.match(menu, /className="tc-chatHistoryPop" id=\{menuId\} role="menu"/)
+  assert.match(menu, /className="tc-chatNew"/)
+  assert.match(menu, /useDismissibleMenu\(\)/, '外点 / Esc 收起与其他头部菜单共用 hook')
+  assert.match(row, /maxLength=\{SESSION_TITLE_MAX\}/)
+  assert.match(row, /event\.key === 'Enter'[\s\S]{0,120}commitRename\(false\)/)
+  assert.match(row, /event\.key === 'Escape'[\s\S]{0,260}commitRename\(true\)/)
+  assert.match(row, /renameSession\(courseId, session\.id, draft\)/)
+  assert.match(row, /deleteSession\(courseId, session\.id\)/)
+  assert.match(row, /switchSession\(courseId, session\.id\)/)
+  assert.match(menu, /groupSessions\(chat\.sessions, now\)/)
   assert.match(chat, /newSession\(courseId\)/)
   assert.doesNotMatch(chat, /courseTitle/)
 
@@ -902,7 +920,6 @@ test('会话列表：标题触发器 + 分组弹层、行内重命名、删除�
   assert.equal(zh['chat.newSession'], '新对话')
   assert.notEqual(en['chat.newSession'], 'New chat', '烟测用 New chat 正则断言没有 DSH 侧栏按钮')
 })
-
 test('历史提问时间标签：今天 HH:MM、昨天、N 天前、更早 M-D、缺失为空', () => {
   const now = new Date(2026, 11, 29, 15, 30).getTime()
   assert.deepEqual(historyTimeLabel(new Date(2026, 11, 29, 9, 5).getTime(), now), {
