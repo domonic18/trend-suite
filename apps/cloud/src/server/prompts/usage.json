@@ -305,7 +305,19 @@
       "line": 90
     }
   ],
+  "production.quality.deckBodyLabel": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 272
+    }
+  ],
   "production.quality.discipline": [
+    {
+      "file": "src/server/production/quality/critic.ts",
+      "line": 280
+    }
+  ],
+  "production.quality.dslBodyLabel": [
     {
       "file": "src/server/production/quality/critic.ts",
       "line": 273
@@ -314,25 +326,25 @@
   "production.quality.retryUser": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 303
+      "line": 310
     }
   ],
   "production.quality.system": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 259
+      "line": 262
     }
   ],
   "production.quality.thinkingOverflowRetry": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 297
+      "line": 304
     }
   ],
   "production.quality.user": [
     {
       "file": "src/server/production/quality/critic.ts",
-      "line": 261
+      "line": 264
     }
   ],
   "production.section.brief": [
@@ -472,25 +484,25 @@
   "student.qa.system": [
     {
       "file": "src/server/student/qa.ts",
-      "line": 367
+      "line": 381
     }
   ],
   "student.qa.user": [
     {
       "file": "src/server/student/qa.ts",
-      "line": 368
+      "line": 382
     }
   ],
   "student.qaStream.system": [
     {
       "file": "src/server/student/qa.ts",
-      "line": 482
+      "line": 496
     }
   ],
   "student.qaStream.user": [
     {
       "file": "src/server/student/qa.ts",
-      "line": 483
+      "line": 497
     }
   ]
 }

@@ -76,6 +76,9 @@ export async function assertSectionEditable(
   if (section.run_status === 'running') throw conflict('本节正在制作中，等本轮结束再编辑')
   const content = await repo.findSectionContent(courseId, sectionId)
   if (!content) throw notFound('节不存在')
+  if (content.body_format === 'deck') {
+    throw new HttpError(409, 'deck_not_editable', '页版课件不支持轻量编辑，请重新制作后再改')
+  }
   if (baseHash !== undefined && bodyHashOf(content.body) !== baseHash) {
     throw conflict('正文已被更新，请刷新后重试')
   }

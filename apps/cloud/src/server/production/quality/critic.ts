@@ -47,6 +47,8 @@ export type QualitySnapshot = {
   courseTitle: string
   goal: string
   sectionTitle: string
+  /** 课件格式：dsl = body 是正文 DSL（带行号）；deck = body 是页版纯文本摘录（按页）。 */
+  format: 'dsl' | 'deck'
   /** 教学设计已渲染成文本；没有则「无」。 */
   design: string
   /** 正文锚 → 图示 → 课件引用的单元并集（按引用顺序，service 装配）。 */
@@ -138,8 +140,9 @@ export function renderPoints(units: QualitySnapshot['units']): string {
     .join('\n')
 }
 
-export function renderBody(body: string | null): string {
+export function renderBody(body: string | null, format: QualitySnapshot['format'] = 'dsl'): string {
   if (body === null) return '（无正文）'
+  if (format === 'deck') return clip(body, 30_000)
   return clip(
     body
       .split('\n')
@@ -264,7 +267,11 @@ export async function runQualityCritic(input: { snapshot: QualitySnapshot; refId
     sectionTitle: snapshot.sectionTitle,
     design: snapshot.design,
     points: renderPoints(snapshot.units),
-    body: renderBody(snapshot.body),
+    bodyLabel:
+      snapshot.format === 'deck'
+        ? promptText('production.quality.deckBodyLabel')
+        : promptText('production.quality.dslBodyLabel'),
+    body: renderBody(snapshot.body, snapshot.format),
     figures: renderFigures(snapshot.figures),
     widgets: renderWidgets(snapshot.widgets),
     stocks: renderStocks(snapshot.stocks),

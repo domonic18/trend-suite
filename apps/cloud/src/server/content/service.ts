@@ -7,6 +7,7 @@ import {
   type CourseStatus,
   type CourseThemeId,
   type CourseView,
+  type CoursewareFormat,
   type SessionUser,
 } from '@trend-suite/contracts'
 import { HttpError, badRequest, forbidden, notFound, payloadTooLarge, unprocessableMedia } from '@/server/lib/http'
@@ -24,6 +25,7 @@ type CourseViewRow = {
   status: string
   theme: string
   cover_path: string | null
+  courseware_format: string
   created_at: Date
   updated_at: Date
 }
@@ -36,6 +38,7 @@ function toCourseView(row: CourseViewRow): CourseView {
     ownerId: row.owner_id,
     theme: courseThemeId.catch('classic').parse(row.theme),
     coverUrl: row.cover_path ? signCoverUrl(row.id) : null,
+    coursewareFormat: row.courseware_format === 'deck' ? 'deck' : 'dsl',
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }
@@ -177,6 +180,21 @@ export async function updateCourseTheme(
 ): Promise<CourseView> {
   await requireOwnedCourse(user, courseId)
   const row = await repo.updateCourseTheme(courseId, theme)
+  if (!row) throw notFound('课程不存在')
+  return toCourseView(row)
+}
+
+/**
+ * 切换课件格式（文章版 / 页版，arch/06 §14）：之后重产的节按新格式走，已产出的节
+ * 保持落库时的格式——两种格式的节可以在同一门课里并存。写权限同改名。
+ */
+export async function updateCoursewareFormat(
+  user: SessionUser,
+  courseId: string,
+  format: CoursewareFormat,
+): Promise<CourseView> {
+  await requireOwnedCourse(user, courseId)
+  const row = await repo.updateCoursewareFormat(courseId, format)
   if (!row) throw notFound('课程不存在')
   return toCourseView(row)
 }

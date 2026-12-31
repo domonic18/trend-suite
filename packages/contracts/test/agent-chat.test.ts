@@ -325,7 +325,8 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
     runAttempts: 2,
     runLastError: '三次复检拒绝',
     bodyStatus: 'draft',
-    counts: { caseStocks: 2, figures: 3, widgets: 4, replayWidgets: 1, bodyChars: 1850 },
+    format: 'dsl',
+    counts: { caseStocks: 2, figures: 3, widgets: 4, replayWidgets: 1, bodyChars: 1850, deckPages: 0 },
     reviewVerdict: 'needs_work',
     quality: null,
     design: null,
@@ -358,8 +359,8 @@ test('看板节行：runStatus/counts/reviewVerdict 形状与枚举', () => {
   // runStatus 空值：还没进过本轮制作
   const fresh = productionSectionRow.parse({
     sectionId: 'sec_2', title: '1-2', order: 1, status: 'pending', runStatus: null,
-    runAttempts: 0, runLastError: null, bodyStatus: 'none',
-    counts: { caseStocks: 0, figures: 0, widgets: 0, replayWidgets: 0, bodyChars: 0 },
+    runAttempts: 0, runLastError: null, bodyStatus: 'none', format: 'dsl',
+    counts: { caseStocks: 0, figures: 0, widgets: 0, replayWidgets: 0, bodyChars: 0, deckPages: 0 },
     reviewVerdict: null,
     quality: null,
     design: null,

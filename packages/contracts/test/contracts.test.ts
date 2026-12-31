@@ -143,6 +143,7 @@ test('courseSummaryView 带大纲确认位（planAcked）与主题色；ack 响�
     ownerId: 'usr_0123456789abcdef',
     theme: 'classic',
     coverUrl: null,
+    coursewareFormat: 'dsl',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
     assetCount: 1,
@@ -237,6 +238,7 @@ test('课程封面：courseView 必带 coverUrl（可空）；上传响应与学
     ownerId: 'usr_0123456789abcdef',
     theme: 'classic',
     coverUrl: '/v1/media/covers/crs_0123456789abcdef?exp=1&sig=a',
+    coursewareFormat: 'dsl',
     createdAt: '2026-01-01T00:00:00Z',
     updatedAt: '2026-01-01T00:00:00Z',
   }

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { sessionUser, studentGrant } from './auth'
 import { widgetView } from './widgets'
+import { coursewareFormat, deckView } from './deck'
 
 /**
  * 学员端插件 ↔ 云端的 HTTP 契约（arch/04 §3）。
@@ -111,6 +112,12 @@ export const studentSection = z.object({
   order: z.number().int().min(1),
   body: z.string().nullable(),
   dslVersion: z.number().int().min(1).nullable(),
+  /**
+   * 课件格式与页版整页（arch/06 §14）。可选：旧云端不下发这两个字段，插件按
+   * 「缺省 = 文章版」处理；页版节的 body 为 null，宿主以零信任 iframe 承载 deck.doc。
+   */
+  format: coursewareFormat.optional(),
+  deck: deckView.nullable().optional(),
   clips: z.array(studentClip),
   figures: z.array(studentFigure),
   /** 本节互动课件（12 类白名单的只读视图；回放行情随 bars 下发，作答只在本机判、不回传）。 */

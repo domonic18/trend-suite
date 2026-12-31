@@ -69,6 +69,7 @@ export async function getProductionWorkspaceInternal(courseId: string): Promise<
       runAttempts: section.run_attempts,
       runLastError: section.run_last_error,
       bodyStatus: section.body_status,
+      format: section.body_format,
       counts: await repo.sectionProductCounts(courseId, section.section_id),
       reviewVerdict: repo.reviewVerdictOf(section),
       design: repo.designOf(section),

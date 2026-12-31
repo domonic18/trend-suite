@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { courseThemeId } from './courses'
+import { coursewareFormat, deckView } from './deck'
 import { idShape } from './ids'
 import { caseStockView } from './market'
 import { figureView } from './figures'
@@ -41,6 +42,10 @@ export const sectionContentView = z.object({
   /** 正文 sha256（无正文为 null）：轻量编辑的乐观锁基线（T17，baseHash 与此比对）。 */
   bodyHash: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
   bodyStatus: sectionContentBodyStatus,
+  /** 本节课件格式：dsl = 读 body；deck = 读 deck（body 为 null）。 */
+  format: coursewareFormat,
+  /** 页版整页（format=deck 时给出；文章版为 null）。 */
+  deck: deckView.nullable(),
   figures: z.array(figureView),
   /** 本节正文引用到的 source units（去重，按出现顺序）。 */
   units: z.array(sourceUnitView),
@@ -48,6 +53,11 @@ export const sectionContentView = z.object({
   /** 本节已落库的课件（11 类白名单）+ 断言证明状态（迭代 7）。 */
   widgets: z.array(widgetView),
 })
+  // 页版节没有正文：格式与内容自相矛盾的形状拒收（服务端永远不会产出，读侧防脏数据）。
+  .refine((value) => value.format !== 'deck' || value.body === null, {
+    path: ['body'],
+    message: '页版节不带正文',
+  })
 export type SectionContentView = z.infer<typeof sectionContentView>
 
 export const sectionContentResponse = z.object({ content: sectionContentView })

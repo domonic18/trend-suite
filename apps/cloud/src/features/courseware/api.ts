@@ -6,7 +6,9 @@ import {
   sectionContentResponse,
   sectionQuotesResponse,
   updateCourseThemeResponse,
+  updateCoursewareFormatResponse,
   type CourseThemeId,
+  type CoursewareFormat,
   type HlsPlayback,
   type SectionContentView,
   type SectionQuotesView,
@@ -50,6 +52,19 @@ export async function updateCourseTheme(courseId: string, theme: CourseThemeId):
     body: JSON.stringify({ theme }),
   })
   return updateCourseThemeResponse.parse(data).course.theme
+}
+
+/** 切换课件格式（文章版 / 页版）：返回切换后的格式。 */
+export async function updateCoursewareFormat(
+  courseId: string,
+  format: CoursewareFormat,
+): Promise<CoursewareFormat> {
+  const data = await apiRequest<unknown>(`/v1/admin/content/courses/${courseId}/courseware-format`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ format }),
+  })
+  return updateCoursewareFormatResponse.parse(data).course.coursewareFormat
 }
 
 /** 上传 / 替换课程封面（raw body 一步直传；类型由服务端按魔数识别）。 */

@@ -144,11 +144,17 @@ export type SectionContentRow = {
   dsl_version: number | null
   body: string | null
   body_status: 'none' | 'draft' | 'rejected'
+  /** 本节存的课件格式：dsl = 读 body；deck = 读 deck_html（body 为空）。 */
+  body_format: 'dsl' | 'deck'
+  deck_html: string | null
+  deck_text: string | null
+  deck_kit_version: number | null
+  deck_meta: Record<string, unknown>
   placeholder: Record<string, unknown>
 }
 
 const SECTION_CONTENT_COLUMNS =
-  'id, course_id, section_id, title, sort_order, status, dsl_version, body, body_status, placeholder'
+  'id, course_id, section_id, title, sort_order, status, dsl_version, body, body_status, body_format, deck_html, deck_text, deck_kit_version, deck_meta, placeholder'
 
 export function findSectionContent(courseId: string, sectionId: string): Promise<SectionContentRow | null> {
   return queryOne<SectionContentRow>(
@@ -174,8 +180,11 @@ export async function saveSectionBody(
   },
   tx?: PoolClient,
 ): Promise<void> {
+  // 一节只存一种格式：落文章版即清掉页版列（页版节改回文章版只能重产）。
   const sql = `UPDATE sections
-     SET dsl_version = $3, body = $4, body_status = 'draft', updated_at = now()
+     SET dsl_version = $3, body = $4, body_status = 'draft', body_format = 'dsl',
+         deck_html = NULL, deck_text = NULL, deck_kit_version = NULL, deck_meta = '{}'::jsonb,
+         updated_at = now()
      WHERE course_id = $1 AND section_id = $2`
   const params = [input.courseId, input.sectionId, input.dslVersion, input.body]
   if (tx) {
@@ -193,7 +202,9 @@ export async function saveSectionBodyRejected(input: {
 }): Promise<void> {
   await query(
     `UPDATE sections
-     SET dsl_version = $3, body = $4, body_status = 'rejected', updated_at = now()
+     SET dsl_version = $3, body = $4, body_status = 'rejected', body_format = 'dsl',
+         deck_html = NULL, deck_text = NULL, deck_kit_version = NULL, deck_meta = '{}'::jsonb,
+         updated_at = now()
      WHERE course_id = $1 AND section_id = $2`,
     [input.courseId, input.sectionId, input.dslVersion, input.body],
   )

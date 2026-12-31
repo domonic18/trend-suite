@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { idShape } from './ids'
 import { productionSectionStatus } from './enums'
 import { sectionContentBodyStatus } from './content'
+import { coursewareFormat } from './deck'
 import { outlineNodeView } from './plans'
 import { SECTION_TOOL_LABELS } from './agent-tools'
 import { sectionQuality } from './quality'
@@ -23,6 +24,8 @@ export const productionSectionCounts = z.object({
   widgets: z.number().int().min(0),
   replayWidgets: z.number().int().min(0),
   bodyChars: z.number().int().min(0),
+  /** 页版页数（文章版恒 0）。 */
+  deckPages: z.number().int().min(0),
 })
 
 /** 节运行状态：挂在 sections.run_status（pending|running|suspended|complete）。 */
@@ -73,6 +76,8 @@ export const productionSectionRow = z.object({
   runLastError: z.string().nullable(),
   /** 正文校验态（none 未产出 / draft 已过复检落库可预览）。 */
   bodyStatus: sectionContentBodyStatus,
+  /** 本节课件格式（页版节的图示 / 课件计数恒 0，页数见 counts.deckPages）。 */
+  format: coursewareFormat,
   counts: productionSectionCounts,
   /** 评审结论（submit_review 工具落）；null = 未评审。 */
   reviewVerdict: z.enum(['pass', 'needs_work']).nullable(),

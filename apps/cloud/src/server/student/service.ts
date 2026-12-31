@@ -15,6 +15,7 @@ import {
   type StudentSection,
 } from '@trend-suite/contracts'
 import { signCoverUrl } from '@/server/content/cover-url'
+import { deckUnitRefsOf, loadDeckView } from '@/server/content/deck/service'
 import { findApprovedPlan } from '@/server/content/plans/repo'
 import { listFigures } from '@/server/content/textbook/repo'
 import { loadSectionWidgets, toStudentFigure } from '@/server/content/textbook/section-content'
@@ -247,6 +248,8 @@ type SectionRow = {
   status: string
   body: string | null
   dsl_version: number | null
+  body_format: 'dsl' | 'deck'
+  deck_html: string | null
   updated_at: Date
 }
 
@@ -256,14 +259,14 @@ async function findPublishedSection(
 ): Promise<SectionRow | null> {
   if (courseId !== undefined && courseId !== '') {
     return queryOne<SectionRow>(
-      `SELECT s.id, s.course_id, s.section_id, s.title, s.sort_order, s.status, s.body, s.dsl_version, s.updated_at
+      `SELECT s.id, s.course_id, s.section_id, s.title, s.sort_order, s.status, s.body, s.dsl_version, s.body_format, s.deck_html, s.updated_at
        FROM sections s JOIN courses c ON c.id = s.course_id
        WHERE s.course_id = $1 AND s.section_id = $2 AND c.status = 'published'`,
       [courseId, sectionId],
     )
   }
   return queryOne<SectionRow>(
-    `SELECT s.id, s.course_id, s.section_id, s.title, s.sort_order, s.status, s.body, s.dsl_version, s.updated_at
+    `SELECT s.id, s.course_id, s.section_id, s.title, s.sort_order, s.status, s.body, s.dsl_version, s.body_format, s.deck_html, s.updated_at
      FROM sections s JOIN courses c ON c.id = s.course_id
      WHERE s.section_id = $1 AND c.status = 'published'
      ORDER BY s.sort_order ASC LIMIT 1`,
@@ -306,17 +309,30 @@ export async function getStudentSection(
 ): Promise<Response> {
   void identity
   const section = await findPublishedSection(sectionId, courseId)
-  if (section === null || section.status !== 'complete' || section.body === null) {
+  const isDeck = section !== null && section.body_format === 'deck'
+  if (section === null || section.status !== 'complete' || (section.body === null && !isDeck)) {
     throw notFound('本课程暂无可读的已发布节')
   }
-  const refs = collectUnitRefsFromBody(section.body)
-  const units = await unitsOfSection(section, refs)
-  const figures = await listFigures(section.course_id, section.section_id)
   const [course, plan] = await Promise.all([
     queryOne<{ title: string }>('SELECT title FROM courses WHERE id = $1', [section.course_id]),
     findApprovedPlan(section.course_id),
   ])
-  const widgets = await loadSectionWidgets(section.course_id, section.section_id)
+  // 页版节（arch/06 §14）：整页现场装配，片段引用了哪些素材单元由清洗器给出。
+  const deck =
+    isDeck && section.deck_html !== null
+      ? await loadDeckView({
+          courseId: section.course_id,
+          sectionId: section.section_id,
+          html: section.deck_html,
+          sectionTitle: section.title,
+          courseTitle: course?.title ?? '',
+        })
+      : null
+  if (isDeck && deck === null) throw notFound('本节课件暂不可读，请联系教师重新制作')
+  const refs = deck ? deck.unitIds : collectUnitRefsFromBody(section.body ?? '')
+  const units = await unitsOfSection(section, refs)
+  const figures = isDeck ? [] : await listFigures(section.course_id, section.section_id)
+  const widgets = isDeck ? [] : await loadSectionWidgets(section.course_id, section.section_id)
   const view: StudentSection = {
     id: section.section_id,
     courseId: section.course_id,
@@ -327,8 +343,10 @@ export async function getStudentSection(
       section.section_id,
       section.sort_order,
     ),
-    body: section.body,
-    dslVersion: section.dsl_version,
+    body: isDeck ? null : section.body,
+    dslVersion: isDeck ? null : section.dsl_version,
+    format: isDeck ? 'deck' : 'dsl',
+    deck: deck?.view ?? null,
     clips: units.map((unit) => ({
       segmentId: unit.id,
       label: clipLabel(unit.start_ms),
@@ -382,7 +400,10 @@ export async function createSectionPlayback(
   if (section === null || section.status !== 'complete') {
     throw notFound('本课程暂无可读的已发布节')
   }
-  const refs = collectUnitRefsFromBody(section.body ?? '')
+  const refs =
+    section.body_format === 'deck'
+      ? deckUnitRefsOf(section.deck_html ?? '')
+      : collectUnitRefsFromBody(section.body ?? '')
   const units = await unitsOfSection(section, refs)
   const unit =
     input.segmentId !== undefined

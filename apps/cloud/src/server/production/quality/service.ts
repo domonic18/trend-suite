@@ -1,6 +1,7 @@
 import 'server-only'
 import { DSL_VERSION, type SectionQualityRecord, type SessionUser } from '@trend-suite/contracts'
 import { collectUnitRefs, parseDsl } from '@trend-suite/dsl'
+import { deckTextOf, sanitizeDeckFragment } from '@/server/content/deck/sanitizer'
 import { findCourseById } from '@/server/content/repo'
 import { findCoursePlanInput } from '@/server/content/plans/repo'
 import { unitFactsOf } from '@/server/content/plans/planning'
@@ -39,10 +40,18 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
     quotesRepo.listCaseStocks(courseId, sectionId),
   ])
   if (!course || !content) return null
+  // 页版节（arch/06 §14）：正文给纯文本摘录，画面与练习题从清洗器的页信息里取。
+  const isDeck = content.body_format === 'deck'
+  const deck = isDeck && content.deck_html !== null ? sanitizeDeckFragment(content.deck_html) : null
+  const deckSlides = deck?.ok ? deck.info.slides : []
   // 复核员的事实依据 = 本节实际引用的单元并集（正文锚 → 图示 → 课件），按引用顺序；
   // 只看正文锚时，图 / 课件引的素材与有要点单元的转写原话都被判成「无依据」（对照课实案）。
   const referencedUnitIds = [
-    ...(content.body ? safeUnitRefs(content.body, content.dsl_version ?? DSL_VERSION) : []),
+    ...(isDeck
+      ? (deck?.ok ? deck.info.unitIds : [])
+      : content.body
+        ? safeUnitRefs(content.body, content.dsl_version ?? DSL_VERSION)
+        : []),
     ...figureRows.map((row) => row.unit_id),
     ...widgetRows.flatMap((row) => collectSpecUnitRefs(row.spec)),
   ]
@@ -64,6 +73,7 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
     courseTitle: course.title,
     goal: planInput?.goal ?? '',
     sectionTitle: content.title,
+    format: isDeck ? 'deck' : 'dsl',
     design: renderDesign(sectionRow ? repo.designOf(sectionRow) : null),
     units: unitRows.map((row) => ({
       id: row.id,
@@ -72,19 +82,54 @@ export async function loadQualitySnapshot(courseId: string, sectionId: string): 
       teachingPoints: unitFactsOf(row.extra).teachingPoints,
       excerpt: row.text.slice(0, UNIT_EXCERPT_CHARS),
     })),
-    body: content.body,
-    figures: figureRows.map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      caption: row.caption,
-      template: row.template,
-      prompt: row.prompt,
-      params: row.params,
-      unitId: row.unit_id,
-      sec: row.sec,
-      referenced: figureRefs.has(row.id),
-    })),
-    widgets: widgetRows.map((row) => ({ type: row.type, code: row.code, ...widgetSummaryOf(row.type, row.spec) })),
+    body: isDeck ? (deck?.ok ? deckTextOf(deck.info) : null) : content.body,
+    figures: isDeck
+      ? deckSlides.flatMap((slide) =>
+          slide.visuals.map((visual, index) => ({
+            id: `p${slide.index}-${index + 1}`,
+            kind: visual.kind === 'frame' ? 'keyframe' : visual.kind,
+            caption: visual.caption,
+            template: null,
+            prompt: null,
+            params: visual.stock ? { stock: visual.stock } : null,
+            unitId: null,
+            sec: null,
+            referenced: true,
+          })),
+        )
+      : figureRows.map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          caption: row.caption,
+          template: row.template,
+          prompt: row.prompt,
+          params: row.params,
+          unitId: row.unit_id,
+          sec: row.sec,
+          referenced: figureRefs.has(row.id),
+        })),
+    widgets: isDeck
+      ? deckSlides.flatMap((slide) => [
+          ...slide.quizzes.map((quiz, index) => ({
+            type: 'deck-quiz',
+            code: `p${slide.index}-q${index + 1}`,
+            title: quiz.question,
+            summary: JSON.stringify(quiz).slice(0, 1_200),
+            unitIds: slide.unitIds,
+          })),
+          ...(slide.replays.length > 0
+            ? [
+                {
+                  type: 'deck-replay',
+                  code: `p${slide.index}-r`,
+                  title: null,
+                  summary: JSON.stringify(slide.replays).slice(0, 1_200),
+                  unitIds: slide.unitIds,
+                },
+              ]
+            : []),
+        ])
+      : widgetRows.map((row) => ({ type: row.type, code: row.code, ...widgetSummaryOf(row.type, row.spec) })),
     stocks: stocks.map((row) => ({
       code: row.code,
       name: row.name,
