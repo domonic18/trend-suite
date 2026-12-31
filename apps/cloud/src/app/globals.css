@@ -35,6 +35,12 @@
 @custom-variant dark (&:where([data-wb-theme='dark'], [data-wb-theme='dark'] *));
 
 /* ------------------------------------------------------------
+   窄屏变体：工作台双栏 → 单栏堆叠。值同 src/lib/breakpoints.ts 的
+   NARROW_QUERY（断点两源互指，test/breakpoints.test.ts 守卫）。
+   ------------------------------------------------------------ */
+@custom-variant max-narrow (@media (max-width: 1280px));
+
+/* ------------------------------------------------------------
    token 桥（@theme inline）：把 shadcn 语义槽位与域扩展色指向
    现有 --p-* 运行时变量——inline 使 utility 直接编译为 var(--p-*)，
    html[data-wb-theme='dark'] 覆写到哪 utility 跟到哪（双主题零额外

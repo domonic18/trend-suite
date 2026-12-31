@@ -9,9 +9,10 @@ import {
   type TweakPlanRequest,
 } from '@trend-suite/contracts'
 import { WORKSPACE_TABS, EmptyPanel, type WorkspaceTabKey } from '@/features/courseware/ui/workspaceTabs'
+import { WorkspaceShell } from '@/features/courseware/ui/WorkspaceShell'
 import { Notice } from '@/components/kit/feedback'
 import { Button } from '@/components/ui/button'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { TabsContent } from '@/components/ui/tabs'
 import { OutlineSkeleton } from './OutlineSkeleton'
 import { OutlineTree } from './OutlineTree'
 import { ReviewCard, ViolationsCard } from './PlanFacts'
@@ -65,87 +66,73 @@ export function PlanWorkspace({
   }
 
   return (
-    <Tabs
-      value={tab}
-      onValueChange={(value) => setTab(value as WorkspaceTabKey)}
-      className="ws"
-      aria-label="课件工作区"
+    <WorkspaceShell
+      label="课件工作区"
+      title="课件工作区"
+      tab={tab}
+      onTabChange={setTab}
+      counts={counts}
     >
-      <div className="ws-head">
-        <div className="ws-title">课件工作区</div>
-        <TabsList className="overflow-x-auto">
-          {WORKSPACE_TABS.map((item) => (
-            <TabsTrigger key={item.key} value={item.key}>
-              <item.icon className="size-3.5" aria-hidden="true" />
-              {item.label}
-              {counts[item.key] ? <span className="n">{counts[item.key]}</span> : null}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </div>
+      <TabsContent value="outline" className="mt-0">
+        {error ? (
+          <Notice tone="error" className="mb-3.5">
+            {error}
+          </Notice>
+        ) : null}
+        {notice ? (
+          <Notice tone="warn" className="mb-3.5">
+            {notice}
+          </Notice>
+        ) : null}
+        {failure ? (
+          <Notice tone="error" className="mb-3.5">
+            <p>{failure.text}</p>
+            {failure.retryable ? (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                disabled={busy}
+                className="px-0"
+                onClick={() => onAskAgent(RETRY_ASK)}
+              >
+                让 Agent 重新起草
+              </Button>
+            ) : null}
+          </Notice>
+        ) : null}
 
-      <div className="ws-body">
-        <TabsContent value="outline" className="mt-0">
-          {error ? (
-            <Notice tone="error" className="mb-3.5">
-              {error}
-            </Notice>
-          ) : null}
-          {notice ? (
-            <Notice tone="warn" className="mb-3.5">
-              {notice}
-            </Notice>
-          ) : null}
-          {failure ? (
-            <Notice tone="error" className="mb-3.5">
-              <p>{failure.text}</p>
-              {failure.retryable ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  disabled={busy}
-                  className="px-0"
-                  onClick={() => onAskAgent(RETRY_ASK)}
-                >
-                  让 Agent 重新起草
-                </Button>
-              ) : null}
-            </Notice>
-          ) : null}
+        <div className="grid gap-3.5">
+          {review && review.status === 'manual' ? <ReviewCard issues={review.issues} /> : null}
 
-          <div className="grid gap-3.5">
-            {review && review.status === 'manual' ? <ReviewCard issues={review.issues} /> : null}
+          {plan ? (
+            <>
+              <ViolationsCard violations={plan.violations} />
+              <OutlineTree
+                nodes={plan.skeleton.nodes}
+                coverage={plan.coverage}
+                busy={busy}
+                onRename={(nodeId, title) => onTweak({ op: 'rename_chapter', nodeId, title })}
+                onRemove={(nodeId) => onTweak({ op: 'remove_chapter', nodeId })}
+                onAdd={(parentId, title) => onTweak({ op: 'add_chapter', parentId, title })}
+                onMove={(nodeId, newParentId, position) =>
+                  onTweak({ op: 'move_node', nodeId, newParentId, position })
+                }
+              />
+            </>
+          ) : running ? (
+            <OutlineSkeleton />
+          ) : (
+            <p className="text-xs text-mut">还没有方案。</p>
+          )}
+        </div>
+      </TabsContent>
 
-            {plan ? (
-              <>
-                <ViolationsCard violations={plan.violations} />
-                <OutlineTree
-                  nodes={plan.skeleton.nodes}
-                  coverage={plan.coverage}
-                  busy={busy}
-                  onRename={(nodeId, title) => onTweak({ op: 'rename_chapter', nodeId, title })}
-                  onRemove={(nodeId) => onTweak({ op: 'remove_chapter', nodeId })}
-                  onAdd={(parentId, title) => onTweak({ op: 'add_chapter', parentId, title })}
-                  onMove={(nodeId, newParentId, position) =>
-                    onTweak({ op: 'move_node', nodeId, newParentId, position })
-                  }
-                />
-              </>
-            ) : running ? (
-              <OutlineSkeleton />
-            ) : (
-              <p className="text-xs text-mut">还没有方案。</p>
-            )}
-          </div>
+      {WORKSPACE_TABS.filter((item) => item.key !== 'outline').map((item) => (
+        <TabsContent value={item.key} key={item.key} className="mt-0">
+          <EmptyPanel tabKey={item.key} />
         </TabsContent>
-
-        {WORKSPACE_TABS.filter((item) => item.key !== 'outline').map((item) => (
-          <TabsContent value={item.key} key={item.key} className="mt-0">
-            <EmptyPanel tabKey={item.key} />
-          </TabsContent>
-        ))}
-      </div>
-    </Tabs>
+      ))}
+    </WorkspaceShell>
   )
 }

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { COURSE_THEMES, type CourseThemeId } from '@trend-suite/contracts'
+import { cn } from '@/lib/utils'
 import { ApiError } from '@/features/lib/http'
 import { updateCourseTheme } from '../api'
 
@@ -14,10 +15,13 @@ export function ThemePicker({
   courseId,
   theme,
   onChange,
+  className,
 }: {
   courseId: string
   theme: CourseThemeId
   onChange: (theme: CourseThemeId) => void
+  /** 挂载处的版式微调（如制作台工具行里贴底对齐）。 */
+  className?: string
 }) {
   /** 乐观值：点击先变，失败回滚——切色是即时视觉反馈，不等网络。 */
   const [pending, setPending] = useState<CourseThemeId | null>(null)
@@ -39,7 +43,7 @@ export function ThemePicker({
   }
 
   return (
-    <div className="cw-themes" role="group" aria-label="课程主题色">
+    <div className={cn('flex items-center gap-1.5 py-0.5 pb-2', className)} role="group" aria-label="课程主题色">
       {COURSE_THEMES.map((item) => (
         <button
           key={item.id}

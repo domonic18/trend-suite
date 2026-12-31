@@ -16,6 +16,15 @@ const TONE_CLASS: Record<StatusTone, string> = {
   info: 'bg-pri-soft text-primary',
 }
 
+/** 状态标签的类名：可点击的芯片触发器等要自己承载行为的形态直接用它。 */
+export function statusBadgeClass(tone: StatusTone = 'neutral', className?: string): string {
+  return cn(
+    'inline-flex h-[22px] items-center gap-1.5 rounded-full px-2 text-xs font-medium whitespace-nowrap',
+    TONE_CLASS[tone],
+    className,
+  )
+}
+
 export function StatusBadge({
   tone = 'neutral',
   dot = true,
@@ -26,16 +35,11 @@ export function StatusBadge({
   /** 是否显示语义圆点；纯属性标签（用途 / 角色 / 车道）关掉。 */
   dot?: boolean
   children: React.ReactNode
-  className?: string
+  /** 允许显式传 undefined：调用方常把可选的 className 转发进来。 */
+  className?: string | undefined
 }) {
   return (
-    <span
-      className={cn(
-        'inline-flex h-[22px] items-center gap-1.5 rounded-full px-2 text-xs font-medium whitespace-nowrap',
-        TONE_CLASS[tone],
-        className,
-      )}
-    >
+    <span className={statusBadgeClass(tone, className)}>
       {dot ? <span className="size-1.5 rounded-full bg-current opacity-85" aria-hidden="true" /> : null}
       {children}
     </span>

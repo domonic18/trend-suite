@@ -1,10 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { useRouter } from 'next/navigation'
-import type { CourseApprovalState, CourseReadiness, ReadinessGate } from '@trend-suite/contracts'
+import type { CourseApprovalState, ReadinessGate } from '@trend-suite/contracts'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { ApiError } from '@/features/lib/http'
+import { StatusBadge, statusBadgeClass, type StatusTone } from '@/components/kit/status-badge'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
 import { routes } from '@/lib/routes'
 import { getCourseReadiness } from '../../api'
 
@@ -31,28 +32,24 @@ const APPROVAL_LABEL: Record<CourseApprovalState, string> = {
   stale: '待重签',
 }
 
-const APPROVAL_TONE: Record<CourseApprovalState, string> = {
-  unsigned: 'gray',
-  signed: 'ok',
+const APPROVAL_TONE: Record<CourseApprovalState, StatusTone> = {
+  unsigned: 'neutral',
+  signed: 'success',
   stale: 'warn',
 }
 
+/** 芯片触发器：状态标签的底色 + 可点 affordance（描边只在悬停时出现）。 */
+const TRIGGER_CLASS =
+  'cursor-pointer border border-transparent transition-colors hover:border-[color-mix(in_srgb,currentColor_35%,var(--p-line))]'
+const EMPTY_CLASS = 'px-3 py-3 leading-[1.7] text-mut'
+
 export function useCourseReadiness(courseId: string, refreshKey?: string | number | null) {
-  const [readiness, setReadiness] = useState<CourseReadiness | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const load = useCallback(async () => {
-    try {
-      const next = await getCourseReadiness(courseId)
-      setReadiness(next)
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '就绪度加载失败')
-    }
-  }, [courseId])
-  useEffect(() => {
-    void load()
-  }, [load, refreshKey])
-  return { readiness, error, reload: load }
+  const resource = useAsyncResource(() => getCourseReadiness(courseId), [courseId, refreshKey], {
+    errorMessage: '就绪度加载失败',
+    // 刷新键一变就重取，但结论先留在原处——芯片不闪回「就绪度…」。
+    keepPreviousData: true,
+  })
+  return { readiness: resource.data, error: resource.error, reload: resource.reload }
 }
 
 export function ReadinessChip({
@@ -68,17 +65,17 @@ export function ReadinessChip({
   const router = useRouter()
   const { readiness, error } = useCourseReadiness(courseId, refreshKey)
 
-  let tone = 'gray'
+  let tone: StatusTone = 'neutral'
   let text = '就绪度…'
   if (error) {
-    tone = 'draft'
+    tone = 'danger'
     text = '就绪度不可用'
   } else if (readiness) {
     if (readiness.ready) {
-      tone = 'ready'
+      tone = 'success'
       text = '✓ 可发布'
     } else if (readiness.todoCount > 0) {
-      tone = 'draft'
+      tone = 'warn'
       text = `${readiness.todoCount} 项待办`
     } else {
       text = '制作中'
@@ -92,27 +89,27 @@ export function ReadinessChip({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className={`tag ${tone} rd-chip`}
+          className={statusBadgeClass(tone, TRIGGER_CLASS)}
           title={error ?? '发布就绪度：五道门禁与待办明细'}
           aria-label={`发布就绪度：${text}`}
         >
           {text}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="rd-pop w-80 p-0">
+      <PopoverContent align="end" className="w-80 overflow-hidden p-0 text-[12.5px] text-ink">
         {error ? (
-          <p className="rd-pop-empty">{error}</p>
+          <p className={EMPTY_CLASS}>{error}</p>
         ) : !readiness ? (
-          <p className="rd-pop-empty">就绪度加载中…</p>
+          <p className={EMPTY_CLASS}>就绪度加载中…</p>
         ) : (
           <>
-            <div className="rd-pop-head">
+            <div className="flex items-center gap-2 border-b border-line bg-soft px-3 py-2.5">
               <b>发布就绪度</b>
-              <span className={`tag ${APPROVAL_TONE[readiness.approval]}`}>
+              <StatusBadge tone={APPROVAL_TONE[readiness.approval]} dot={false} className="ml-auto">
                 {APPROVAL_LABEL[readiness.approval]}
-              </span>
+              </StatusBadge>
             </div>
-            <div className="rd-gates">
+            <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
               {readiness.sections.length === 0
                 ? null
                 : (Object.keys(GATE_LABEL) as ReadinessGate[]).map((gate) => {
@@ -120,34 +117,43 @@ export function ReadinessChip({
                       (section) => section.gates.find((item) => item.gate === gate)?.ok ?? true,
                     )
                     return (
-                      <span key={gate} className={`rd-gate ${ok ? 'ok' : 'bad'}`}>
+                      <span
+                        key={gate}
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[11.5px] whitespace-nowrap',
+                          ok ? 'bg-success-soft text-success' : 'bg-danger-soft text-destructive',
+                        )}
+                      >
                         {ok ? '✓' : '✗'} {GATE_LABEL[gate]}
                       </span>
                     )
                   })}
             </div>
             {readiness.sections.length === 0 ? (
-              <p className="rd-pop-empty">还没有已生产的节，就绪度随制作完成逐节判定。</p>
+              <p className={EMPTY_CLASS}>还没有已生产的节，就绪度随制作完成逐节判定。</p>
             ) : failing.length === 0 ? (
-              <p className="rd-pop-empty">全部 {readiness.sections.length} 个已生产节通过五道门禁检查。</p>
+              <p className={EMPTY_CLASS}>全部 {readiness.sections.length} 个已生产节通过五道门禁检查。</p>
             ) : (
-              <ul className="rd-secs">
+              <ul className="max-h-[320px] overflow-y-auto px-1.5 py-2">
                 {failing.map((section) => {
                   const issues = section.gates.flatMap((gate) => gate.issues)
                   const shown = issues.slice(0, ISSUES_SHOWN)
                   return (
-                    <li key={section.sectionId} className={section.sectionId === currentSectionId ? 'cur' : ''}>
+                    <li
+                      key={section.sectionId}
+                      className={cn('rounded-lg', section.sectionId === currentSectionId && 'bg-pri-soft')}
+                    >
                       <button
                         type="button"
-                        className="rd-sec"
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent p-2 text-left text-inherit hover:bg-soft"
                         onClick={() => router.push(routes.workbench.preview(courseId, section.sectionId))}
                         title="打开整节预览"
                       >
-                        <span className="rd-sec-mark bad">✗</span>
-                        <span className="rd-sec-title">{section.title}</span>
-                        <span className="rd-sec-id">节 {section.sectionId}</span>
+                        <span className="font-semibold text-destructive">✗</span>
+                        <span className="min-w-0 flex-1 truncate font-semibold">{section.title}</span>
+                        <span className="text-[11.5px] whitespace-nowrap text-mut">节 {section.sectionId}</span>
                       </button>
-                      <ul className="rd-issues">
+                      <ul className="px-2 pb-2 pl-[26px] text-xs leading-[1.7] text-destructive">
                         {shown.map((issue, index) => (
                           <li key={index}>
                             {issue.line ? `L${issue.line} ` : ''}
@@ -155,7 +161,7 @@ export function ReadinessChip({
                           </li>
                         ))}
                         {issues.length > shown.length ? (
-                          <li className="rd-more">另有 {issues.length - shown.length} 条，进本节查看</li>
+                          <li className="text-mut">另有 {issues.length - shown.length} 条，进本节查看</li>
                         ) : null}
                       </ul>
                     </li>
@@ -164,7 +170,7 @@ export function ReadinessChip({
               </ul>
             )}
             {readiness.todoCount > 0 ? (
-              <p className="rd-pop-foot">共 {readiness.todoCount} 项待办，点节直达修复。</p>
+              <p className="border-t border-line px-3 py-2 text-mut">共 {readiness.todoCount} 项待办，点节直达修复。</p>
             ) : null}
           </>
         )}

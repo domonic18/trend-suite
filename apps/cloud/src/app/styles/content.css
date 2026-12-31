@@ -91,14 +91,6 @@
   --c-line-acc: color-mix(in srgb, var(--c-pri-base) 40%, transparent);
 }
 
-/* 色板（ThemePicker）：圆色点一排，选中带描边。 */
-.cw-themes {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0 8px;
-}
-
 .cw-theme-dot {
   width: 16px;
   height: 16px;
