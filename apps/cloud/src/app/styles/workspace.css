@@ -1,164 +1,10 @@
 /* ============================================================
-   工作区杂项：课程切换器、载入骨架、状态标、素材卡、制作台右栏
+   工作区杂项：载入骨架、状态标、制作台右栏
    ============================================================ */
 
-/* ---------------- 生产工作台：课程切换器（Notion / Linear 式） ----------------
-   按钮常显当前课程与状态，点开浮层列出全部课程；浮层 fixed 定位以逃出侧栏裁剪。 */
+/* ---------------- 工作台两栏的列容器 ---------------- */
 .wb-col {
   min-width: 0;
-}
-
-.sb-course {
-  padding: 4px 10px 8px;
-}
-
-.sbc-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  padding: 7px 9px;
-  border: 1px solid var(--p-line);
-  border-radius: 9px;
-  background: var(--p-bg);
-  color: var(--p-ink);
-  font: inherit;
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
-}
-
-.sbc-btn:hover {
-  background: var(--p-soft);
-  border-color: color-mix(in srgb, var(--p-pri) 35%, var(--p-line));
-}
-
-.sbc-btn[aria-expanded='true'] {
-  border-color: var(--p-pri);
-  box-shadow: 0 0 0 3px var(--p-pri-soft);
-}
-
-.sb-dot {
-  flex: none;
-}
-
-.sbc-t {
-  flex: 1;
-  min-width: 0;
-}
-
-.sbc-t b {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sbc-t small {
-  display: block;
-  font-size: 10.5px;
-  color: var(--p-mut);
-  line-height: 1.45;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sbc-chev {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  color: var(--p-faint);
-  transition: transform 0.15s;
-}
-
-.sbc-btn[aria-expanded='true'] .sbc-chev {
-  transform: rotate(180deg);
-}
-
-/* sbc-pop 现为 Radix DropdownMenuContent 的附加类：定位/浮层/阴影由组件
-   自带（content 默认样式），此处只保留窄间距底座，条目样式见 .sbc-i。 */
-.sbc-pop {
-  padding: 6px;
-}
-
-.sbc-h {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--p-faint);
-  padding: 5px 8px 6px;
-}
-
-.sbc-i {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  color: var(--p-ink);
-}
-
-.sbc-i:hover {
-  background: var(--p-soft);
-}
-
-.sbc-i.on {
-  background: var(--p-pri-soft);
-}
-
-.sbc-i.on .sbc-t b {
-  color: var(--p-pri);
-}
-
-.sbc-chk {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  color: var(--p-pri);
-  opacity: 0;
-}
-
-.sbc-i.on .sbc-chk {
-  opacity: 1;
-}
-
-.sbc-f {
-  border-top: 1px solid var(--p-line);
-  margin-top: 5px;
-  padding-top: 5px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-  padding-right: 8px;
-  padding-bottom: 7px;
-  font-size: 12.5px;
-  color: var(--p-mut);
-  cursor: pointer;
-}
-
-.sbc-f:hover {
-  background: var(--p-soft);
-  color: var(--p-ink);
-}
-
-.dot-idle {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--p-faint);
-  box-shadow: 0 0 0 3px var(--p-soft);
-  animation: none;
 }
 
 /* 载入骨架容器（条目已换 shadcn Skeleton） */
@@ -206,13 +52,6 @@
 .corner-ava {
   width: 30px;
   height: 30px;
-}
-.sbc-t b.w-\[60\%\] {
-  display: block;
-  height: 12px;
-  border-radius: 4px;
-  background: var(--p-line);
-  animation: skeleton-pulse 1.6s ease infinite;
 }
 @keyframes skeleton-pulse {
   0%,
@@ -707,16 +546,6 @@
 }
 
 /* 「产物」页签：运行条 + 本节产物 */
-
-@keyframes studio-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.3;
-  }
-}
 
 .dh {
   display: flex;

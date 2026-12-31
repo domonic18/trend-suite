@@ -208,6 +208,17 @@ export function progressOf(input: CoursePhaseInput): number {
 
 export type StatusTag = { text: string; tone: 'gray' | 'run' | 'warn' | 'ok' }
 
+/**
+ * 课程状态标 → 全站统一状态语义（docs/standard/02 §4）：同义同色。
+ * 课程自己的四档只在这里翻译一次，组件不再各写一套颜色。
+ */
+export const COURSE_STATUS_TONE = {
+  gray: 'neutral',
+  run: 'info',
+  warn: 'warn',
+  ok: 'success',
+} as const satisfies Record<StatusTag['tone'], 'success' | 'warn' | 'danger' | 'neutral' | 'info'>
+
 /** 课程卡上的状态标：一眼看出这门课卡在哪。 */
 export function courseStatusTagOf(input: CoursePhaseInput): StatusTag {
   if (input.assetCount === 0) return { text: '待上传素材', tone: 'gray' }

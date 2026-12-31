@@ -1,18 +1,19 @@
 import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 
 /**
  * 大纲起草中的骨架卡（「骨架即预览」）：按大纲卡的最终布局拼灰条——
- * 2 章卡（各带 2~3 节行），行高与 .olcard 节奏一致，起草完成时内容原位长出，不跳版。
+ * 2 章卡（各带 2~3 节行），行高与大纲行节奏一致，起草完成时内容原位长出，不跳版。
  */
 export function OutlineSkeleton() {
   return (
-    <div className="ol-skel" aria-busy="true" aria-label="正在生成大纲">
+    <div aria-busy="true" aria-label="正在生成大纲">
       {[3, 2].map((rows, chapter) => (
-        <div className="olchapter" key={chapter}>
-          <Skeleton className="skc lv1" />
-          <div className="olsections">
+        <div className={cn('flex flex-col', chapter > 0 && 'mt-2')} key={chapter}>
+          <Skeleton className="mb-1.5 h-[38px] rounded-lg" />
+          <div className="ml-6 flex flex-col">
             {Array.from({ length: rows }, (_, row) => (
-              <Skeleton key={row} className="skc lv2" style={{ width: `${82 - row * 9}%` }} />
+              <Skeleton key={row} className="mb-1.5 h-8 rounded-lg" style={{ width: `${82 - row * 9}%` }} />
             ))}
           </div>
         </div>

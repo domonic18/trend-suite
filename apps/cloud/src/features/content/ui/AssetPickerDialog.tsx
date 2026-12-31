@@ -6,23 +6,17 @@ import { useMediaQuery } from '@/lib/use-media-query'
 import { useEffect, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import type { MediaAssetView, MediaFrameView } from '@trend-suite/contracts'
-import { ApiError } from '@/features/lib/http'
-import { formatMinuteSecond } from '@/features/lib/format'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
 import { getFrames, listAssets } from '@/features/pipeline/api'
 import { getHlsPlayback } from '@/features/courseware/api'
 import { planningReadyOf, understandingCountOf } from '@/features/pipeline/ui/processing'
+import { ASSET_WALL_GRID_CLASS, AssetCard } from '@/features/pipeline/ui/AssetWall'
+import { EmptyState, Notice } from '@/components/kit/feedback'
+import { FormDialog } from '@/components/kit/form-dialog'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import Link from 'next/link'
 import { Video } from 'lucide-react'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 
 /**
  * 选素材弹窗（方案页对话区空态入口，教师端需求 T7）：首次打开课程、
@@ -33,7 +27,28 @@ import {
  * draft_plan 带参触发起草（目标缺失时它会向教师要）。
  */
 
-const durationBadge = formatMinuteSecond
+/** 素材墙数据：全部素材 + 每份的最早一张关键帧（签名取图地址；取不到就留占位图标）。 */
+async function loadAssetWall(): Promise<{ assets: MediaAssetView[]; posters: Record<string, string> }> {
+  const assets = await listAssets()
+  const entries = await Promise.all(
+    assets.map(async (asset): Promise<[string, string] | null> => {
+      try {
+        const frames = (await getFrames(asset.id)).items
+        const first = frames.reduce<MediaFrameView | null>(
+          (best, frame) => (!best || frame.atMs < best.atMs ? frame : best),
+          null,
+        )
+        return first ? [asset.id, first.url] : null
+      } catch {
+        return null
+      }
+    }),
+  )
+  return {
+    assets,
+    posters: Object.fromEntries(entries.filter((entry): entry is [string, string] => entry !== null)),
+  }
+}
 
 /** 悬停预览：现签播放地址 + hls.js 静默内联播放；拿不到地址就留在封面。 */
 function PreviewVideo({ assetId }: { assetId: string }) {
@@ -78,10 +93,11 @@ function PreviewVideo({ assetId }: { assetId: string }) {
   }, [assetId])
 
   if (failed) return null
-  return <video ref={videoRef} className="asset-preview" muted playsInline />
+  return <video ref={videoRef} className="absolute inset-0 size-full object-cover" muted playsInline />
 }
 
-function AssetCard({
+/** 选素材卡：在共用素材卡之上叠悬停预览。 */
+function PickerCard({
   asset,
   poster,
   picked,
@@ -93,57 +109,25 @@ function AssetCard({
   onToggle: () => void
 }) {
   const ready = planningReadyOf(asset)
-  const points = understandingCountOf(asset)
   const [preview, setPreview] = useState(false)
   /** 触屏没有真悬停：点选卡片会先触发 mouseenter，开着预览等于点一下就开始
    *  HLS 静默推流（30 分钟视频走流量）——触屏档不开内联预览，点按只勾选。 */
   const touchInput = useMediaQuery(TOUCH_INPUT_QUERY) ?? false
 
   return (
-    <div
-      className={`asset-card${picked ? ' on' : ''}${ready ? '' : ' off'}`}
-      role={ready ? 'button' : undefined}
-      tabIndex={ready ? 0 : undefined}
-      aria-pressed={ready ? picked : undefined}
-      title={ready ? '' : '还没跑完理解——先到素材库重跑理解'}
-      onClick={ready ? onToggle : undefined}
-      onKeyDown={
-        ready
-          ? (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                onToggle()
-              }
-            }
-          : undefined
-      }
-      onMouseEnter={() => {
-        if (!touchInput) setPreview(true)
+    <AssetCard
+      asset={asset}
+      poster={poster}
+      picked={picked}
+      lockUnready
+      statusText={() => (ready ? `${understandingCountOf(asset)} 要点` : '需重跑理解')}
+      onClick={onToggle}
+      onHoverChange={(hovered) => {
+        if (hovered && touchInput) return
+        setPreview(hovered)
       }}
-      onMouseLeave={() => setPreview(false)}
-    >
-      <div className="asset-poster">
-        {poster ? (
-          <img src={poster} alt="" draggable={false} loading="lazy" />
-        ) : (
-          <span className="asset-ph" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
-              <path d="M10.6 9.6l3.6 2.4-3.6 2.4z" fill="currentColor" stroke="none" />
-            </svg>
-          </span>
-        )}
-        {preview ? <PreviewVideo assetId={asset.id} /> : null}
-        {asset.durationS !== null ? <span className="asset-dur">{durationBadge(asset.durationS)}</span> : null}
-        {picked ? <span className="asset-check">✓</span> : null}
-        {!ready ? <span className="asset-off-tag">需重跑理解</span> : null}
-      </div>
-      <span className="asset-name">{asset.fileName}</span>
-      <span className="asset-sub">
-        {asset.courseTitle ? `${asset.courseTitle} · ` : ''}
-        {ready ? `${points} 要点` : points > 0 ? '理解未完成' : '需重跑理解'}
-      </span>
-    </div>
+      overlay={preview ? <PreviewVideo assetId={asset.id} /> : null}
+    />
   )
 }
 
@@ -157,52 +141,20 @@ export function AssetPickerDialog({
   /** 确认制作：带回全部勾选的素材（已过可规划门控）。 */
   onConfirm: (assets: MediaAssetView[]) => void
 }) {
-  const [assets, setAssets] = useState<MediaAssetView[]>([])
-  const [posters, setPosters] = useState<Record<string, string>>({})
-  const [loading, setLoading] = useState(false)
+  // 每次打开重拉素材墙（deps = open）；关闭时不发请求。
+  const resource = useAsyncResource(loadAssetWall, [open], {
+    enabled: open,
+    errorMessage: '素材列表加载失败',
+  })
   const [picked, setPicked] = useState<string[]>([])
-  const [error, setError] = useState<string | null>(null)
 
+  // 每次打开从空选区开始。
   useEffect(() => {
-    if (!open) return
-    let alive = true
-    setPicked([])
-    setPosters({})
-    setError(null)
-    setLoading(true)
-    void listAssets()
-      .then(async (items) => {
-        if (!alive) return
-        setAssets(items)
-        // 封面：每份素材取最早一张关键帧（签名取图地址）；取不到就留占位图标。
-        const entries = await Promise.all(
-          items.map(async (asset): Promise<[string, string] | null> => {
-            try {
-              const frames = (await getFrames(asset.id)).items
-              const first = frames.reduce<MediaFrameView | null>(
-                (best, frame) => (!best || frame.atMs < best.atMs ? frame : best),
-                null,
-              )
-              return first ? [asset.id, first.url] : null
-            } catch {
-              return null
-            }
-          }),
-        )
-        if (!alive) return
-        setPosters(Object.fromEntries(entries.filter((entry): entry is [string, string] => entry !== null)))
-      })
-      .catch((err: unknown) => {
-        if (alive) setError(err instanceof ApiError ? err.message : '素材列表加载失败')
-      })
-      .finally(() => {
-        if (alive) setLoading(false)
-      })
-    return () => {
-      alive = false
-    }
+    if (open) setPicked([])
   }, [open])
 
+  const assets = resource.data?.assets ?? []
+  const posters = resource.data?.posters ?? {}
   const pickedAssets = assets.filter((asset) => picked.includes(asset.id))
   const canConfirm = pickedAssets.length > 0 && pickedAssets.every(planningReadyOf)
 
@@ -217,57 +169,64 @@ export function AssetPickerDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-[640px]">
-        <DialogHeader>
-          <DialogTitle>选择素材，开始制作</DialogTitle>
-          <DialogDescription className="sr-only">从素材库勾选用于本课制作的视频</DialogDescription>
-        </DialogHeader>
-        <div className="px-4 pt-3 pb-1">
-        {error ? (
-          <Alert variant="destructive" className="mb-3.5">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        ) : null}
-        {loading ? (
-          <div className="empty">素材加载中…</div>
-        ) : assets.length === 0 ? (
-          <Link
-            href={routes.workbench.library}
-            onClick={() => onClose()}
-            className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-line py-10 text-mut no-underline transition-colors hover:border-primary hover:text-primary"
-          >
-            <Video className="size-7" strokeWidth={1.4} aria-hidden="true" />
-            <span className="text-[13px]">素材库还没有视频</span>
-            <span className="text-[12px]">去素材库上传 →</span>
-          </Link>
-        ) : (
-          <div className="asset-grid">
-            {assets.map((asset) => (
-              <AssetCard
-                key={asset.id}
-                asset={asset}
-                poster={posters[asset.id] ?? null}
-                picked={picked.includes(asset.id)}
-                onToggle={() => toggle(asset.id)}
-              />
-            ))}
-          </div>
-        )}
-        </div>
-        <DialogFooter className="gap-2 border-t border-line px-4 py-3 sm:justify-end">
-          <Button variant="outline" onClick={onClose}>
+    <FormDialog
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      title="选择素材，开始制作"
+      description="从素材库勾选用于本课制作的视频（可跨课、可多选）"
+      size="lg"
+      onSubmit={(event) => {
+        event.preventDefault()
+        confirm()
+      }}
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button
-            disabled={!canConfirm}
-            title={pickedAssets.length === 0 ? '先勾选素材' : undefined}
-            onClick={confirm}
-          >
+          <Button type="submit" disabled={!canConfirm} title={pickedAssets.length === 0 ? '先勾选素材' : undefined}>
             确认制作（已选 {pickedAssets.length} 份）
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      {resource.error ? (
+        <Notice tone="error" className="mb-3.5">
+          {resource.error}
+        </Notice>
+      ) : null}
+      {resource.loading ? (
+        <div className={ASSET_WALL_GRID_CLASS} aria-busy="true">
+          {[0, 1, 2, 3, 4, 5].map((index) => (
+            <Skeleton key={index} className="h-[168px] rounded-[var(--r-ctrl)]" />
+          ))}
+        </div>
+      ) : assets.length === 0 ? (
+        <EmptyState
+          icon={Video}
+          title="素材库还没有视频"
+          description="先到素材库上传课程视频，再回来勾选"
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link href={routes.workbench.library} onClick={() => onClose()}>
+                去素材库上传
+              </Link>
+            </Button>
+          }
+        />
+      ) : (
+        <div className={ASSET_WALL_GRID_CLASS}>
+          {assets.map((asset) => (
+            <PickerCard
+              key={asset.id}
+              asset={asset}
+              poster={posters[asset.id] ?? null}
+              picked={picked.includes(asset.id)}
+              onToggle={() => toggle(asset.id)}
+            />
+          ))}
+        </div>
+      )}
+    </FormDialog>
   )
 }

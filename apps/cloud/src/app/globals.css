@@ -8,10 +8,10 @@
      console-tokens.css    工作台深色 token 族（data-wb-theme 作用域）
      styles/base.css       设计 token + 全局 reset
      styles/shell.css      工作台外壳、通用控件、对话框、运营台
-     styles/plan.css       方案与生产（大纲树、制作看板、K 线）
+     styles/plan.css       方案与生产（折叠箭头、节产物 K 线预览）
      styles/chat.css       Agent 对话工作台（chat-center 三栏、右栏页签）
      styles/content.css    课件内容（正文预览、出处锚、交互课件、标注卡）
-     styles/workspace.css  课程切换器、骨架、状态标、制作台右栏
+     styles/workspace.css  载入骨架、状态标、制作台右栏
 
    尾部（本文件）：@custom-variant dark、@theme inline token 桥、
    @layer base 元素级规则——见文件尾注释。
@@ -94,6 +94,24 @@
   --font-mono: var(--p-font-mono);
 
   --shadow-sm: var(--p-sh-sm);
+}
+
+/* ------------------------------------------------------------
+   工作台动画 token：animate-* 的唯一来源（keyframes 不再散在各域样式里，
+   用到才编译进产物）。
+   ------------------------------------------------------------ */
+@theme {
+  --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
 }
 
 /* ------------------------------------------------------------

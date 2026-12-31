@@ -1,11 +1,13 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
 
 import { useMemo, useState } from 'react'
 import type { PlanSectionNodeView } from '@trend-suite/contracts'
 import { buildOutlineTree, countOutlineLevels } from '@trend-suite/contracts'
-import { Check, GripVertical, X } from 'lucide-react'
+import { Check, ChevronRight, GripVertical, Pencil, Plus, X } from 'lucide-react'
 import {
   DndContext,
   PointerSensor,
@@ -26,6 +28,53 @@ import { descendantLessonCounts, dragMoveRequest } from './outlineGroup'
  * 行即节点——章 / 节两层，章可折叠并显示节数，仅证据不足节点标红提醒；
  * 改名 / 删除 / 加节点都是行内编辑，挪位走拖拽（同层重排 / 跨章换挂靠，非法落点回弹）。
  */
+
+/** 行内编辑条：输入框 + 保存 / 取消。 */
+function InlineEdit({
+  value,
+  onChange,
+  placeholder,
+  label,
+  autoFocus,
+  disabled,
+  onSave,
+  onCancel,
+  className,
+}: {
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  label: string
+  autoFocus?: boolean
+  disabled: boolean
+  onSave: () => void
+  onCancel: () => void
+  className?: string
+}) {
+  return (
+    <span className={cn('inline-flex items-center gap-1', className)}>
+      <Input
+        className="h-7 w-[140px]"
+        value={value}
+        maxLength={200}
+        placeholder={placeholder}
+        aria-label={label}
+        autoFocus={autoFocus}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !disabled) onSave()
+          else if (e.key === 'Escape') onCancel()
+        }}
+      />
+      <Button variant="ghost" size="icon-xs" title="保存" aria-label="保存" disabled={disabled} onClick={onSave}>
+        <Check className="size-3.5" />
+      </Button>
+      <Button variant="ghost" size="icon-xs" title="取消" aria-label="取消" onClick={onCancel}>
+        <X className="size-3.5" />
+      </Button>
+    </span>
+  )
+}
 
 function OutlineCard({
   node,
@@ -64,67 +113,80 @@ function OutlineCard({
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={`olcard lv${level}${low ? ' err' : ''}${isDragging ? ' dragging' : ''}`}
+      className={cn(
+        'group mb-1.5 grid grid-cols-[18px_44px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-lg border border-line bg-bg px-2.5 py-2 text-[12.5px] hover:border-mut',
+        level === 1 && 'border-mut bg-soft',
+        level === 2 && 'bg-transparent',
+        low && 'border-destructive bg-danger-soft hover:border-destructive',
+        isDragging && 'z-[5] border-pri opacity-50',
+      )}
     >
-      <span className="grip" {...attributes} {...listeners} title="拖拽排序" aria-label="拖拽排序">
+      <span
+        className={cn(
+          'inline-flex h-5 w-[18px] cursor-grab touch-none items-center justify-center rounded-[5px] text-mut hover:bg-soft hover:text-ink',
+          isDragging && 'cursor-grabbing',
+        )}
+        {...attributes}
+        {...listeners}
+        title="拖拽排序"
+        aria-label="拖拽排序"
+      >
         <GripVertical className="size-3.5" aria-hidden="true" />
       </span>
-      <span className="gh">
+      <span
+        className={cn(
+          'inline-flex h-[18px] min-w-[22px] items-center justify-center gap-[3px] rounded-[5px] px-1 font-mono text-[10px] font-bold',
+          level === 1 ? 'bg-pri-soft text-pri' : 'border border-line bg-bg text-mut',
+        )}
+      >
         {level === 1 ? (
           <button
             type="button"
-            className="caret"
+            className="grid size-4 place-items-center rounded text-current"
             aria-label={isClosed ? '展开' : '折叠'}
             aria-expanded={!isClosed}
             onClick={() => onToggle(node.id)}
-          />
+          >
+            <ChevronRight
+              className={cn('size-3 transition-transform duration-150', !isClosed && 'rotate-90')}
+              aria-hidden="true"
+            />
+          </button>
         ) : null}
         {level === 1 ? '章' : '节'}
       </span>
 
-      <span className="ttl">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-2">
         {renaming ? (
-          <span className="oe-inline">
-            <input
-              value={renameTitle}
-              maxLength={200}
-              aria-label="新标题"
-              onChange={(e) => setRenameTitle(e.target.value)}
-            />
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title="保存"
-              aria-label="保存"
-              disabled={busy || renameTitle.trim().length === 0}
-              onClick={() => {
-                onRename(node.id, renameTitle.trim())
-                setRenaming(false)
-              }}
-            >
-              <Check className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title="取消"
-              aria-label="取消"
-              onClick={() => setRenaming(false)}
-            >
-              <X className="size-3.5" />
-            </Button>
-          </span>
+          <InlineEdit
+            value={renameTitle}
+            onChange={setRenameTitle}
+            label="新标题"
+            disabled={busy || renameTitle.trim().length === 0}
+            onSave={() => {
+              onRename(node.id, renameTitle.trim())
+              setRenaming(false)
+            }}
+            onCancel={() => setRenaming(false)}
+          />
         ) : (
-          <b>{node.title}</b>
+          <b className="font-semibold">{node.title}</b>
         )}
-        {level === 1 ? <span className="cnt">{lessonCount} 节</span> : null}
-        {low ? <span className="low">证据不足</span> : null}
+        {level === 1 ? <span className="text-[11.5px] text-mut">{lessonCount} 节</span> : null}
+        {low ? (
+          <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--p-err)_40%,var(--p-line))] bg-bg px-1.5 py-px text-[11px] font-semibold text-destructive">
+            证据不足
+          </span>
+        ) : null}
       </span>
 
-      <span className="acts">
+      {/* 行操作：悬停 / 聚焦 / 触屏 / 窄屏常显（不依赖悬停） */}
+      <span className="flex justify-end gap-px opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-md:opacity-100 [@media(hover:none)_and_(pointer:coarse)]:opacity-100">
         {renaming !== true ? (
           <Button
-            variant="link" size="sm"
+            variant="ghost"
+            size="icon-xs"
+            className="max-md:min-h-8"
             title="改名"
             aria-label="改名"
             disabled={busy}
@@ -133,12 +195,14 @@ function OutlineCard({
               setRenameTitle(node.title)
             }}
           >
-            ✎
+            <Pencil className="size-3.5" />
           </Button>
         ) : null}
         {level === 1 ? (
           <Button
-            variant="link" size="sm"
+            variant="ghost"
+            size="icon-xs"
+            className="max-md:min-h-8"
             title="在这一章下加一节"
             aria-label="加一节"
             disabled={busy}
@@ -147,55 +211,39 @@ function OutlineCard({
               setAddTitle('')
             }}
           >
-            ＋
+            <Plus className="size-3.5" />
           </Button>
         ) : null}
         {!hasChildren ? (
           <Button
-            variant="link" size="sm" className="text-destructive hover:text-destructive"
+            variant="ghost"
+            size="icon-xs"
+            className="text-destructive hover:text-destructive max-md:min-h-8"
             title="删除"
             aria-label="删除"
             disabled={busy}
             onClick={() => onRemove(node.id)}
           >
-            ✕
+            <X className="size-3.5" />
           </Button>
         ) : null}
       </span>
 
       {adding ? (
-        <span className="oe-inline addrow">
-          <input
-            value={addTitle}
-            maxLength={200}
-            placeholder="新节标题"
-            aria-label="新节标题"
-            onChange={(e) => setAddTitle(e.target.value)}
-          />
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            title="保存"
-            aria-label="保存"
-            disabled={busy || addTitle.trim().length === 0}
-            onClick={() => {
-              onAdd(node.id, addTitle.trim())
-              setAdding(false)
-              setAddTitle('')
-            }}
-          >
-            <Check className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            title="取消"
-            aria-label="取消"
-            onClick={() => setAdding(false)}
-          >
-            <X className="size-3.5" />
-          </Button>
-        </span>
+        <InlineEdit
+          className="col-start-2 col-end-5"
+          value={addTitle}
+          onChange={setAddTitle}
+          placeholder="新节标题"
+          label="新节标题"
+          disabled={busy || addTitle.trim().length === 0}
+          onSave={() => {
+            onAdd(node.id, addTitle.trim())
+            setAdding(false)
+            setAddTitle('')
+          }}
+          onCancel={() => setAdding(false)}
+        />
       ) : null}
     </div>
   )
@@ -270,10 +318,10 @@ export function OutlineTree({
   )
 
   return (
-    <div className="card" id="plan-outline">
-      <div className="card-top">
-        <b>课程大纲</b>
-        <span className="meta">
+    <div className="flex min-h-[132px] flex-col gap-2.5 rounded-xl border border-line bg-bg p-4" id="plan-outline">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <b className="whitespace-nowrap text-[14.5px]">课程大纲</b>
+        <span className="min-w-0 text-xs leading-[1.7] text-mut">
           {counts.chapters} 章 · {counts.sections} 节
           {coverage
             ? ` · 素材覆盖 ${Math.round(coverage.ratio * 100)}%（${coverage.coveredPoints}/${coverage.totalPoints} 要点）`
@@ -282,18 +330,18 @@ export function OutlineTree({
       </div>
 
       <DndContext sensors={sensors} collisionDetection={outlineCollision} onDragEnd={handleDragEnd}>
-        <div className="ol">
+        <div className="flex flex-col">
           <SortableContext
             items={chapters.map((item) => item.chapter.id)}
             strategy={verticalListSortingStrategy}
           >
-            {chapters.map((chapter) => {
+            {chapters.map((chapter, index) => {
               const chapterClosed = closed.includes(chapter.chapter.id)
               return (
-                <div className="olchapter" key={chapter.chapter.id}>
+                <div className={cn('flex flex-col', index > 0 && 'mt-2')} key={chapter.chapter.id}>
                   {card(chapter.chapter, 1)}
                   {!chapterClosed && chapter.lessons.length > 0 ? (
-                    <div className="olsections">
+                    <div className="ml-6 flex flex-col">
                       <SortableContext
                         items={chapter.lessons.map((lesson) => lesson.id)}
                         strategy={verticalListSortingStrategy}
@@ -306,70 +354,38 @@ export function OutlineTree({
               )
             })}
           </SortableContext>
-          {loose.length > 0 ? (
-            <div className="olsections">
-              {loose.map((lesson) => card(lesson, 2))}
-            </div>
-          ) : null}
-          <div className="olcard ol-add">
+          {loose.length > 0 ? <div className="ml-6 flex flex-col">{loose.map((lesson) => card(lesson, 2))}</div> : null}
+          <div className="mt-1 flex items-center rounded-lg border border-dashed border-line bg-transparent px-2.5 py-1 hover:border-pri">
             {addingChapter ? (
-              <span className="oe-inline ol-add-form">
-                <input
-                  value={newChapterTitle}
-                  maxLength={200}
-                  placeholder="新章标题"
-                  aria-label="新章标题"
-                  autoFocus
-                  onChange={(e) => setNewChapterTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !busy && newChapterTitle.trim().length > 0) {
-                      onAdd(null, newChapterTitle.trim())
-                      setAddingChapter(false)
-                      setNewChapterTitle('')
-                    } else if (e.key === 'Escape') {
-                      setAddingChapter(false)
-                      setNewChapterTitle('')
-                    }
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  title="保存"
-                  aria-label="保存"
-                  disabled={busy || newChapterTitle.trim().length === 0}
-                  onClick={() => {
-                    onAdd(null, newChapterTitle.trim())
-                    setAddingChapter(false)
-                    setNewChapterTitle('')
-                  }}
-                >
-                  <Check className="size-3.5" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  title="取消"
-                  aria-label="取消"
-                  onClick={() => {
-                    setAddingChapter(false)
-                    setNewChapterTitle('')
-                  }}
-                >
-                  <X className="size-3.5" />
-                </Button>
-              </span>
+              <InlineEdit
+                className="flex-1 [&_input]:min-w-[160px] [&_input]:flex-1"
+                value={newChapterTitle}
+                onChange={setNewChapterTitle}
+                placeholder="新章标题"
+                label="新章标题"
+                autoFocus
+                disabled={busy || newChapterTitle.trim().length === 0}
+                onSave={() => {
+                  onAdd(null, newChapterTitle.trim())
+                  setAddingChapter(false)
+                  setNewChapterTitle('')
+                }}
+                onCancel={() => {
+                  setAddingChapter(false)
+                  setNewChapterTitle('')
+                }}
+              />
             ) : (
               <button
                 type="button"
-                className="ol-new-btn"
+                className="flex w-full cursor-pointer items-center gap-1 bg-transparent px-0.5 py-1 text-left text-mut hover:text-pri disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={busy}
                 onClick={() => {
                   setAddingChapter(true)
                   setNewChapterTitle('')
                 }}
               >
-                ＋ 新增一章
+                <Plus className="size-3.5" aria-hidden="true" /> 新增一章
               </button>
             )}
           </div>

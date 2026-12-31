@@ -1,8 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import type { MediaAssetView, PlanResponse, TweakPlanRequest } from '@trend-suite/contracts'
-import { ApiError } from '@/features/lib/http'
+import { useEffect, useRef, useState } from 'react'
+import type { MediaAssetView, TweakPlanRequest } from '@trend-suite/contracts'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
+import { usePendingAction } from '@/features/lib/usePendingAction'
 import { usePolling } from '@/features/lib/usePolling'
 import { POLL_MS } from '@/lib/polling'
 import { getPlan, tweakPlan } from '../api'
@@ -39,71 +40,49 @@ export function PlanPanel({
   courseId: string
   userName?: string
 }) {
-  const [data, setData] = useState<PlanResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const resource = useAsyncResource(() => getPlan(courseId), [courseId], { errorMessage: '方案加载失败' })
+  const action = usePendingAction()
   const [notice, setNotice] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const stream = useAgentStream(courseId, 'plan')
   const { refresh: refreshCourses } = useCourses()
+  const reload = resource.reload
 
   // 建课后触发起草失败的原因：课程已建好，提示带到这一页，别让教师再建一门课。
   useEffect(() => {
     setNotice(takeDraftNotice())
   }, [])
 
-  const refresh = useCallback(async () => {
-    try {
-      setData(await getPlan(courseId))
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '方案加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [courseId])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
-
+  const data = resource.data
   const job = data?.job ?? null
   const running = job?.status === 'queued' || job?.status === 'running'
-  usePolling(refresh, running ? POLL_MS.active : POLL_MS.idle)
+  usePolling(reload, running ? POLL_MS.active : POLL_MS.idle)
 
-  // 对话事件驱动右栏重取（refreshKey = 最新消息 seq）：起草完成等事实落流即刷新。
+  // 对话事件驱动右栏重取（最新消息 seq 变化即刷新）：起草完成等事实落流即刷新。
   const lastSeq = stream.lastSeq
   useEffect(() => {
-    if (lastSeq > 0) void refresh()
-  }, [lastSeq, refresh])
-
-  const act = useCallback(
-    async (fn: () => Promise<unknown>) => {
-      setBusy(true)
-      setError(null)
-      try {
-        await fn()
-        await refresh()
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : '操作失败，请稍后再试')
-      } finally {
-        setBusy(false)
-      }
-    },
-    [refresh],
-  )
+    if (lastSeq > 0) reload()
+  }, [lastSeq, reload])
 
   const plan = data?.plan ?? null
 
   // 批准只走对话确认卡：方案转 approved 后侧栏课程列表跟着换制作形态。
   const approved = plan?.status === 'approved'
   useEffect(() => {
-    if (approved) void refreshCourses()
+    if (approved) refreshCourses()
   }, [approved, refreshCourses])
 
+  // 微调不防连点：每次调用一个独立 key，连续拖拽 / 改名 + 删除都要落到服务端。
+  const tweakSeq = useRef(0)
   function tweak(op: TweakPlanRequest) {
-    void act(() => tweakPlan(courseId, op))
+    void action.run(
+      `tweak:${++tweakSeq.current}`,
+      async () => {
+        await tweakPlan(courseId, op)
+        reload()
+      },
+      { errorMessage: '操作失败，请稍后再试' },
+    )
   }
 
   // 首次打开课程（还没有方案、没有任务在途）：对话区空态给「选择素材」入口。
@@ -116,7 +95,7 @@ export function PlanPanel({
     void stream.send(`已从素材库选择 ${assets.length} 份素材开始制作：${list}。请用这些素材起草课程方案。`)
   }
 
-  if (loading) {
+  if (resource.loading) {
     return <CourseWorkspaceSkeleton />
   }
 
@@ -133,11 +112,7 @@ export function PlanPanel({
           <AgentChat
             stream={stream}
             userName={userName}
-            draftingLabel={
-              running
-                ? draftingLabelOf(job)
-                : null
-            }
+            draftingLabel={running ? draftingLabelOf(job) : null}
             emptyHint="还没有对话——把课程主题发给 Agent，它会起草大纲并和你对齐。"
             emptyAction={
               fresh
@@ -155,8 +130,8 @@ export function PlanPanel({
             plan={plan}
             job={job}
             review={data?.review ?? null}
-            busy={busy}
-            error={error}
+            busy={action.pending}
+            error={action.error ?? resource.error}
             notice={notice}
             onTweak={tweak}
             // 失败横幅的行动按钮：按钮即说话，把重提的意图交给 Agent（arch/08 §1）。

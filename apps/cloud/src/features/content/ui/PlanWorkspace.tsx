@@ -1,7 +1,5 @@
 'use client'
 
-import { Alert, AlertDescription } from '@/components/ui/alert'
-
 import { useState } from 'react'
 import {
   classifyDraftFailure,
@@ -11,11 +9,12 @@ import {
   type TweakPlanRequest,
 } from '@trend-suite/contracts'
 import { WORKSPACE_TABS, EmptyPanel, type WorkspaceTabKey } from '@/features/courseware/ui/workspaceTabs'
-import { OutlineSkeleton } from './OutlineSkeleton'
-import { OutlineTree } from './OutlineTree'
-import { Badge } from '@/components/ui/badge'
+import { Notice } from '@/components/kit/feedback'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { OutlineSkeleton } from './OutlineSkeleton'
+import { OutlineTree } from './OutlineTree'
+import { ReviewCard, ViolationsCard } from './PlanFacts'
 
 /**
  * 方案页右栏课件工作区（arch/08 §6）：页签统一为**课件元素类别**（大纲 /
@@ -24,10 +23,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
  * 批准制作后逐节生成。微调即时生效、不进对话；不放横幅与动作按钮——
  * 批准只有一个入口：中栏对话里的确认卡（arch/08 §5 红线）。
  */
-
-
-
-/** 课件元素在方案阶段的空态（最小状态句，无教学标注）。 */
 
 /** 失败横幅的重试意图：这个阶段有大纲已确认、调整走对话——按钮即说话。 */
 const RETRY_ASK = '上一次方案起草失败了，请按课程目标与已选素材重新起草一版方案。'
@@ -91,87 +86,58 @@ export function PlanWorkspace({
 
       <div className="ws-body">
         <TabsContent value="outline" className="mt-0">
-          {error ? <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>{error}</AlertDescription>
-    </Alert> : null}
-          {notice ? <Alert className="mb-3.5 border-transparent bg-warn-soft text-warn">
-      <AlertDescription>{notice}</AlertDescription>
-    </Alert> : null}
+          {error ? (
+            <Notice tone="error" className="mb-3.5">
+              {error}
+            </Notice>
+          ) : null}
+          {notice ? (
+            <Notice tone="warn" className="mb-3.5">
+              {notice}
+            </Notice>
+          ) : null}
           {failure ? (
-            <Alert variant="destructive" className="mb-3.5">
-              <AlertDescription>
-                <p>{failure.text}</p>
-                {failure.retryable ? (
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    disabled={busy}
-                    className="px-0"
-                    onClick={() => onAskAgent(RETRY_ASK)}
-                  >
-                    让 Agent 重新起草
-                  </Button>
-                ) : null}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {review && review.status === 'manual' ? (
-            <div className="card">
-              <div className="card-top">
-                <b>自检未通过</b>
-                <span className="meta">{review.issues.length} 项</span>
-              </div>
-              <ul className="viol-list">
-                {review.issues.map((issue, index) => (
-                  <li key={`${issue.code}-${index}`}>
-                    <b>{issue.subject}</b>
-                    <span>{issue.message}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {plan ? (
-            <>
-              {plan.violations.length > 0 ? (
-                <details className="toolcard">
-                  <summary>
-                    <span className="tname">校验口径与拒绝记录</span>
-                    <span className="targs">{plan.violations.length} 条</span>
-                  </summary>
-                  <div className="tout">
-                    <ul className="viol-list">
-                      {plan.violations.map((violation, index) => (
-                        <li key={`${violation.kind}-${violation.subject}-${index}`}>
-                          <b>{violation.subject}</b>
-                          <span>{violation.reason}</span>
-                          {violation.resolved ? <Badge className="tag ok">已自动处理</Badge> : null}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </details>
+            <Notice tone="error" className="mb-3.5">
+              <p>{failure.text}</p>
+              {failure.retryable ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  disabled={busy}
+                  className="px-0"
+                  onClick={() => onAskAgent(RETRY_ASK)}
+                >
+                  让 Agent 重新起草
+                </Button>
               ) : null}
-              <OutlineTree
-                nodes={plan.skeleton.nodes}
-                coverage={plan.coverage}
-                busy={busy}
-                onRename={(nodeId, title) => onTweak({ op: 'rename_chapter', nodeId, title })}
-                onRemove={(nodeId) => onTweak({ op: 'remove_chapter', nodeId })}
-                onAdd={(parentId, title) => onTweak({ op: 'add_chapter', parentId, title })}
-                onMove={(nodeId, newParentId, position) =>
-                  onTweak({ op: 'move_node', nodeId, newParentId, position })
-                }
-              />
-            </>
-          ) : running ? (
-            <OutlineSkeleton />
-          ) : (
-            <p className="note">还没有方案。</p>
-          )}
+            </Notice>
+          ) : null}
+
+          <div className="grid gap-3.5">
+            {review && review.status === 'manual' ? <ReviewCard issues={review.issues} /> : null}
+
+            {plan ? (
+              <>
+                <ViolationsCard violations={plan.violations} />
+                <OutlineTree
+                  nodes={plan.skeleton.nodes}
+                  coverage={plan.coverage}
+                  busy={busy}
+                  onRename={(nodeId, title) => onTweak({ op: 'rename_chapter', nodeId, title })}
+                  onRemove={(nodeId) => onTweak({ op: 'remove_chapter', nodeId })}
+                  onAdd={(parentId, title) => onTweak({ op: 'add_chapter', parentId, title })}
+                  onMove={(nodeId, newParentId, position) =>
+                    onTweak({ op: 'move_node', nodeId, newParentId, position })
+                  }
+                />
+              </>
+            ) : running ? (
+              <OutlineSkeleton />
+            ) : (
+              <p className="text-xs text-mut">还没有方案。</p>
+            )}
+          </div>
         </TabsContent>
 
         {WORKSPACE_TABS.filter((item) => item.key !== 'outline').map((item) => (

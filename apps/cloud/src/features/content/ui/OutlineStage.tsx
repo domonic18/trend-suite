@@ -1,29 +1,20 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  classifyDraftFailure,
-  countOutlineLevels,
-  type MediaAssetView,
-  type PlanResponse,
-  type TweakPlanRequest,
-} from '@trend-suite/contracts'
+import { classifyDraftFailure, countOutlineLevels, type MediaAssetView } from '@trend-suite/contracts'
 import { ArrowLeft, ListTree, RefreshCw, Sparkles, Video } from 'lucide-react'
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 import { routes } from '@/lib/routes'
-import { ApiError } from '@/features/lib/http'
-import { usePolling } from '@/features/lib/usePolling'
-import { POLL_MS } from '@/lib/polling'
-import { ackPlan, draftPlan, getPlan, tweakPlan } from '../api'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
+import { Notice } from '@/components/kit/feedback'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { draftStepLabel } from './draftStep'
-import { takeDraftNotice } from './draftNotice'
 import { useCourses } from './CoursesProvider'
 import { OutlineSkeleton } from './OutlineSkeleton'
 import { OutlineTree } from './OutlineTree'
+import { ConceptCard, ReviewCard, ViolationsCard } from './PlanFacts'
+import { useOutlineDraft } from './useOutlineDraft'
 import dynamic from 'next/dynamic'
 
 /**
@@ -44,6 +35,115 @@ const AssetPickerDialog = dynamic(
   { ssr: false },
 )
 
+/** 页面环境渐变：color-mix 引 --p-* token（深色主题自动适配）。 */
+const PAGE_CLASS =
+  'flex min-h-full flex-col ' +
+  'bg-[radial-gradient(1100px_560px_at_6%_-6%,color-mix(in_srgb,var(--p-pri)_9%,transparent)_0%,transparent_55%),' +
+  'radial-gradient(900px_520px_at_97%_6%,color-mix(in_srgb,var(--p-acc)_7%,transparent)_0%,transparent_50%),' +
+  'radial-gradient(1000px_640px_at_50%_112%,color-mix(in_srgb,var(--p-pri)_5%,transparent)_0%,transparent_55%)]'
+const CARD_CLASS =
+  'rounded-2xl border border-line bg-bg ' +
+  'shadow-[0_1px_2px_color-mix(in_srgb,var(--p-ink)_5%,transparent),0_12px_32px_-14px_color-mix(in_srgb,var(--p-ink)_14%,transparent)]'
+const ICON_TONE = {
+  pri: 'bg-pri-soft text-pri',
+  teal: 'bg-success-soft text-success',
+  slate: 'bg-soft text-mut',
+} as const
+
+/** 顶栏：返回课程列表 + 课程名 + 建课步骤（当前在第 1 步）。 */
+function StageTopBar({ courseTitle }: { courseTitle: string }) {
+  return (
+    <div className="flex items-center gap-3 px-[22px] pt-3 pb-1 text-[13px]">
+      <Link
+        href={routes.workbench.index}
+        className="inline-flex size-[30px] items-center justify-center rounded-[9px] border border-line bg-bg text-mut hover:border-mut hover:text-ink"
+        aria-label="返回我的课程"
+      >
+        <ArrowLeft className="size-4" />
+      </Link>
+      <b className="min-w-0 truncate text-sm">{courseTitle}</b>
+      <div
+        className="ml-auto flex shrink-0 items-center gap-[5px] rounded-full border border-line bg-bg/72 p-1"
+        aria-label="建课步骤"
+      >
+        <span className="rounded-full bg-pri px-[11px] py-[3px] text-[11.5px] font-semibold whitespace-nowrap text-white">
+          1 生成大纲
+        </span>
+        <i className="text-[11px] not-italic text-faint">›</i>
+        <span className="rounded-full px-[11px] py-[3px] text-[11.5px] whitespace-nowrap text-faint">2 Agent 制作</span>
+      </div>
+    </div>
+  )
+}
+
+/** 主题卡 / 素材卡的外壳：图标 + 标题 + 右侧说明，下面是内容。 */
+function StageCard({
+  icon: Icon,
+  tone,
+  title,
+  meta,
+  children,
+}: {
+  icon: typeof ListTree
+  tone: keyof typeof ICON_TONE
+  title: string
+  meta?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className={CARD_CLASS}>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-5 pt-[15px]">
+        <span className={cn('inline-flex size-7 flex-none items-center justify-center rounded-[9px]', ICON_TONE[tone])}>
+          <Icon className="size-3.5" aria-hidden="true" />
+        </span>
+        <b className="whitespace-nowrap text-[15px]">{title}</b>
+        {meta ? <span className="ml-auto flex flex-wrap items-center gap-2 text-xs text-faint">{meta}</span> : null}
+      </div>
+      <div className="px-5 pt-[13px] pb-[18px]">{children}</div>
+    </div>
+  )
+}
+
+function PlanBanners({
+  error,
+  notice,
+  failure,
+  busy,
+  onRetry,
+}: {
+  error: string | null
+  notice: string | null
+  failure: { text: string; retryable: boolean } | null
+  busy: boolean
+  onRetry: () => void
+}) {
+  return (
+    <>
+      {error ? (
+        <Notice tone="error" className="mb-3.5">
+          {error}
+        </Notice>
+      ) : null}
+      {notice ? (
+        <Notice tone="warn" className="mb-3.5">
+          {notice}
+        </Notice>
+      ) : null}
+      {failure ? (
+        <Notice tone="error" className="mb-3.5">
+          <p>{failure.text}</p>
+          {failure.retryable ? (
+            <Button type="button" variant="link" size="sm" disabled={busy} className="px-0" onClick={onRetry}>
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              重新起草
+            </Button>
+          ) : null}
+        </Notice>
+      ) : null}
+    </>
+  )
+}
+
 export function OutlineStage({
   courseId,
   courseTitle = '',
@@ -52,129 +152,30 @@ export function OutlineStage({
   courseTitle?: string
 }) {
   const { refresh: refreshCourses } = useCourses()
-  const [data, setData] = useState<PlanResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [acking, setAking] = useState(false)
-
-  // 建课后触发起草失败的原因：课程已建好，提示带到这一页，别让教师再建一门课。
-  useEffect(() => {
-    setNotice(takeDraftNotice())
-  }, [])
-
-  const refresh = useCallback(async () => {
-    try {
-      setData(await getPlan(courseId))
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '大纲加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [courseId])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
+  const draft = useOutlineDraft(courseId, () => refreshCourses())
+  const { data, loading, error, notice, busy, acking, pickerOpen, setPickerOpen, draftDone } = draft
 
   const job = data?.job ?? null
-  const running = job?.status === 'queued' || job?.status === 'running'
-  usePolling(refresh, running ? POLL_MS.active : POLL_MS.idle)
-
-  // 起草完成反馈行：亲眼看着生成跑完才给（刷新回来不显示）；重新生成/换
-  // 素材会再进 running，反馈自动清掉。起草快时 job 的 running 态可能整个
-  // 落在两次轮询之间——直触响应会立刻带回 queued 快照，在途窗口不会错过。
-  const wasRunningRef = useRef(false)
-  const [draftDone, setDraftDone] = useState(false)
-  useEffect(() => {
-    if (running) {
-      wasRunningRef.current = true
-      setDraftDone(false)
-    } else if (wasRunningRef.current) {
-      wasRunningRef.current = false
-      if (data?.plan) setDraftDone(true)
-    }
-  }, [running, data?.plan])
-
-  const act = useCallback(
-    async (fn: () => Promise<unknown>) => {
-      setBusy(true)
-      setError(null)
-      try {
-        await fn()
-        await refresh()
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : '操作失败，请稍后再试')
-      } finally {
-        setBusy(false)
-      }
-    },
-    [refresh],
-  )
-
   const plan = data?.plan ?? null
   const review = data?.review ?? null
-  const outlineCounts = plan ? countOutlineLevels(plan.skeleton.nodes) : null
+  const running = job?.status === 'queued' || job?.status === 'running'
   const jobFailed = job?.status === 'failed'
   const failure = jobFailed ? classifyDraftFailure(job) : null
+  const outlineCounts = plan ? countOutlineLevels(plan.skeleton.nodes) : null
 
   const selectedMaterials = (data?.materials ?? []).filter((material) => material.selected)
   const goal = data?.input?.goal ?? null
 
-  function tweak(op: TweakPlanRequest) {
-    void act(() => tweakPlan(courseId, op))
-  }
-
-  /** 直触起草的统一收口：响应即最新快照（骨架立刻起），错误浮出来不吞。 */
-  async function triggerDraft(input: { assetIds?: string[]; origin: '选择素材' | '重新生成大纲' }) {
-    setBusy(true)
-    setError(null)
-    try {
-      setData(await draftPlan(courseId, input))
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '起草发起失败，请稍后再试')
-    } finally {
-      setBusy(false)
-    }
-  }
-
+  const regenerate = () => draft.triggerDraft({ origin: '重新生成大纲' })
   const confirmAssets = (assets: MediaAssetView[]) =>
-    triggerDraft({ assetIds: assets.map((asset) => asset.id), origin: '选择素材' })
-
-  const regenerate = () => triggerDraft({ origin: '重新生成大纲' })
-
-  /**
-   * 确认大纲 = 批准方案并进入制作（服务端一步到位，不经模型、不发消息）；
-   * 课程页随即切到制作工作区。门禁不过时停在本页显示原因。
-   */
-  async function confirmOutline() {
-    if (acking) return
-    setAking(true)
-    setError(null)
-    try {
-      await ackPlan(courseId)
-      await refreshCourses()
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '确认失败，请稍后再试')
-      setAking(false)
-    }
-  }
-
+    draft.triggerDraft({ assetIds: assets.map((asset) => asset.id), origin: '选择素材' })
   const canConfirm = plan != null && !running && !jobFailed
 
   if (loading) {
     return (
-      <div className="ogen" aria-busy="true">
-        <div className="ogen-top">
-          <Link href={routes.workbench.index} className="ogen-back" aria-label="返回我的课程">
-            <ArrowLeft className="size-4" />
-          </Link>
-          <b>{courseTitle}</b>
-        </div>
-        <div className="ogen-wrap">
+      <div className={PAGE_CLASS} aria-busy="true">
+        <StageTopBar courseTitle={courseTitle} />
+        <div className="mx-auto mt-2.5 flex w-full max-w-[880px] flex-1 flex-col gap-4 px-5 pb-10">
           <OutlineSkeleton />
         </div>
       </div>
@@ -186,258 +187,179 @@ export function OutlineStage({
       <AssetPickerDialog
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        onConfirm={(assets) => void confirmAssets(assets)}
+        onConfirm={(assets) => confirmAssets(assets)}
       />
-      <div className="ogen" aria-label="大纲生成页">
-        <div className="ogen-top">
-          <Link href={routes.workbench.index} className="ogen-back" aria-label="返回我的课程">
-            <ArrowLeft className="size-4" />
-          </Link>
-          <b>{courseTitle}</b>
-          <div className="ogen-steps" aria-label="建课步骤">
-            <span className="on">1 生成大纲</span>
-            <i>›</i>
-            <span>2 Agent 制作</span>
-          </div>
-        </div>
+      <div className={PAGE_CLASS} aria-label="大纲生成页">
+        <StageTopBar courseTitle={courseTitle} />
 
-        <div className="ogen-wrap">
+        <div className="mx-auto mt-2.5 flex w-full max-w-[880px] flex-1 flex-col gap-4 px-5 pb-10">
           {/* 课程主题：只读回显 + 重新生成（直接再入队一次起草）。 */}
-          <div className="ogen-card">
-            <div className="ogen-hd">
-              <span className="ogen-ico pri">
-                <ListTree className="size-3.5" aria-hidden="true" />
+          <StageCard
+            icon={ListTree}
+            tone="pri"
+            title="课程主题"
+            meta={running ? '生成中可重新生成' : null}
+          >
+            <div className="flex items-center gap-3 rounded-xl border-[1.5px] border-[color-mix(in_srgb,var(--p-pri)_26%,var(--p-line))] bg-[color-mix(in_srgb,var(--p-pri-soft)_36%,var(--p-bg))] px-[15px] py-3">
+              <span className="min-w-0 flex-1 text-[15px] leading-[1.55] font-semibold">
+                {goal ?? '还没有课程主题——建课时填写'}
               </span>
-              <b>课程主题</b>
-              {running ? <span className="meta">生成中可重新生成</span> : null}
+              {running ? (
+                <span
+                  className="inline-flex size-[34px] flex-none items-center justify-center rounded-[10px] bg-pri-soft text-pri"
+                  aria-hidden="true"
+                >
+                  <RefreshCw className="size-4 animate-[spin_1.1s_linear_infinite]" />
+                </span>
+              ) : (
+                <Button variant="outline" size="sm" disabled={busy || !plan} onClick={regenerate}>
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  重新生成
+                </Button>
+              )}
             </div>
-            <div className="ogen-bd">
-              <div className="ogen-topic">
-                <span>{goal ?? '还没有课程主题——建课时填写'}</span>
-                {running ? (
-                  <span className="ogen-regen-ico" aria-hidden="true">
-                    <RefreshCw className="size-4 ogen-spin" />
-                  </span>
-                ) : (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !plan}
-                    onClick={() => void regenerate()}
-                  >
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                    重新生成
-                  </Button>
-                )}
-              </div>
-              <p className="ogen-sub">
-                <i />课程名取主题首行 · 主题同时是 Agent 的起草目标
-              </p>
-            </div>
-          </div>
+            <p className="mt-2.5 flex items-center gap-[7px] text-xs text-faint">
+              <i className="size-[5px] flex-none rounded-full bg-faint" />
+              课程名取主题首行 · 主题同时是 Agent 的起草目标
+            </p>
+          </StageCard>
 
           {/* 参与素材：chips + 换素材（弹窗多选，选完直接触发起草）。 */}
-          <div className="ogen-card">
-            <div className="ogen-hd">
-              <span className="ogen-ico teal">
-                <Video className="size-3.5" aria-hidden="true" />
-              </span>
-              <b>参与素材</b>
-              {selectedMaterials.length > 0 ? (
-                <span className="meta">
-                  {selectedMaterials.length} 份 ·{' '}
-                  {selectedMaterials.reduce((sum, item) => sum + item.pointCount, 0)} 条教学要点
-                </span>
-              ) : null}
-            </div>
-            <div className="ogen-bd">
-              <div className="ogen-chips">
-                {selectedMaterials.map((material) => (
-                  <span className="ogen-chip" key={material.id}>
-                    <i>MP4</i>
-                    {material.fileName}
-                    <em>
-                      {material.durationS != null ? `${Math.round(material.durationS / 60)} 分钟 · ` : ''}
-                      {material.pointCount} 要点
-                    </em>
-                  </span>
-                ))}
-                <button
-                  type="button"
-                  className="ogen-chip add"
-                  disabled={busy}
-                  onClick={() => setPickerOpen(true)}
+          <StageCard
+            icon={Video}
+            tone="teal"
+            title="参与素材"
+            meta={
+              selectedMaterials.length > 0
+                ? `${selectedMaterials.length} 份 · ${selectedMaterials.reduce((sum, item) => sum + item.pointCount, 0)} 条教学要点`
+                : null
+            }
+          >
+            <div className="flex flex-wrap gap-[9px]">
+              {selectedMaterials.map((material) => (
+                <span
+                  className="inline-flex items-center gap-2 rounded-[10px] border border-line bg-soft px-3 py-[7px] text-[12.5px] font-medium"
+                  key={material.id}
                 >
-                  ＋ 换素材
-                </button>
-              </div>
+                  <i className="inline-flex h-[18px] min-w-[26px] items-center justify-center rounded-[5px] bg-pri-soft px-1 font-mono text-[9.5px] font-bold not-italic text-pri">
+                    MP4
+                  </i>
+                  {material.fileName}
+                  <em className="text-[11.5px] font-normal not-italic text-faint">
+                    {material.durationS != null ? `${Math.round(material.durationS / 60)} 分钟 · ` : ''}
+                    {material.pointCount} 要点
+                  </em>
+                </span>
+              ))}
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-[10px] border border-dashed border-line bg-transparent px-3 py-[7px] text-[12.5px] font-medium text-faint hover:border-pri hover:text-pri disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={busy}
+                onClick={() => setPickerOpen(true)}
+              >
+                ＋ 换素材
+              </button>
             </div>
-          </div>
+          </StageCard>
 
           {/* 课程大纲：生成中骨架 / 任务失败横幅 / 草案卡片编辑 / 空态。 */}
-          <div className="ogen-card">
-            <div className="ogen-hd">
-              <span className="ogen-ico slate">
+          <div className={CARD_CLASS}>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-5 pt-[15px]">
+              <span
+                className={cn(
+                  'inline-flex size-7 flex-none items-center justify-center rounded-[9px]',
+                  ICON_TONE.slate,
+                )}
+              >
                 <ListTree className="size-3.5" aria-hidden="true" />
               </span>
-              <b>课程大纲</b>
-              {running ? (
-                <span className="ogen-pill">
-                  <i />
-                  正在生成 · {draftStepLabel(job?.step ?? null) ?? '排队中'}
-                </span>
-              ) : plan ? (
-                <span className="drag-tip">⠿ 拖拽排序 · 跨章移动</span>
-              ) : null}
-              {plan && !running && plan.coverage ? (
-                <span className="meta">
-                  覆盖 {plan.coverage.coveredPoints}/{plan.coverage.totalPoints} 要点
-                </span>
-              ) : null}
+              <b className="whitespace-nowrap text-[15px]">课程大纲</b>
+              <span className="ml-auto flex flex-wrap items-center gap-2 text-xs text-faint">
+                {running ? (
+                  <span className="inline-flex items-center gap-[7px] rounded-full border border-[color-mix(in_srgb,var(--p-pri)_26%,var(--p-line))] bg-pri-soft px-[11px] py-[3px] text-[11.5px] font-semibold text-pri">
+                    <i className="size-1.5 flex-none animate-pulse rounded-full bg-pri" />
+                    正在生成 · {draftStepLabel(job?.step ?? null) ?? '排队中'}
+                  </span>
+                ) : plan ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--p-pri)_30%,var(--p-line))] bg-pri-soft px-2.5 py-[3px] text-[11.5px] whitespace-nowrap text-pri">
+                    ⠿ 拖拽排序 · 跨章移动
+                  </span>
+                ) : null}
+                {plan && !running && plan.coverage ? (
+                  <span>
+                    覆盖 {plan.coverage.coveredPoints}/{plan.coverage.totalPoints} 要点
+                  </span>
+                ) : null}
+              </span>
             </div>
 
             {running ? (
-              <div className="ogen-prog">
-                <Progress value={job?.progress ?? 0} aria-label="大纲生成进度" />
-                <span>{job?.progress ?? 0}%</span>
+              <div className="flex items-center gap-3 px-5 pt-3">
+                <Progress className="flex-1" value={job?.progress ?? 0} aria-label="大纲生成进度" />
+                <span className="text-xs font-bold text-pri tabular-nums">{job?.progress ?? 0}%</span>
               </div>
             ) : null}
 
-            <div className="ogen-bd">
-              {error ? (
-                <Alert variant="destructive" className="mb-3.5">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              ) : null}
-              {notice ? (
-                <Alert className="mb-3.5 border-transparent bg-warn-soft text-warn">
-                  <AlertDescription>{notice}</AlertDescription>
-                </Alert>
-              ) : null}
-              {failure ? (
-                <Alert variant="destructive" className="mb-3.5">
-                  <AlertDescription>
-                    <p>{failure.text}</p>
-                    {failure.retryable ? (
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        disabled={busy}
-                        className="px-0"
-                        onClick={() => void regenerate()}
-                      >
-                        <RefreshCw className="size-3.5" aria-hidden="true" />
-                        重新起草
-                      </Button>
-                    ) : null}
-                  </AlertDescription>
-                </Alert>
-              ) : null}
+            <div className="px-5 pt-[13px] pb-[18px]">
+              <PlanBanners error={error} notice={notice} failure={failure} busy={busy} onRetry={regenerate} />
 
-              {review && review.status === 'manual' ? (
-                <div className="card">
-                  <div className="card-top">
-                    <b>自检未通过</b>
-                    <span className="meta">{review.issues.length} 项</span>
-                  </div>
-                  <ul className="viol-list">
-                    {review.issues.map((issue, index) => (
-                      <li key={`${issue.code}-${index}`}>
-                        <b>{issue.subject}</b>
-                        <span>{issue.message}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
+              <div className="grid gap-3.5">
+              {review && review.status === 'manual' ? <ReviewCard issues={review.issues} /> : null}
 
               {draftDone && outlineCounts ? (
-                <div className="ogen-done" role="status">
+                <div
+                  className="flex items-center gap-[7px] rounded-lg bg-success-soft px-3 py-2 text-[13px] font-medium text-success"
+                  role="status"
+                >
                   已生成 {outlineCounts.chapters} 章 {outlineCounts.sections} 节，可继续调整
                 </div>
               ) : null}
 
               {plan ? (
                 <>
-                  {plan.violations.length > 0 ? (
-                    <details className="toolcard">
-                      <summary>
-                        <span className="tname">校验口径与拒绝记录</span>
-                        <span className="targs">{plan.violations.length} 条</span>
-                      </summary>
-                      <div className="tout">
-                        <ul className="viol-list">
-                          {plan.violations.map((violation, index) => (
-                            <li key={`${violation.kind}-${violation.subject}-${index}`}>
-                              <b>{violation.subject}</b>
-                              <span>{violation.reason}</span>
-                              {violation.resolved ? (
-                                <Badge className="tag ok">已自动处理</Badge>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    </details>
-                  ) : null}
+                  <ViolationsCard violations={plan.violations} />
                   <OutlineTree
                     nodes={plan.skeleton.nodes}
                     coverage={plan.coverage}
                     busy={busy}
-                    onRename={(nodeId, title) => tweak({ op: 'rename_chapter', nodeId, title })}
-                    onRemove={(nodeId) => tweak({ op: 'remove_chapter', nodeId })}
-                    onAdd={(parentId, title) => tweak({ op: 'add_chapter', parentId, title })}
+                    onRename={(nodeId, title) => draft.tweak({ op: 'rename_chapter', nodeId, title })}
+                    onRemove={(nodeId) => draft.tweak({ op: 'remove_chapter', nodeId })}
+                    onAdd={(parentId, title) => draft.tweak({ op: 'add_chapter', parentId, title })}
                     onMove={(nodeId, newParentId, position) =>
-                      tweak({ op: 'move_node', nodeId, newParentId, position })
+                      draft.tweak({ op: 'move_node', nodeId, newParentId, position })
                     }
                   />
-                  <details className="toolcard">
-                    <summary>
-                      <span className="tname">概念与术语表</span>
-                      <span className="targs">{plan.conceptMap.concepts.length} 条</span>
-                    </summary>
-                    <div className="tout">
-                      <ul className="viol-list">
-                        {plan.conceptMap.concepts.map((concept) => (
-                          <li key={concept.id}>
-                            <b>{concept.name}</b>
-                            <span>
-                              {concept.aliases.length > 0
-                                ? `别名：${concept.aliases.join('、')} · `
-                                : ''}
-                              {concept.definition ?? ''}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="note">术语别名在确认后于 Agent 对话里吩咐它增补。</p>
-                    </div>
-                  </details>
+                  <ConceptCard concepts={plan.conceptMap.concepts} />
                 </>
               ) : running ? (
                 <>
                   <OutlineSkeleton />
-                  <p className="ogen-callout">
-                    Agent 正在按素材要点起草：<b>读要点 → 代拟目录 → 生成分节与术语 → 自检</b>
+                  <p className="rounded-xl border border-dashed border-[color-mix(in_srgb,var(--p-pri)_30%,var(--p-line))] bg-[linear-gradient(180deg,color-mix(in_srgb,var(--p-pri-soft)_55%,var(--p-bg)),var(--p-pri-soft))] px-[15px] py-[11px] text-[12.5px] leading-[1.75] text-ink">
+                    Agent 正在按素材要点起草：<b className="text-pri">读要点 → 代拟目录 → 生成分节与术语 → 自检</b>
                     。骨架即最终版式，完成时内容原位长出、不跳版。
                   </p>
                 </>
               ) : jobFailed ? null : (
-                <div className="ogen-empty">
-                  <p className="note">还没有大纲——选定课程素材后自动起草一版。</p>
+                <div className="flex flex-col items-center gap-3 rounded-xl border-[1.5px] border-dashed border-line px-4 py-[46px]">
+                  <p className="text-xs text-mut">还没有大纲——选定课程素材后自动起草一版。</p>
                   <Button disabled={busy} onClick={() => setPickerOpen(true)}>
                     选择素材，开始制作
                   </Button>
-                  <span className="meta">可从素材库多选（含其他课的素材），确认后自动起草</span>
+                  <span className="text-[11.5px] text-faint">可从素材库多选（含其他课的素材），确认后自动起草</span>
                 </div>
               )}
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="ogen-bottom">
-          <Button className="ogen-cta" size="lg" disabled={!canConfirm || acking} onClick={() => void confirmOutline()}>
+        <div className="sticky bottom-0 z-10 flex h-[var(--shell-footer-h)] flex-none items-center justify-center gap-4 border-t border-line bg-bg/80 px-6 backdrop-blur-[10px]">
+          <Button
+            className="gap-2 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--p-pri)_82%,white),var(--p-pri))] text-white shadow-[0_10px_26px_-10px_color-mix(in_srgb,var(--p-pri)_60%,transparent),inset_0_1px_0_rgba(255,255,255,0.25)] hover:bg-[linear-gradient(180deg,var(--p-pri),var(--p-pri-deep))] hover:text-white"
+            size="lg"
+            disabled={!canConfirm || acking}
+            onClick={draft.confirmOutline}
+          >
             <Sparkles className="size-4" aria-hidden="true" />
             {acking ? '正在进入 Agent 对话…' : '确认大纲，开始制作'}
           </Button>

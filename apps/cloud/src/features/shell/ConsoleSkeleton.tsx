@@ -1,6 +1,7 @@
 'use client'
 
 import { Skeleton } from '@/components/ui/skeleton'
+import { CourseSwitcherSkeleton } from '@/features/content/ui/CourseSwitcher'
 
 /**
  * 载入骨架：会话校验期间占位。
@@ -33,13 +34,7 @@ export function WorkbenchSkeleton({ rows = 3 }: { rows?: number }) {
             <span className="oi-t" aria-hidden="true" />
           </div>
         </nav>
-        <div className="sbc-btn" aria-hidden="true">
-          <span className="sb-dot dot-idle" />
-          <span className="sbc-t">
-            <b className="w-[60%]" />
-            <small />
-          </span>
-        </div>
+        <CourseSwitcherSkeleton />
       </aside>
       <div className="wb-col">
         <header className="ops-top">
