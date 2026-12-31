@@ -57,7 +57,7 @@ const RAW_ELEMENT = /<(table|thead|tbody|tr|th|td|input(?![\s/>][^>]*type="file"
 const MAX_FILE_LINES = 450
 const LONG_FILE_BASELINE: Record<string, number> = {
   'src/features/courseware/ui/DslRenderer.tsx': 665,
-  'src/features/production/ui/AppendMaterialDialog.tsx': 510,
+  'src/features/production/ui/AppendMaterialDialog.tsx': 485,
   'src/features/production/ui/ProductionWorkspace.tsx': 615,
   'src/features/production/ui/editor/Inspector.tsx': 567,
 }

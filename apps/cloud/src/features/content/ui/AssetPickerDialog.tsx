@@ -6,18 +6,17 @@ import { useMediaQuery } from '@/lib/use-media-query'
 import { useEffect, useRef, useState } from 'react'
 import type Hls from 'hls.js'
 import type { MediaAssetView, MediaFrameView } from '@trend-suite/contracts'
-import { cn } from '@/lib/utils'
 import { useAsyncResource } from '@/features/lib/useAsyncResource'
-import { formatMinuteSecond } from '@/features/lib/format'
 import { getFrames, listAssets } from '@/features/pipeline/api'
 import { getHlsPlayback } from '@/features/courseware/api'
 import { planningReadyOf, understandingCountOf } from '@/features/pipeline/ui/processing'
+import { ASSET_WALL_GRID_CLASS, AssetCard } from '@/features/pipeline/ui/AssetWall'
 import { EmptyState, Notice } from '@/components/kit/feedback'
 import { FormDialog } from '@/components/kit/form-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import Link from 'next/link'
-import { Check, Video } from 'lucide-react'
+import { Video } from 'lucide-react'
 
 /**
  * 选素材弹窗（方案页对话区空态入口，教师端需求 T7）：首次打开课程、
@@ -27,8 +26,6 @@ import { Check, Video } from 'lucide-react'
  * 确认制作后由调用方把所选素材作为一条用户消息发进对话流——Agent 依此
  * draft_plan 带参触发起草（目标缺失时它会向教师要）。
  */
-
-const durationBadge = formatMinuteSecond
 
 /** 素材墙数据：全部素材 + 每份的最早一张关键帧（签名取图地址；取不到就留占位图标）。 */
 async function loadAssetWall(): Promise<{ assets: MediaAssetView[]; posters: Record<string, string> }> {
@@ -99,7 +96,8 @@ function PreviewVideo({ assetId }: { assetId: string }) {
   return <video ref={videoRef} className="absolute inset-0 size-full object-cover" muted playsInline />
 }
 
-function AssetCard({
+/** 选素材卡：在共用素材卡之上叠悬停预览。 */
+function PickerCard({
   asset,
   poster,
   picked,
@@ -111,68 +109,25 @@ function AssetCard({
   onToggle: () => void
 }) {
   const ready = planningReadyOf(asset)
-  const points = understandingCountOf(asset)
   const [preview, setPreview] = useState(false)
   /** 触屏没有真悬停：点选卡片会先触发 mouseenter，开着预览等于点一下就开始
    *  HLS 静默推流（30 分钟视频走流量）——触屏档不开内联预览，点按只勾选。 */
   const touchInput = useMediaQuery(TOUCH_INPUT_QUERY) ?? false
 
   return (
-    <button
-      type="button"
-      disabled={!ready}
-      aria-pressed={picked}
-      title={ready ? undefined : '还没跑完理解——先到素材库重跑理解'}
+    <AssetCard
+      asset={asset}
+      poster={poster}
+      picked={picked}
+      lockUnready
+      statusText={() => (ready ? `${understandingCountOf(asset)} 要点` : '需重跑理解')}
       onClick={onToggle}
-      onMouseEnter={() => {
-        if (!touchInput) setPreview(true)
+      onHoverChange={(hovered) => {
+        if (hovered && touchInput) return
+        setPreview(hovered)
       }}
-      onMouseLeave={() => setPreview(false)}
-      className={cn(
-        'relative flex flex-col overflow-hidden rounded-[var(--r-ctrl)] border border-line bg-bg text-left transition-[border-color,box-shadow,transform] duration-150',
-        ready
-          ? 'cursor-pointer hover:-translate-y-px hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-pri'
-          : 'cursor-not-allowed bg-soft opacity-55',
-        picked && 'border-pri ring-2 ring-pri-soft',
-      )}
-    >
-      <span className="relative block aspect-video overflow-hidden bg-[linear-gradient(135deg,var(--p-soft),color-mix(in_srgb,var(--p-line)_50%,var(--p-soft)))]">
-        {poster ? (
-          <img
-            src={poster}
-            alt=""
-            draggable={false}
-            loading="lazy"
-            className="absolute inset-0 size-full object-cover"
-          />
-        ) : (
-          <span className="absolute inset-0 grid place-items-center text-faint opacity-60" aria-hidden="true">
-            <Video className="size-6" strokeWidth={1.6} />
-          </span>
-        )}
-        {preview ? <PreviewVideo assetId={asset.id} /> : null}
-        {asset.durationS !== null ? (
-          <span className="absolute right-1.5 bottom-1.5 rounded-md bg-[rgba(22,32,58,0.72)] px-1.5 py-px text-[10.5px] text-white tabular-nums">
-            {durationBadge(asset.durationS)}
-          </span>
-        ) : null}
-        {picked ? (
-          <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-pri text-white">
-            <Check className="size-3" strokeWidth={3} aria-hidden="true" />
-          </span>
-        ) : null}
-        {!ready ? (
-          <span className="absolute inset-x-0 bottom-0 bg-[rgba(22,32,58,0.62)] py-[3px] text-center text-[11px] text-white">
-            需重跑理解
-          </span>
-        ) : null}
-      </span>
-      <span className="truncate px-2.5 pt-2 pb-0.5 text-[12.5px] font-semibold text-ink">{asset.fileName}</span>
-      <span className="px-2.5 pb-[9px] text-[11.5px] text-mut">
-        {asset.courseTitle ? `${asset.courseTitle} · ` : ''}
-        {ready ? `${points} 要点` : points > 0 ? '理解未完成' : '需重跑理解'}
-      </span>
-    </button>
+      overlay={preview ? <PreviewVideo assetId={asset.id} /> : null}
+    />
   )
 }
 
@@ -241,7 +196,7 @@ export function AssetPickerDialog({
         </Notice>
       ) : null}
       {resource.loading ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-3" aria-busy="true">
+        <div className={ASSET_WALL_GRID_CLASS} aria-busy="true">
           {[0, 1, 2, 3, 4, 5].map((index) => (
             <Skeleton key={index} className="h-[168px] rounded-[var(--r-ctrl)]" />
           ))}
@@ -260,9 +215,9 @@ export function AssetPickerDialog({
           }
         />
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-3">
+        <div className={ASSET_WALL_GRID_CLASS}>
           {assets.map((asset) => (
-            <AssetCard
+            <PickerCard
               key={asset.id}
               asset={asset}
               poster={posters[asset.id] ?? null}

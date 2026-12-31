@@ -24,7 +24,7 @@ import { ApiError } from '@/features/lib/http'
 import { formatMinuteSecond } from '@/features/lib/format'
 import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { listAssets } from '@/features/pipeline/api'
-import { planningReadyOf, understandingCountOf } from '@/features/pipeline/ui/processing'
+import { ASSET_WALL_GRID_CLASS, AssetCard } from '@/features/pipeline/ui/AssetWall'
 import { applyMaterialAppend, getMaterialAppendPreview } from '../api'
 
 /**
@@ -245,40 +245,15 @@ export function AppendMaterialDialog({
               ) : assets.length === 0 ? (
                 <div className="empty">素材库还没有视频。</div>
               ) : (
-                <div className="asset-grid">
-                  {assets.map((asset) => {
-                    const points = understandingCountOf(asset)
-                    const ready = planningReadyOf(asset)
-                    return (
-                      <button
-                        key={asset.id}
-                        type="button"
-                        className="asset-card"
-                        onClick={() => choose(asset)}
-                      >
-                        <span className="asset-poster">
-                          {asset.posterUrl ? (
-                            <img src={asset.posterUrl} alt="" draggable={false} loading="lazy" />
-                          ) : (
-                            <span className="asset-ph" aria-hidden="true">
-                              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                                <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
-                                <path d="M10.6 9.6l3.6 2.4-3.6 2.4z" fill="currentColor" stroke="none" />
-                              </svg>
-                            </span>
-                          )}
-                          {asset.durationS !== null ? (
-                            <span className="asset-dur">{durationBadge(asset.durationS)}</span>
-                          ) : null}
-                        </span>
-                        <span className="asset-name">{asset.fileName}</span>
-                        <span className="asset-sub">
-                          {asset.courseTitle ? `${asset.courseTitle} · ` : ''}
-                          {ready ? `${points} 要点` : points > 0 ? '理解未完成' : '还没理解'}
-                        </span>
-                      </button>
-                    )
-                  })}
+                <div className={ASSET_WALL_GRID_CLASS}>
+                  {assets.map((asset) => (
+                    <AssetCard
+                      key={asset.id}
+                      asset={asset}
+                      poster={asset.posterUrl ?? null}
+                      onClick={() => choose(asset)}
+                    />
+                  ))}
                 </div>
               )}
             </>
