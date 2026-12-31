@@ -372,7 +372,7 @@ test('COACH_CSS：列宽由脚本内联给出，样式只管侧栏、抽屉与�
 })
 
 test('DslBody：Prose 传入 headingIds:false 时不渲染 tc-h-N id（对话面板防撞阅读区大纲）', () => {
-  const dsl = source('features/reader/DslBody.tsx')
+  const dsl = source('features/reader/prose.tsx')
   assert.match(dsl, /headingIds = true/)
   assert.match(dsl, /const id = headingIds \? headingId\(headingCursor\) : undefined/)
   const chat = source('features/chat/ChatMessage.tsx')

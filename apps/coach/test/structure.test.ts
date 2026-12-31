@@ -115,7 +115,6 @@ test('宿主上下文只出现在两个入口：host 入口与 client 入口', (
 test('文件体量棘轮：单文件不超过 500 行；超标文件逐个登记上限，拆分后必须从表里删掉', () => {
   const LINE_BUDGET = 500
   const overBudget: Record<string, number> = {
-    'client/features/reader/DslBody.tsx': 520,
     'client/styles.ts': 1000,
     'host/cloud.ts': 520,
   }
