@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
-import type { SessionUser, StudentBillingSummaryResponse } from '@trend-suite/contracts'
-import { fetchBillingSummary } from '../billing/api.js'
+import React from 'react'
+import type { SessionUser } from '@trend-suite/contracts'
+import { useBillingSummaryOnce } from '../billing/useBillingSummary.js'
+import { useDismissibleMenu } from '../../lib/hooks/useDismissibleMenu.js'
 import { accountInitial, accountLabel } from './account.js'
 import type { Translate } from '../../lib/errors.js'
 import { ChevronDownIcon, LogoutIcon } from '../../lib/icons.js'
@@ -17,43 +18,8 @@ export interface AccountMenuProps {
  * 余额首次展开时懒取，失败就不显示这一行（芯片本身不因余额失败报错）。
  */
 export function AccountMenu({ t, user, loggingOut, onLogout }: AccountMenuProps): React.ReactElement {
-  const [open, setOpen] = useState(false)
-  const [balance, setBalance] = useState<StudentBillingSummaryResponse | null>(null)
-  const menuId = useId()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    if (!open || balance !== null) return
-    let cancelled = false
-    void fetchBillingSummary()
-      .then((summary) => {
-        if (!cancelled) setBalance(summary)
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [open, balance])
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent): void => {
-      if (event.target instanceof Node && rootRef.current?.contains(event.target)) return
-      setOpen(false)
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      setOpen(false)
-      triggerRef.current?.focus()
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const { open, setOpen, menuId, rootRef, triggerRef } = useDismissibleMenu()
+  const balance = useBillingSummaryOnce(open)
 
   const label = accountLabel(user)
   return (

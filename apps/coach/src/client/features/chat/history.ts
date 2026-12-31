@@ -1,3 +1,4 @@
+import type { Translate } from '../../lib/errors.js'
 /**
  * 伴学会话列表的纯逻辑：会话按更新时间分成 今天 / 昨天 / 更早 三组，
  * 更新时间格式化为行内时间标签（今天显示时刻，昨天显示「昨天」，更早显示 N 天前或月-日）。
@@ -62,4 +63,19 @@ export function groupSessions<T extends { id: string; updatedAt: number }>(
     else groups.push({ key, sessions: [session] })
   }
   return groups
+}
+
+/** 会话标题：还没有首问定题时显示「未命名对话」。 */
+export function sessionLabel(session: { title: string }, t: Translate): string {
+  return session.title === '' ? t('chat.untitled') : session.title
+}
+
+/** 会话行的时间：一分钟内「刚刚」，今天显示时刻，昨天显示「昨天」，更早显示 N 天前或月-日。 */
+export function sessionStamp(updatedAt: number, now: number, t: Translate): string {
+  if (updatedAt > now - 60_000) return t('chat.justNow')
+  const label = historyTimeLabel(updatedAt, now)
+  if (label.kind === 'clock' || label.kind === 'date') return label.text
+  if (label.kind === 'yesterday') return t('chat.groupYesterday')
+  if (label.kind === 'daysAgo') return t('chat.daysAgo', { days: label.days })
+  return ''
 }
