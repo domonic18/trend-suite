@@ -13,6 +13,8 @@ import { planTools } from '@/server/agent-chat/tools-plan'
 import { productionTools } from '@/server/agent-chat/tools-production'
 import type { TurnScope } from '@/server/agent-chat/tools-shared'
 import { evidenceTools } from '@/server/production/evidence'
+import { buildDeckTools } from '@/server/production/deck/tools'
+import { DeckRunState } from '@/server/production/deck/state'
 import type { SectionRow } from '@/server/production/repo'
 import { buildSectionTools, SectionRunContext } from '@/server/production/tools'
 import { LOAD_TOOLS_NAME } from '@/server/production/tool-directory'
@@ -24,6 +26,7 @@ const LANE_GROUPS: Record<Exclude<ToolCatalogLane, 'mcp'>, string> = {
   shared: '双车道共用',
   section_write: '逐节生产·产物写入',
   section_read: '逐节生产·证据查阅',
+  deck: '页版生产·作者工具',
 }
 
 const LANE_ORDER: ToolCatalogLane[] = [
@@ -32,6 +35,7 @@ const LANE_ORDER: ToolCatalogLane[] = [
   'shared',
   'section_write',
   'section_read',
+  'deck',
   'mcp',
 ]
 
@@ -108,6 +112,9 @@ function buildBuiltinItems(): ToolCatalogItemView[] {
   )
   const sectionCtx = new SectionRunContext({ section: DUMMY_SECTION, jobId: 'job_catalog' })
   const sectionSnapshots = buildSectionTools(sectionCtx).map((tool) => snapshotOf(tool))
+  // 页版车道（arch/05 §6.2）：同一套目录，作者工具单列一组；与文章版同名的
+  // （write_case_stocks / 证据工具）沿用已登记条目，不重复登记、不改它的车道归属。
+  const deckSnapshots = buildDeckTools(sectionCtx, DUMMY_SECTION, new DeckRunState()).map((tool) => snapshotOf(tool))
   const evidenceNames = new Set<string>([
     ...evidenceTools(DUMMY_SECTION.course_id, DUMMY_SECTION.section_id, sectionCtx).map((t) => t.name),
     LOAD_TOOLS_NAME,
@@ -120,25 +127,27 @@ function buildBuiltinItems(): ToolCatalogItemView[] {
   const registry = AGENT_TOOLS as Record<string, AgentToolMeta>
   const byName = new Map<string, ToolCatalogItemView>()
 
-  const register = (snap: ToolSnapshot, origin: 'plan' | 'prod' | 'section') => {
+  const register = (snap: ToolSnapshot, origin: 'plan' | 'prod' | 'section' | 'deck') => {
     const appearsCount =
       (planNames.has(snap.name) ? 1 : 0) + (prodNames.has(snap.name) ? 1 : 0) + (sectionNames.has(snap.name) ? 1 : 0)
 
     const lane: Exclude<ToolCatalogLane, 'mcp'> =
-      appearsCount > 1
-        ? 'shared'
-        : origin === 'plan'
-          ? 'chat_plan'
-          : origin === 'prod'
-            ? 'chat_production'
-            : evidenceNames.has(snap.name)
-              ? 'section_read'
-              : 'section_write'
+      origin === 'deck'
+        ? 'deck'
+        : appearsCount > 1
+          ? 'shared'
+          : origin === 'plan'
+            ? 'chat_plan'
+            : origin === 'prod'
+              ? 'chat_production'
+              : evidenceNames.has(snap.name)
+                ? 'section_read'
+                : 'section_write'
 
     const existing = byName.get(snap.name)
     if (existing) {
       if (snap.description && snap.description !== existing.description && !existing.description.includes(snap.description)) {
-        const tag = origin === 'section' ? '逐节生产说明' : origin === 'prod' ? '制作对话说明' : '方案对话说明'
+        const tag = origin === 'deck' ? '页版生产说明' : origin === 'section' ? '逐节生产说明' : origin === 'prod' ? '制作对话说明' : '方案对话说明'
         existing.description = `${existing.description}\n\n[${tag}]\n${snap.description}`
       }
       return
@@ -167,6 +176,7 @@ function buildBuiltinItems(): ToolCatalogItemView[] {
   for (const snap of planSnapshots) register(snap, 'plan')
   for (const snap of prodSnapshots) register(snap, 'prod')
   for (const snap of sectionSnapshots) register(snap, 'section')
+  for (const snap of deckSnapshots) register(snap, 'deck')
 
   const laneRank = (lane: ToolCatalogLane) => LANE_ORDER.indexOf(lane)
   return [...byName.values()].sort((a, b) => laneRank(a.lane) - laneRank(b.lane))

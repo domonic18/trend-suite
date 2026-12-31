@@ -66,11 +66,25 @@ test('skillRegistry：合法包加载——list 不带正文、read 剥 frontmat
   assert.equal(registry.root, root)
 })
 
-test('真实三包随仓库构建：id 固定、菜单行成形、正文非空、frontmatter tools 都是真工具', () => {
+test('真实技能包随仓库构建：id 固定、菜单行成形、正文非空、frontmatter tools 都是真工具', () => {
   const registry = getSkillRegistry()
   assert.deepEqual(
     registry.list().map((skill) => skill.id),
-    ['section-figures', 'section-interactives', 'section-style'],
+    [
+      // 页版车道的作者技能（arch/05 §6.2）
+      'chart-storytelling',
+      'grounding',
+      'interaction-design',
+      'lesson-design',
+      'lesson-kit',
+      'page-craft',
+      // 文章版车道的工艺技能
+      'section-figures',
+      'section-interactives',
+      'section-style',
+      'visual-review',
+      'writing-style',
+    ],
   )
   for (const skill of registry.list()) {
     const doc = registry.read(skill.id)
@@ -82,7 +96,7 @@ test('真实三包随仓库构建：id 固定、菜单行成形、正文非空�
   }
   const menu = skillMenuText()
   const lines = menu.split('\n')
-  assert.equal(lines.length, 3)
+  assert.equal(lines.length, registry.list().length)
   for (const skill of registry.list()) {
     assert.equal(lines.find((line) => line.startsWith(`- ${skill.id} — `)), `- ${skill.id} — ${skill.description}（何时读：${skill.when}）`)
   }

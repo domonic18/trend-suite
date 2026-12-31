@@ -11,8 +11,10 @@ import {
 import { newId } from '@/server/lib/ids'
 import { LlmError } from '@/server/llm/errors'
 import { insertEvent, recordSystemEvent } from '@/server/agent-runtime/repo'
+import { findCourseById } from '@/server/content/repo'
 import { MAX_SECTION_ATTEMPTS } from './limits'
 import { runSectionAgent } from './agent'
+import { runDeckSectionAgent } from './deck/agent'
 import { markCoursePlanItem } from './plan-board'
 import {
   findSection,
@@ -72,15 +74,29 @@ export async function executeSection(
   /** 终态失败（三连拒 FATAL / 预算触线）：自动重试只会重演，直接挂起。 */
   let fatal = false
   try {
-    const result = await runSectionAgent({
-      section,
-      jobId,
-      ctx,
-      attempt,
-      ...(stream ? { threadId: stream.threadId, hub: stream.hub } : {}),
-      ...(runId ? { runId } : {}),
-      ...(section.run_last_error ? { lastError: section.run_last_error } : {}),
-    })
+    // 课件格式决定车道（arch/05 §6.2）：页版课走页版作者（写整叠页 + 眼睛），
+    // 其余走文章版八产物车道。格式是课程级设置，一次运行内不变。
+    const format = (await findCourseById(courseId))?.courseware_format ?? 'dsl'
+    const result =
+      format === 'deck'
+        ? await runDeckSectionAgent({
+            section,
+            jobId,
+            ctx,
+            attempt,
+            ...(stream ? { threadId: stream.threadId, hub: stream.hub } : {}),
+            ...(runId ? { runId } : {}),
+            ...(section.run_last_error ? { lastError: section.run_last_error } : {}),
+          })
+        : await runSectionAgent({
+            section,
+            jobId,
+            ctx,
+            attempt,
+            ...(stream ? { threadId: stream.threadId, hub: stream.hub } : {}),
+            ...(runId ? { runId } : {}),
+            ...(section.run_last_error ? { lastError: section.run_last_error } : {}),
+          })
     if (result.fatal) {
       failure = result.fatal
       failureHuman = humanizeSectionFailure(result.fatal)

@@ -121,16 +121,63 @@ type OpenAiToolCall = { id: string; type: 'function'; function: { name: string; 
 
 type OpenAiMessage = {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string | null
+  content: string | null | OpenAiContentPart[]
   tool_calls?: OpenAiToolCall[]
   tool_call_id?: string
 }
 
+type OpenAiContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
+
+/** 图片块的进程内形态（页版车道的截图）：base64 + MIME，从 langchain 的 content 块里解出。 */
+type ImagePart = { mime: string; data: string }
+
+/** data: URL → base64 与 MIME；不是 data: 图片地址的一律丢弃（不往上游发外链）。 */
+function parseDataUrl(url: string): ImagePart | null {
+  const match = /^data:([a-z]+\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i.exec(url)
+  if (!match) return null
+  return { mime: match[1] === 'image/jpg' ? 'image/jpeg' : match[1]!, data: match[2]! }
+}
+
+function imagePartsOf(content: unknown): ImagePart[] {
+  if (!Array.isArray(content)) return []
+  const out: ImagePart[] = []
+  for (const part of content) {
+    if (!part || typeof part !== 'object') continue
+    const raw = part as {
+      type?: string
+      image_url?: { url?: string } | string
+      source?: { type?: string; media_type?: string; data?: string }
+    }
+    if (raw.type === 'image_url') {
+      const url = typeof raw.image_url === 'string' ? raw.image_url : raw.image_url?.url
+      const parsed = url ? parseDataUrl(url) : null
+      if (parsed) out.push(parsed)
+    } else if (raw.type === 'image' && raw.source?.type === 'base64' && typeof raw.source.data === 'string') {
+      out.push({ mime: raw.source.media_type ?? 'image/jpeg', data: raw.source.data })
+    }
+  }
+  return out
+}
+
+const dataUrlOf = (image: ImagePart): string => `data:${image.mime};base64,${image.data}`
+
+/** 文本 + 图片 → openai 的 content 数组；没有图片时调用方仍走字符串（行为不变）。 */
+function openAiContentOf(text: string, images: ImagePart[]): OpenAiContentPart[] {
+  return [
+    ...(text ? [{ type: 'text' as const, text }] : []),
+    ...images.map((image) => ({ type: 'image_url' as const, image_url: { url: dataUrlOf(image) } })),
+  ]
+}
+
+type AnthropicImageSource = { type: 'base64'; media_type: string; data: string }
+
+type AnthropicContentPart = { type: 'text'; text: string } | { type: 'image'; source: AnthropicImageSource }
+
 type AnthropicBlock =
-  | { type: 'text'; text: string }
+  | AnthropicContentPart
   | { type: 'thinking'; thinking: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; tool_use_id: string; content: string }
+  | { type: 'tool_result'; tool_use_id: string; content: string | AnthropicContentPart[] }
 
 type WireToolCall = { id: string; name: string; args: Record<string, unknown> }
 
@@ -161,10 +208,17 @@ function toOpenAiMessages(messages: BaseMessage[]): OpenAiMessage[] {
   const out: OpenAiMessage[] = []
   for (const message of messages) {
     const text = textOf(message)
+    // 页版车道的截图（content 块里的 image_url）：工具回执与用户消息都可能带图，
+    // 没有图片时仍走纯字符串，老链路一个字节都不变。
+    const images = imagePartsOf(message.content)
     if (message instanceof SystemMessage) {
       out.push({ role: 'system', content: text })
     } else if (message instanceof ToolMessage) {
-      out.push({ role: 'tool', content: text, tool_call_id: message.tool_call_id })
+      out.push({
+        role: 'tool',
+        content: images.length > 0 ? openAiContentOf(text, images) : text,
+        tool_call_id: message.tool_call_id,
+      })
     } else if (message instanceof AIMessage) {
       const toolCalls = (message.tool_calls ?? []).map((tc, index) => ({
         id: tc.id ?? `call_${index}`,
@@ -177,7 +231,7 @@ function toOpenAiMessages(messages: BaseMessage[]): OpenAiMessage[] {
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
       })
     } else {
-      out.push({ role: 'user', content: text })
+      out.push({ role: 'user', content: images.length > 0 ? openAiContentOf(text, images) : text })
     }
   }
   return out
@@ -197,10 +251,22 @@ function toAnthropicMessages(
   }
   for (const message of messages) {
     const text = textOf(message)
+    const images = imagePartsOf(message.content)
     if (message instanceof SystemMessage) {
       systemParts.push(text)
     } else if (message instanceof ToolMessage) {
-      push('user', { type: 'tool_result', tool_use_id: message.tool_call_id, content: text })
+      // 带图的工具回执：anthropic 的 tool_result 收 content 块数组（文本 + image）。
+      const content: string | AnthropicContentPart[] =
+        images.length > 0
+          ? [
+              { type: 'text', text },
+              ...images.map((image) => ({
+                type: 'image' as const,
+                source: { type: 'base64' as const, media_type: image.mime, data: image.data },
+              })),
+            ]
+          : text
+      push('user', { type: 'tool_result', tool_use_id: message.tool_call_id, content })
     } else if (message instanceof AIMessage) {
       const toolCalls = message.tool_calls ?? []
       if (text.length > 0) push('assistant', { type: 'text', text })
@@ -214,7 +280,13 @@ function toAnthropicMessages(
       }
       if (text.length === 0 && toolCalls.length === 0) continue
     } else {
-      push('user', { type: 'text', text })
+      if (text.length > 0 || images.length === 0) push('user', { type: 'text', text })
+      for (const image of images) {
+        push('user', {
+          type: 'image',
+          source: { type: 'base64', media_type: image.mime, data: image.data },
+        })
+      }
     }
   }
   return { system: systemParts.join('\n\n'), messages: out }

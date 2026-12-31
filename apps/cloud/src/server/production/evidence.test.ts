@@ -39,7 +39,12 @@ test('read_skill：未知 id 返回明确错误并列出可用技能——不计
   const ctx = dbFreeContext()
   const tool = readSkillTool(ctx)
   const result = String(await tool.invoke({ id: 'no-such-skill' }))
-  assert.match(result, /未知技能「no-such-skill」——可用技能：section-figures、section-interactives、section-style/)
+  // 可用清单随技能包扩张（页版车道的作者技能也在其中）——按注册表实际内容断言，不写死清单。
+  const expected = getSkillRegistry()
+    .list()
+    .map((skill) => skill.id)
+    .join('、')
+  assert.ok(result.includes(`未知技能「no-such-skill」——可用技能：${expected}`), result)
   assert.ok(!result.startsWith('REJECTED'), '查证失败不是 REJECTED')
   assert.equal(ctx.fatalReason, null)
 })

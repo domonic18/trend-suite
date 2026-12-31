@@ -49,3 +49,12 @@ export const ARTIFACT_BREAKER_FAILURES = 2
 export const SECTION_RECURSION_LIMIT = 10_000
 /** ai_run 对账的时间下界回看余量：只挡历史轮次留下的孤儿行，本轮归属仍靠 FIFO。 */
 export const SECTION_AI_RUN_LOOKBACK_MS = 5_000
+
+/**
+ * 页版车道（arch/05 §6.2）：整叠页一稿就是上万 token，且要反复看图改稿——输出预算
+ * 与单次超时都比文章版宽；墙钟与图步数上限沿用节级口径（真正的边界是三连拒熔断）。
+ */
+export const DECK_LLM_MAX_TOKENS = 48_000
+export const DECK_LLM_TIMEOUT_MS = 900_000
+export const DECK_WALL_CLOCK_MS = 45 * 60 * 1000
+export const DECK_RECURSION_LIMIT = 10_000
