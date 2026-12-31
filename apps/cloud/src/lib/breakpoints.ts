@@ -17,5 +17,6 @@ export const TOUCH_INPUT_QUERY = '(hover: none) and (pointer: coarse)'
 
 /** CSS 侧 @media (max-width) 允许出现的全部断点值（test/breakpoints.test.ts
  *  双向比对守卫）：新增断点必须先登记进这里，否则 CI 直接挡下。
- *  960/1080/1100/1120/640 是既有「桌面收窄」族的历史值（收编受审，不是新口径）。 */
-export const CSS_BREAKPOINTS_PX = [640, 767.98, 960, 1080, 1100, 1120, 1280] as const
+ *  1100/640 是既有「桌面收窄」族的历史值（收编受审，不是新口径）；
+ *  960/1080/1120 随 settings.css / observability.css 删除已无人用，2026-12-31 清出。 */
+export const CSS_BREAKPOINTS_PX = [640, 767.98, 1100, 1280] as const

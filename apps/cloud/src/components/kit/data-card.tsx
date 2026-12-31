@@ -3,7 +3,13 @@ import { cn } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 
 /** 数据表外壳：白底卡片 + 圆角边框；宽表只在表内横滚（规范 §2）。 */
-export function DataCard({ children, className }: { children: React.ReactNode; className?: string }) {
+export function DataCard({
+  children,
+  className,
+}: {
+  children: React.ReactNode
+  className?: string | undefined
+}) {
   return <div className={cn('overflow-hidden rounded-xl border border-line bg-bg', className)}>{children}</div>
 }
 

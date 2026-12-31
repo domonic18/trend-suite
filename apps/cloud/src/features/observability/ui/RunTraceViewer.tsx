@@ -1,238 +1,74 @@
 'use client'
 
 import Link from 'next/link'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Brain,
-  Check,
-  Clock,
-  Copy,
-  Cpu,
-  Download,
-  ExternalLink,
-  HelpCircle,
-  Info,
-  MessageSquare,
-  RefreshCw,
-  Search,
-  Sparkles,
-  Wrench,
-} from 'lucide-react'
-import type {
-  AgentRunTraceResponse,
-  AgentTraceStepView,
-  ToolCatalogItemView,
-} from '@trend-suite/contracts'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
+import { useState } from 'react'
+import { ArrowLeft, Download, ExternalLink, RefreshCw } from 'lucide-react'
+import type { ToolCatalogItemView } from '@trend-suite/contracts'
+import { fetchToolCatalog } from '@/features/agent-tools/api'
+import { formatNum, formatTime } from '@/features/lib/format'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
+import { usePendingAction } from '@/features/lib/usePendingAction'
+import { usePolling } from '@/features/lib/usePolling'
 import { POLL_MS } from '@/lib/polling'
 import { routes } from '@/lib/routes'
-import { fetchToolCatalog } from '@/features/agent-tools/api'
-import { ToolContract } from '@/features/agent-tools/ui/ToolContract'
-import { formatNum, formatTime } from '@/features/lib/format'
-import { useCopy } from '@/features/lib/useCopy'
-import { usePolling } from '@/features/lib/usePolling'
-import { useRequestSeq } from '@/features/lib/useRequestSeq'
 import { downloadAgentRunJsonl, fetchAgentRunTrace } from '../api'
-import { formatRunDuration, RUN_LANE_LABELS, RUN_STATUS_LABELS } from './RunsListPanel'
+import { formatRunDuration, isRunLive, RUN_LANE_LABELS, RUN_STATUS_LABELS, runLaneTone, runStatusTone } from '../run-format'
+import { countSteps, filterSteps, STEP_FILTERS, type StepFilter } from '../trace-filter'
+import { TraceInspector } from './TraceInspector'
+import { TraceTimeline } from './TraceTimeline'
+import { CopyButton } from '@/components/kit/code-block'
+import { EmptyState, ErrorState, Notice } from '@/components/kit/feedback'
+import { StatusBadge } from '@/components/kit/status-badge'
+import { SearchInput, SegmentedControl, Toolbar, ToolbarCount } from '@/components/kit/toolbar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 
-type StepFilter = 'all' | 'thinking' | 'model' | 'tool' | 'question' | 'error'
-
-const FILTER_TABS: Array<{ key: StepFilter; label: string }> = [
-  { key: 'all', label: '全部' },
-  { key: 'thinking', label: '思考' },
-  { key: 'model', label: '模型与正文' },
-  { key: 'tool', label: '工具调用' },
-  { key: 'question', label: '提问与待办' },
-  { key: 'error', label: '异常' },
-]
-
-const STEP_STATUS_LABELS: Record<AgentTraceStepView['status'], string> = {
-  ok: '正常',
-  err: '异常',
-  running: '运行中',
-  info: '信息',
-}
-
-function formatStepClock(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  const hms = new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).format(date)
-  const ms = String(date.getMilliseconds()).padStart(3, '0')
-  return `${hms}.${ms}`
-}
-
-function matchesFilter(step: AgentTraceStepView, filter: StepFilter): boolean {
-  if (filter === 'all') return true
-  if (filter === 'error') return step.status === 'err'
-  if (filter === 'model') return step.group === 'model' || step.group === 'message'
-  return step.group === filter
-}
-
-function matchesSearch(step: AgentTraceStepView, keyword: string): boolean {
-  if (!keyword) return true
-  const hay = [
-    step.label,
-    step.toolName ?? '',
-    step.callId ?? '',
-    step.aiRunId ?? '',
-    step.snippet,
-    step.text ?? '',
-    step.result ?? '',
-    step.args !== undefined ? JSON.stringify(step.args) : '',
-  ]
-    .join('\n')
-    .toLowerCase()
-  return hay.includes(keyword)
-}
-
-function StepIcon({ group }: { group: AgentTraceStepView['group'] }) {
-  switch (group) {
-    case 'thinking':
-      return <Brain className="size-3.5" aria-hidden="true" />
-    case 'model':
-      return <Sparkles className="size-3.5" aria-hidden="true" />
-    case 'tool':
-      return <Wrench className="size-3.5" aria-hidden="true" />
-    case 'message':
-      return <MessageSquare className="size-3.5" aria-hidden="true" />
-    case 'question':
-      return <HelpCircle className="size-3.5" aria-hidden="true" />
-    default:
-      return <Info className="size-3.5" aria-hidden="true" />
+async function loadToolMap(): Promise<Map<string, ToolCatalogItemView>> {
+  const catalog = await fetchToolCatalog()
+  const map = new Map<string, ToolCatalogItemView>()
+  for (const item of catalog.items) {
+    if (!map.has(item.name)) map.set(item.name, item)
   }
+  return map
 }
 
+/** 运营控制台 · 运行轨迹：时间轴 + 步骤检查器（运行中每 3 秒自动刷新）。 */
 export function RunTraceViewer({ runId }: { runId: string }) {
-  const [trace, setTrace] = useState<AgentRunTraceResponse | null>(null)
-  const [toolMap, setToolMap] = useState<Map<string, ToolCatalogItemView>>(() => new Map())
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
-
+  const trace = useAsyncResource(() => fetchAgentRunTrace(runId), [runId], { errorMessage: '加载运行详情失败' })
+  const tools = useAsyncResource(loadToolMap, [], { errorMessage: '加载工具目录失败' })
+  const action = usePendingAction()
   const [filter, setFilter] = useState<StepFilter>('all')
   const [search, setSearch] = useState('')
   const [selectedSeq, setSelectedSeq] = useState<number | null>(null)
-  const { copied: copiedKey, copy: handleCopy } = useCopy()
-  const requestSeq = useRequestSeq()
 
-  const load = useCallback(
-    async (silent = false) => {
-      const seq = requestSeq.next()
-      if (!silent) {
-        setError(null)
-        setRefreshing(true)
-      }
-      try {
-        const data = await fetchAgentRunTrace(runId)
-        if (!requestSeq.isLatest(seq)) return
-        setTrace(data)
-        setSelectedSeq((prev) =>
-          prev !== null && data.steps.some((s) => s.seq === prev)
-            ? prev
-            : (data.steps[0]?.seq ?? null),
-        )
-      } catch (err) {
-        if (!requestSeq.isLatest(seq)) return
-        setError(err instanceof Error ? err.message : '加载运行详情失败')
-      } finally {
-        if (requestSeq.isLatest(seq)) {
-          setLoading(false)
-          setRefreshing(false)
-        }
-      }
-    },
-    [requestSeq, runId],
+  const data = trace.data
+  const run = data?.run
+  const isLive = run ? isRunLive(run.status) : false
+  // live 轮询走 usePolling：切后台自动暂停（与其他面板同一口径），回前台立即对齐一次。
+  usePolling(isLive ? trace.reload : () => undefined, isLive ? POLL_MS.active : POLL_MS.idle)
+
+  const steps = data?.steps ?? []
+  const counts = countSteps(steps)
+  const filteredSteps = filterSteps(steps, filter, search.trim().toLowerCase())
+  const activeStep = filteredSteps.find((step) => step.seq === selectedSeq) ?? filteredSteps[0] ?? null
+  const activeToolMeta = activeStep?.toolName ? tools.data?.get(activeStep.toolName) : undefined
+
+  const backLink = (
+    <Link
+      href={run ? `${routes.opsRuns}?courseId=${encodeURIComponent(run.courseId)}` : routes.opsRuns}
+      className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-mut no-underline hover:text-pri"
+    >
+      <ArrowLeft className="size-3.5" aria-hidden="true" />
+      返回运行记录
+    </Link>
   )
 
-  useEffect(() => {
-    setLoading(true)
-    setTrace(null)
-    setSelectedSeq(null)
-    void load(false)
-  }, [load])
-
-  useEffect(() => {
-    let active = true
-    void fetchToolCatalog()
-      .then((catalog) => {
-        if (!active) return
-        const next = new Map<string, ToolCatalogItemView>()
-        for (const item of catalog.items) {
-          if (!next.has(item.name)) next.set(item.name, item)
-        }
-        setToolMap(next)
-      })
-      .catch(() => undefined)
-    return () => {
-      active = false
-    }
-  }, [])
-
-  const isLive = trace?.run.status === 'running' || trace?.run.status === 'waiting'
-  // live 轮询走 usePolling：切后台自动暂停（与其他面板同一口径），回前台立即对齐一次。
-  usePolling(isLive ? () => load(true) : () => undefined, isLive ? POLL_MS.active : POLL_MS.idle)
-
-  const counts = useMemo(() => {
-    const steps = trace?.steps ?? []
-    const out: Record<StepFilter, number> = {
-      all: steps.length,
-      thinking: 0,
-      model: 0,
-      tool: 0,
-      question: 0,
-      error: 0,
-    }
-    for (const step of steps) {
-      if (step.group === 'thinking') out.thinking += 1
-      if (step.group === 'model' || step.group === 'message') out.model += 1
-      if (step.group === 'tool') out.tool += 1
-      if (step.group === 'question') out.question += 1
-      if (step.status === 'err') out.error += 1
-    }
-    return out
-  }, [trace?.steps])
-
-  const keyword = search.trim().toLowerCase()
-  const filteredSteps = useMemo(() => {
-    const steps = trace?.steps ?? []
-    return steps.filter((step) => matchesFilter(step, filter) && matchesSearch(step, keyword))
-  }, [trace?.steps, filter, keyword])
-
-  const activeStep = useMemo(() => {
-    if (filteredSteps.length === 0) return null
-    return filteredSteps.find((s) => s.seq === selectedSeq) ?? filteredSteps[0] ?? null
-  }, [filteredSteps, selectedSeq])
-
-  const handleDownload = useCallback(async () => {
-    setExporting(true)
-    setExportError(null)
-    try {
-      await downloadAgentRunJsonl(runId)
-    } catch (err) {
-      setExportError(err instanceof Error ? err.message : '导出日志失败')
-    } finally {
-      setExporting(false)
-    }
-  }, [runId])
-
-  if (loading) {
+  if (trace.loading) {
     return (
-      <section className="obs-page">
-        <Skeleton className="mb-4 h-[132px] rounded-xl" />
-        <div className="obs-trace-split">
+      <section className="grid gap-3.5 pb-9">
+        <Skeleton className="h-[132px] rounded-xl" />
+        <div className="grid gap-3.5 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
           <Skeleton className="h-[460px] rounded-xl" />
           <Skeleton className="h-[460px] rounded-xl" />
         </div>
@@ -240,408 +76,125 @@ export function RunTraceViewer({ runId }: { runId: string }) {
     )
   }
 
-  if (error || !trace) {
+  if (!data || !run) {
     return (
-      <section className="obs-page">
-        <div className="obs-trace-nav">
-          <Link href={routes.opsRuns} className="obs-back-link">
-            <ArrowLeft className="size-3.5" aria-hidden="true" />
-            返回运行记录
-          </Link>
-        </div>
-        <div className="obs-card" role="alert">
-          <p className="obs-banner-err" style={{ marginBottom: 10 }}>
-            {error ?? '未找到运行记录'}
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void load(false)}>
-            重试
-          </Button>
-        </div>
+      <section className="grid gap-3 pb-9">
+        {backLink}
+        <ErrorState title="无法读取运行详情" message={trace.error ?? '未找到运行记录'} onRetry={trace.reload} />
       </section>
     )
   }
 
-  const { run } = trace
   const totalTokens = run.totalTokensIn + run.totalTokensOut
-  const activeToolMeta = activeStep?.toolName ? toolMap.get(activeStep.toolName) : undefined
 
   return (
-    <section className="obs-page">
-      <div className="obs-trace-nav">
+    <section className="grid gap-3.5 pb-9">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {backLink}
         <Link
-          href={`${routes.opsRuns}?courseId=${encodeURIComponent(run.courseId)}`}
-          className="obs-back-link"
+          href={routes.workbench.course(run.courseId)}
+          className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-mut no-underline hover:text-pri"
         >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          返回运行记录
-        </Link>
-        <Link href={routes.workbench.course(run.courseId)} className="obs-back-link">
           前往课程工作台
           <ExternalLink className="size-3.5" aria-hidden="true" />
         </Link>
       </div>
 
-      <header className="obs-card obs-trace-head">
-        <div className="obs-trace-head-top">
-          <div className="obs-run-card-title">
-            <span className={`obs-run-status is-${run.status}`}>
-              <i className="obs-dot" aria-hidden="true" />
-              {RUN_STATUS_LABELS[run.status]}
-            </span>
-            <span className={`obs-lane-pill is-${run.lane}`}>{RUN_LANE_LABELS[run.lane]}</span>
-            <h1>{run.courseTitle}</h1>
-            {run.sectionTitle ? <span className="obs-run-section">{run.sectionTitle}</span> : null}
+      <header className="grid gap-2.5 rounded-xl border border-line bg-bg p-4">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <StatusBadge tone={runStatusTone(run.status)}>{RUN_STATUS_LABELS[run.status]}</StatusBadge>
+            <StatusBadge tone={runLaneTone(run.lane)} dot={false}>
+              {RUN_LANE_LABELS[run.lane]}
+            </StatusBadge>
+            <h1 className="text-lg font-semibold text-ink">{run.courseTitle}</h1>
+            {run.sectionTitle ? (
+              <span className="border-l border-line pl-2 text-[12.5px] text-mut">{run.sectionTitle}</span>
+            ) : null}
             {isLive ? <Badge variant="secondary">每 3 秒自动刷新</Badge> : null}
           </div>
-          <div className="obs-head-actions">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={refreshing}
-              onClick={() => void load(false)}
-            >
-              <RefreshCw className={refreshing ? 'size-3.5 animate-spin' : 'size-3.5'} aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={trace.refreshing} onClick={trace.reload}>
+              <RefreshCw className={trace.refreshing ? 'size-3.5 animate-spin' : 'size-3.5'} aria-hidden="true" />
               刷新
             </Button>
             <Button
-              type="button"
               variant="outline"
               size="sm"
-              disabled={exporting}
-              onClick={() => void handleDownload()}
+              disabled={action.isPending('export')}
+              onClick={() =>
+                void action.run('export', () => downloadAgentRunJsonl(runId), { errorMessage: '导出日志失败' })
+              }
             >
               <Download className="size-3.5" aria-hidden="true" />
-              {exporting ? '导出中…' : '导出 JSONL'}
+              {action.isPending('export') ? '导出中…' : '导出 JSONL'}
             </Button>
           </div>
         </div>
 
-        {run.summary ? <p className="obs-run-summary">{run.summary}</p> : null}
+        {run.summary ? <p className="m-0 text-[13px] leading-relaxed text-mut">{run.summary}</p> : null}
 
-        {exportError ? (
-          <p className="obs-banner-err" role="alert" style={{ marginTop: 8, marginBottom: 0 }}>
-            {exportError}
-          </p>
-        ) : null}
+        {trace.error ? <Notice tone="error">刷新失败：{trace.error}</Notice> : null}
+        {action.error ? <Notice tone="error">{action.error}</Notice> : null}
 
-        <div className="obs-trace-stats">
-          <div className="obs-trace-stat">
-            <span>开始时间</span>
-            <strong className="obs-mono">{formatTime(run.startedAt)}</strong>
-          </div>
-          <div className="obs-trace-stat">
-            <span>总耗时</span>
-            <strong className="obs-mono">{formatRunDuration(run.durationMs)}</strong>
-          </div>
-          <div className="obs-trace-stat">
-            <span>步骤 / 工具</span>
-            <strong className="obs-mono">
-              {run.stepCount} 步 · {run.toolCallCount} 次工具
-            </strong>
-          </div>
-          <div className="obs-trace-stat">
-            <span>模型与 Token</span>
-            <strong className="obs-mono">
-              {run.modelCallCount} 次 · {formatNum(totalTokens)}
-              {totalTokens > 0
-                ? `（入 ${formatNum(run.totalTokensIn)} / 出 ${formatNum(run.totalTokensOut)}）`
-                : ''}
-            </strong>
-          </div>
-          <div className="obs-trace-stat">
-            <span>异常计数</span>
-            <strong className={run.errorCount > 0 ? 'obs-mono obs-err-text' : 'obs-mono'}>
+        <dl className="m-0 grid gap-2.5 border-t border-line pt-2.5 sm:grid-cols-3 md:grid-cols-6">
+          {[
+            ['开始时间', formatTime(run.startedAt)],
+            ['总耗时', formatRunDuration(run.durationMs)],
+            ['步骤 / 工具', `${run.stepCount} 步 · ${run.toolCallCount} 次工具`],
+            [
+              '模型与 Token',
+              `${run.modelCallCount} 次 · ${formatNum(totalTokens)}${
+                totalTokens > 0 ? `（入 ${formatNum(run.totalTokensIn)} / 出 ${formatNum(run.totalTokensOut)}）` : ''
+              }`,
+            ],
+          ].map(([label, value]) => (
+            <div key={label} className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-[11px] text-mut">{label}</dt>
+              <dd className="m-0 font-mono text-[13px] font-semibold tabular-nums text-ink">{value}</dd>
+            </div>
+          ))}
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="text-[11px] text-mut">异常计数</dt>
+            <dd className={run.errorCount > 0 ? 'm-0 font-mono text-[13px] font-semibold text-destructive' : 'm-0 font-mono text-[13px] font-semibold text-ink'}>
               {run.errorCount}
-            </strong>
+            </dd>
           </div>
-          <div className="obs-trace-stat">
-            <span>运行 ID</span>
-            <button
-              type="button"
-              className="obs-copy-id"
-              title="点击复制运行 ID"
-              onClick={() => void handleCopy('runId', run.runId)}
-            >
-              <code>{run.runId}</code>
-              {copiedKey === 'runId' ? (
-                <Check className="size-3" aria-hidden="true" />
-              ) : (
-                <Copy className="size-3" aria-hidden="true" />
-              )}
-            </button>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <dt className="text-[11px] text-mut">运行 ID</dt>
+            <dd className="m-0">
+              <CopyButton text={run.runId} label={run.runId} copiedLabel="已复制" variant="outline" size="xs" className="font-mono" />
+            </dd>
           </div>
-        </div>
+        </dl>
       </header>
 
-      <div className="obs-filter-bar obs-trace-filters" aria-label="步骤筛选">
-        <div className="obs-quick-group" role="tablist" aria-label="步骤分组">
-          {FILTER_TABS.map((tab) => {
-            const active = filter === tab.key
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={active ? 'obs-quick-btn is-on' : 'obs-quick-btn'}
-                onClick={() => setFilter(tab.key)}
-              >
-                {tab.label}
-                <span className="obs-tab-cnt">{counts[tab.key]}</span>
-              </button>
-            )
-          })}
+      <Toolbar>
+        <SegmentedControl
+          options={STEP_FILTERS.map((tab) => ({ value: tab.key, label: `${tab.label} ${counts[tab.key]}` }))}
+          value={filter}
+          onChange={setFilter}
+          ariaLabel="步骤分组"
+        />
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="搜索工具名、callId、参数或回执正文…"
+          ariaLabel="搜索步骤内容"
+        />
+        <ToolbarCount aria-live="polite">
+          显示 {filteredSteps.length} / {steps.length} 步
+        </ToolbarCount>
+      </Toolbar>
+
+      {filteredSteps.length === 0 && steps.length === 0 ? (
+        <EmptyState title="这次运行没有记录步骤" description="运行尚未产生时间轴事件，或记录已过期清理。" />
+      ) : (
+        <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]">
+          <TraceTimeline steps={filteredSteps} activeSeq={activeStep?.seq ?? null} onSelect={setSelectedSeq} />
+          <TraceInspector step={activeStep} toolMeta={activeToolMeta} />
         </div>
-
-        <div className="catalog-search">
-          <Search className="catalog-search-ico size-3.5" aria-hidden="true" />
-          <Input
-            type="search"
-            aria-label="搜索步骤内容"
-            placeholder="搜索工具名、callId、参数或回执正文…"
-            className="h-8 pl-8 text-xs"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        <span className="catalog-count">
-          显示 {filteredSteps.length} / {trace.steps.length} 步
-        </span>
-      </div>
-
-      <div className="obs-trace-split">
-        <aside className="obs-trace-timeline" aria-label="步骤时间轴">
-          {filteredSteps.length === 0 ? (
-            <div className="obs-inline-empty">当前筛选或搜索下没有匹配的步骤。</div>
-          ) : (
-            filteredSteps.map((step) => {
-              const selected = activeStep?.seq === step.seq
-              const stepTokens =
-                step.modelMeta &&
-                (step.modelMeta.tokensIn !== null || step.modelMeta.tokensOut !== null)
-                  ? (step.modelMeta.tokensIn ?? 0) + (step.modelMeta.tokensOut ?? 0)
-                  : null
-              return (
-                <button
-                  key={step.seq}
-                  type="button"
-                  className={selected ? 'obs-step-row is-selected' : 'obs-step-row'}
-                  aria-current={selected ? 'true' : undefined}
-                  onClick={() => setSelectedSeq(step.seq)}
-                >
-                  <div className="obs-step-row-head">
-                    <span className={`obs-step-dot is-${step.status}`} aria-hidden="true" />
-                    <span className="obs-step-seq obs-mono">#{step.seq}</span>
-                    <span className="obs-step-ico">
-                      <StepIcon group={step.group} />
-                    </span>
-                    <strong className="obs-step-label">{step.label}</strong>
-                    {step.toolName ? <code className="obs-step-tool">{step.toolName}</code> : null}
-                  </div>
-                  <div className="obs-step-row-meta obs-mono">
-                    <span>{formatStepClock(step.time)}</span>
-                    {step.durationMs !== null ? <span>{formatRunDuration(step.durationMs)}</span> : null}
-                    {stepTokens !== null ? <span>{formatNum(stepTokens)} tok</span> : null}
-                    {step.truncated ? <span className="obs-warn-text">已截断</span> : null}
-                  </div>
-                  {step.snippet ? <p className="obs-step-snippet">{step.snippet}</p> : null}
-                </button>
-              )
-            })
-          )}
-        </aside>
-
-        <article className="obs-trace-inspector" aria-label="步骤详情检查器">
-          {!activeStep ? (
-            <div className="obs-inline-empty">请在左侧时间轴选择一条步骤查看详情。</div>
-          ) : (
-            <>
-              <div className="obs-inspector-head">
-                <div className="obs-inspector-title">
-                  <span className={`obs-step-ico is-lg is-${activeStep.status}`}>
-                    <StepIcon group={activeStep.group} />
-                  </span>
-                  <div>
-                    <div className="obs-title-row">
-                      <h2>{activeStep.label}</h2>
-                      <span className={`obs-step-badge is-${activeStep.status}`}>
-                        {STEP_STATUS_LABELS[activeStep.status]}
-                      </span>
-                      {activeStep.toolName ? (
-                        <code className="obs-run-id">{activeStep.toolName}</code>
-                      ) : null}
-                    </div>
-                    <p className="obs-inspector-sub obs-mono">
-                      <span>#{activeStep.seq}</span>
-                      <span>{formatTime(activeStep.time)}</span>
-                      {activeStep.durationMs !== null ? (
-                        <span>
-                          <Clock className="inline size-3" aria-hidden="true" />{' '}
-                          {formatRunDuration(activeStep.durationMs)}
-                        </span>
-                      ) : null}
-                      <span>kind: {activeStep.kind}</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {activeStep.callId || activeStep.aiRunId ? (
-                <div className="obs-inspector-ids">
-                  {activeStep.callId ? (
-                    <span>
-                      <small>callId</small>
-                      <code>{activeStep.callId}</code>
-                    </span>
-                  ) : null}
-                  {activeStep.aiRunId ? (
-                    <span>
-                      <small>aiRunId</small>
-                      <code>{activeStep.aiRunId}</code>
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {activeStep.modelMeta ? (
-                <section className="obs-inspector-section">
-                  <h3>
-                    <Cpu className="size-3.5" aria-hidden="true" />
-                    关联模型调用
-                  </h3>
-                  <div className="obs-model-meta-grid obs-mono">
-                    <div>
-                      <small>模型 / 厂商</small>
-                      <b>
-                        {activeStep.modelMeta.model} · {activeStep.modelMeta.provider}
-                      </b>
-                    </div>
-                    <div>
-                      <small>任务阶段</small>
-                      <b>{activeStep.modelMeta.taskKey}</b>
-                    </div>
-                    <div>
-                      <small>输入 / 输出 Token</small>
-                      <b>
-                        {formatNum(activeStep.modelMeta.tokensIn)} /{' '}
-                        {formatNum(activeStep.modelMeta.tokensOut)}
-                      </b>
-                    </div>
-                    <div>
-                      <small>缓存 / 思考 Token</small>
-                      <b>
-                        {formatNum(activeStep.modelMeta.tokensCached)} /{' '}
-                        {formatNum(activeStep.modelMeta.tokensReasoning)}
-                      </b>
-                    </div>
-                    <div>
-                      <small>模型耗时</small>
-                      <b>{formatRunDuration(activeStep.modelMeta.latencyMs)}</b>
-                    </div>
-                  </div>
-                </section>
-              ) : null}
-
-              {activeStep.truncated ? (
-                <p className="obs-banner-warn" role="status">
-                  <AlertTriangle className="size-3.5" aria-hidden="true" />
-                  该步骤的参数与回执总大小超过 48KB 预算，已脱敏并截断留存。
-                </p>
-              ) : null}
-
-              {activeStep.group === 'tool' ? (
-                <>
-                  {activeToolMeta ? (
-                    <p className="obs-tool-desc">
-                      {activeToolMeta.description}
-                    </p>
-                  ) : null}
-
-                  <section className="obs-inspector-section">
-                    <h3>调用入参（已脱敏）</h3>
-                    {activeStep.args !== undefined ? (
-                      <ToolContract
-                        schema={activeToolMeta?.inputSchema ?? null}
-                        actual={activeStep.args}
-                      />
-                    ) : (
-                      <div className="obs-inspector-fallback">
-                        <p>该历史调用未记录原始参数，仅展示摘要：</p>
-                        <pre className="obs-trace-pre is-wrap">
-                          {activeStep.text || '（无参数摘要）'}
-                        </pre>
-                      </div>
-                    )}
-                  </section>
-
-                  <section className="obs-inspector-section">
-                    <div className="obs-section-head">
-                      <h3>执行回执（已脱敏）</h3>
-                      {activeStep.result ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            void handleCopy(`res-${activeStep.seq}`, activeStep.result ?? '')
-                          }
-                        >
-                          {copiedKey === `res-${activeStep.seq}` ? (
-                            <Check className="size-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="size-3.5" aria-hidden="true" />
-                          )}
-                          {copiedKey === `res-${activeStep.seq}` ? '已复制' : '复制回执'}
-                        </Button>
-                      ) : null}
-                    </div>
-                    <pre className="obs-trace-pre is-wrap">
-                      {activeStep.result ?? '（无回执内容）'}
-                    </pre>
-                  </section>
-                </>
-              ) : (
-                <>
-                  {activeStep.text ? (
-                    <section className="obs-inspector-section">
-                      <div className="obs-section-head">
-                        <h3>{activeStep.group === 'thinking' ? '思考过程' : '内容正文'}</h3>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            void handleCopy(`txt-${activeStep.seq}`, activeStep.text ?? '')
-                          }
-                        >
-                          {copiedKey === `txt-${activeStep.seq}` ? (
-                            <Check className="size-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="size-3.5" aria-hidden="true" />
-                          )}
-                          {copiedKey === `txt-${activeStep.seq}` ? '已复制' : '复制正文'}
-                        </Button>
-                      </div>
-                      <pre className="obs-trace-pre is-wrap">{activeStep.text}</pre>
-                    </section>
-                  ) : null}
-
-                  {activeStep.args !== undefined ? (
-                    <section className="obs-inspector-section">
-                      <h3>事件载荷</h3>
-                      <pre className="obs-trace-pre">
-                        {JSON.stringify(activeStep.args, null, 2)}
-                      </pre>
-                    </section>
-                  ) : null}
-                </>
-              )}
-            </>
-          )}
-        </article>
-      </div>
+      )}
     </section>
   )
 }

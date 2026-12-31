@@ -5,9 +5,9 @@ import type { AccountListItem, AccountQuotaDetailResponse, QuotaLedgerEntryView 
 import { ApiError } from '@/features/lib/http'
 import { formatDateTime, formatNum } from '@/features/lib/format'
 import { getOpsAccountQuota, grantOpsQuota } from '../api'
-import { Notice } from '@/components/ops/feedback'
-import { Field, FieldGrid } from '@/components/ops/field'
-import { FormDialog } from '@/components/ops/form-dialog'
+import { Notice } from '@/components/kit/feedback'
+import { Field, FieldGrid } from '@/components/kit/field'
+import { FormDialog } from '@/components/kit/form-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 

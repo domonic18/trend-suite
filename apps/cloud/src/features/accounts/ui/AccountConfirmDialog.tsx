@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { AccountListItem } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
 import { updateOpsAccount } from '../api'
-import { ConfirmDialog } from '@/components/ops/form-dialog'
+import { ConfirmDialog } from '@/components/kit/form-dialog'
 
 /** 需要确认弹窗的行内操作：取消开通（课程权限）、停用 / 启用（账号状态）。 */
 export type PendingAccountAction = { item: AccountListItem; kind: 'revoke' | 'disable' | 'enable' }

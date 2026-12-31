@@ -10,9 +10,7 @@ import {
   type UsageQueryParams,
   type UsageReportResponse,
 } from '@trend-suite/contracts'
-import { saveBlob } from '@/features/lib/download'
-import { getToken } from '@/features/accounts/session'
-import { apiRequest } from '@/features/lib/http'
+import { apiDownload, apiRequest } from '@/features/lib/http'
 
 export type UsageQuery = Omit<UsageQueryParams, 'page' | 'pageSize'> & {
   page?: number
@@ -62,15 +60,12 @@ export async function fetchUsageReport(query: UsageQuery): Promise<UsageReportRe
   return usageReportResponse.parse(data)
 }
 
-/** CSV 下载走原生 fetch（带会话令牌），成功后触发浏览器保存。 */
+/** CSV 导出：带会话令牌取 Blob，成功后触发浏览器保存。 */
 export async function downloadUsageCsv(query: UsageQuery): Promise<void> {
-  const token = getToken()
-  const res = await fetch(`/v1/ops/usage?${toSearchParams(query)}&format=csv`, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-  })
-  if (!res.ok) throw new Error(`导出失败（${res.status}）`)
-  const blob = await res.blob()
-  saveBlob(blob, `usage-${query.from ?? '30d'}-${query.to ?? 'today'}.csv`)
+  await apiDownload(
+    `/v1/ops/usage?${toSearchParams(query)}&format=csv`,
+    `usage-${query.from ?? '30d'}-${query.to ?? 'today'}.csv`,
+  )
 }
 
 export async function fetchAgentRuns(query: AgentRunsQuery): Promise<AgentRunListResponse> {
@@ -84,14 +79,8 @@ export async function fetchAgentRunTrace(runId: string): Promise<AgentRunTraceRe
   return agentRunTraceResponse.parse(data)
 }
 
-/** NDJSON 诊断日志下载（带会话令牌）。 */
+/** NDJSON 诊断日志导出。 */
 export async function downloadAgentRunJsonl(runId: string): Promise<void> {
-  const token = getToken()
-  const res = await fetch(`/v1/ops/runs/${encodeURIComponent(runId)}?download=1`, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-  })
-  if (!res.ok) throw new Error(`导出日志失败（${res.status}）`)
-  const blob = await res.blob()
   const safeName = runId.replace(/[^a-zA-Z0-9_-]/g, '_')
-  saveBlob(blob, `run-${safeName}.jsonl`)
+  await apiDownload(`/v1/ops/runs/${encodeURIComponent(runId)}?download=1`, `run-${safeName}.jsonl`)
 }

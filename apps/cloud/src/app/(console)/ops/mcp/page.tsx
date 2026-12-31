@@ -5,7 +5,7 @@ import { useSession } from '@/features/accounts/SessionProvider'
 import { McpServersPanel } from '@/features/mcp/ui/McpServersPanel'
 import { OutboundMcpPanel } from '@/features/mcp/ui/OutboundMcpPanel'
 import { canWriteOpsConfig } from '@/features/shell/ops-role'
-import { PageHeader } from '@/components/ops/page-header'
+import { PageHeader } from '@/components/kit/page-header'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export default function OpsMcpPage() {

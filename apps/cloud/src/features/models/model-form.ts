@@ -1,5 +1,5 @@
 import type { ModelEntryView, ModelPurpose } from '@trend-suite/contracts'
-import type { StatusTone } from '@/components/ops/status-badge'
+import type { StatusTone } from '@/components/kit/status-badge'
 import type { EntryForm } from './providers'
 
 /**
