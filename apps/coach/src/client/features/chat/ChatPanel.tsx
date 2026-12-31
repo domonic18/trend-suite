@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { StudentBillingSummaryResponse, StudentQaContext } from '@trend-suite/contracts'
-import { ApiError, apiRequest } from '../../lib/api.js'
+import type { StudentQaContext } from '@trend-suite/contracts'
+import { ApiError } from '../../lib/api.js'
+import { fetchBillingSummary } from '../billing/api.js'
 import { SESSION_TITLE_MAX } from './chat-keys.js'
 import {
   consumePrefill,
@@ -172,7 +173,7 @@ export function ChatPanel({
   useEffect(() => {
     if (courseId === null) return
     let cancelled = false
-    apiRequest<StudentBillingSummaryResponse>('/billing/summary')
+    fetchBillingSummary()
       .then((response) => {
         if (cancelled) return
         setBilling({ balance: response.balance, rechargeUrl: response.rechargeUrl })
