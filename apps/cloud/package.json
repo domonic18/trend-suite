@@ -47,6 +47,7 @@
     "lucide-react": "^1.96.0",
     "next": "^16.5.3",
     "pg": "^8.13.0",
+    "playwright-core": "^1.56.0",
     "radix-ui": "^1.9.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -54,6 +54,11 @@ test('SECTION_TOOL_LABELS 金样：节级车道工序名（不含已移出节级
     list_trading_days: '查交易日',
     preview_case_bars: '查案例行情',
     preview_kline: '预演 K 线走势',
+    inspect_bars: '查看真实行情',
+    list_frames: '查看可用关键帧',
+    save_page: '保存课件页面',
+    edit_page: '修改课件页面',
+    look: '查看页面效果',
   })
 })
 
@@ -90,12 +95,17 @@ test('AGENT_TOOL_OPS 金样：操作类别与收敛前两张表一致', () => {
     list_trading_days: 'read',
     preview_case_bars: 'read',
     preview_kline: 'read',
+    inspect_bars: 'read',
+    list_frames: 'read',
+    save_page: 'write',
+    edit_page: 'write',
+    look: 'read',
   })
 })
 
-test('promptHint 金样：对话车道短语进系统提示词逐字不变；节级工具工艺在工具 description 上，一律 null', () => {
+test('promptHint 金样：对话车道短语进系统提示词逐字不变；节级与页版工具工艺在工具 description 上，一律 null', () => {
   const chatHints = Object.entries(AGENT_TOOLS)
-    .filter(([, meta]) => meta.lane !== 'section')
+    .filter(([, meta]) => meta.lane === 'chat')
     .map(([name, meta]) => [name, meta.promptHint])
   assert.deepEqual(Object.fromEntries(chatHints), {
     get_plan: '读方案',
@@ -111,7 +121,9 @@ test('promptHint 金样：对话车道短语进系统提示词逐字不变；节
     retry_section: '重试挂起的节',
   })
   for (const [name, meta] of Object.entries(AGENT_TOOLS)) {
-    if (meta.lane === 'section') assert.equal(meta.promptHint, null, `${name} 是节级工具，promptHint 应为 null`)
+    if (meta.lane === 'section' || meta.lane === 'deck') {
+      assert.equal(meta.promptHint, null, `${name} 是生产工具，promptHint 应为 null`)
+    }
   }
 })
 
@@ -148,6 +160,11 @@ test('AGENT_TOOL_UI_HINTS 金样：长工序定向提示逐字不变，短工序
     list_trading_days: null,
     preview_case_bars: null,
     preview_kline: null,
+    inspect_bars: null,
+    list_frames: null,
+    save_page: '正在保存这一版课件页面，保存后能看到渲染效果',
+    edit_page: null,
+    look: '正在渲染课件页面（深浅色 / 窄屏 / 操作后的样子）',
   })
 })
 
@@ -164,7 +181,7 @@ test('registry 完备性：白名单与 AGENT_TOOL 名录全部登记，派生�
   assert.deepEqual(
     Object.keys(AGENT_TOOL_LABELS).sort(),
     Object.entries(AGENT_TOOLS)
-      .filter(([, meta]) => meta.lane !== 'section')
+      .filter(([, meta]) => meta.lane === 'chat')
       .map(([name]) => name)
       .sort(),
   )

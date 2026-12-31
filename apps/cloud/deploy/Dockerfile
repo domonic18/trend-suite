@@ -72,12 +72,16 @@ ENV PORT=3940 \
 # 媒体管线在 runtime 直接 spawn ffmpeg/ffprobe（arch/05 §3）；
 # 预建 /data 目录供容器直接运行（HLS 与管线工作区同卷，原子 rename）
 #
+# 页版车道的「眼睛」（arch/05 §6.2）：worker 用 playwright-core 驱动 Chromium 渲染课件
+# 整页并截图（DECK_BROWSER_PATH 可覆盖；缺省自动找 /usr/bin/chromium-browser）。
+# font-noto-cjk 是中文渲染的底线——没有它截图里全是豆腐块。
+#
 # apk 源换国内镜像：Alpine 官方 CDN（dl-cdn.alpinelinux.org）在跨境路由上会
 # TLS 失败，拉 APKINDEX 直接断掉整段构建（2026-11-18 发布实锤）。
 # 与构建阶段 npm 走 npmmirror 同口径；地址留 ARG 便于按需换源。
 ARG APK_MIRROR=mirrors.aliyun.com
 RUN sed -i "s|https://dl-cdn.alpinelinux.org|https://${APK_MIRROR}|g" /etc/apk/repositories \
- && apk add --no-cache ffmpeg \
+ && apk add --no-cache ffmpeg chromium font-noto-cjk \
  && mkdir -p /data/storage /data/hls \
  && chown -R node:node /data
 WORKDIR /app

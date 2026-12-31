@@ -35,6 +35,18 @@ export function sectionAttemptKey(courseId: string, sectionId: string, attempt: 
 }
 
 /**
+ * 页版车道（arch/05 §6.2）的对话键：与文章版分键——同一节换格式重产时，
+ * 模型不该接上另一条车道的旧对话（工具集与产物口径完全不同）。
+ */
+export function deckCheckpointerKey(courseId: string, sectionId: string): string {
+  return `${courseId}/${sectionId}/deck`
+}
+
+export function deckAttemptKey(courseId: string, sectionId: string, attempt: number): string {
+  return `${deckCheckpointerKey(courseId, sectionId)}:a${attempt}`
+}
+
+/**
  * 清掉一节的模型对话：人工重试 / 审阅重做 = 新对话——旧对话里「本节已完成」
  * 的记忆会让模型直接收工不重做；FATAL 后的残留也会让它拒绝再动笔。自动重试
  * 与崩溃续跑不清（那两条路要的正是对话连续性）。按尝试分出的新对话一并清
@@ -47,7 +59,9 @@ export async function clearSectionConversation(
 ): Promise<void> {
   const saver = await getCheckpointer()
   await saver.deleteThread(sectionCheckpointerKey(courseId, sectionId))
+  await saver.deleteThread(deckCheckpointerKey(courseId, sectionId))
   for (let attempt = 1; attempt <= attempts; attempt++) {
     await saver.deleteThread(sectionAttemptKey(courseId, sectionId, attempt))
+    await saver.deleteThread(deckAttemptKey(courseId, sectionId, attempt))
   }
 }

@@ -289,6 +289,42 @@
       "line": 182
     }
   ],
+  "production.deck.closing": [
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 68
+    }
+  ],
+  "production.deck.discipline": [
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 70
+    }
+  ],
+  "production.deck.kickoff": [
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 202
+    }
+  ],
+  "production.deck.resync": [
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 102
+    }
+  ],
+  "production.deck.rules": [
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 59
+    }
+  ],
+  "production.deck.skillMenu": [
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 65
+    }
+  ],
   "production.kickoff": [
     {
       "file": "src/server/production/agent.ts",
@@ -393,6 +429,10 @@
     {
       "file": "src/server/production/agent.ts",
       "line": 86
+    },
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 66
     }
   ],
   "production.section.excerpt": [
@@ -431,24 +471,28 @@
   ],
   "production.tool.canceled": [
     {
+      "file": "src/server/production/deck/tools.ts",
+      "line": 45
+    },
+    {
       "file": "src/server/production/evidence.ts",
       "line": 59
     },
     {
       "file": "src/server/production/tools.ts",
-      "line": 232
+      "line": 231
     }
   ],
   "production.tool.fatal": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 196
+      "line": 195
     }
   ],
   "production.tool.fatalReason": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 195
+      "line": 194
     }
   ],
   "production.tool.notLoaded": [
@@ -459,8 +503,12 @@
   ],
   "production.tool.qualityFlagged": [
     {
+      "file": "src/server/production/deck/tools.ts",
+      "line": 423
+    },
+    {
       "file": "src/server/production/tools.ts",
-      "line": 652
+      "line": 626
     }
   ],
   "production.tool.qualityRevise": [
@@ -472,13 +520,17 @@
   "production.tool.rejected": [
     {
       "file": "src/server/production/tools.ts",
-      "line": 198
+      "line": 197
     }
   ],
   "production.tool.repeatGuard": [
     {
       "file": "src/server/production/agent.ts",
       "line": 265
+    },
+    {
+      "file": "src/server/production/deck/agent.ts",
+      "line": 213
     }
   ],
   "student.qa.system": [

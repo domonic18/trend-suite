@@ -20,7 +20,6 @@ import {
 } from '@trend-suite/contracts'
 import { normalizeAnchors, parseDsl } from '@trend-suite/dsl'
 import { LlmError } from '@/server/llm/errors'
-import { persistCaseStocks, readbackQuotes, syncQuotesForSection } from '@/server/content/quotes/service'
 import { validateDsl } from '@/server/content/textbook/validator'
 import { loadValidatorDeps } from '@/server/content/textbook/validator-deps'
 import { persistFigures, type FigureSpec } from '@/server/content/textbook/figures-service'
@@ -233,24 +232,8 @@ const CANCELED = promptText('production.tool.canceled')
 
 // ---------------------------------------------------------------- 产物 schema（zod/v4 实例，第一层形状关）
 
-// 案例股（arch/06 §5.1）：2–4 只，窗口不早于 2024-03（更早用 1w）。
-const caseStockProduct = (): z.ZodType =>
-  z.object({
-    stocks: z
-      .array(
-        z.object({
-          code: z.string().regex(/^\d{6}$/),
-          name: z.string().min(1).max(20),
-          exchange: z.enum(['SH', 'SZ']),
-          period: z.enum(['1d', '1w']),
-          windowStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-          windowEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-          events: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), label: z.string().min(1).max(30) })).max(5),
-        }),
-      )
-      .min(2)
-      .max(4),
-  })
+// 案例股（arch/06 §5.1）：选型约束与落库动作与页版车道共用（production/case-stocks.ts）。
+import { caseStockProduct, CASE_STOCK_FORMAT_RULES, persistCaseStocksAndSync } from './case-stocks'
 
 // 图示四路（arch/05 §8）：diagram 的 params 就是模板参数形状（契约包 figure-draft.ts）。
 const figureSpecProduct = (): z.ZodType => figureDraftProduct
@@ -421,18 +404,9 @@ export function buildSectionTools(
   const writeCaseStocks = write(
     'write_case_stocks',
     '写入本节案例股清单（2–4 只最能支撑教学的 A 股）。每只给：6 位代码、名称、交易所 SH/SZ、K 线周期（1d 日线或 1w 周线）、时间窗 windowStart/windowEnd（YYYY-MM-DD，起 ≤ 止；日线窗口不得早于 2024-03，更早请用 1w）、≤5 个落在窗口内的事件锚点（date + ≤30 字说明，如财报日、行业政策日）。落库成功后服务端自动同步并读回行情（免模型），随后即可用行情类证据工具。\n' +
-      FORMAT_RULES,
+      CASE_STOCK_FORMAT_RULES,
     caseStockProduct(),
-    async (product) => {
-      const count = await persistCaseStocks(ctx.courseId, ctx.sectionId, product)
-      // 行情同步/读回是确定性步骤（免 LLM，与旧第 2/3 步同源）：案例股一落库即同步。
-      const sync = await syncQuotesForSection(ctx.courseId, ctx.sectionId)
-      const readback = await readbackQuotes(ctx.courseId, ctx.sectionId)
-      const unavailable = sync.perStock.filter((item) => item.status === 'unavailable').length
-      const note = unavailable > 0 ? `（${unavailable} 只源不可用，已用占位降级）` : ''
-      const covered = readback.perStock.filter((item) => item.marketStatus === 'ok').length
-      return `案例股 ${count} 只已落库${note}，行情读回 ${covered}/${readback.perStock.length} 只窗口覆盖完整。`
-    },
+    async (product) => persistCaseStocksAndSync(ctx.courseId, ctx.sectionId, product),
   )
 
   const writeFigureSpec = write(

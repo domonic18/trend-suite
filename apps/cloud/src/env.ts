@@ -48,6 +48,9 @@ const envSchema = z.object({
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(300_000),
   // 节级 Agent 的上下文窗口（token 估算口径，见 agent-runtime/tokens.ts）：历史预算按它留余量。
   SECTION_CONTEXT_WINDOW: z.coerce.number().int().positive().default(128_000),
+  // 页版车道的「眼睛」（arch/06 §14）：Chromium 可执行文件路径。运行镜像装 chromium 包，
+  // 这里指到它的二进制；本机开发不装也能跑——缺省时用 playwright-core 自己的浏览器注册表。
+  DECK_BROWSER_PATH: z.string().min(1).optional(),
   // 对话车道的上下文窗口（同口径）：checkpointer 里的历史按它做压缩预算。
   CHAT_CONTEXT_WINDOW: z.coerce.number().int().positive().default(128_000),
   // 预算硬停（arch/05 §14）：生产端当日 token 总量上限，0/未配置 = 不限。

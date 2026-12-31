@@ -10,7 +10,11 @@ import type { AgentToolOp } from './agent-chat'
  * sectionLabel 登记节级名；其余 sectionLabel 为 null。
  */
 
-export type AgentToolLane = 'chat' | 'shared' | 'section'
+/**
+ * deck = 页版生产车道（arch/05 §6.2）：与文章版（section）并列的一条节级车道，
+ * 工具不混用——页版作者写整叠页、亲眼看过才交稿，不进文章版的渐进披露目录。
+ */
+export type AgentToolLane = 'chat' | 'shared' | 'section' | 'deck'
 
 export type AgentToolMeta = {
   lane: AgentToolLane
@@ -162,6 +166,40 @@ export const AGENT_TOOLS = {
   list_trading_days: { lane: 'section', label: '查交易日', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
   preview_case_bars: { lane: 'section', label: '查案例行情', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
   preview_kline: { lane: 'section', label: '预演 K 线走势', sectionLabel: null, op: 'read', promptHint: null, uiHint: null },
+  // ---- 页版生产车道（arch/05 §6.2）：作者工具 + 眼睛。案例股与证据工具复用节级登记。
+  inspect_bars: {
+    lane: 'deck',
+    label: '查看真实行情',
+    sectionLabel: null,
+    op: 'read',
+    promptHint: null,
+    uiHint: null,
+  },
+  list_frames: {
+    lane: 'deck',
+    label: '查看可用关键帧',
+    sectionLabel: null,
+    op: 'read',
+    promptHint: null,
+    uiHint: null,
+  },
+  save_page: {
+    lane: 'deck',
+    label: '保存课件页面',
+    sectionLabel: null,
+    op: 'write',
+    promptHint: null,
+    uiHint: '正在保存这一版课件页面，保存后能看到渲染效果',
+  },
+  edit_page: { lane: 'deck', label: '修改课件页面', sectionLabel: null, op: 'write', promptHint: null, uiHint: null },
+  look: {
+    lane: 'deck',
+    label: '查看页面效果',
+    sectionLabel: null,
+    op: 'read',
+    promptHint: null,
+    uiHint: '正在渲染课件页面（深浅色 / 窄屏 / 操作后的样子）',
+  },
 } as const satisfies Record<string, AgentToolMeta>
 
 export type RegisteredToolName = keyof typeof AGENT_TOOLS
@@ -170,12 +208,15 @@ const entries = Object.entries(AGENT_TOOLS) as [RegisteredToolName, AgentToolMet
 
 /** 对话车道工序名表：tool_call 写入时解析进 label，前端只渲染 label——内部工具名不进教师可见面。 */
 export const AGENT_TOOL_LABELS: Record<string, string> = Object.fromEntries(
-  entries.filter(([, meta]) => meta.lane !== 'section').map(([name, meta]) => [name, meta.label]),
+  entries.filter(([, meta]) => meta.lane === 'chat' || meta.lane === 'shared').map(([name, meta]) => [name, meta.label]),
 )
 
-/** 节级车道工序名表（同源口径）：八产物 + 图示清理 + 证据工具。 */
+/** 节级车道工序名表（同源口径）：文章版八产物 + 页版作者工具 + 证据工具。 */
 export const SECTION_TOOL_LABELS: Record<string, string> = Object.fromEntries(
-  entries.filter(([, meta]) => meta.lane !== 'chat').map(([name, meta]) => [name, meta.sectionLabel ?? meta.label]),
+  entries.filter(([, meta]) => meta.lane === 'section' || meta.lane === 'deck' || meta.lane === 'shared').map(([name, meta]) => [
+    name,
+    meta.sectionLabel ?? meta.label,
+  ]),
 )
 
 /** 操作类别表（两车道同名工具同类别，无需分车道）。 */
@@ -199,6 +240,7 @@ export const toolCatalogLane = z.enum([
   'shared',
   'section_write',
   'section_read',
+  'deck',
   'mcp',
 ])
 export type ToolCatalogLane = z.infer<typeof toolCatalogLane>

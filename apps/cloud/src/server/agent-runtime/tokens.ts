@@ -30,13 +30,28 @@ export function contentText(content: unknown): string {
   return ''
 }
 
-/** 一条消息的估算 token（正文 + 工具调用参数 + 少量结构开销）。 */
+/** 一条消息里的图片块数（页版车道的截图：langchain image_url / anthropic image 块）。 */
+export function imageCountOf(content: unknown): number {
+  if (!Array.isArray(content)) return 0
+  let count = 0
+  for (const part of content) {
+    if (!part || typeof part !== 'object') continue
+    const type = (part as { type?: unknown }).type
+    if (type === 'image_url' || type === 'image') count += 1
+  }
+  return count
+}
+
+/** 一张截图的估算 token（1100×800 的 JPEG 在主流视觉口径下约 1~1.6k，取偏高一档）。 */
+export const IMAGE_TOKEN_ESTIMATE = 1_600
+
+/** 一条消息的估算 token（正文 + 工具调用参数 + 图片 + 少量结构开销）。 */
 export function estimateMessage(message: unknown): number {
   const raw = message as { content?: unknown; tool_calls?: unknown } | null
   if (!raw) return 0
   const text = contentText(raw.content)
   const calls = Array.isArray(raw.tool_calls) && raw.tool_calls.length > 0 ? JSON.stringify(raw.tool_calls) : ''
-  return estimate(calls ? `${text}\n${calls}` : text) + 4
+  return estimate(calls ? `${text}\n${calls}` : text) + imageCountOf(raw.content) * IMAGE_TOKEN_ESTIMATE + 4
 }
 
 export function estimateMessages(messages: readonly unknown[]): number {
