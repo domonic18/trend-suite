@@ -656,7 +656,7 @@ test('页版节：format=deck 时整页交给 DeckFrame（零信任 iframe），
   assert.match(view, /section\?\.format === 'deck' \? \(section\.deck\?\.doc \?\? null\) : null/)
   assert.match(reader, /<DeckFrame doc=\{model\.deckDoc\} title=\{section\.title\} className="tc-deck" \/>/)
   assert.match(reader, /\) : model\.hasBody \? \(/, '页版节之外的非空正文才走 DSL 渲染')
-  const styles = source('styles.ts')
+  const styles = source('styles/reader.ts')
   assert.ok(styles.includes('.tc-deck {'), '阅读区给页版帧留白')
 })
 test('面板状态机：未登录 → 启动页 / 登录注册；未开通 → 提示；已开通 → 课程列表落地 → 课程页', () => {
