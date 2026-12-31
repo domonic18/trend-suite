@@ -1,12 +1,11 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { accountAdminRoles, publishRoles } from '@trend-suite/contracts'
 import { useSession } from '@/features/accounts/SessionProvider'
 import { routes } from '@/lib/routes'
-import { ConsoleShell, Crumb, ShellNav } from './ConsoleShell'
+import { ConsoleShell, Crumb, ShellEntry, ShellNav } from './ConsoleShell'
 
 const ICON_CONFIG = (
   <path
@@ -231,12 +230,9 @@ export function OpsShell(props: { children: ReactNode }) {
         </>
       }
       sidebarExtra={
-        <Link className="ops-entry" href={routes.workbench.index}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            {ICON_WORKBENCH}
-          </svg>
+        <ShellEntry href={routes.workbench.index} icon={ICON_WORKBENCH}>
           生产工作台
-        </Link>
+        </ShellEntry>
       }
       crumb={<Crumb items={crumbItems} />}
     >

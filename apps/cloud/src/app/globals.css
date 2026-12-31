@@ -7,11 +7,8 @@
      tw-animate-css        动画 utility（shadcn 组件用）
      console-tokens.css    工作台深色 token 族（data-wb-theme 作用域）
      styles/base.css       设计 token + 全局 reset
-     styles/shell.css      工作台外壳、通用控件、对话框、运营台
      styles/plan.css       方案与生产（折叠箭头、节产物 K 线预览）
-     styles/chat.css       Agent 对话工作台（chat-center 三栏、右栏页签）
      styles/content.css    课件内容（正文预览、出处锚、交互课件、标注卡）
-     styles/workspace.css  载入骨架、状态标、制作台右栏
 
    尾部（本文件）：@custom-variant dark、@theme inline token 桥、
    @layer base 元素级规则——见文件尾注释。
@@ -21,11 +18,8 @@
 @import 'tw-animate-css';
 @import './console-tokens.css';
 @import './styles/base.css';
-@import './styles/shell.css';
 @import './styles/plan.css';
-@import './styles/chat.css';
 @import './styles/content.css';
-@import './styles/workspace.css';
 
 /* ------------------------------------------------------------
    主题变体：shadcn 组件内的 dark: utility 对齐现有属性选择器——
@@ -42,9 +36,9 @@
 
 /* ------------------------------------------------------------
    chat-center 语境：课程页的通栏面板（ConsoleShell 按路由把 chat-center
-   挂在壳根节点，主区是 .ops-main）。对话流在这个语境下贴顶到底、无圆角。
+   挂在壳根节点）。对话流与右栏工作区在这个语境下贴顶到底、无圆角。
    ------------------------------------------------------------ */
-@custom-variant chat-center (&:where(.chat-center .ops-main *));
+@custom-variant chat-center (&:where(.chat-center *));
 
 /* ------------------------------------------------------------
    token 桥（@theme inline）：把 shadcn 语义槽位与域扩展色指向

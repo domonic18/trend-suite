@@ -70,16 +70,21 @@ export function UserMenu({ name, role, onLogout }: { name: string; role: string;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" className="ops-ava" title={name} aria-label="用户菜单">
+        <button
+          type="button"
+          className="grid size-[30px] shrink-0 cursor-pointer place-items-center rounded-full border border-pri/30 bg-pri-soft text-[13px] font-bold text-pri hover:border-pri aria-expanded:border-pri max-md:size-[38px] max-md:text-[15px]"
+          title={name}
+          aria-label="用户菜单"
+        >
           {name.slice(0, 1)}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="ops-usermenu-pop">
-        <div className="ops-usermenu-info">
-          <b>{name}</b>
-          <small>{role}</small>
+      <DropdownMenuContent align="end" className="min-w-[190px] p-1.5">
+        <div className="flex flex-col gap-0.5 border-b border-line px-2.5 pt-1.5 pb-2">
+          <b className="text-[13px] text-ink">{name}</b>
+          <small className="text-[11px] text-faint">{role}</small>
         </div>
-        <DropdownMenuItem className="ops-usermenu-out" onSelect={() => onLogout()}>
+        <DropdownMenuItem variant="destructive" className="mt-1" onSelect={() => onLogout()}>
           <LogOut className="size-3.5" /> 退出登录
         </DropdownMenuItem>
       </DropdownMenuContent>
