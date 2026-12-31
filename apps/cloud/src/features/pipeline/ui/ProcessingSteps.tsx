@@ -1,6 +1,7 @@
 'use client'
 
 import type { MediaAssetView, ProcessingStep } from '@trend-suite/contracts'
+import { cn } from '@/lib/utils'
 import { STEP_LABELS, STEP_ORDER } from './processing'
 
 /**
@@ -16,7 +17,7 @@ export function ProcessingSteps(props: {
   const failed = props.asset.jobStatus === 'failed' || props.asset.status === 'failed'
 
   return (
-    <div className="pipe">
+    <div className="grid grid-cols-3 gap-[7px] md:grid-cols-6">
       {STEP_ORDER.map((step, index) => {
         // 就绪是终态成功，不该显示成「进行中」的警示色。
         const settled = currentIndex === index && step === 'done' && !failed
@@ -30,8 +31,15 @@ export function ProcessingSteps(props: {
             ? `${(props.asset.byteSize / 1024 ** 3).toFixed(2)} GiB`
             : (note ?? '')
         return (
-          <div key={step} className={done ? 'p done' : cur ? 'p cur' : 'p'}>
-            <b>{label}</b>
+          <div
+            key={step}
+            className={cn(
+              'rounded-lg border border-line bg-bg px-2.5 py-2 text-[11.5px] text-mut',
+              done && 'border-success/35 bg-success-soft',
+              cur && 'border-warn/40 bg-warn-soft',
+            )}
+          >
+            <b className={cn('mb-0.5 block text-xs text-ink', done && 'text-success', cur && 'text-warn')}>{label}</b>
             <span>{sub}</span>
           </div>
         )

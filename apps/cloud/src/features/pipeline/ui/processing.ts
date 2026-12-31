@@ -44,6 +44,15 @@ export const READINESS_TEXT: Record<Readiness, string> = {
   failed: '失败',
 }
 
+/** 就绪度 → 状态标签口吻（kit StatusBadge）：失败危险、进行中警示、就绪成功、其余中性。 */
+export const READINESS_TONE: Record<Readiness, 'success' | 'warn' | 'danger' | 'neutral'> = {
+  queued: 'neutral',
+  running: 'warn',
+  ready: 'success',
+  stopped: 'neutral',
+  failed: 'danger',
+}
+
 /** 理解段产出的条数：0 = 还没跑理解（智能规划与出处匹配都用不了）。 */
 export function understandingCountOf(asset: MediaAssetView): number {
   return asset.stages.find((stage) => stage.stage === 'understanding')?.count ?? 0

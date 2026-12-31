@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { Check, RotateCw } from 'lucide-react'
 import { MAX_MEDIA_BYTES } from '@trend-suite/contracts'
 import { ApiError } from '@/features/lib/http'
@@ -131,17 +132,18 @@ export function MaterialUploader({ onDone }: { onDone: () => void }) {
     if (files.length > 0) enqueue(files)
   }
 
-  const uploading = items.some((item) => item.status === 'uploading')
-
   return (
-    <div className="card upload-card">
-      <div className="upload-head">
-        <b>上传视频</b>
-        <span className="meta">mp4 / mov · 单文件 ≤ 2GiB · 可多选</span>
+    <section className="flex flex-col gap-3.5 rounded-xl border border-line bg-bg p-4">
+      <div className="flex items-baseline gap-2.5">
+        <b className="text-[14.5px] font-semibold text-ink">上传视频</b>
+        <span className="text-xs text-mut">mp4 / mov · 单文件 ≤ 2GiB · 可多选</span>
       </div>
 
       <div
-        className={dragOver ? 'dropzone over' : 'dropzone'}
+        className={cn(
+          'flex flex-col items-center gap-2 rounded-xl border border-dashed border-line bg-soft px-5 py-[30px] text-center',
+          dragOver && 'border-pri bg-pri-soft',
+        )}
         onDragOver={(e) => {
           e.preventDefault()
           setDragOver(true)
@@ -149,10 +151,10 @@ export function MaterialUploader({ onDone }: { onDone: () => void }) {
         onDragLeave={() => setDragOver(false)}
         onDrop={onDrop}
       >
-        <b>把视频拖到这里</b>
-        <p>或</p>
+        <b className="text-[14.5px] font-semibold text-ink">把视频拖到这里</b>
+        <p className="m-0 text-[12.5px] text-faint">或</p>
         <Button onClick={() => inputRef.current?.click()}>选择视频文件</Button>
-        <small>上传后自动转写、抽帧与理解，做课时再勾选素材。</small>
+        <small className="text-xs text-faint">上传后自动转写、抽帧与理解，做课时再勾选素材。</small>
         <input
           ref={inputRef}
           type="file"
@@ -209,6 +211,6 @@ export function MaterialUploader({ onDone }: { onDone: () => void }) {
           })}
         </ul>
       ) : null}
-    </div>
+    </section>
   )
 }

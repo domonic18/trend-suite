@@ -1,14 +1,14 @@
 'use client'
 
-import { Input } from '@/components/ui/input'
-
-import { Alert, AlertDescription } from '@/components/ui/alert'
-
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { MediaAssetView } from '@trend-suite/contracts'
-import { ApiError } from '@/features/lib/http'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
 import { usePolling } from '@/features/lib/usePolling'
 import { POLL_MS } from '@/lib/polling'
+import { EmptyState, ErrorState, Notice } from '@/components/kit/feedback'
+import { PageHeader } from '@/components/kit/page-header'
+import { SearchInput, Toolbar, ToolbarCount, ToolbarSpacer } from '@/components/kit/toolbar'
+import { Skeleton } from '@/components/ui/skeleton'
 import { listAssets } from '../api'
 import { MaterialRow } from './MaterialRow'
 import { MaterialUploader } from './MaterialUploader'
@@ -19,26 +19,11 @@ import { readinessOf } from './processing'
  * 不耦合课程——上传不选课、列表不按课程分页；素材与课程的关联在建课勾选时建立。
  */
 export function MaterialLibrary() {
-  const [assets, setAssets] = useState<MediaAssetView[]>([])
-  const [loading, setLoading] = useState(true)
-  const [listError, setListError] = useState<string | null>(null)
+  const resource = useAsyncResource(listAssets, [], { errorMessage: '素材列表加载失败' })
   const [actionError, setActionError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
 
-  const refresh = useCallback(async () => {
-    try {
-      setAssets(await listAssets())
-      setListError(null)
-    } catch (err) {
-      setListError(err instanceof ApiError ? err.message : '素材列表加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
+  const assets = resource.data ?? []
 
   /** 有素材在跑就轮询：三段状态会自己往前推。 */
   const busy = assets.some((asset) => {
@@ -46,15 +31,21 @@ export function MaterialLibrary() {
     return readiness === 'running' || readiness === 'queued'
   })
 
-  usePolling(refresh, busy ? POLL_MS.active : POLL_MS.idle)
+  usePolling(resource.reload, busy ? POLL_MS.active : POLL_MS.idle)
 
-  const onChanged = useCallback((next: MediaAssetView) => {
-    setAssets((prev) => prev.map((asset) => (asset.id === next.id ? next : asset)))
-  }, [])
+  const onChanged = useCallback(
+    (next: MediaAssetView) => {
+      resource.setData((prev) => prev?.map((asset) => (asset.id === next.id ? next : asset)) ?? prev)
+    },
+    [resource],
+  )
 
-  const onRemoved = useCallback((assetId: string) => {
-    setAssets((prev) => prev.filter((asset) => asset.id !== assetId))
-  }, [])
+  const onRemoved = useCallback(
+    (assetId: string) => {
+      resource.setData((prev) => prev?.filter((asset) => asset.id !== assetId) ?? prev)
+    },
+    [resource],
+  )
 
   const visible = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -64,42 +55,44 @@ export function MaterialLibrary() {
 
   return (
     <section>
-      <div className="ops-ph">
-        <div>
-          <div className="t">素材库</div>
+      <PageHeader title="素材库" className="mt-0 mb-[18px]" />
+
+      {resource.error && !resource.data ? (
+        <ErrorState title="素材列表加载失败" message={resource.error} onRetry={resource.reload} />
+      ) : null}
+      {resource.error && resource.data ? (
+        <Notice tone="error" onDismiss={resource.clearError}>
+          刷新失败：{resource.error}
+        </Notice>
+      ) : null}
+      {actionError ? (
+        <Notice tone="error" onDismiss={() => setActionError(null)}>
+          {actionError}
+        </Notice>
+      ) : null}
+
+      <MaterialUploader onDone={resource.reload} />
+
+      <Toolbar className="mt-6">
+        <SearchInput value={query} onChange={setQuery} placeholder="搜索文件名" ariaLabel="搜索文件名" />
+        <ToolbarSpacer />
+        <ToolbarCount>共 {assets.length} 个素材</ToolbarCount>
+      </Toolbar>
+
+      {resource.loading ? (
+        <div className="grid gap-2.5" aria-busy="true" aria-live="polite">
+          {Array.from({ length: 3 }, (_, index) => (
+            <Skeleton key={index} className="h-[74px] w-full rounded-xl" />
+          ))}
         </div>
-      </div>
-
-      {listError ? <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>{listError}</AlertDescription>
-    </Alert> : null}
-      {actionError ? <Alert variant="destructive" className="mb-3.5">
-      <AlertDescription>{actionError}</AlertDescription>
-    </Alert> : null}
-
-      <MaterialUploader onDone={refresh} />
-
-      <div className="page-head page-head--top">
-        <div className="actions">
-          <Input
-            placeholder="搜索文件名"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="max-w-[280px]"
-          />
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="empty">素材加载中…</div>
       ) : visible.length === 0 ? (
-        <div className="empty">
-          {assets.length === 0
-            ? '还没有素材。'
-            : '没有匹配的素材。'}
-        </div>
+        <EmptyState
+          compact
+          title={assets.length === 0 ? '还没有素材' : '没有匹配的素材'}
+          description={assets.length === 0 ? '把视频拖到上面的上传区，加工完成后就能在建课时勾选。' : undefined}
+        />
       ) : (
-        <div className="matrows">
+        <div className="grid gap-2.5">
           {visible.map((asset) => (
             <MaterialRow key={asset.id} asset={asset} onChanged={onChanged} onRemoved={onRemoved} onError={setActionError} />
           ))}

@@ -64,7 +64,7 @@ const LONG_FILE_BASELINE: Record<string, number> = {
 }
 
 /** src/app/styles/*.css 总行数预算（全局样式只许缩）。 */
-const STYLES_LINE_BUDGET = 5193
+const STYLES_LINE_BUDGET = 4618
 
 const STYLE_FILES = walk(join(root, 'src/app/styles')).filter((file) => file.endsWith('.css'))
 
