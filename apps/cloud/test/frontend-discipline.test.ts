@@ -64,7 +64,7 @@ const LONG_FILE_BASELINE: Record<string, number> = {
 }
 
 /** src/app/styles/*.css 总行数预算（全局样式只许缩）。 */
-const STYLES_LINE_BUDGET = 4618
+const STYLES_LINE_BUDGET = 4183
 
 const STYLE_FILES = walk(join(root, 'src/app/styles')).filter((file) => file.endsWith('.css'))
 
@@ -109,6 +109,12 @@ function globalClassesUsed(source: string): string[] {
 /** 已迁到 kit 复合件层的页面：运营台路由页 + 八个运营域切片。 */
 const OPS_PAGE = /^src\/app\/\(console\)\/ops\/|^src\/features\/(accounts|agent-tools|market|mcp|models|observability|prompts|publish)\//
 const OPS_FILES = CODE.filter((file) => OPS_PAGE.test(file))
+/** 已迁到 kit 复合件层的工作台分区（每迁完一块就往这里加一块）。 */
+const WORKBENCH_MIGRATED = [
+  /^src\/features\/pipeline\/ui\//,
+  /^src\/features\/content\/ui\/(CourseList|CourseSwitcher|AssetPickerDialog|NewCoursePanel|CoursesProvider)\.tsx$/,
+]
+const WORKBENCH_FILES = CODE.filter((file) => WORKBENCH_MIGRATED.some((pattern) => pattern.test(file)))
 const KIT_FILES = CODE.filter((file) => file.startsWith('src/components/kit/'))
 
 test('浏览器代码不写死 hex 色（基线文件只许留 canvas 兜底值）', () => {
@@ -184,6 +190,17 @@ test('已迁移的运营页：不用全局样式类，弹窗一律走 FormDialog
   assert.deepEqual(globalClass, [], `以下运营页仍在用全局样式类（改用 components/kit）：${globalClass.join(', ')}`)
   const rawDialog = OPS_FILES.filter((file) => /from '@\/components\/ui\/(dialog|alert-dialog)'/.test(read(file)))
   assert.deepEqual(rawDialog, [], `以下运营页直接引用了弹窗原语：${rawDialog.join(', ')}`)
+})
+
+test('已迁移的工作台分区：不用全局样式类，弹窗一律走 FormDialog / ConfirmDialog', () => {
+  const globalClass = WORKBENCH_FILES.filter((file) => globalClassesUsed(read(file)).length > 0)
+  assert.deepEqual(
+    globalClass,
+    [],
+    `以下工作台文件仍在用全局样式类（改用 components/kit + Tailwind）：${globalClass.join(', ')}`,
+  )
+  const rawDialog = WORKBENCH_FILES.filter((file) => /from '@\/components\/ui\/(dialog|alert-dialog)'/.test(read(file)))
+  assert.deepEqual(rawDialog, [], `以下工作台文件直接引用了弹窗原语：${rawDialog.join(', ')}`)
 })
 
 test('没有代码再引用旧路径 components/ops', () => {

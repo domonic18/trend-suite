@@ -8,7 +8,7 @@ import { sendAgentMessage } from '@/features/agent-chat/api'
 import { createCourse } from '../api'
 import { setDraftNotice } from './draftNotice'
 import { pickThree } from './topic-suggestions'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Notice } from '@/components/kit/feedback'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -76,9 +76,9 @@ export function NewCoursePanel({
 
         <div className="px-5 pt-4 pb-1">
           {error ? (
-            <Alert variant="destructive" className="mb-3.5">
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
+            <Notice tone="error" className="mb-3.5">
+              {error}
+            </Notice>
           ) : null}
 
           <div className="mb-3.5 grid gap-1.5">

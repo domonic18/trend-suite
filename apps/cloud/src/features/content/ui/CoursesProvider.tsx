@@ -1,58 +1,39 @@
 'use client'
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import type { CourseSummaryView } from '@trend-suite/contracts'
-import { ApiError } from '@/features/lib/http'
+import { useAsyncResource } from '@/features/lib/useAsyncResource'
 import { listCourses } from '../api'
 
 /**
  * 课程列表：侧栏、阶段轨与课程卡共用一份。
  *
  * 放在 (console)/workbench 的 layout 里，路由切换不卸载 →
- * 切课、切阶段不再重新拉列表。
+ * 切课、切阶段不再重新拉列表。刷新走 useAsyncResource 的 reload：
+ * 已有列表不清空（改名 / 删除后不闪骨架）。
  */
 
 type CoursesState = {
   courses: CourseSummaryView[]
   loading: boolean
   error: string | null
-  refresh: () => Promise<void>
+  /** 重新拉一次课程列表（保留当前列表直到新数据到）。 */
+  refresh: () => void
 }
 
 const CoursesContext = createContext<CoursesState | null>(null)
 
 export function CoursesProvider({ children }: { children: ReactNode }) {
-  const [courses, setCourses] = useState<CourseSummaryView[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const refresh = useCallback(async () => {
-    setLoading(true)
-    try {
-      setCourses(await listCourses())
-      setError(null)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : '课程列表加载失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
+  const resource = useAsyncResource(listCourses, [], { errorMessage: '课程列表加载失败' })
 
   const value = useMemo<CoursesState>(
-    () => ({ courses, loading, error, refresh }),
-    [courses, loading, error, refresh],
+    () => ({
+      courses: resource.data ?? [],
+      loading: resource.loading,
+      error: resource.error,
+      refresh: resource.reload,
+    }),
+    [resource],
   )
 
   return <CoursesContext.Provider value={value}>{children}</CoursesContext.Provider>

@@ -10,76 +10,6 @@
   padding: 26px 0 60px;
 }
 
-.page-head {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.page-head h1,
-.page-head h2 {
-  font-size: 22px;
-  font-weight: 650;
-  margin: 0;
-}
-
-.page-head .sub {
-  font-size: 13px;
-  color: var(--p-mut);
-  margin: 6px 0 0;
-}
-
-.page-head .actions {
-  margin-left: auto;
-}
-
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: 14px;
-}
-
-/* 课程卡封面（借鉴 SasanImmersive 课程卡）：课程 id 哈希出稳定 hue，
-   渐变 + 首字 monogram——没有封面图也有视觉锚点；深浅主题各一套浓度。 */
-.card .card-cover {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 2.6;
-  margin: -16px -16px 12px;
-  background: linear-gradient(115deg, hsl(var(--cover-hue) 45% 91%), hsl(var(--cover-hue) 52% 82%));
-  border-bottom: 1px solid var(--p-line);
-  position: relative;
-  overflow: hidden;
-}
-
-/* 上传的封面图盖在首字块上；加载失败（onError 隐藏）露出底下的回退。 */
-.card .card-cover img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-:root[data-wb-theme='dark'] .card .card-cover {
-  background: linear-gradient(115deg, hsl(var(--cover-hue) 23% 17%), hsl(var(--cover-hue) 30% 31%));
-}
-
-.card .card-mono {
-  font-size: clamp(26px, 3vw, 40px);
-  font-weight: 600;
-  line-height: 1;
-  color: hsl(var(--cover-hue) 42% 38%);
-}
-
-:root[data-wb-theme='dark'] .card .card-mono {
-  color: hsl(var(--cover-hue) 30% 85%);
-}
-
-/* 素材列表：整宽一行一个（原型 teacher-material 的 #list 形态）。
-   不能复用 .cards 的窄列栅格——.up-row 是四列布局，窄卡片里会挤成一团。 */
-
 .card {
   background: var(--p-bg);
   border: 1px solid var(--p-line);
@@ -117,55 +47,6 @@
   font-size: 12px;
   color: var(--p-mut);
   line-height: 1.7;
-}
-
-/* 阶段提示句单行省略（悬停看全文），不占多行 */
-
-/* 课程卡整卡可点：Link 铺满卡片当热区，右上操作钮抬高一层不被吞掉。 */
-.card.clickable {
-  position: relative;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.card.clickable:hover {
-  border-color: var(--p-pri);
-  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.08);
-}
-
-.card-go {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  border-radius: inherit;
-}
-
-.card-acts {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px 4px;
-  border-radius: var(--r-ctrl);
-  background: color-mix(in srgb, var(--p-bg) 88%, transparent);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s ease;
-}
-
-.card:hover .card-acts,
-.card:focus-within .card-acts {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* 触屏（无 hover）与桌面窄窗并集常显：操作面不依赖悬停（断点与 lib/breakpoints.ts PHONE_QUERY 互指） */
-@media (hover: none) and (pointer: coarse), (max-width: 767.98px) {
-  .card-acts {
-    opacity: 1;
-    pointer-events: auto;
-  }
 }
 
 .tag {
@@ -550,9 +431,6 @@ dialog::backdrop {
 }
 
 /* 列表页页头贴顶间距（课程列表 / 素材库同值，替代内联 style）。 */
-.page-head--top {
-  margin-top: 26px;
-}
 
 /* ---------------- 手机档（<768px）：与 lib/breakpoints.ts PHONE_QUERY 互指 ----------------
    侧栏收成抽屉（ConsoleShell 的 Sheet 复用侧栏内容），主区窄 padding；

@@ -51,7 +51,8 @@ export function FormDialog({
 }) {
   const body = (
     <>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+      {/* 没有主体内容（如只有说明的确认弹窗）就不占位，避免头部与底部之间空一条 */}
+      {children ? <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div> : null}
       {footer ? (
         <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-line bg-soft/60 px-5 py-3 sm:flex-row sm:justify-end">
           {footer}
