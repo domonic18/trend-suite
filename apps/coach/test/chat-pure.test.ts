@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { StudentQaContext } from '@trend-suite/contracts'
-import { ApiError } from '../src/client/api.js'
+import { ApiError } from '../src/client/lib/api.js'
 import {
   SESSION_TITLE_MAX,
   cleanSessionTitle,
   newChatId,
   panelAskIdempotencyKey,
   sessionTitle,
-} from '../src/client/chat-keys.js'
+} from '../src/client/features/chat/chat-keys.js'
 import {
   CHAT_MESSAGES_PER_SESSION,
   CHAT_SESSIONS_PER_COURSE,
@@ -24,8 +24,8 @@ import {
   type ChatSession,
   type ChatStorage,
   type CourseChat,
-} from '../src/client/chat-storage.js'
-import { createSseAccumulator, streamAskEvents } from '../src/client/chat-stream.js'
+} from '../src/client/features/chat/chat-storage.js'
+import { createSseAccumulator, streamAskEvents } from '../src/client/features/chat/chat-stream.js'
 import {
   abortChatStreams,
   currentMessages,
@@ -41,7 +41,7 @@ import {
   stopStreaming,
   subscribeChatStore,
   switchSession,
-} from '../src/client/chat-store.js'
+} from '../src/client/features/chat/chat-store.js'
 import { encodeSseEvent } from '../src/shared/sse.js'
 
 const citation = {

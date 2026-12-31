@@ -1,8 +1,8 @@
 import React from 'react'
-import type { Translate } from './errors.js'
-import { ArrowRightIcon, BrandMark } from './icons.js'
-import type { BrandThemeController } from './theme.js'
-import { ViewShell } from './ViewShell.js'
+import type { Translate } from '../../lib/errors.js'
+import { ArrowRightIcon, BrandMark } from '../../lib/icons.js'
+import type { BrandThemeController } from '../shell/theme.js'
+import { ViewShell } from '../shell/ViewShell.js'
 
 const POINTS = [1, 2, 3, 4] as const
 

@@ -1,5 +1,5 @@
 import type { StudentAskRequest, StudentAskStreamEvent, StudentQaContext } from '@trend-suite/contracts'
-import { ApiError } from './api.js'
+import { ApiError } from '../../lib/api.js'
 import { cleanSessionTitle, newChatId, panelAskIdempotencyKey, sessionTitle } from './chat-keys.js'
 import {
   currentMessagesOf,

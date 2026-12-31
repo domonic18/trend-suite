@@ -9,7 +9,7 @@ import {
   listedWidgets,
   replayWidgetsByCode,
   widgetFiguresOf,
-} from '../src/client/widgets.js'
+} from '../src/client/lib/widgets.js'
 
 const BODY = ['正文。', '', ':::replay code=600519 caption="逐根回放"', ':::'].join('\n')
 const LAB_BODY = [

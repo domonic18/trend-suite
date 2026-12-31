@@ -2,14 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { StudentCourseOutline, WidgetView } from '@trend-suite/contracts'
 import { parseDsl } from '@trend-suite/dsl'
-import {
-  bodyHeadings,
-  flatSections,
-  headingId,
-  headingText,
-  sectionNeighbors,
-  splitLessonWidgets,
-} from '../src/client/course.js'
+import { flatSections, sectionNeighbors, splitLessonWidgets } from '../src/client/features/course/course.js'
+import { bodyHeadings, headingId, headingText } from '../src/client/features/reader/headings.js'
 
 const BODY = [
   '# 趋势**不是**一根 K 线',

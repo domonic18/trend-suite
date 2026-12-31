@@ -1,8 +1,8 @@
 import React from 'react'
-import { ClockIcon } from './icons.js'
-import type { Translate } from './errors.js'
-import type { BrandThemeController } from './theme.js'
-import { ViewShell } from './ViewShell.js'
+import { ClockIcon } from '../../lib/icons.js'
+import type { Translate } from '../../lib/errors.js'
+import type { BrandThemeController } from '../shell/theme.js'
+import { ViewShell } from '../shell/ViewShell.js'
 
 /**
  * 未开通提示：已登录但账号还没有课程权限——不展示课程，友好提示联系管理员开通；

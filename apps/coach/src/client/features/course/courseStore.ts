@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { SessionUser, StudentQaContext } from '@trend-suite/contracts'
-import type { CoachStudyContextRequest } from '../shared/model.js'
-import { ApiError, apiRequest } from './api.js'
+import type { CoachStudyContextRequest } from '../../../shared/model.js'
+import { ApiError, apiRequest } from '../../lib/api.js'
 
 /**
  * 课程学习主面板与右栏/会话之间的本机共享状态（模块级、随页面存活，不落盘）：

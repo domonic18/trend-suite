@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Hls from 'hls.js'
 import type { StudentPlayback } from '@trend-suite/contracts'
-import type { Translate } from './errors.js'
-import { formatClock } from './format.js'
-import { AlertIcon, PlayIcon } from './icons.js'
+import type { Translate } from '../../lib/errors.js'
+import { formatClock } from '../../lib/format.js'
+import { AlertIcon, PlayIcon } from '../../lib/icons.js'
 
 type PlayerStatus = 'loading' | 'ready' | 'ended' | 'error'
 

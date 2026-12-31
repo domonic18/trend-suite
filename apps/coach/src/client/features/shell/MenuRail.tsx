@@ -1,6 +1,6 @@
 import React from 'react'
-import type { Translate } from './errors.js'
-import { BookIcon, BrandMark } from './icons.js'
+import type { Translate } from '../../lib/errors.js'
+import { BookIcon, BrandMark } from '../../lib/icons.js'
 
 /** 左列功能菜单栏：品牌标回课程列表 + 「课件」入口（后续功能在此追加）。 */
 export function MenuRail({

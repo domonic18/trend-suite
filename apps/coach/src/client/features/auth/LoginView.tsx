@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react'
-import type { CoachStatus } from '../shared/model.js'
-import { apiRequest } from './api.js'
+import type { CoachStatus } from '../../../shared/model.js'
+import { apiRequest } from '../../lib/api.js'
 import { authRequestBody, validateAuthForm } from './auth-form.js'
 import type { AuthMode } from './auth-form.js'
-import { errorText, isUnavailable } from './errors.js'
-import type { Translate } from './errors.js'
-import { BrandMark, SettingsIcon } from './icons.js'
-import type { BrandThemeController } from './theme.js'
-import { ErrorPanel } from './ui.js'
-import { ViewShell } from './ViewShell.js'
+import { errorText, isUnavailable } from '../../lib/errors.js'
+import type { Translate } from '../../lib/errors.js'
+import { BrandMark, SettingsIcon } from '../../lib/icons.js'
+import type { BrandThemeController } from '../shell/theme.js'
+import { ErrorPanel } from '../../lib/ui.js'
+import { ViewShell } from '../shell/ViewShell.js'
 
 /**
  * 登录 / 注册页（未登录时的入口）：用户名 + 口令，页签就地切换，不用二维码 / 设备码。

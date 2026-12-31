@@ -1,7 +1,7 @@
 import { WIDGET_CSS } from '@trend-suite/widgets/css'
 
-/** 只用 DSH 的 `--dsw-alias-*` 主题 token；所有类名以 tc- 开头。 */
-export const COACH_CSS = `
+/** 插件自有样式：只用 DSH 的 `--dsw-alias-*` 主题 token；所有类名以 tc- 开头。 */
+export const COACH_OWN_CSS = `
 .tc-root {
   --tc-radius: 12px;
   --tc-radius-sm: 8px;
@@ -579,7 +579,8 @@ html[data-windows-titlebar] .tc-courseBar {
 .tc-widgets > h3 { margin: 0 0 7px; font-size: 12px; font-weight: 650; }
 .tc-clipRow { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; border: 1px solid transparent; background: var(--dsw-alias-bg-layer-1); margin-block-end: 5px; }
 .tc-clipRow span { flex: 1; min-inline-size: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-clipTime { color: var(--dsw-alias-label-secondary); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; flex: none !important; }
+.tc-clipTime { color: var(--dsw-alias-label-secondary); font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tc-clipRow .tc-clipTime { flex: none; }
 .tc-empty { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.7; padding: 14px 4px; }
 .tc-infoNote { display: flex; gap: 6px; align-items: flex-start; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.65; margin: 12px 2px 0; }
 .tc-infoNote svg { flex: none; margin-block-start: 1px; }
@@ -953,5 +954,8 @@ a.tc-chatQuota:hover { border-color: var(--dsw-alias-border-l2); color: var(--ds
   .tc-viewBar { padding-inline: 10px; }
   .tc-courseCrumbs .tc-crumbCourse { display: none; }
 }
-${WIDGET_CSS}
+`
+
+/** 插件自有样式 + 共享课件渲染包（@trend-suite/widgets）的样式。 */
+export const COACH_CSS = `${COACH_OWN_CSS}${WIDGET_CSS}
 `

@@ -4,8 +4,8 @@ import type {
   StudentNearestTopic,
   StudentQaUsage,
 } from '@trend-suite/contracts'
-import type { Translate } from './errors.js'
-import { requestCoachJump } from './jump.js'
+import type { Translate } from '../../lib/errors.js'
+import { requestCoachJump } from '../../lib/jump.js'
 
 /** 引用芯片：点击回到对应片段（课程面板内直接定位播放）。 */
 export function CitationChips({

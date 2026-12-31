@@ -1,4 +1,4 @@
-import type { Translate } from './errors.js'
+import type { Translate } from '../../lib/errors.js'
 
 export type AuthMode = 'login' | 'register'
 

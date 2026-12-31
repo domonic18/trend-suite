@@ -1,6 +1,6 @@
 import type { StudentAskRequest, StudentAskStreamEvent } from '@trend-suite/contracts'
-import { parseSseFrame } from '../shared/sse.js'
-import { API_BASE, ApiError } from './api.js'
+import { parseSseFrame } from '../../../shared/sse.js'
+import { API_BASE, ApiError } from '../../lib/api.js'
 
 export interface SseAccumulator {
   /** 喂入一段文本，产出已完整（空行收尾）的 SSE 帧里携带的事件。 */

@@ -1,4 +1,4 @@
-import type { Translate } from './errors.js'
+import type { Translate } from '../../lib/errors.js'
 
 /**
  * 「问这一节 / 选中即问」的预填文本：只留短引导语，不拼节标题——

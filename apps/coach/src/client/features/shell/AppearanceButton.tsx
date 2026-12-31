@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { Translate } from './errors.js'
-import { CheckIcon, MonitorIcon, MoonIcon, SunIcon } from './icons.js'
+import type { Translate } from '../../lib/errors.js'
+import { CheckIcon, MonitorIcon, MoonIcon, SunIcon } from '../../lib/icons.js'
 import type { BrandThemeController } from './theme.js'
 
 /**
