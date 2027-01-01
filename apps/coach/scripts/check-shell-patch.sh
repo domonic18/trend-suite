@@ -51,4 +51,4 @@ if [ "$failed" -ne 0 ]; then
   echo "学员壳 patch 校验失败：$failed / $total 条未生效" >&2
   exit 1
 fi
-echo "学员壳 patch OK：$total 条 id 全部 disabled: true（profile $PROFILE）"
+echo "学员壳 patch OK：$total 条 id 全部 disabled: true（profile ${PROFILE}）"

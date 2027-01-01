@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>趋势伴学 · 启动未完成</title>
+    <link rel="stylesheet" href="./startup-error.css" />
+    <script src="./startup-error.js" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="brand-rail" aria-label="趋势伴学">
+        <img class="brand-mark" src="./icon.svg" alt="" width="48" height="48" />
+        <span class="brand-name">趋势伴学</span>
+        <span class="brand-edition">STUDENT DESKTOP</span>
+      </aside>
+
+      <main class="content">
+        <header class="heading">
+          <div class="eyebrow"><span class="status-dot"></span>启动检查未完成</div>
+          <div class="index" aria-hidden="true">01 / START</div>
+          <h1>学习空间，<br />暂时未能启动。</h1>
+          <p class="intro">本地学习环境没有准备就绪。你可以重试；如果仍无法进入，请复制诊断信息并联系支持人员。</p>
+        </header>
+
+        <div class="actions" aria-label="启动操作">
+          <button class="button primary" id="retry" type="button">
+            <span id="retry-label">重新启动</span><span class="arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="button secondary" id="quit" type="button">退出应用</button>
+        </div>
+
+        <details class="diagnostics" id="diagnostics-panel">
+          <summary><span>技术诊断</span><span class="summary-hint">已隐藏授权信息</span></summary>
+          <div class="diagnostic-body">
+            <pre id="diagnostic-text">正在读取诊断信息…</pre>
+            <div class="copy-row">
+              <span>可将此信息提供给支持人员</span>
+              <button id="copy" class="copy" type="button">复制诊断</button>
+            </div>
+          </div>
+        </details>
+        <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+      </main>
+    </div>
+  </body>
+</html>

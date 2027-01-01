@@ -1,0 +1,34 @@
+appId: com.trend-suite.coach
+productName: 趋势伴学
+electronVersion: 45.8.2
+publish: []
+directories:
+  output: workspace/release
+files:
+  - dist/**
+  - assets/**
+  - package.json
+  - "!**/*.map"
+npmRebuild: false
+extraResources:
+  - from: workspace/runtime/node_modules
+    to: runtime/node_modules
+  - from: workspace/package-profile
+    to: coach-profile
+  - from: workspace/package-profile/node_modules
+    to: coach-profile/node_modules
+  - from: ../coach/profile/student-shell.patch.yml
+    to: coach-profile/student-shell.patch.yml
+mac:
+  executableName: TrendCoach
+  icon: assets/icon.icns
+  category: public.app-category.education
+  identity: null
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  artifactName: trend-coach-${version}-mac-${arch}.${ext}
+dmg:
+  title: 趋势伴学 ${version}
