@@ -50,8 +50,11 @@
     "@trend-suite/widgets": "workspace:*",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.2.0",
     "esbuild": "0.28.2",
     "hls.js": "^1.7.5",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "tsx": "^4.23.16",
     "typescript": "^5.6.0"
   }

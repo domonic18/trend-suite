@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DECK_FRAGMENT_MAX_BYTES } from '@trend-suite/contracts'
-import { deckProfileOf, deckTextOf, formatDeckProblems, sanitizeDeckFragment } from './sanitizer'
+import { deckProfileOf, deckTextOf } from './projection'
+import { formatDeckProblems, sanitizeDeckFragment } from './sanitizer'
 
 /**
  * 页版片段白名单（arch/06 §14.2）：合规的一叠页原样过，不合规的逐条退回。

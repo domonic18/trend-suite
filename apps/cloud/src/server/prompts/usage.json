@@ -472,7 +472,7 @@
   "production.tool.canceled": [
     {
       "file": "src/server/production/deck/tools.ts",
-      "line": 45
+      "line": 42
     },
     {
       "file": "src/server/production/evidence.ts",
@@ -504,7 +504,7 @@
   "production.tool.qualityFlagged": [
     {
       "file": "src/server/production/deck/tools.ts",
-      "line": 423
+      "line": 420
     },
     {
       "file": "src/server/production/tools.ts",

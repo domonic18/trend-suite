@@ -1,4 +1,5 @@
 import React from 'react'
+import { AnnotationBlock } from './annotation.js'
 import { callout } from './callouts.js'
 import { ClipBlock, FigureBlock } from './media.js'
 import { SimpleBlock } from './SimpleBlock.js'
@@ -21,7 +22,7 @@ export const BLOCK_RENDERERS: Record<string, BlockRenderer> = {
   warn: callout('Warn'),
   sidenote: callout('Note'),
   board: callout('Board'),
-  annotation: callout('Annotation'),
+  annotation: AnnotationBlock,
   replay: ReplayBlock,
   lab: LabBlock,
   figure: FigureBlock,

@@ -6,12 +6,9 @@ import { findCourseById } from '@/server/content/repo'
 import { loadDeckView } from '@/server/content/deck/service'
 import { listSectionFrames, loadFrameBytes, sectionDeckContext } from '@/server/content/deck/frames'
 import { saveSectionDeck } from '@/server/content/deck/repo'
-import {
-  deckTextOf,
-  formatDeckProblems,
-  normalizeDeckFragment,
-  sanitizeDeckFragment,
-} from '@/server/content/deck/sanitizer'
+import { normalizeDeckFragment } from '@/server/content/deck/normalize'
+import { deckTextOf } from '@/server/content/deck/projection'
+import { formatDeckProblems, sanitizeDeckFragment } from '@/server/content/deck/sanitizer'
 import * as quotesRepo from '@/server/content/quotes/repo'
 import { promptText } from '@/server/prompts/catalog'
 import { LlmError } from '@/server/llm/errors'

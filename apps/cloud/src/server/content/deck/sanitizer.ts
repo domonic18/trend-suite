@@ -1009,103 +1009,10 @@ export function sanitizeDeckFragment(raw: string): DeckSanitizeResult {
   return { ok: problems.length === 0, html, problems, info }
 }
 
-const SLIDE_KIND_LABEL: Record<DeckSlideKind, string> = {
-  cover: '开场',
-  lecture: '讲解',
-  quiz: '练习',
-  replay: '实战',
-  summary: '小结',
-}
-
-/** 页版纯文本（问答检索与质量复核读，不渲染）：一页一段，页首标页序与类型。 */
-export function deckTextOf(info: DeckInfo): string {
-  return info.slides
-    .map((slide) => `〔第 ${slide.index} 页 · ${SLIDE_KIND_LABEL[slide.kind]}〕\n${slide.text}`)
-    .join('\n\n')
-}
-
-/**
- * 页版的结构画像（内容指纹的 structural 口径）：只留会改变事实与结构的成分——页型、
- * 证据锚、标的、组件参数、正文里的数字与行情占位符、数据块原值。措辞、样式、标题、
- * 术语释义与配图（关键帧只记数量，换图不改结构）不进画像。
- */
-export type DeckProfile = {
-  slides: {
-    kind: DeckSlideKind
-    units: string[]
-    stocks: string[]
-    frames: number
-    params: string[]
-    numbers: string[]
-    placeholders: string[]
-    data: { cls: string; value: unknown }[]
-  }[]
-}
-
-const NUMBER_TOKEN = /[-+]?\d[\d,]*(?:\.\d+)?%?/g
-
-export function deckProfileOf(info: DeckInfo): DeckProfile {
-  return {
-    slides: info.slides.map((slide) => ({
-      kind: slide.kind,
-      units: slide.unitIds,
-      stocks: slide.stockCodes,
-      frames: slide.frameRefs.length,
-      params: slide.params,
-      numbers: slide.text.match(NUMBER_TOKEN) ?? [],
-      placeholders: slide.text.match(/\{\{[^}]*\}\}/g) ?? [],
-      data: slide.data,
-    })),
-  }
-}
-
 /** 退回给作者的问题清单（每条：规则 · 行号 · 原文片段 → 怎么改）。 */
 export function formatDeckProblems(problems: readonly DeckProblem[]): string {
   return problems
     .slice(0, 20)
     .map((problem) => `- [${problem.rule}] 第 ${problem.line} 行 …${problem.snippet}…\n  → ${problem.why}`)
     .join('\n')
-}
-
-function innerOf(html: string, openRe: RegExp, tag: string): string | null {
-  const open = openRe.exec(html)
-  if (!open) return null
-  const depthRe = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi')
-  depthRe.lastIndex = open.index
-  let depth = 0
-  let match: RegExpExecArray | null
-  while ((match = depthRe.exec(html))) {
-    depth += match[1] ? -1 : 1
-    if (depth === 0) return html.slice(open.index + open[0].length, match.index)
-  }
-  return null
-}
-
-/**
- * 作者交上来的原文先剥掉与内容无关的包装：Markdown 围栏、整页外壳（html / head /
- * body / main / .k-lesson）、页头与 <h1>。只做这些，不改内容——改了什么都记在 notes 里。
- */
-export function normalizeDeckFragment(raw: string): { html: string; notes: string[] } {
-  let html = String(raw ?? '').trim()
-  const notes: string[] = []
-  const fence = /```[a-zA-Z]*\n([\s\S]*?)```/.exec(html)
-  if (fence) html = fence[1]!.trim()
-  const inner =
-    innerOf(html, /<main\b[^>]*>/i, 'main') ??
-    innerOf(html, /<body\b[^>]*>/i, 'body') ??
-    innerOf(html, /<div\b[^>]*class\s*=\s*["'][^"']*k-lesson[^"']*["'][^>]*>/i, 'div')
-  if (inner !== null) {
-    html = inner.trim()
-    notes.push('去掉了你写的页面外壳')
-  }
-  html = html
-    .replace(/<title>[\s\S]*?<\/title>/i, '')
-    .replace(/<!doctype[^>]*>/i, '')
-    .replace(/<\/?(?:html|head|body|main)\b[^>]*>/gi, '')
-  const head = /^\s*<(?:header|h1)\b[^>]*>[\s\S]*?<\/(?:header|h1)>/i.exec(html)
-  if (head && /<h1/i.test(head[0])) {
-    html = html.slice(head[0].length).trim()
-    notes.push('页头系统已经写好，去掉了你写的页头 / h1')
-  }
-  return { html, notes }
 }
