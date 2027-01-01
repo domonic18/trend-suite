@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { test } from 'node:test'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
@@ -23,6 +23,25 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 const root = process.cwd() // node --test 从 apps/cloud 起
 const SERVER_ROOT = join(root, 'src/server')
 const FEATURES_ROOT = join(root, 'src/features')
+
+/** 浏览器目录与服务端归属一一登记；null 是共享基础设施或浏览器-only 切片。 */
+const FEATURE_SERVER_MAP: Record<string, string | null> = {
+  accounts: 'accounts',
+  'agent-chat': 'agent-chat',
+  'agent-tools': 'agent-tools',
+  content: 'content',
+  courseware: null,
+  lib: null,
+  market: 'content/quotes/sources',
+  mcp: 'mcp',
+  models: 'models',
+  observability: 'observability',
+  pipeline: 'pipeline',
+  production: 'production',
+  prompts: 'prompts',
+  publish: 'content/publish',
+  shell: null,
+}
 
 /** 核心方向矩阵：左边可以被右边引用。 */
 const ORDER = ['lib', 'pipeline', 'content', 'production']
@@ -105,6 +124,17 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out
 }
+
+test('features 目录全部登记服务端归属，跨域映射只保留显式例外', () => {
+  const actual = readdirSync(FEATURES_ROOT, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+  assert.deepEqual(actual, Object.keys(FEATURE_SERVER_MAP).sort(), '新增 features 目录必须先登记服务端归属')
+  for (const [feature, serverPath] of Object.entries(FEATURE_SERVER_MAP)) {
+    if (serverPath !== null) assert.ok(existsSync(join(SERVER_ROOT, serverPath)), `${feature} 的服务端目录不存在：${serverPath}`)
+  }
+})
 
 function importSpecs(text: string): string[] {
   return [
