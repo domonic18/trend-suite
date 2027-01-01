@@ -114,6 +114,13 @@ export const READER_CSS = `/* —— 阅读区：节头 + 课件正文；课程�
 .tc-directiveBoard .tc-directiveTitle { color: var(--dsw-alias-brand-primary); }
 .tc-directiveBoard p { color: var(--dsw-alias-label-primary); font-weight: 600; font-size: 15.5px; }
 .tc-directiveAnnotation { border-inline-start: 3px solid var(--dsw-alias-brand-primary); }
+.tc-annotationHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin-block-end: 10px; }
+.tc-annotationHead b { flex: 1 1 240px; color: var(--dsw-alias-label-primary); font-size: 14px; font-weight: 650; }
+.tc-annotationKind { flex: none; color: var(--dsw-alias-brand-primary); font-size: 11.5px; font-weight: 650; }
+.tc-annotationDate { flex: none; color: var(--dsw-alias-label-secondary); font: 11.5px/1.7 var(--p-font-mono); }
+.tc-directiveAnnotation blockquote { margin-block-end: 10px; }
+.tc-annotationTerms { display: flex; flex-wrap: wrap; gap: 6px; }
+.tc-annotationTerms span { padding: 2px 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); font-size: 11.5px; line-height: 1.6; }
 /* 结构化容器块（cards / bignum / cmp / timeline）：内容自带形态，不套通用小卡 */
 .tc-directiveCards, .tc-directiveBignum, .tc-directiveCmp, .tc-directiveTimeline {
   border: 0; background: transparent; padding: 0;
