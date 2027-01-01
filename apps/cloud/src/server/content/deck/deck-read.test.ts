@@ -17,7 +17,8 @@ import { sectionProductCounts } from '@/server/production/repo'
 import { loadQualitySnapshot } from '@/server/production/quality/service'
 import { getStudentSection, type DeviceIdentity } from '@/server/student/service'
 import { retrieveEvidence } from '@/server/student/qa'
-import { deckTextOf, sanitizeDeckFragment } from './sanitizer'
+import { deckTextOf } from './projection'
+import { sanitizeDeckFragment } from './sanitizer'
 import { deckMetaOf, findSectionDeck, saveSectionDeck } from './repo'
 
 /**
